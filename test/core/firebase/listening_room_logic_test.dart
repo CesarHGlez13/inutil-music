@@ -7,6 +7,7 @@ import 'package:inutil_music/core/firebase/listening_room_service.dart';
 import 'package:inutil_music/features/music/presentation/providers/listening_room_providers.dart';
 import 'package:inutil_music/features/music/presentation/providers/music_providers.dart';
 import 'package:inutil_music/services/sharing/incoming_track_link_service.dart';
+import 'package:inutil_music/services/sharing/inutix_encrypted_link.dart';
 
 class _FakeIncomingLinkService implements IncomingTrackLinkService {
   final StreamController<Uri> controller = StreamController<Uri>.broadcast();
@@ -41,9 +42,16 @@ void main() {
       fakeLinks.controller.add(Uri.parse('inutilmusic://track/dQw4w9WgXcQ'));
       fakeLinks.controller.add(Uri.parse('inutilmusic://room/k7m9p2'));
       fakeLinks.controller.add(Uri.parse('https://inutix.com/room/ab34cd'));
+      fakeLinks.controller.add(Uri.parse('https://api.inutix.com/room/ZZ99YY'));
+      final encRoomUri =
+          const InutixEncryptedLinkCodec().encodeRoomUri('Q8W2E4');
+      fakeLinks.controller.add(encRoomUri);
+      fakeLinks.controller.add(
+        Uri.parse('inutilmusic://r/${encRoomUri.pathSegments[1]}'),
+      );
       await Future<void>.delayed(const Duration(milliseconds: 50));
 
-      expect(received, <String>['K7M9P2', 'AB34CD']);
+      expect(received, <String>['K7M9P2', 'AB34CD', 'ZZ99YY', 'Q8W2E4']);
     });
 
     test('canonicalListeningRoomTrackId normaliza URL, prefijos y videoId', () {
@@ -61,6 +69,60 @@ void main() {
         ),
         'dQw4w9WgXcQ',
       );
+    });
+
+    test('parseRoomCode extrae el código incluso pegando la invitación completa de WhatsApp', () {
+      const inviteLegacy =
+          'Únete a mi sala «Noche de clásicos» en Inutix Music 🎧\n'
+          'Código: 3F6B45\n'
+          'inutilmusic://room/3F6B45';
+      const inviteWeb =
+          'Únete a mi sala «Noche de clásicos» en Inutix Music 🎧\n'
+          'Entra directo aquí: https://api.inutix.com/room/3F6B45\n'
+          'Código: 3F6B45';
+      expect(ListeningRoomService.parseRoomCode(inviteLegacy), '3F6B45');
+      expect(ListeningRoomService.parseRoomCode(inviteWeb), '3F6B45');
+      expect(ListeningRoomService.parseRoomCode('Código: k7m9p2'), 'K7M9P2');
+      expect(ListeningRoomService.parseRoomCode('  3f6-b45 '), '3F6B45');
+    });
+
+    test('webShareUrl genera enlace cifrado HTTPS en go.inutix.com y se decodifica completo', () {
+      const state = ListeningRoomState(
+        code: '3F6B45',
+        name: 'Fiesta',
+        hostUid: 'uid_host',
+        hostName: 'Cesar',
+        createdAtMs: 0,
+      );
+      final webUrl = state.webShareUrl;
+      expect(webUrl, startsWith('https://go.inutix.com/r/'));
+      expect(webUrl, isNot(contains('3F6B45')));
+      expect(ListeningRoomService.parseRoomCode(webUrl), '3F6B45');
+      expect(
+        ListeningRoomService.parseRoomCode(
+          'Únete a mi sala «Fiesta» en Inutix Music 🎧\nEntra directo aquí: $webUrl',
+        ),
+        '3F6B45',
+      );
+      expect(state.shareUri, 'inutilmusic://room/3F6B45');
+    });
+
+    test('fromFirestoreJson deriva hostName desde members si falta el campo hostName', () {
+      final parsed = ListeningRoomState.fromFirestoreJson(<String, dynamic>{
+        'code': '3F6B45',
+        'hostUid': 'uid_sergio',
+        'members': [
+          {
+            'uid': 'uid_sergio',
+            'displayName': 'Sergio',
+            'lastSeenMs': 1700000000000,
+            'isHost': true,
+          },
+        ],
+      });
+      expect(parsed, isNotNull);
+      expect(parsed!.hostName, 'Sergio');
+      expect(parsed.name, 'Sala de Sergio');
     });
   });
 

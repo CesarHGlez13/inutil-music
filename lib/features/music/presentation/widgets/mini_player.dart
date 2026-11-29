@@ -14,6 +14,7 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/firebase/firebase_sync_providers.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../core/widgets/marquee_text.dart';
@@ -30,6 +31,1078 @@ import 'decorative_progress_transition.dart';
 import 'playback_progress_line.dart';
 import 'source_image.dart';
 import 'track_change_transition.dart';
+
+/// Builds a restrained, neutral-respecting editorial surface palette from
+/// the real dominant artwork color. Keeps saturation natural and never invents
+/// artificial neon or AI-slop gradients.
+({Color accentHighlight, Color surfaceStart, Color surfaceEnd, Color progressColor})
+_editorialMiniPalette({
+  required Color? rawAccent,
+  required AppVisualTheme visualTheme,
+}) {
+  if (rawAccent != null) {
+    final hsl = HSLColor.fromColor(rawAccent);
+    if (hsl.saturation >= 0.16 && hsl.lightness > 0.05 && hsl.lightness < 0.96) {
+      final hue = hsl.hue;
+      final sat = visualTheme.isNeutral
+          ? hsl.saturation.clamp(0.20, 0.42)
+          : hsl.saturation.clamp(0.32, 0.56);
+      final start = HSLColor.fromAHSL(
+        1.0,
+        hue,
+        sat,
+        visualTheme.isNeutral ? 0.19 : 0.24,
+      ).toColor();
+      final end = HSLColor.fromAHSL(
+        1.0,
+        (hue + 5.0) % 360.0,
+        (sat * 0.88).clamp(0.16, 0.50),
+        visualTheme.isNeutral ? 0.13 : 0.17,
+      ).toColor();
+      final highlight = HSLColor.fromAHSL(
+        1.0,
+        hue,
+        (sat + 0.08).clamp(0.28, 0.62),
+        0.72,
+      ).toColor();
+      return (
+        accentHighlight: highlight,
+        surfaceStart: start,
+        surfaceEnd: end,
+        progressColor: Colors.white,
+      );
+    }
+  }
+  final start = visualTheme.surfaceElevatedDark;
+  final end = visualTheme.surfaceDark;
+  return (
+    accentHighlight: visualTheme.primaryAccent,
+    surfaceStart: start,
+    surfaceEnd: end,
+    progressColor: Colors.white,
+  );
+}
+
+/// Opens the Inutix Appearance & Style sheet with a live preview of Themes,
+/// Surface Style (Solid / Transparent / Liquid Glass), Global Shapes, and
+/// Mini-Player shape + effects.
+Future<void> showInutixMiniPlayerStudioSheet(BuildContext context) {
+  final visual = appVisualThemeFor(context);
+  return showModalBottomSheet<void>(
+    context: context,
+    backgroundColor: visual.surfaceDark,
+    isScrollControlled: true,
+    useSafeArea: true,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(24)),
+    ),
+    builder: (sheetContext) => const _InutixMiniPlayerStudioSheet(),
+  );
+}
+
+class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
+  const _InutixMiniPlayerStudioSheet();
+
+  static const _effectPresets =
+      <
+        ({
+          MiniPlayerEffectStyle style,
+          String title,
+          String subtitle,
+          IconData icon,
+        })
+      >[
+        (
+          style: MiniPlayerEffectStyle.minimal,
+          title: 'Puro',
+          subtitle: 'Limpio, sin barras ni animaciones extra',
+          icon: Icons.palette_outlined,
+        ),
+        (
+          style: MiniPlayerEffectStyle.spectrum,
+          title: 'Ecualizador Fino',
+          subtitle: 'Barras discretas sincronizadas al ritmo',
+          icon: Icons.equalizer_rounded,
+        ),
+        (
+          style: MiniPlayerEffectStyle.neonWave,
+          title: 'Onda Acústica',
+          subtitle: 'Curvas suaves detrás del título',
+          icon: Icons.waves_rounded,
+        ),
+        (
+          style: MiniPlayerEffectStyle.aurora,
+          title: 'Bruma Suave',
+          subtitle: 'Luz ambiental sutil derivada de la portada',
+          icon: Icons.blur_circular_rounded,
+        ),
+        (
+          style: MiniPlayerEffectStyle.pulseOrbs,
+          title: 'Pulso Vinilo',
+          subtitle: 'Anillos finos emanando desde la carátula',
+          icon: Icons.album_outlined,
+        ),
+      ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final settings = ref.watch(settingsControllerProvider).value;
+    final controller = ref.read(settingsControllerProvider.notifier);
+    final currentTheme =
+        settings?.appVisualTheme ?? AppVisualTheme.carbonNeutral;
+    final currentSurface =
+        settings?.surfaceBackgroundMode ?? SurfaceBackgroundMode.accent;
+    final currentShape = settings?.appShapeStyle ?? AppShapeStyle.editorial;
+    final currentEffect =
+        settings?.miniPlayerEffectStyle ?? MiniPlayerEffectStyle.spectrum;
+    final currentMode = settings?.miniPlayerMode ?? MiniPlayerMode.capsule;
+    final activeAccent = currentTheme.primaryAccent;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
+
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: SafeArea(
+        top: false,
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 10, 12, 8),
+              child: Column(
+                children: [
+                  Center(
+                    child: Container(
+                      width: 38,
+                      height: 4,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.22),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Apariencia y Superficies',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 18,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                            SizedBox(height: 1),
+                            Text(
+                              'Vista previa en vivo de los cambios',
+                              style: TextStyle(
+                                color: Color(0xFF9E9EA8),
+                                fontSize: 12.2,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      IconButton(
+                        onPressed: () => Navigator.of(context).pop(),
+                        icon: const Icon(
+                          Icons.close_rounded,
+                          color: Colors.white70,
+                        ),
+                      ),
+                    ],
+                  ),
+                ],
+              ),
+            ),
+            // Sticky live preview so the user sees every change immediately
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: _LiveAppearancePreview(
+                visualTheme: currentTheme,
+                surfaceMode: currentSurface,
+                shapeStyle: currentShape,
+                miniMode: currentMode,
+                effectStyle: currentEffect,
+              ),
+            ),
+            Divider(
+              height: 1,
+              color: Colors.white.withValues(alpha: 0.08),
+            ),
+            Flexible(
+              child: SingleChildScrollView(
+                padding: const EdgeInsets.fromLTRB(20, 16, 20, 28),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    const _StudioSectionLabel('TEMA DE LA APP (NEUTROS)'),
+                    const SizedBox(height: 10),
+                    GridView.builder(
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: AppVisualTheme.values.length,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 10,
+                            crossAxisSpacing: 10,
+                            childAspectRatio: 2.35,
+                          ),
+                      itemBuilder: (context, index) {
+                        final preset = AppVisualTheme.values[index];
+                        final selected = currentTheme == preset;
+                        return InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            unawaited(controller.setAppVisualTheme(preset));
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              color: preset.surfaceElevatedDark,
+                              border: Border.all(
+                                color: selected
+                                    ? preset.primaryAccent
+                                    : Colors.white.withValues(alpha: 0.08),
+                                width: selected ? 1.6 : 0.9,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    color: preset.scaffoldDark,
+                                    borderRadius: BorderRadius.circular(8),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.16,
+                                      ),
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Container(
+                                    width: 12,
+                                    height: 12,
+                                    decoration: BoxDecoration(
+                                      color: preset.primaryAccent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        preset.displayName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13.2,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        preset.subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.56,
+                                          ),
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    const SizedBox(height: 20),
+                    const _StudioSectionLabel('ESTILO DE LAS SUPERFICIES'),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _SurfaceOptionCard(
+                            title: 'Sólido',
+                            subtitle: 'Neutro mate',
+                            icon: Icons.layers_rounded,
+                            selected:
+                                currentSurface == SurfaceBackgroundMode.accent,
+                            accent: activeAccent,
+                            surface: currentTheme.surfaceElevatedDark,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              unawaited(
+                                controller.setSurfaceBackgroundMode(
+                                  SurfaceBackgroundMode.accent,
+                                ),
+                              );
+                              unawaited(
+                                controller.setMiniPlayerBackgroundMode(
+                                  MiniPlayerBackgroundMode.artwork,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _SurfaceOptionCard(
+                            title: 'Traslúcido',
+                            subtitle: 'Desenfoque',
+                            icon: Icons.blur_on_rounded,
+                            selected:
+                                currentSurface ==
+                                SurfaceBackgroundMode.transparent,
+                            accent: activeAccent,
+                            surface: currentTheme.surfaceElevatedDark,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              unawaited(
+                                controller.setSurfaceBackgroundMode(
+                                  SurfaceBackgroundMode.transparent,
+                                ),
+                              );
+                              unawaited(
+                                controller.setMiniPlayerBackgroundMode(
+                                  MiniPlayerBackgroundMode.transparent,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _SurfaceOptionCard(
+                            title: 'Liquid Glass',
+                            subtitle: 'Cristal vivo',
+                            icon: Icons.water_drop_outlined,
+                            selected:
+                                currentSurface ==
+                                SurfaceBackgroundMode.liquidGlass,
+                            accent: activeAccent,
+                            surface: currentTheme.surfaceElevatedDark,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              unawaited(
+                                controller.setSurfaceBackgroundMode(
+                                  SurfaceBackgroundMode.liquidGlass,
+                                ),
+                              );
+                              unawaited(
+                                controller.setMiniPlayerBackgroundMode(
+                                  MiniPlayerBackgroundMode.liquidGlass,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    const _StudioSectionLabel('FORMA GLOBAL DE LA APP'),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        for (var i = 0; i < AppShapeStyle.values.length; i++) ...[
+                          if (i > 0) const SizedBox(width: 8),
+                          Expanded(
+                            child: _AppShapeCard(
+                              style: AppShapeStyle.values[i],
+                              selected:
+                                  currentShape == AppShapeStyle.values[i],
+                              accent: activeAccent,
+                              surface: currentTheme.surfaceElevatedDark,
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                unawaited(
+                                  controller.setAppShapeStyle(
+                                    AppShapeStyle.values[i],
+                                  ),
+                                );
+                              },
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    const _StudioSectionLabel('FORMA DEL MINI REPRODUCTOR'),
+                    const SizedBox(height: 10),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _ShapeChoiceTile(
+                            title: 'Tarjeta',
+                            subtitle: 'Rectangular + barra fina',
+                            icon: Icons.view_stream_rounded,
+                            selected: currentMode == MiniPlayerMode.standard,
+                            accent: activeAccent,
+                            surface: currentTheme.surfaceElevatedDark,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              unawaited(
+                                controller.setMiniPlayerMode(
+                                  MiniPlayerMode.standard,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _ShapeChoiceTile(
+                            title: 'Cápsula',
+                            subtitle: 'Curva + se centra al bajar',
+                            icon: Icons.radio_button_checked_rounded,
+                            selected: currentMode == MiniPlayerMode.capsule,
+                            accent: activeAccent,
+                            surface: currentTheme.surfaceElevatedDark,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              unawaited(
+                                controller.setMiniPlayerMode(
+                                  MiniPlayerMode.capsule,
+                                ),
+                              );
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 20),
+                    const _StudioSectionLabel('EFECTO DEL MINI REPRODUCTOR'),
+                    const SizedBox(height: 10),
+                    for (final item in _effectPresets)
+                      Padding(
+                        padding: const EdgeInsets.only(bottom: 8),
+                        child: InkWell(
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            unawaited(
+                              controller.setMiniPlayerEffectStyle(item.style),
+                            );
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
+                              vertical: 11,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              color: currentEffect == item.style
+                                  ? activeAccent.withValues(alpha: 0.12)
+                                  : currentTheme.surfaceElevatedDark,
+                              border: Border.all(
+                                color: currentEffect == item.style
+                                    ? activeAccent
+                                    : Colors.white.withValues(alpha: 0.06),
+                                width: currentEffect == item.style ? 1.4 : 0.8,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Icon(
+                                  item.icon,
+                                  color: currentEffect == item.style
+                                      ? activeAccent
+                                      : Colors.white70,
+                                  size: 19,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        item.title,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                      Text(
+                                        item.subtitle,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.58,
+                                          ),
+                                          fontSize: 11.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (currentEffect == item.style)
+                                  Icon(
+                                    Icons.check_circle_rounded,
+                                    color: activeAccent,
+                                    size: 19,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Interactive live miniature preview showing the selected theme, surface
+/// style (including Liquid Glass floating dock + centered mini player),
+/// global shapes, mini player geometry, and active mini player effect.
+class _LiveAppearancePreview extends StatelessWidget {
+  const _LiveAppearancePreview({
+    required this.visualTheme,
+    required this.surfaceMode,
+    required this.shapeStyle,
+    required this.miniMode,
+    required this.effectStyle,
+  });
+
+  final AppVisualTheme visualTheme;
+  final SurfaceBackgroundMode surfaceMode;
+  final AppShapeStyle shapeStyle;
+  final MiniPlayerMode miniMode;
+  final MiniPlayerEffectStyle effectStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final isLiquid = surfaceMode.isLiquidGlass;
+    final isTransparent = surfaceMode == SurfaceBackgroundMode.transparent;
+    final accent = visualTheme.primaryAccent;
+    final activeChipText = accent.computeLuminance() > 0.36
+        ? const Color(0xFF0A0A0A)
+        : Colors.white;
+    final artR = shapeStyle.artworkRadius.clamp(3.0, 12.0);
+    final chipR = shapeStyle.chipRadius;
+    final miniR = miniMode == MiniPlayerMode.capsule ? 20.0 : artR;
+
+    final miniBar = AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      height: 36,
+      padding: const EdgeInsets.symmetric(horizontal: 8),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(miniR),
+        color: isLiquid
+            ? Colors.white.withValues(alpha: 0.11)
+            : isTransparent
+            ? visualTheme.surfaceElevatedDark.withValues(alpha: 0.72)
+            : visualTheme.surfaceElevatedDark,
+        border: Border.all(
+          color: Colors.white.withValues(
+            alpha: isLiquid ? 0.22 : 0.08,
+          ),
+          width: isLiquid ? 0.9 : 0.6,
+        ),
+      ),
+      child: Stack(
+        children: [
+          if (effectStyle != MiniPlayerEffectStyle.minimal)
+            Positioned.fill(
+              child: CustomPaint(
+                painter: _MiniEqualizerPainter(
+                  progress: 0.35,
+                  energy: 0.85,
+                  accentColor: accent,
+                  isDark: true,
+                  effectStyle: effectStyle,
+                ),
+              ),
+            ),
+          Row(
+            children: [
+              Container(
+                width: 22,
+                height: 22,
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.22),
+                  shape: miniMode == MiniPlayerMode.capsule
+                      ? BoxShape.circle
+                      : BoxShape.rectangle,
+                  borderRadius: miniMode == MiniPlayerMode.capsule
+                      ? null
+                      : BorderRadius.circular(artR * 0.55),
+                ),
+                child: const Icon(
+                  Icons.music_note_rounded,
+                  size: 13,
+                  color: Colors.white,
+                ),
+              ),
+              const SizedBox(width: 8),
+              Expanded(
+                child: Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Container(
+                      height: 6,
+                      width: 68,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.88),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Container(
+                      height: 4.5,
+                      width: 44,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.42),
+                        borderRadius: BorderRadius.circular(4),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const Icon(
+                Icons.play_arrow_rounded,
+                size: 18,
+                color: Colors.white,
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: visualTheme.scaffoldDark,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.12),
+          width: 1,
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          // Top miniature header + chips
+          Row(
+            children: [
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  color: visualTheme.avatarFill,
+                  shape: BoxShape.circle,
+                ),
+                alignment: Alignment.center,
+                child: const Text(
+                  'C',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: accent,
+                  borderRadius: BorderRadius.circular(chipR),
+                ),
+                child: Text(
+                  'Todo',
+                  style: TextStyle(
+                    color: activeChipText,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const SizedBox(width: 5),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 9, vertical: 3),
+                decoration: BoxDecoration(
+                  color: visualTheme.chipDark,
+                  borderRadius: BorderRadius.circular(chipR),
+                ),
+                child: const Text(
+                  'Recientes',
+                  style: TextStyle(
+                    color: Colors.white70,
+                    fontSize: 9.5,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Text(
+                isLiquid
+                    ? 'Liquid Glass'
+                    : isTransparent
+                    ? 'Traslúcido'
+                    : 'Sólido neutro',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.48),
+                  fontSize: 10,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 10),
+          // Miniature album covers reflecting global shape
+          Row(
+            children: [
+              for (var i = 0; i < 3; i++) ...[
+                if (i > 0) const SizedBox(width: 8),
+                Expanded(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    height: 34,
+                    decoration: BoxDecoration(
+                      color: visualTheme.surfaceElevatedDark,
+                      borderRadius: BorderRadius.circular(artR),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.06),
+                      ),
+                    ),
+                    padding: const EdgeInsets.symmetric(horizontal: 7),
+                    child: Row(
+                      children: [
+                        Container(
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.14),
+                            borderRadius: BorderRadius.circular(artR * 0.5),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Container(
+                            height: 5,
+                            decoration: BoxDecoration(
+                              color: Colors.white.withValues(alpha: 0.35),
+                              borderRadius: BorderRadius.circular(4),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 10),
+          // Floating dock + centered mini player shared across Solid,
+          // Translucent, and Liquid Glass — only the material changes!
+          Row(
+            children: [
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isLiquid
+                      ? Colors.white.withValues(alpha: 0.11)
+                      : isTransparent
+                      ? visualTheme.surfaceElevatedDark.withValues(alpha: 0.78)
+                      : visualTheme.surfaceElevatedDark,
+                  border: Border.all(
+                    color: Colors.white.withValues(
+                      alpha: isLiquid ? 0.22 : 0.10,
+                    ),
+                    width: 0.9,
+                  ),
+                ),
+                child: Icon(Icons.home_rounded, size: 17, color: accent),
+              ),
+              const SizedBox(width: 7),
+              Expanded(child: miniBar),
+              const SizedBox(width: 7),
+              AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: isLiquid
+                      ? Colors.white.withValues(alpha: 0.11)
+                      : isTransparent
+                      ? visualTheme.surfaceElevatedDark.withValues(alpha: 0.78)
+                      : visualTheme.surfaceElevatedDark,
+                  border: Border.all(
+                    color: Colors.white.withValues(
+                      alpha: isLiquid ? 0.22 : 0.10,
+                    ),
+                    width: 0.9,
+                  ),
+                ),
+                child: const Icon(
+                  Icons.search_rounded,
+                  size: 17,
+                  color: Colors.white70,
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SurfaceOptionCard extends StatelessWidget {
+  const _SurfaceOptionCard({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.accent,
+    required this.surface,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool selected;
+  final Color accent;
+  final Color surface;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: selected ? accent.withValues(alpha: 0.13) : surface,
+          border: Border.all(
+            color: selected ? accent : Colors.white.withValues(alpha: 0.06),
+            width: selected ? 1.5 : 0.8,
+          ),
+        ),
+        child: Column(
+          children: [
+            Icon(icon, color: selected ? accent : Colors.white70, size: 19),
+            const SizedBox(height: 6),
+            Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.54),
+                fontSize: 10,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _StudioSectionLabel extends StatelessWidget {
+  const _StudioSectionLabel(this.text);
+
+  final String text;
+
+  @override
+  Widget build(BuildContext context) {
+    return Text(
+      text,
+      style: TextStyle(
+        color: Colors.white.withValues(alpha: 0.55),
+        fontSize: 11.5,
+        fontWeight: FontWeight.w700,
+        letterSpacing: 0.9,
+      ),
+    );
+  }
+}
+
+class _AppShapeCard extends StatelessWidget {
+  const _AppShapeCard({
+    required this.style,
+    required this.selected,
+    required this.accent,
+    required this.surface,
+    required this.onTap,
+  });
+
+  final AppShapeStyle style;
+  final bool selected;
+  final Color accent;
+  final Color surface;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: selected ? accent.withValues(alpha: 0.14) : surface,
+          border: Border.all(
+            color: selected ? accent : Colors.white.withValues(alpha: 0.06),
+            width: selected ? 1.5 : 0.8,
+          ),
+        ),
+        child: Column(
+          children: [
+            Container(
+              width: 34,
+              height: 24,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(style.artworkRadius),
+                border: Border.all(
+                  color: selected ? accent : Colors.white70,
+                  width: 1.8,
+                ),
+              ),
+            ),
+            const SizedBox(height: 8),
+            Text(
+              style.displayName,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 12.6,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ShapeChoiceTile extends StatelessWidget {
+  const _ShapeChoiceTile({
+    required this.title,
+    required this.subtitle,
+    required this.icon,
+    required this.selected,
+    required this.accent,
+    required this.surface,
+    required this.onTap,
+  });
+
+  final String title;
+  final String subtitle;
+  final IconData icon;
+  final bool selected;
+  final Color accent;
+  final Color surface;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      borderRadius: BorderRadius.circular(14),
+      onTap: onTap,
+      child: Container(
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          color: selected ? accent.withValues(alpha: 0.14) : surface,
+          border: Border.all(
+            color: selected ? accent : Colors.white.withValues(alpha: 0.06),
+            width: selected ? 1.4 : 0.8,
+          ),
+        ),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Row(
+              children: [
+                Icon(icon, color: selected ? accent : Colors.white70, size: 19),
+                const Spacer(),
+                if (selected)
+                  Icon(Icons.check_circle_rounded, color: accent, size: 17),
+              ],
+            ),
+            const SizedBox(height: 8),
+            Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 13,
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 2),
+            Text(
+              subtitle,
+              style: TextStyle(
+                color: Colors.white.withValues(alpha: 0.58),
+                fontSize: 11,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
 
 double miniPlayerHeightFor(
   BuildContext context, {
@@ -167,7 +1240,18 @@ class MiniPlayer extends ConsumerWidget {
       ),
     );
     final theme = Theme.of(context);
-    final effectiveAccent = artworkAccentColor ?? theme.colorScheme.primary;
+    final visualTheme = appVisualThemeFor(context);
+    final effectStyle = ref.watch(
+      settingsControllerProvider.select(
+        (s) => s.asData?.value.miniPlayerEffectStyle ??
+            MiniPlayerEffectStyle.spectrum,
+      ),
+    );
+    final editorialPalette = _editorialMiniPalette(
+      rawAccent: artworkAccentColor,
+      visualTheme: visualTheme,
+    );
+    final effectiveAccent = editorialPalette.accentHighlight;
     final compactMobile = AppPlatform.isMobileTargetPlatform(theme.platform);
     final usesDesktopLayout = AppPlatform.isDesktop && !compactMobile;
     final windowsLayout =
@@ -279,10 +1363,10 @@ class MiniPlayer extends ConsumerWidget {
                   Row(
                     mainAxisSize: MainAxisSize.min,
                     children: [
-                      const Icon(
+                      Icon(
                         Icons.speaker_group_rounded,
                         size: 13,
-                        color: Color(0xFF1DB954),
+                        color: Theme.of(context).colorScheme.primary,
                       ),
                       const SizedBox(width: 4),
                       Flexible(
@@ -292,7 +1376,7 @@ class MiniPlayer extends ConsumerWidget {
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
                             fontSize: windowsLayout ? 12.5 : 12,
-                            color: const Color(0xFF1DB954),
+                            color: Theme.of(context).colorScheme.primary,
                             fontWeight: FontWeight.w700,
                           ),
                         ),
@@ -343,53 +1427,12 @@ class MiniPlayer extends ConsumerWidget {
         padding: EdgeInsets.zero,
         constraints: BoxConstraints.tight(Size.square(playControlSize)),
         icon: compactMobile
-            ? Container(
-                width: 40,
-                height: 40,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: isPlaying
-                        ? [
-                            Color.alphaBlend(
-                              effectiveAccent.withValues(alpha: 0.42),
-                              Colors.white.withValues(alpha: 0.22),
-                            ),
-                            effectiveAccent.withValues(alpha: 0.24),
-                          ]
-                        : [
-                            Colors.white.withValues(alpha: isDark ? 0.18 : 0.72),
-                            Colors.white.withValues(alpha: isDark ? 0.08 : 0.48),
-                          ],
-                  ),
-                  border: Border.all(
-                    color: isPlaying
-                        ? Color.alphaBlend(
-                            Colors.white.withValues(alpha: 0.45),
-                            effectiveAccent,
-                          ).withValues(alpha: 0.58)
-                        : Colors.white.withValues(alpha: isDark ? 0.20 : 0.35),
-                    width: 1.0,
-                  ),
-                  boxShadow: isPlaying
-                      ? [
-                          BoxShadow(
-                            color: effectiveAccent.withValues(alpha: 0.36),
-                            blurRadius: 12,
-                            spreadRadius: 0.5,
-                          ),
-                        ]
-                      : null,
-                ),
-                alignment: Alignment.center,
-                child: Transform.translate(
-                  offset: !isPlaying ? const Offset(1.0, 0) : Offset.zero,
-                  child: Icon(
-                    isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                    size: isPlaying ? 24 : 26,
-                  ),
+            ? Transform.translate(
+                offset: !isPlaying ? const Offset(1.0, 0) : Offset.zero,
+                child: Icon(
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  size: isPlaying ? 30 : 34,
+                  color: liquidLightTextColor ?? Colors.white,
                 ),
               )
             : Transform.translate(
@@ -479,7 +1522,9 @@ class MiniPlayer extends ConsumerWidget {
           ? 'Escuchando en $remoteSpeakerName'
           : 'Conectar a un dispositivo',
       icon: Icons.speaker_group_rounded,
-      color: remoteSpeakerName != null ? const Color(0xFF1DB954) : null,
+      color: remoteSpeakerName != null
+          ? Theme.of(context).colorScheme.primary
+          : null,
       onPressed: () => InutilConnectSheet.show(context),
     );
     final swipeEnabled =
@@ -490,54 +1535,56 @@ class MiniPlayer extends ConsumerWidget {
         presentation.status != PlayerStatus.failed &&
         (presentation.trackId != null || presentation.sourceUrl != null);
 
+    final miniCardRadius = compactMobile
+        ? (appShapeStyleRadius(context))
+        : 0.0;
     final miniPlayer = Container(
       key: const ValueKey('mini-player-container'),
-      margin: capsuleMargin,
+      margin: capsule
+          ? capsuleMargin
+          : compactMobile
+          ? const EdgeInsets.fromLTRB(8, 4, 8, 6)
+          : EdgeInsets.zero,
       // LiquidGlassSurface already clips its complete child to the same
       // superellipse. Avoid a second anti-aliased clip around that layer.
       clipBehavior: backgroundMode.isLiquidGlass ? Clip.none : Clip.antiAlias,
       decoration: capsule
           ? BoxDecoration(
               borderRadius: BorderRadius.circular(capsuleRadius),
-              // LiquidGlassSurface already owns the capsule's optical depth.
-              // Avoid layering a second blurred shadow on the same geometry.
               boxShadow: backgroundMode.isLiquidGlass
                   ? null
                   : [
                       BoxShadow(
                         color: Colors.black.withValues(
-                          alpha: isDark ? 0.34 : 0.10,
+                          alpha: isDark ? 0.38 : 0.12,
                         ),
                         blurRadius: compactMobile ? 14 : 10,
                         offset: Offset(0, compactMobile ? 4 : 2),
                       ),
-                      if (hasTrack)
-                        BoxShadow(
-                          color: effectiveAccent.withValues(
-                            alpha: isPlaying
-                                ? (isDark ? 0.24 : 0.14)
-                                : (isDark ? 0.10 : 0.06),
-                          ),
-                          blurRadius: compactMobile ? 18 : 12,
-                          spreadRadius: isPlaying ? 0.5 : 0,
-                          offset: const Offset(0, 2),
-                        ),
                     ],
             )
           : BoxDecoration(
               borderRadius: compactMobile
-                  ? const BorderRadius.vertical(top: Radius.circular(10))
+                  ? BorderRadius.circular(miniCardRadius)
                   : BorderRadius.zero,
+              boxShadow: compactMobile && !backgroundMode.isLiquidGlass
+                  ? [
+                      BoxShadow(
+                        color: Colors.black.withValues(
+                          alpha: isDark ? 0.32 : 0.10,
+                        ),
+                        blurRadius: 12,
+                        offset: const Offset(0, 4),
+                      ),
+                    ]
+                  : null,
             ),
       foregroundDecoration: capsule && !backgroundMode.isLiquidGlass
           ? BoxDecoration(
               borderRadius: BorderRadius.circular(capsuleRadius),
               border: Border.all(
-                color: Color.alphaBlend(
-                  Colors.white.withValues(alpha: isDark ? 0.24 : 0.45),
-                  effectiveAccent,
-                ).withValues(alpha: isDark ? 0.36 : 0.26),
-                width: 0.5,
+                color: Colors.white.withValues(alpha: isDark ? 0.12 : 0.22),
+                width: 0.6,
                 strokeAlign: BorderSide.strokeAlignInside,
               ),
             )
@@ -547,7 +1594,7 @@ class MiniPlayer extends ConsumerWidget {
         borderRadius: capsule
             ? BorderRadius.circular(capsuleRadius)
             : compactMobile
-            ? const BorderRadius.vertical(top: Radius.circular(10))
+            ? BorderRadius.circular(miniCardRadius)
             : BorderRadius.zero,
         backdropGroupKey: liquidGlassBackdropGroupKey,
         backdropMotion: liquidGlassBackdropMotion,
@@ -559,13 +1606,15 @@ class MiniPlayer extends ConsumerWidget {
           color: Colors.transparent,
           child: Stack(
             children: [
-              if (backgroundMode == MiniPlayerBackgroundMode.accent)
+              if (backgroundMode == MiniPlayerBackgroundMode.accent &&
+                  !compactMobile)
                 Positioned.fill(
                   child: _MiniAccentBackground(
                     legacyDesktopKey: usesDesktopLayout,
                   ),
                 )
-              else if (backgroundMode == MiniPlayerBackgroundMode.artwork)
+              else if (backgroundMode == MiniPlayerBackgroundMode.artwork &&
+                  !compactMobile)
                 Positioned.fill(
                   key: const ValueKey('mini-player-artwork-background'),
                   child: TrackChangeTransition(
@@ -587,67 +1636,74 @@ class MiniPlayer extends ConsumerWidget {
                     ),
                   ),
                 ),
-              if (backgroundMode == MiniPlayerBackgroundMode.artwork)
+              if (backgroundMode == MiniPlayerBackgroundMode.transparent &&
+                  !compactMobile)
+                const Positioned.fill(child: _MiniGlassBackground()),
+              // Keep Liquid Glass truly clean & neutral when the user selects
+              // Liquid Glass, and tint solid/artwork modes with the restrained
+              // editorial artwork surface color.
+              if ((compactMobile && !backgroundMode.isLiquidGlass) ||
+                  backgroundMode == MiniPlayerBackgroundMode.artwork)
                 Positioned.fill(
-                  child: DecoratedBox(
+                  child: AnimatedContainer(
                     key: const ValueKey('mini-player-background-overlay'),
+                    duration: const Duration(milliseconds: 360),
+                    curve: Curves.easeOutCubic,
                     decoration: BoxDecoration(
                       gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
+                        begin: Alignment.centerLeft,
+                        end: Alignment.centerRight,
                         colors: hasTrack
                             ? isDark
                                   ? [
-                                      Color.lerp(
-                                        const Color(0xFF0A0D12),
-                                        effectiveAccent,
-                                        0.16,
-                                      )!.withValues(alpha: 0.84),
-                                      Color.lerp(
-                                        const Color(0xFF0F131A),
-                                        effectiveAccent,
-                                        0.26,
-                                      )!.withValues(alpha: 0.68),
-                                      Color.lerp(
-                                        const Color(0xFF07090D),
-                                        effectiveAccent,
-                                        0.14,
-                                      )!.withValues(alpha: 0.88),
+                                      editorialPalette.surfaceStart.withValues(
+                                        alpha: (!capsule && compactMobile)
+                                            ? 0.99
+                                            : backgroundMode.usesBackdrop
+                                            ? 0.84
+                                            : (compactMobile ? 0.98 : 0.88),
+                                      ),
+                                      editorialPalette.surfaceEnd.withValues(
+                                        alpha: (!capsule && compactMobile)
+                                            ? 0.99
+                                            : backgroundMode.usesBackdrop
+                                            ? 0.88
+                                            : (compactMobile ? 0.98 : 0.92),
+                                      ),
                                     ]
                                   : [
                                       Color.lerp(
-                                        const Color(0xFFF6F8FA),
+                                        const Color(0xFFF5F6F8),
                                         effectiveAccent,
-                                        0.08,
-                                      )!.withValues(alpha: 0.90),
+                                        0.16,
+                                      )!.withValues(
+                                        alpha: backgroundMode.usesBackdrop
+                                            ? 0.80
+                                            : 0.96,
+                                      ),
                                       Color.lerp(
-                                        const Color(0xFFEDF3F6),
+                                        const Color(0xFFECEFF3),
                                         effectiveAccent,
-                                        0.14,
-                                      )!.withValues(alpha: 0.84),
-                                      Color.lerp(
-                                        const Color(0xFFF5F7F9),
-                                        effectiveAccent,
-                                        0.08,
-                                      )!.withValues(alpha: 0.92),
+                                        0.22,
+                                      )!.withValues(
+                                        alpha: backgroundMode.usesBackdrop
+                                            ? 0.84
+                                            : 0.96,
+                                      ),
                                     ]
                             : isDark
-                            ? const [
-                                Color(0xE60B0B0B),
-                                Color(0xD4141414),
-                                Color(0xEB090909),
+                            ? [
+                                visualTheme.surfaceElevatedDark,
+                                visualTheme.surfaceDark,
                               ]
                             : const [
-                                Color(0xEDEFEFEF),
-                                Color(0xE2E5E5E5),
-                                Color(0xF2F2F2F2),
+                                Color(0xFFEFEFEF),
+                                Color(0xFFE5E5E5),
                               ],
                       ),
                     ),
                   ),
                 ),
-              if (backgroundMode == MiniPlayerBackgroundMode.transparent)
-                const Positioned.fill(child: _MiniGlassBackground()),
               if (hasTrack)
                 Positioned.fill(
                   child: IgnorePointer(
@@ -655,31 +1711,7 @@ class MiniPlayer extends ConsumerWidget {
                       isPlaying: isPlaying,
                       accentColor: effectiveAccent,
                       isDark: isDark,
-                    ),
-                  ),
-                ),
-              if (capsule && !backgroundMode.isLiquidGlass)
-                Positioned(
-                  top: 0.5,
-                  left: 22,
-                  right: 22,
-                  height: 1.2,
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
-                          colors: [
-                            Colors.transparent,
-                            Colors.white.withValues(alpha: isDark ? 0.28 : 0.65),
-                            effectiveAccent.withValues(
-                              alpha: isDark ? 0.42 : 0.28,
-                            ),
-                            Colors.white.withValues(alpha: isDark ? 0.28 : 0.65),
-                            Colors.transparent,
-                          ],
-                          stops: const [0.0, 0.24, 0.5, 0.76, 1.0],
-                        ),
-                      ),
+                      effectStyle: effectStyle,
                     ),
                   ),
                 ),
@@ -693,37 +1725,22 @@ class MiniPlayer extends ConsumerWidget {
                       key: const ValueKey('mini-player-capsule-progress'),
                       height: 2.2,
                       rounded: true,
-                      accentColorOverride: effectiveAccent,
-                    ),
-                  ),
-                ),
-              if (!capsule && !backgroundMode.isLiquidGlass)
-                Positioned(
-                  top: 0,
-                  left: 0,
-                  right: 0,
-                  height: compactMobile ? 11 : 1,
-                  child: IgnorePointer(
-                    child: CustomPaint(
-                      key: const ValueKey('mini-player-accent-top-border'),
-                      painter: _MiniAccentBorderPainter(
-                        color: AppColors.downloadAccentFor(
-                          context,
-                        ).withValues(alpha: 0.22),
-                        cornerRadius: compactMobile ? 10 : 0,
-                      ),
+                      accentColorOverride: editorialPalette.progressColor,
                     ),
                   ),
                 ),
               if (!windowsLayout && !capsule)
                 Positioned(
-                  left: 0,
-                  right: 0,
+                  left: compactMobile ? 10 : 0,
+                  right: compactMobile ? 10 : 0,
                   bottom: 0,
                   child: _MiniProgress(
                     key: const ValueKey('mini-player-progress'),
-                    height: 2,
+                    height: 2.2,
                     rounded: true,
+                    accentColorOverride: compactMobile
+                        ? editorialPalette.progressColor
+                        : null,
                   ),
                 ),
               _MiniPlayerSwipeRegion(
@@ -741,6 +1758,12 @@ class MiniPlayer extends ConsumerWidget {
                 ),
                 child: InkWell(
                   onTap: onOpenPlayer,
+                  onLongPress: compactMobile
+                      ? () {
+                          HapticFeedback.mediumImpact();
+                          unawaited(showInutixMiniPlayerStudioSheet(context));
+                        }
+                      : null,
                   splashFactory: backgroundMode.isLiquidGlass
                       ? NoSplash.splashFactory
                       : null,
@@ -1141,72 +2164,6 @@ class _MiniPlayerBackgroundFrame extends StatelessWidget {
   }
 }
 
-class _MiniAccentBorderPainter extends CustomPainter {
-  const _MiniAccentBorderPainter({
-    required this.color,
-    required this.cornerRadius,
-  });
-
-  final Color color;
-  final double cornerRadius;
-  final double strokeWidth = 0.5;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    if (size.isEmpty || strokeWidth <= 0) {
-      return;
-    }
-
-    final inset = strokeWidth / 2;
-    final maximumRadius = math.max(
-      0.0,
-      math.min((size.width - strokeWidth) / 2, size.height - strokeWidth),
-    );
-    final radius = (cornerRadius - inset).clamp(0.0, maximumRadius).toDouble();
-    final right = size.width - inset;
-    final path = Path();
-
-    if (radius == 0) {
-      path
-        ..moveTo(inset, inset)
-        ..lineTo(right, inset);
-    } else {
-      final diameter = radius * 2;
-      path
-        ..moveTo(inset, inset + radius)
-        ..arcTo(
-          Rect.fromLTWH(inset, inset, diameter, diameter),
-          math.pi,
-          math.pi / 2,
-          false,
-        )
-        ..lineTo(right - radius, inset)
-        ..arcTo(
-          Rect.fromLTWH(right - diameter, inset, diameter, diameter),
-          -math.pi / 2,
-          math.pi / 2,
-          false,
-        );
-    }
-
-    canvas.drawPath(
-      path,
-      Paint()
-        ..color = color
-        ..style = PaintingStyle.stroke
-        ..strokeWidth = strokeWidth
-        ..strokeJoin = StrokeJoin.round,
-    );
-  }
-
-  @override
-  bool shouldRepaint(covariant _MiniAccentBorderPainter oldDelegate) {
-    return color != oldDelegate.color ||
-        cornerRadius != oldDelegate.cornerRadius ||
-        strokeWidth != oldDelegate.strokeWidth;
-  }
-}
-
 class _MiniTransportButton extends StatelessWidget {
   const _MiniTransportButton({
     required this.tooltip,
@@ -1511,11 +2468,13 @@ class _MiniEqualizerBackground extends StatefulWidget {
     required this.isPlaying,
     required this.accentColor,
     required this.isDark,
+    this.effectStyle = MiniPlayerEffectStyle.spectrum,
   });
 
   final bool isPlaying;
   final Color accentColor;
   final bool isDark;
+  final MiniPlayerEffectStyle effectStyle;
 
   @override
   State<_MiniEqualizerBackground> createState() =>
@@ -1576,6 +2535,9 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
 
   @override
   Widget build(BuildContext context) {
+    if (widget.effectStyle == MiniPlayerEffectStyle.minimal) {
+      return const SizedBox.shrink();
+    }
     return RepaintBoundary(
       child: AnimatedBuilder(
         animation: Listenable.merge([_controller, _energyController]),
@@ -1585,11 +2547,23 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
             energy: Curves.easeOutCubic.transform(_energyController.value),
             accentColor: widget.accentColor,
             isDark: widget.isDark,
+            effectStyle: widget.effectStyle,
           ),
         ),
       ),
     );
   }
+}
+
+double appShapeStyleRadius(BuildContext context) {
+  final style =
+      Theme.of(context).extension<AppShapeTheme>()?.style ??
+      AppShapeStyle.editorial;
+  return switch (style) {
+    AppShapeStyle.editorial => 10.0,
+    AppShapeStyle.organic => 18.0,
+    AppShapeStyle.studio => 6.0,
+  };
 }
 
 class _MiniEqualizerPainter extends CustomPainter {
@@ -1598,209 +2572,197 @@ class _MiniEqualizerPainter extends CustomPainter {
     required this.energy,
     required this.accentColor,
     required this.isDark,
+    required this.effectStyle,
   });
 
   final double progress;
   final double energy;
   final Color accentColor;
   final bool isDark;
+  final MiniPlayerEffectStyle effectStyle;
 
-  static const int _barCount = 36;
+  static const int _barCount = 26;
 
   @override
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
 
     final t = progress * 2 * math.pi;
-    final hsl = HSLColor.fromColor(accentColor);
-    final secondaryAccent = hsl
-        .withHue((hsl.hue + 34.0) % 360.0)
-        .withLightness((hsl.lightness + 0.08).clamp(0.35, 0.78))
-        .toColor();
-    final highlightTip = Color.alphaBlend(
-      Colors.white.withValues(alpha: isDark ? 0.62 : 0.35),
+    final softLight = Color.alphaBlend(
+      Colors.white.withValues(alpha: isDark ? 0.45 : 0.25),
       accentColor,
     );
 
-    // 1. Drifting ambient aurora glow pools
-    final orb1X = size.width * (0.28 + 0.18 * math.sin(t));
-    final orb2X = size.width * (0.74 + 0.14 * math.cos(t * 0.85));
-    final orbRadius = size.width * 0.42;
-
-    final aurora1 = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          accentColor.withValues(
-            alpha: (isDark ? 0.24 : 0.16) * (0.35 + 0.65 * energy),
-          ),
-          accentColor.withValues(alpha: 0.0),
-        ],
-      ).createShader(
-        Rect.fromCircle(
-          center: Offset(orb1X, size.height * 0.65),
-          radius: orbRadius,
-        ),
+    if (effectStyle == MiniPlayerEffectStyle.aurora) {
+      final orb1X = size.width * (0.28 + 0.18 * math.sin(t));
+      final orb2X = size.width * (0.76 + 0.14 * math.cos(t * 0.85));
+      final orbRadius = size.width * 0.46;
+      final alpha1 = ((isDark ? 0.24 : 0.14) * (0.55 + 0.45 * energy)).clamp(
+        0.0,
+        0.35,
       );
-    canvas.drawRect(Offset.zero & size, aurora1);
-
-    final aurora2 = Paint()
-      ..shader = RadialGradient(
-        colors: [
-          secondaryAccent.withValues(
-            alpha: (isDark ? 0.18 : 0.12) * (0.25 + 0.75 * energy),
-          ),
-          secondaryAccent.withValues(alpha: 0.0),
-        ],
-      ).createShader(
-        Rect.fromCircle(
-          center: Offset(orb2X, size.height * 0.35),
-          radius: orbRadius * 0.85,
-        ),
-      );
-    canvas.drawRect(Offset.zero & size, aurora2);
-
-    // 2. Fluid dual-sine audio wave ribbons
-    final ribbonSteps = 28;
-    final backWavePath = Path()..moveTo(0, size.height);
-    final frontWavePath = Path()..moveTo(0, size.height);
-    final crestPath = Path();
-
-    for (var s = 0; s <= ribbonSteps; s++) {
-      final frac = s / ribbonSteps;
-      final x = frac * size.width;
-      final edgeFade = math.sin(frac * math.pi);
-      final backAmp =
-          (0.16 + 0.26 * energy) *
-          edgeFade *
-          (0.5 + 0.5 * math.sin(t * 2.0 + frac * math.pi * 3.2));
-      final frontAmp =
-          (0.12 + 0.22 * energy) *
-          edgeFade *
-          (0.5 + 0.5 * math.cos(t * 2.8 - frac * math.pi * 4.4));
-      final backY = size.height * (0.94 - backAmp);
-      final frontY = size.height * (0.96 - frontAmp);
-      backWavePath.lineTo(x, backY);
-      frontWavePath.lineTo(x, frontY);
-      if (s == 0) {
-        crestPath.moveTo(x, frontY);
-      } else {
-        crestPath.lineTo(x, frontY);
-      }
-    }
-    backWavePath
-      ..lineTo(size.width, size.height)
-      ..close();
-    frontWavePath
-      ..lineTo(size.width, size.height)
-      ..close();
-
-    canvas.drawPath(
-      backWavePath,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            secondaryAccent.withValues(
-              alpha: (isDark ? 0.20 : 0.14) * (0.3 + 0.7 * energy),
-            ),
-            Colors.transparent,
-          ],
-        ).createShader(Offset.zero & size),
-    );
-    canvas.drawPath(
-      frontWavePath,
-      Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            accentColor.withValues(
-              alpha: (isDark ? 0.26 : 0.18) * (0.35 + 0.65 * energy),
-            ),
-            Colors.transparent,
-          ],
-        ).createShader(Offset.zero & size),
-    );
-    if (energy > 0.05) {
-      canvas.drawPath(
-        crestPath,
+      canvas.drawRect(
+        Offset.zero & size,
         Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 1.1
-          ..shader = LinearGradient(
+          ..shader = RadialGradient(
             colors: [
-              Colors.transparent,
-              highlightTip.withValues(alpha: (isDark ? 0.36 : 0.26) * energy),
-              secondaryAccent.withValues(
-                alpha: (isDark ? 0.28 : 0.20) * energy,
-              ),
-              Colors.transparent,
+              softLight.withValues(alpha: alpha1),
+              softLight.withValues(alpha: 0.0),
             ],
-            stops: const [0.0, 0.3, 0.7, 1.0],
-          ).createShader(Offset.zero & size),
+          ).createShader(
+            Rect.fromCircle(
+              center: Offset(orb1X, size.height * 0.55),
+              radius: orbRadius,
+            ),
+          ),
       );
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              accentColor.withValues(alpha: alpha1 * 0.75),
+              accentColor.withValues(alpha: 0.0),
+            ],
+          ).createShader(
+            Rect.fromCircle(
+              center: Offset(orb2X, size.height * 0.32),
+              radius: orbRadius * 0.85,
+            ),
+          ),
+      );
+      return;
     }
 
-    // 3. Crisp rhythmic equalizer spectrum bars + floating luminous peak dots
-    const barWidth = 3.2;
-    final horizontalInset = 18.0;
+    if (effectStyle == MiniPlayerEffectStyle.pulseOrbs) {
+      _paintVinylPulse(canvas, size, softLight);
+      return;
+    }
+
+    if (effectStyle == MiniPlayerEffectStyle.neonWave) {
+      _paintAcousticWaves(canvas, size, t, softLight);
+      return;
+    }
+
+    // Default: MiniPlayerEffectStyle.spectrum — ultra-light single-shader bars
+    const barWidth = 2.6;
+    const horizontalInset = 14.0;
     final usableWidth = math.max(1.0, size.width - horizontalInset * 2);
     final totalSpacing = usableWidth - (_barCount * barWidth);
-    final gap = (totalSpacing / (_barCount - 1)).clamp(1.5, 16.0);
+    final gap = (totalSpacing / (_barCount - 1)).clamp(2.0, 18.0);
+
+    // One shared vertical shader for all 26 bars (zero per-bar shader allocation)
+    final barPaint = Paint()
+      ..shader = LinearGradient(
+        begin: Alignment.topCenter,
+        end: Alignment.bottomCenter,
+        colors: [
+          softLight.withValues(
+            alpha: (isDark ? 0.34 : 0.24) * (0.30 + 0.70 * energy),
+          ),
+          softLight.withValues(alpha: 0.04),
+        ],
+      ).createShader(Offset.zero & size);
 
     for (var i = 0; i < _barCount; i++) {
       final frac = i / (_barCount - 1);
       final x = horizontalInset + i * (barWidth + gap);
-      final wave1 = math.sin(t * 3.0 + i * 0.42).abs();
-      final wave2 = math.cos(t * 2.0 - i * 0.28).abs();
-      final wave3 = math.sin(t * 5.0 + i * 0.68).abs();
-      final envelope = 0.36 + 0.64 * math.sin(frac * math.pi);
-      final activeHeight =
-          (0.14 + (0.48 * wave1 + 0.32 * wave2 + 0.20 * wave3) * envelope)
-              .clamp(0.10, 0.84);
-      final restingHeight =
-          (0.06 + 0.04 * math.sin(frac * math.pi * 2.0 + 0.6)).clamp(0.04, 0.11);
+      final wave1 = math.sin(t * 2.8 + i * 0.44).abs();
+      final wave2 = math.cos(t * 1.9 - i * 0.31).abs();
+      final envelope = 0.28 + 0.72 * math.sin(frac * math.pi);
+      final activeHeight = (0.12 + (0.44 * wave1 + 0.30 * wave2) * envelope)
+          .clamp(0.08, 0.68);
+      final restingHeight = 0.05 + 0.025 * math.sin(frac * math.pi * 2.0);
       final normalizedHeight = lerpDouble(restingHeight, activeHeight, energy)!;
-
       final barHeight = size.height * normalizedHeight;
-      final y = size.height - barHeight - 4.5;
+      final y = size.height - barHeight - 3.5;
 
-      final rect = Rect.fromLTWH(x, y, barWidth, barHeight);
-      final rrect = RRect.fromRectAndRadius(rect, Radius.circular(barWidth / 2));
+      canvas.drawRRect(
+        RRect.fromRectAndRadius(
+          Rect.fromLTWH(x, y, barWidth, barHeight),
+          const Radius.circular(barWidth / 2),
+        ),
+        barPaint,
+      );
+    }
+  }
 
-      final barColor = Color.lerp(accentColor, secondaryAccent, frac)!;
-      final topAlpha =
-          (isDark ? 0.62 : 0.50) * (0.45 + 0.55 * normalizedHeight);
-      final bottomAlpha = isDark ? 0.14 : 0.10;
-
-      final paint = Paint()
-        ..shader = LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            Color.alphaBlend(
-              Colors.white.withValues(alpha: isDark ? 0.32 : 0.18),
-              barColor,
-            ).withValues(alpha: topAlpha),
-            barColor.withValues(alpha: bottomAlpha),
-          ],
-        ).createShader(rect);
-
-      canvas.drawRRect(rrect, paint);
-
-      // Luminous floating peak cap dot on energetic peaks
-      if (energy > 0.15 && normalizedHeight > 0.28) {
-        final peakY = (y - 3.2 - 2.2 * wave2).clamp(4.0, size.height - 6.0);
-        canvas.drawCircle(
-          Offset(x + barWidth / 2, peakY),
-          1.4,
-          Paint()
-            ..color = highlightTip.withValues(
-              alpha: (isDark ? 0.72 : 0.55) * energy * normalizedHeight,
-            ),
-        );
+  void _paintAcousticWaves(
+    Canvas canvas,
+    Size size,
+    double t,
+    Color softLight,
+  ) {
+    const steps = 28;
+    for (var layer = 0; layer < 2; layer++) {
+      final path = Path();
+      final fillPath = Path()..moveTo(0, size.height);
+      final speed = layer == 0 ? 2.0 : -2.6;
+      final freq = layer == 0 ? 2.6 : 3.8;
+      final baseAmp = (layer == 0 ? 0.22 : 0.15) * (0.22 + 0.78 * energy);
+      for (var s = 0; s <= steps; s++) {
+        final frac = s / steps;
+        final x = frac * size.width;
+        final env = math.sin(frac * math.pi);
+        final yOffset =
+            math.sin(t * speed + frac * math.pi * freq + layer * 1.2) *
+            baseAmp *
+            env;
+        final y = size.height * (0.68 + yOffset);
+        if (s == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+        fillPath.lineTo(x, y);
       }
+      fillPath
+        ..lineTo(size.width, size.height)
+        ..close();
+      canvas.drawPath(
+        fillPath,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              softLight.withValues(
+                alpha: (layer == 0 ? 0.16 : 0.12) * (0.3 + 0.7 * energy),
+              ),
+              Colors.transparent,
+            ],
+          ).createShader(Offset.zero & size),
+      );
+      canvas.drawPath(
+        path,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = layer == 1 ? 1.3 : 1.0
+          ..color = softLight.withValues(
+            alpha: (layer == 1 ? 0.38 : 0.24) * (0.3 + 0.7 * energy),
+          ),
+      );
+    }
+  }
+
+  void _paintVinylPulse(
+    Canvas canvas,
+    Size size,
+    Color softLight,
+  ) {
+    final artCenter = Offset(34.0, size.height / 2);
+    for (var ring = 0; ring < 3; ring++) {
+      final phase = (progress + ring / 3.0) % 1.0;
+      final radius = 22.0 + phase * 62.0;
+      final alpha = (1.0 - phase) * 0.24 * (0.25 + 0.75 * energy);
+      canvas.drawCircle(
+        artCenter,
+        radius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 1.25
+          ..color = softLight.withValues(alpha: alpha),
+      );
     }
   }
 
@@ -1809,7 +2771,8 @@ class _MiniEqualizerPainter extends CustomPainter {
       progress != oldDelegate.progress ||
       energy != oldDelegate.energy ||
       accentColor != oldDelegate.accentColor ||
-      isDark != oldDelegate.isDark;
+      isDark != oldDelegate.isDark ||
+      effectStyle != oldDelegate.effectStyle;
 }
 
 class _MiniBlurBackground extends StatelessWidget {
@@ -2208,7 +3171,9 @@ class _MiniArtwork extends StatelessWidget {
           else
             ClipRRect(
               key: const ValueKey('mini-player-artwork-rounded-rect'),
-              borderRadius: BorderRadius.circular(appArtworkRadius),
+              borderRadius: BorderRadius.circular(
+                appArtworkRadiusFor(context).clamp(4.0, 10.0),
+              ),
               clipBehavior: Clip.antiAlias,
               child: _MiniArtworkImage(url: url, fallbackUrl: fallbackUrl),
             ),

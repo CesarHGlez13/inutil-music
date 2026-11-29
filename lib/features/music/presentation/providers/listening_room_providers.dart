@@ -85,7 +85,7 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
       if (next != null && service.isHost) {
         await ref
             .read(playerControllerProvider.notifier)
-            .playRemote(next.track.toTrackInfo());
+            .playInsertedNextRemote(next.track.toTrackInfo());
       }
     } catch (error) {
       debugPrint('ListeningRoom auto-advance failed: $error');

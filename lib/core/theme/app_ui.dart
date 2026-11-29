@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
 import 'app_colors.dart';
+import 'app_theme.dart';
 
 /// Horizontal page margin used by all tab content.
 const double appPagePaddingHorizontal = 12.0;
@@ -61,6 +62,28 @@ const double appArtworkRadius = 10.0;
 
 /// Border radius used for bottom navigation items.
 const double appNavItemRadius = 20.0;
+
+/// Dynamic card radius driven by the user's selected [AppShapeStyle].
+double appCardRadiusFor(BuildContext context) =>
+    Theme.of(context).extension<AppShapeTheme>()?.cardRadius ?? appCardRadius;
+
+/// Dynamic artwork radius driven by the user's selected [AppShapeStyle].
+double appArtworkRadiusFor(BuildContext context) =>
+    Theme.of(context).extension<AppShapeTheme>()?.artworkRadius ??
+    appArtworkRadius;
+
+/// Dynamic chip/pill radius driven by the user's selected [AppShapeStyle].
+double appChipRadiusFor(BuildContext context) =>
+    Theme.of(context).extension<AppShapeTheme>()?.chipRadius ?? 999.0;
+
+/// Dynamic hero/featured card radius driven by the user's selected [AppShapeStyle].
+double appHeroRadiusFor(BuildContext context) =>
+    Theme.of(context).extension<AppShapeTheme>()?.heroRadius ?? 14.0;
+
+/// Active [AppVisualTheme] resolved from the current [ThemeData].
+AppVisualTheme appVisualThemeFor(BuildContext context) =>
+    Theme.of(context).extension<AppVisualThemeData>()?.theme ??
+    AppVisualTheme.carbonNeutral;
 
 /// Shared text style for tab header titles (Home, Biblioteca, Ajustes, etc.).
 TextStyle appTabTitleStyle(BuildContext context) {

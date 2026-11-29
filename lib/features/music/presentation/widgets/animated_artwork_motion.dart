@@ -3,6 +3,7 @@ import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
 import '../../../../core/animation/frame_rate_ticker_provider.dart';
+import '../../../../core/platform/app_platform.dart';
 
 import 'ambient_animation_frame_gate.dart';
 
@@ -28,6 +29,7 @@ class AnimatedArtworkMotion extends StatefulWidget {
     this.identity,
     this.borderRadius = BorderRadius.zero,
     this.depthEnabled = true,
+    this.cinematicBackdrop = false,
     this.motionScale = 1.0,
     this.zoomDuration = defaultZoomDuration,
     this.panDuration = defaultPanDuration,
@@ -58,6 +60,12 @@ class AnimatedArtworkMotion extends StatefulWidget {
   /// breathing zoom. A changing perspective prevents large filtered layers
   /// from being composited as cheaply as an ordinary 2D transform.
   final bool depthEnabled;
+
+  /// When `true`, uses viewport-proportional pan, breathing zoom, and gentle
+  /// 3D parallax so full-screen fallback covers (tracks without an official
+  /// Apple Music animated cover or Canvas video) feel visibly alive right away
+  /// while keeping edges 100% covered via [_ArtworkMotionFrame._coverageScale].
+  final bool cinematicBackdrop;
 
   /// Multiplier for zoom/pan amplitude. Full-bleed artwork-only Canvas mode
   /// raises this slightly so the expanded cover feels alive without needing a
@@ -106,19 +114,28 @@ class _AnimatedArtworkMotionState extends State<AnimatedArtworkMotion>
     final lifecycleState = WidgetsBinding.instance.lifecycleState;
     _appIsActive =
         lifecycleState == null || lifecycleState == AppLifecycleState.resumed;
+    final behavior = widget.cinematicBackdrop && !AppPlatform.isFlutterTest
+        ? AnimationBehavior.preserve
+        : AnimationBehavior.normal;
     _zoomController = AnimationController(
       vsync: _vsync,
       duration: widget.zoomDuration,
+      value: widget.cinematicBackdrop ? 0.18 : 0.0,
+      animationBehavior: behavior,
       debugLabel: 'animated-artwork-zoom',
     );
     _panController = AnimationController(
       vsync: _vsync,
       duration: widget.panDuration,
+      value: widget.cinematicBackdrop ? 0.12 : 0.0,
+      animationBehavior: behavior,
       debugLabel: 'animated-artwork-pan',
     );
     _depthController = AnimationController(
       vsync: _vsync,
       duration: widget.depthDuration,
+      value: widget.cinematicBackdrop ? 0.22 : 0.0,
+      animationBehavior: behavior,
       debugLabel: 'animated-artwork-depth',
     );
     _motion = Listenable.merge(_controllers);
@@ -167,8 +184,16 @@ class _AnimatedArtworkMotionState extends State<AnimatedArtworkMotion>
   }
 
   void _synchronizeMotion({bool restart = false}) {
+    // When the user explicitly selects Animated Cover / Canvas mode in-app,
+    // `cinematicBackdrop` stays alive even if Android's developer option
+    // `animator_duration_scale` is set to 0 (common on Xiaomi/MIUI/HyperOS).
+    final respectSystemDisableAnimations =
+        !widget.cinematicBackdrop || AppPlatform.isFlutterTest;
     final canRenderMotion =
-        widget.enabled && !_reducedMotion && _tickerEnabled && _appIsActive;
+        widget.enabled &&
+        (!respectSystemDisableAnimations || !_reducedMotion) &&
+        _tickerEnabled &&
+        _appIsActive;
     _motionAllowed = canRenderMotion;
 
     if (!canRenderMotion) {
@@ -182,10 +207,15 @@ class _AnimatedArtworkMotionState extends State<AnimatedArtworkMotion>
     }
 
     if (restart) {
-      for (final controller in _controllers) {
-        controller.stop();
-        controller.value = 0;
-      }
+      _zoomController
+        ..stop()
+        ..value = widget.cinematicBackdrop ? 0.18 : 0.0;
+      _panController
+        ..stop()
+        ..value = widget.cinematicBackdrop ? 0.12 : 0.0;
+      _depthController
+        ..stop()
+        ..value = widget.cinematicBackdrop ? 0.22 : 0.0;
     }
     if (!widget.isPlaying) {
       for (final controller in _motionControllers) {
@@ -237,6 +267,7 @@ class _AnimatedArtworkMotionState extends State<AnimatedArtworkMotion>
                       variant: variant,
                       viewportSize: viewportSize,
                       motionScale: widget.motionScale,
+                      cinematicBackdrop: widget.cinematicBackdrop,
                     )
                   : _ArtworkMotionFrame.neutral;
               if (!widget.depthEnabled) {
@@ -329,6 +360,7 @@ class _ArtworkMotionFrame {
     required _ArtworkMotionVariant variant,
     required Size? viewportSize,
     double motionScale = 1.0,
+    bool cinematicBackdrop = false,
   }) {
     final zoom = zoomProgress.clamp(0.0, 1.0).toDouble();
     final pan = panProgress.clamp(0.0, 1.0).toDouble();
@@ -343,42 +375,49 @@ class _ArtworkMotionFrame {
     final panPhase = pan * math.pi * 2;
     final depthPhase = depth * math.pi * 2;
 
-    // A smooth push-in starts and ends at exactly 1.0. The restrained 5.2%
-    // amplitude makes the cover breathe a little more without changing the
-    // independently timed pace of its pan and depth loops.
     final zoomEnvelope = (1 - math.cos(zoomPhase)) / 2;
-    final designedScale =
-        1 + (AnimatedArtworkMotion.zoomAmount * zoomEnvelope * intensity);
+    final designedScale = cinematicBackdrop
+        // Restrained breathing push-in (1.0 -> ~1.075) so the full-width cover
+        // stays well-framed and never looks overly zoomed in.
+        ? 1.0 + (0.075 * zoomEnvelope)
+        : 1.0 + (AnimatedArtworkMotion.zoomAmount * zoomEnvelope * intensity);
 
-    // Pixel offsets make the strength consistent across phones and desktop.
-    // Harmonics keep both axes neutral at a loop boundary without making them
-    // peak together.
+    // Proportional pan kept subtle enough to feel alive without over-cropping
+    // the full-width artwork frame.
+    final horizontalAmplitude = cinematicBackdrop
+        ? ((viewportSize?.width ?? 400.0) * 0.026).clamp(10.0, 26.0)
+        : AnimatedArtworkMotion.maxHorizontalPan * intensity;
+    final verticalAmplitude = cinematicBackdrop
+        ? ((viewportSize?.height ?? 800.0) * 0.020).clamp(10.0, 22.0)
+        : AnimatedArtworkMotion.maxVerticalPan * intensity;
+
     final translation = Offset(
-      variant.horizontalDirection *
-          math.sin(panPhase) *
-          AnimatedArtworkMotion.maxHorizontalPan *
-          intensity,
-      variant.verticalDirection *
-          math.sin(panPhase * 2) *
-          AnimatedArtworkMotion.maxVerticalPan *
-          intensity,
+      variant.horizontalDirection * math.sin(panPhase) * horizontalAmplitude,
+      variant.verticalDirection * math.sin(panPhase * 2) * verticalAmplitude,
     );
+
+    final tiltXDeg = cinematicBackdrop
+        ? 1.15
+        : AnimatedArtworkMotion.maxTiltXDegrees * intensity;
+    final tiltYDeg = cinematicBackdrop
+        ? 1.45
+        : AnimatedArtworkMotion.maxTiltYDegrees * intensity;
+    final tiltZDeg = cinematicBackdrop
+        ? 0.75
+        : AnimatedArtworkMotion.maxTiltZDegrees * intensity;
 
     final tiltX =
         variant.verticalDirection *
         math.sin(depthPhase) *
-        _degreesToRadians(AnimatedArtworkMotion.maxTiltXDegrees) *
-        intensity;
+        _degreesToRadians(tiltXDeg);
     final tiltY =
         -variant.horizontalDirection *
         math.sin(depthPhase * 2) *
-        _degreesToRadians(AnimatedArtworkMotion.maxTiltYDegrees) *
-        intensity;
+        _degreesToRadians(tiltYDeg);
     final tiltZ =
         variant.horizontalDirection *
         math.sin(depthPhase * 3) *
-        _degreesToRadians(AnimatedArtworkMotion.maxTiltZDegrees) *
-        intensity;
+        _degreesToRadians(tiltZDeg);
 
     // Fade the matrix perspective smoothly to identity at the loop seam. It
     // reaches 0.00095 for most of the visible depth movement.

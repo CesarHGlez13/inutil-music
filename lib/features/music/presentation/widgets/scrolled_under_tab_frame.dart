@@ -112,20 +112,23 @@ class _ScrolledUnderTabFrameState extends State<ScrolledUnderTabFrame> {
   }) {
     final mode = AppColors.surfaceBackgroundModeFor(context);
     final liquidGlass = mode.isLiquidGlass;
+    final isPureBlack =
+        Theme.of(context).brightness == Brightness.dark &&
+        appVisualThemeFor(context).isPureBlack;
     final surface = Material(
       key: widget.surfaceKey,
       color: AppColors.tabHeaderSurfaceFor(
         context,
         scrolledUnder: _scrolledUnder,
       ),
-      elevation: liquidGlass ? 0 : (_scrolledUnder ? 1 : 0),
+      elevation: liquidGlass || isPureBlack ? 0 : (_scrolledUnder ? 1 : 0),
       shadowColor: Colors.transparent,
       surfaceTintColor: Colors.transparent,
       animationDuration: animationDuration,
       child: DecoratedBox(
         key: const ValueKey('tab-header-accent-gradient'),
         decoration: BoxDecoration(
-          gradient: liquidGlass
+          gradient: liquidGlass || isPureBlack
               ? null
               : AppColors.glassAccentGradientFor(
                   context,

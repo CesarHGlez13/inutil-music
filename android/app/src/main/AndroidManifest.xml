@@ -92,6 +92,38 @@
                 <data
                     android:scheme="inutilmusic"
                     android:host="room" />
+                <data
+                    android:scheme="inutilmusic"
+                    android:host="t" />
+                <data
+                    android:scheme="inutilmusic"
+                    android:host="r" />
+            </intent-filter>
+            <!--
+                 Verified Android App Links for encrypted track & room invites
+                 on go.inutix.com (primary) and api.inutix.com (legacy/fallback).
+                 Kept as separate intent-filters so Android verifies each domain
+                 independently via /.well-known/assetlinks.json.
+            -->
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="go.inutix.com" />
+                <data android:pathPrefix="/t/" />
+                <data android:pathPrefix="/r/" />
+                <data android:pathPrefix="/room/" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="https" />
+                <data android:host="api.inutix.com" />
+                <data android:pathPrefix="/room/" />
+                <data android:pathPrefix="/r/" />
+                <data android:pathPrefix="/t/" />
             </intent-filter>
             <!--
                  Offer Inutil as an option for public YouTube links. This is

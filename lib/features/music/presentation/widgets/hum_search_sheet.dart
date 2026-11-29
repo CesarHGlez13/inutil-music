@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../domain/entities/track_info.dart';
+import '../../../../core/theme/app_ui.dart';
 import '../../../../services/youtube_music/search/innertube_audio_search_service.dart';
 
 /// Abre la hoja modal de reconocimiento acústico por voz, canto o tarareo.
@@ -145,9 +146,20 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
 
   @override
   Widget build(BuildContext context) {
-    const bgDark = Color(0xFF0A0B10);
-    const cyanNeon = Color(0xFF00E5FF);
-    const violetNeon = Color(0xFF7C4DFF);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final sheetBg = isDark ? visual.surfaceDark : theme.colorScheme.surface;
+    final accent = theme.colorScheme.primary;
+    final onAccent = accent.computeLuminance() > 0.36
+        ? const Color(0xFF0A0A0A)
+        : Colors.white;
+    final fg = isDark ? Colors.white : theme.colorScheme.onSurface;
+    final mutedFg = isDark
+        ? Colors.white.withValues(alpha: 0.64)
+        : theme.colorScheme.onSurfaceVariant;
+    final chipRadius = appChipRadiusFor(context);
+    final artRadius = appArtworkRadiusFor(context);
 
     return Material(
       color: Colors.transparent,
@@ -155,216 +167,238 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
         constraints: BoxConstraints(
           maxHeight: MediaQuery.of(context).size.height * 0.85,
         ),
-        decoration: const BoxDecoration(
-          color: bgDark,
-          borderRadius: BorderRadius.vertical(top: Radius.circular(28)),
+        decoration: BoxDecoration(
+          color: sheetBg,
+          borderRadius: const BorderRadius.vertical(top: Radius.circular(26)),
           border: Border(
-            top: BorderSide(color: Color(0x3300E5FF), width: 1.5),
-          ),
-          boxShadow: [
-            BoxShadow(
-              color: Color(0x4000E5FF),
-              blurRadius: 30,
-              spreadRadius: -5,
-              offset: Offset(0, -6),
-            ),
-          ],
-        ),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 12),
-            // Handle superior
-            Container(
-              width: 44,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(2),
+            top: BorderSide(
+              color: (isDark ? Colors.white : Colors.black).withValues(
+                alpha: 0.10,
               ),
+              width: 1.0,
             ),
-            const SizedBox(height: 24),
-
-            // Texto de instrucción principal acordado
-            Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 24),
-              child: Text(
-                'Di, canta o tararea un fragmento de la canción',
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 18,
-                  fontWeight: FontWeight.w700,
-                  letterSpacing: -0.3,
-                  height: 1.3,
+          ),
+        ),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox(height: 12),
+              Container(
+                width: 40,
+                height: 4,
+                decoration: BoxDecoration(
+                  color: fg.withValues(alpha: 0.22),
+                  borderRadius: BorderRadius.circular(2),
                 ),
               ),
-            ),
-            const SizedBox(height: 8),
-
-            Text(
-              _isListening
-                  ? 'Escuchando tu voz o melodía ($_secondsLeft s)...'
-                  : _isSearching
-                      ? 'Identificando canción...'
-                      : _results.isNotEmpty
-                          ? 'Coincidencias encontradas'
-                          : 'Listo para escuchar',
-              style: TextStyle(
-                color: cyanNeon.withValues(alpha: 0.85),
-                fontSize: 13,
-                fontWeight: FontWeight.w600,
+              const SizedBox(height: 22),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  'Di, canta o tararea un fragmento de la canción',
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.3,
+                    height: 1.3,
+                  ),
+                ),
               ),
-            ),
-            const SizedBox(height: 24),
-
-            // Visualizador de ondas en tiempo real
-            if (_isListening || _isSearching)
-              SizedBox(
-                key: const ValueKey('hum-waveform-visualizer'),
-                height: 120,
-                width: double.infinity,
-                child: AnimatedBuilder(
-                  animation: _waveController,
-                  builder: (context, _) => CustomPaint(
-                    painter: _NeonWaveformPainter(
-                      progress: _waveController.value,
-                      amplitude: _currentAmplitude,
-                      primaryColor: cyanNeon,
-                      secondaryColor: violetNeon,
+              const SizedBox(height: 8),
+              Text(
+                _isListening
+                    ? 'Escuchando tu voz o melodía ($_secondsLeft s)...'
+                    : _isSearching
+                        ? 'Identificando canción...'
+                        : _results.isNotEmpty
+                            ? 'Coincidencias encontradas'
+                            : 'Listo para escuchar',
+                style: TextStyle(
+                  color: mutedFg,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
+              const SizedBox(height: 24),
+              if (_isListening || _isSearching)
+                SizedBox(
+                  key: const ValueKey('hum-waveform-visualizer'),
+                  height: 112,
+                  width: double.infinity,
+                  child: Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    child: AnimatedBuilder(
+                      animation: _waveController,
+                      builder: (context, _) => CustomPaint(
+                        painter: _NeonWaveformPainter(
+                          progress: _waveController.value,
+                          amplitude: _currentAmplitude,
+                          primaryColor: accent,
+                          secondaryColor: fg.withValues(alpha: 0.36),
+                        ),
+                      ),
                     ),
                   ),
                 ),
-              ),
-
-            if (_isListening) ...[
-              const SizedBox(height: 20),
-              FilledButton.icon(
-                onPressed: _finishListening,
-                icon: const Icon(Icons.search_rounded, color: Colors.black),
-                label: const Text(
-                  'Buscar canción',
-                  style: TextStyle(
-                    color: Colors.black,
-                    fontWeight: FontWeight.w700,
+              if (_isListening) ...[
+                const SizedBox(height: 20),
+                FilledButton.icon(
+                  onPressed: _finishListening,
+                  icon: Icon(Icons.search_rounded, color: onAccent),
+                  label: Text(
+                    'Buscar canción',
+                    style: TextStyle(
+                      color: onAccent,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  style: FilledButton.styleFrom(
+                    backgroundColor: accent,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 28,
+                      vertical: 14,
+                    ),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(chipRadius),
+                    ),
+                    elevation: 0,
                   ),
                 ),
-                style: FilledButton.styleFrom(
-                  backgroundColor: cyanNeon,
-                  padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 14),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(30)),
-                  elevation: 6,
-                  shadowColor: cyanNeon.withValues(alpha: 0.5),
+              ],
+              if (_errorMessage != null) ...[
+                const SizedBox(height: 16),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  child: Text(
+                    _errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: TextStyle(color: mutedFg, fontSize: 13),
+                  ),
                 ),
-              ),
-            ],
-
-            if (_errorMessage != null) ...[
-              const SizedBox(height: 16),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 32),
-                child: Text(
-                  _errorMessage!,
-                  textAlign: TextAlign.center,
-                  style: const TextStyle(color: Colors.white70, fontSize: 13),
+                const SizedBox(height: 16),
+                OutlinedButton.icon(
+                  onPressed: () {
+                    setState(() {
+                      _results = [];
+                      _isListening = true;
+                      _errorMessage = null;
+                    });
+                    _startListeningCycle();
+                  },
+                  icon: Icon(Icons.refresh_rounded, color: accent),
+                  label: Text(
+                    'Intentar de nuevo',
+                    style: TextStyle(color: fg, fontWeight: FontWeight.w600),
+                  ),
+                  style: OutlinedButton.styleFrom(
+                    side: BorderSide(color: fg.withValues(alpha: 0.24)),
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(chipRadius),
+                    ),
+                  ),
                 ),
-              ),
-              const SizedBox(height: 16),
-              OutlinedButton.icon(
-                onPressed: () {
-                  setState(() {
-                    _results = [];
-                    _isListening = true;
-                    _errorMessage = null;
-                  });
-                  _startListeningCycle();
-                },
-                icon: const Icon(Icons.refresh_rounded, color: cyanNeon),
-                label: const Text('Intentar de nuevo', style: TextStyle(color: Colors.white)),
-                style: OutlinedButton.styleFrom(
-                  side: const BorderSide(color: cyanNeon),
-                  shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(24)),
-                ),
-              ),
-            ],
-
-            // Lista de resultados
-            if (_results.isNotEmpty)
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 8),
-                  itemCount: _results.length,
-                  separatorBuilder: (context, index) => const Divider(color: Colors.white10, height: 1),
-                  itemBuilder: (context, index) {
-                    final track = _results[index];
-                    return Material(
-                      color: Colors.transparent,
-                      child: ListTile(
-                        contentPadding: const EdgeInsets.symmetric(horizontal: 8, vertical: 4),
-                        leading: ClipRRect(
-                          borderRadius: BorderRadius.circular(8),
-                          child: track.thumbnailUrl != null && track.thumbnailUrl!.isNotEmpty
-                              ? Image.network(
-                                  track.thumbnailUrl!,
-                                  width: 48,
-                                  height: 48,
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (context, error, stackTrace) => Container(
+              ],
+              if (_results.isNotEmpty)
+                Flexible(
+                  child: ListView.separated(
+                    shrinkWrap: true,
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 8,
+                    ),
+                    itemCount: _results.length,
+                    separatorBuilder: (context, index) => Divider(
+                      color: fg.withValues(alpha: 0.08),
+                      height: 1,
+                    ),
+                    itemBuilder: (context, index) {
+                      final track = _results[index];
+                      return Material(
+                        color: Colors.transparent,
+                        child: ListTile(
+                          contentPadding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          leading: ClipRRect(
+                            borderRadius: BorderRadius.circular(artRadius),
+                            child:
+                                track.thumbnailUrl != null &&
+                                    track.thumbnailUrl!.isNotEmpty
+                                ? Image.network(
+                                    track.thumbnailUrl!,
                                     width: 48,
                                     height: 48,
-                                    color: Colors.white10,
-                                    child: const Icon(Icons.music_note, color: cyanNeon),
+                                    fit: BoxFit.cover,
+                                    errorBuilder:
+                                        (context, error, stackTrace) =>
+                                            Container(
+                                              width: 48,
+                                              height: 48,
+                                              color: visual.surfaceElevatedDark,
+                                              child: Icon(
+                                                Icons.music_note_rounded,
+                                                color: mutedFg,
+                                              ),
+                                            ),
+                                  )
+                                : Container(
+                                    width: 48,
+                                    height: 48,
+                                    color: visual.surfaceElevatedDark,
+                                    child: Icon(
+                                      Icons.music_note_rounded,
+                                      color: mutedFg,
+                                    ),
                                   ),
-                                )
-                              : Container(
-                                  width: 48,
-                                  height: 48,
-                                  color: Colors.white10,
-                                  child: const Icon(Icons.music_note, color: cyanNeon),
-                                ),
-                        ),
-                        title: Text(
-                          track.title,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontWeight: FontWeight.w600,
                           ),
-                        ),
-                        subtitle: Text(
-                          track.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(color: Colors.white60, fontSize: 12),
-                        ),
-                        trailing: IconButton(
-                          icon: const Icon(Icons.play_circle_fill_rounded, color: cyanNeon, size: 36),
-                          onPressed: () {
+                          title: Text(
+                            track.title,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: fg,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                          subtitle: Text(
+                            track.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(color: mutedFg, fontSize: 12),
+                          ),
+                          trailing: IconButton(
+                            icon: Icon(
+                              Icons.play_circle_fill_rounded,
+                              color: accent,
+                              size: 34,
+                            ),
+                            onPressed: () {
+                              widget.onTrackSelected?.call(track);
+                            },
+                          ),
+                          onTap: () {
                             widget.onTrackSelected?.call(track);
                           },
                         ),
-                        onTap: () {
-                          widget.onTrackSelected?.call(track);
-                        },
-                      ),
-                    );
-                  },
+                      );
+                    },
+                  ),
                 ),
-              ),
-            const SizedBox(height: 24),
-          ],
+              const SizedBox(height: 24),
+            ],
+          ),
         ),
       ),
-    ),
-  );
-}
+    );
+  }
 }
 
-/// Pintor de ondas neón reactivas en GPU.
+/// Visualizador acústico limpio y reactivo sincronizado con el tema activo.
 class _NeonWaveformPainter extends CustomPainter {
   const _NeonWaveformPainter({
     required this.progress,
@@ -381,15 +415,21 @@ class _NeonWaveformPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final midY = size.height / 2;
-    const barCount = 36;
-    final barWidth = size.width / (barCount * 1.8);
+    const barCount = 32;
+    final barWidth = (size.width / (barCount * 2.1)).clamp(2.5, 4.5);
     final spacing = (size.width - (barCount * barWidth)) / (barCount - 1);
 
     for (var i = 0; i < barCount; i++) {
+      final frac = i / (barCount - 1);
+      final envelope = 0.25 + 0.75 * math.sin(frac * math.pi);
       final x = i * (barWidth + spacing);
-      final phase = (progress * 2 * math.pi) + (i * 0.28);
-      final wave = (math.sin(phase) + 1.0) / 2.0;
-      final dynamicHeight = (12.0 + (wave * amplitude * 80.0)).clamp(8.0, size.height * 0.9);
+      final phase = (progress * 2 * math.pi) + (i * 0.34);
+      final wave = 0.5 + 0.5 * math.sin(phase);
+      final dynamicHeight =
+          (10.0 + (wave * amplitude * 76.0 * envelope)).clamp(
+            6.0,
+            size.height * 0.86,
+          );
 
       final rect = RRect.fromRectAndRadius(
         Rect.fromCenter(
@@ -400,22 +440,19 @@ class _NeonWaveformPainter extends CustomPainter {
         Radius.circular(barWidth / 2),
       );
 
-      final t = i / barCount;
-      final color = Color.lerp(primaryColor, secondaryColor, t)!;
-
-      // Brillo neón
-      final glowPaint = Paint()
-        ..color = color.withValues(alpha: 0.35)
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 6);
-      canvas.drawRRect(rect, glowPaint);
-
-      // Barra principal sólida
-      final solidPaint = Paint()..color = color;
-      canvas.drawRRect(rect, solidPaint);
+      final intensity = (0.35 + 0.65 * envelope * (0.4 + 0.6 * wave)).clamp(
+        0.0,
+        1.0,
+      );
+      final color = Color.lerp(secondaryColor, primaryColor, intensity)!;
+      canvas.drawRRect(rect, Paint()..color = color);
     }
   }
 
   @override
   bool shouldRepaint(covariant _NeonWaveformPainter oldDelegate) =>
-      oldDelegate.progress != progress || oldDelegate.amplitude != amplitude;
+      oldDelegate.progress != progress ||
+      oldDelegate.amplitude != amplitude ||
+      oldDelegate.primaryColor != primaryColor ||
+      oldDelegate.secondaryColor != secondaryColor;
 }

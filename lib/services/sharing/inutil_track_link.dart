@@ -1,20 +1,33 @@
 import '../../features/music/domain/entities/track_info.dart';
+import 'inutix_encrypted_link.dart';
 
-/// A legacy Inutil link backed by a canonical YouTube video identity.
+/// An Inutix Music link backed by a canonical YouTube video identity and an
+/// optional moment start offset in seconds.
 ///
 /// Stream URLs are deliberately never represented here: Google Video URLs
 /// are signed, short lived, and may contain request credentials.
-/// New outgoing shares use a recognized HTTPS URL; [appUri] remains available
-/// only so links shared by older versions keep opening in Inutix Music.
+/// Outgoing shares use encrypted HTTPS links on `go.inutix.com`; [appUri]
+/// remains available so links shared by older versions keep opening in
+/// Inutix Music.
 final class InutilTrackLink {
-  const InutilTrackLink({required this.videoId});
+  const InutilTrackLink({
+    required this.videoId,
+    this.startSeconds,
+  });
 
   final String videoId;
+  final int? startSeconds;
 
   Uri get appUri => Uri(
     scheme: InutilTrackLinkCodec.scheme,
     host: InutilTrackLinkCodec.host,
     pathSegments: [videoId],
+  );
+
+  /// Encrypted clickable App Link (`https://go.inutix.com/t/<TOKEN>`).
+  Uri get shareUri => const InutixEncryptedLinkCodec().encodeTrackUri(
+    videoId,
+    startSeconds: startSeconds,
   );
 
   Uri get youtubeUri =>
@@ -26,11 +39,15 @@ final class InutilTrackLink {
 
 /// Encodes and validates the public link contract used by Inutix Music.
 class InutilTrackLinkCodec {
-  const InutilTrackLinkCodec();
+  const InutilTrackLinkCodec({
+    InutixEncryptedLinkCodec? encryptedCodec,
+  }) : _encryptedCodec = encryptedCodec ?? const InutixEncryptedLinkCodec();
 
   static const scheme = 'inutilmusic';
   static const host = 'track';
   static final RegExp _videoIdPattern = RegExp(r'^[A-Za-z0-9_-]{11}$');
+
+  final InutixEncryptedLinkCodec _encryptedCodec;
 
   InutilTrackLink decode(Uri uri) {
     final decoded = tryDecode(uri);
@@ -41,6 +58,13 @@ class InutilTrackLinkCodec {
   }
 
   InutilTrackLink? tryDecode(Uri uri) {
+    final encrypted = _encryptedCodec.tryDecodeTrack(uri);
+    if (encrypted != null) {
+      return InutilTrackLink(
+        videoId: encrypted.videoId,
+        startSeconds: encrypted.startSeconds,
+      );
+    }
     final schemeName = uri.scheme.toLowerCase();
     if (schemeName != scheme ||
         uri.host.toLowerCase() != host ||
@@ -74,18 +98,25 @@ class InutilTrackLinkCodec {
     return videoId == null ? null : InutilTrackLink(videoId: videoId);
   }
 
-  /// Returns one canonical HTTPS link suitable for messaging applications.
-  ///
-  /// InnerTube metadata and an existing YouTube Music URL are treated as a
-  /// positive signal that the Music link is available. Generic YouTube search
-  /// results keep the regular watch URL instead of being mislabeled as Music.
-  Uri shareUriForTrack(TrackInfo track) {
+  /// Returns an encrypted clickable HTTPS link on `go.inutix.com` suitable for
+  /// messaging applications (WhatsApp, Telegram, SMS).
+  Uri shareUriForTrack(TrackInfo track, {int? startSeconds}) {
     final link = fromTrack(track);
-    final sourceUri = Uri.tryParse(track.url.trim());
-    final hasYouTubeMusicSource =
-        track.metadataSource == TrackMetadataSource.youtubeMusic ||
-        sourceUri?.host.toLowerCase() == 'music.youtube.com';
-    return hasYouTubeMusicSource ? link.youtubeMusicUri : link.youtubeUri;
+    return _encryptedCodec.encodeTrackUri(
+      link.videoId,
+      startSeconds: startSeconds,
+    );
+  }
+
+  /// Returns an encrypted clickable HTTPS link directly from a raw video ID or
+  /// track source URL, optionally embedding a moment start offset in seconds.
+  Uri? tryShareUriFromCandidate(String candidate, {int? startSeconds}) {
+    final videoId = extractVideoId(candidate);
+    if (videoId == null) return null;
+    return _encryptedCodec.encodeTrackUri(
+      videoId,
+      startSeconds: startSeconds,
+    );
   }
 
   String? extractVideoId(String candidate) {

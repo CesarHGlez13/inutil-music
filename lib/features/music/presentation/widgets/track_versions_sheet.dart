@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/app_ui.dart';
 import '../../../../services/youtube_music/track_versions_service.dart';
 import '../../data/datasources/remote_music_datasource.dart';
 import '../providers/music_providers.dart';
@@ -70,12 +71,12 @@ class _TrackVersionsSheetState extends ConsumerState<TrackVersionsSheet> {
 
   Color _badgeColor(TrackVersionKind kind, ColorScheme colors) => switch (kind) {
     TrackVersionKind.original => colors.primary,
-    TrackVersionKind.live => const Color(0xFFFF6B6B),
-    TrackVersionKind.acoustic => const Color(0xFFFFA94D),
-    TrackVersionKind.remix => const Color(0xFFCC5DE8),
-    TrackVersionKind.cover => const Color(0xFF20C997),
-    TrackVersionKind.remaster => const Color(0xFF4DABF7),
-    TrackVersionKind.alternate => colors.secondary,
+    TrackVersionKind.live => const Color(0xFFD98282),
+    TrackVersionKind.acoustic => const Color(0xFFC8A97E),
+    TrackVersionKind.remix => const Color(0xFFA895C4),
+    TrackVersionKind.cover => const Color(0xFF7FA896),
+    TrackVersionKind.remaster => const Color(0xFF8CA6C8),
+    TrackVersionKind.alternate => colors.onSurfaceVariant,
   };
 
   @override
@@ -89,6 +90,8 @@ class _TrackVersionsSheetState extends ConsumerState<TrackVersionsSheet> {
     final spanish = ref.watch(appStringsProvider).language != 'en';
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.78,
@@ -98,7 +101,7 @@ class _TrackVersionsSheetState extends ConsumerState<TrackVersionsSheet> {
       builder: (context, scrollController) {
         return Container(
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: isDark ? visual.surfaceDark : colors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             border: Border.all(
               color: colors.outlineVariant.withValues(alpha: 0.35),
@@ -261,8 +264,12 @@ class _TrackVersionsSheetState extends ConsumerState<TrackVersionsSheet> {
                                 song.duration,
                               );
                               return Material(
-                                color: colors.surfaceContainerLow,
-                                borderRadius: BorderRadius.circular(16),
+                                color: isDark
+                                    ? visual.surfaceElevatedDark
+                                    : colors.surfaceContainerLow,
+                                borderRadius: BorderRadius.circular(
+                                  appCardRadiusFor(context),
+                                ),
                                 clipBehavior: Clip.antiAlias,
                                 child: InkWell(
                                   onTap: () {
@@ -284,7 +291,7 @@ class _TrackVersionsSheetState extends ConsumerState<TrackVersionsSheet> {
                                       children: [
                                         ClipRRect(
                                           borderRadius: BorderRadius.circular(
-                                            10,
+                                            appArtworkRadiusFor(context),
                                           ),
                                           child: SizedBox(
                                             width: 52,

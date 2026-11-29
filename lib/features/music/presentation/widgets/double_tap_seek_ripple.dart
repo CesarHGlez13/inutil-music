@@ -24,9 +24,6 @@ class _DoubleTapSeekRippleState extends State<DoubleTapSeekRipple>
   late final Animation<double> _scaleAnimation;
   late final Animation<double> _opacityAnimation;
 
-  static const Color _cyanNeon = Color(0xFF00E5FF);
-  static const Color _purpleNeon = Color(0xFF7C4DFF);
-
   @override
   void initState() {
     super.initState();
@@ -93,7 +90,7 @@ class _DoubleTapSeekRippleState extends State<DoubleTapSeekRipple>
             decoration: BoxDecoration(
               gradient: RadialGradient(
                 colors: [
-                  (isForward ? _cyanNeon : _purpleNeon).withValues(alpha: 0.22),
+                  Colors.black.withValues(alpha: 0.42),
                   Colors.transparent,
                 ],
                 radius: 0.8,
@@ -111,21 +108,26 @@ class _DoubleTapSeekRippleState extends State<DoubleTapSeekRipple>
                     isForward
                         ? Icons.fast_forward_rounded
                         : Icons.fast_rewind_rounded,
-                    color: isForward ? _cyanNeon : _purpleNeon,
+                    color: Colors.white,
                     size: 38,
+                    shadows: [
+                      Shadow(
+                        color: Colors.black.withValues(alpha: 0.55),
+                        blurRadius: 12,
+                      ),
+                    ],
                   ),
                   const SizedBox(height: 6),
                   Text(
                     text,
                     style: TextStyle(
-                      color: isForward ? _cyanNeon : _purpleNeon,
+                      color: Colors.white,
                       fontWeight: FontWeight.w800,
                       fontSize: 18,
-                      letterSpacing: 0.5,
+                      letterSpacing: 0.4,
                       shadows: [
                         Shadow(
-                          color: (isForward ? _cyanNeon : _purpleNeon)
-                              .withValues(alpha: 0.6),
+                          color: Colors.black.withValues(alpha: 0.65),
                           blurRadius: 10,
                         ),
                       ],

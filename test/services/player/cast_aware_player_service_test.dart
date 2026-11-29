@@ -333,6 +333,23 @@ void main() {
     expect(castAudioMimeType(Uri.file('/music/test.flac')), 'audio/flac');
     expect(castAudioMimeType(Uri.file('/music/test.ogg')), 'audio/ogg');
   });
+
+  test('delegates playback speed and equalizer effects to local player', () async {
+    await player.setPlaybackSpeed(1.5);
+    expect(local.playbackSpeed, 1.5);
+    expect(player.playbackSpeed, 1.5);
+
+    final eq = EqualizerSettings(
+      enabled: true,
+      presetId: 'bass_boost',
+      bandGainsDb: const [6, 4, 0, -1, 1],
+      loudnessEnabled: true,
+      loudnessGainDb: 6.0,
+    );
+    await player.configureAudioEffects(eq);
+    expect(local.audioEffects, eq);
+    expect(player.audioEffects, eq);
+  });
 }
 
 class _Cast extends CastCoordinator {
@@ -474,6 +491,8 @@ class _LocalPlayer
         NativeRemoteQueuePlayer,
         CrossfadeCapablePlayer,
         SkipSilenceCapablePlayer,
+        PlaybackSpeedCapablePlayer,
+        AudioEffectsCapablePlayer,
         AudioSourceUpgradePlayer {
   final controller = StreamController<PlayerSnapshot>.broadcast(sync: true);
   PlayerSnapshot snapshot = const PlayerSnapshot(status: PlayerStatus.idle);
@@ -486,6 +505,12 @@ class _LocalPlayer
   bool skipSilenceEnabled = false;
   @override
   bool get supportsSkipSilence => true;
+  @override
+  double playbackSpeed = defaultPlaybackSpeed;
+  @override
+  bool get supportsAudioEffects => true;
+  @override
+  EqualizerSettings audioEffects = EqualizerSettings.defaults;
   @override
   bool get supportsLocalQueueReplacement => true;
   @override
@@ -608,6 +633,16 @@ class _LocalPlayer
   @override
   Future<void> configureSkipSilence({required bool enabled}) async {
     skipSilenceEnabled = enabled;
+  }
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    playbackSpeed = clampPlaybackSpeed(speed);
+  }
+
+  @override
+  Future<void> configureAudioEffects(EqualizerSettings settings) async {
+    audioEffects = settings;
   }
 
   @override

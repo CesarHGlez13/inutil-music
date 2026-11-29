@@ -27,6 +27,7 @@ abstract interface class MomentClipExportService {
     required String filePath,
     required String title,
     required Rect sharePositionOrigin,
+    String? text,
   });
 
   Future<String?> saveClip({
@@ -180,12 +181,15 @@ class DefaultMomentClipExportService implements MomentClipExportService {
     required String filePath,
     required String title,
     required Rect sharePositionOrigin,
+    String? text,
   }) async {
     final fileName = _fileName(title);
+    final caption = text?.trim();
     await _nativeShare(
       ShareParams(
         files: [XFile(filePath, name: fileName, mimeType: 'video/mp4')],
         fileNameOverrides: [fileName],
+        text: caption != null && caption.isNotEmpty ? caption : null,
         title: title,
         subject: title,
         sharePositionOrigin: _safeOrigin(sharePositionOrigin),

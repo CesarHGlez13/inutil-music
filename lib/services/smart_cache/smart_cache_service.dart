@@ -1,0 +1,768 @@
+import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
+
+import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+import '../player/fragmented_artwork_mp4.dart';
+import 'smart_cache_device_state.dart';
+import 'smart_cache_models.dart';
+import 'smart_cache_predictive_engine.dart';
+import 'smart_cache_store.dart';
+
+typedef SmartCacheBytesDownloader =
+    Future<List<int>?> Function(Uri uri, {required int maxBytes});
+typedef SmartCacheCanvasUrlLookup =
+    Future<Uri?> Function(PredictivePrefetchCandidate candidate);
+
+/// Decision returned by [InutixSmartCacheService.evaluatePrefetchPermission].
+@immutable
+class SmartCachePrefetchDecision {
+  const SmartCachePrefetchDecision.allow() : allowed = true, reason = '';
+  const SmartCachePrefetchDecision.deny(this.reason) : allowed = false;
+
+  final bool allowed;
+  final String reason;
+}
+
+/// Unified controller for **Inutix Smart Cache**.
+///
+/// Responsibilities:
+/// - Instant local-first lookup for covers & Canvas before hitting network.
+/// - Deduplicates concurrent downloads (never fetches the same URL twice).
+/// - Enforces connectivity & power rules (unmetered Wi-Fi, metered Wi-Fi,
+///   mobile data policy + daily cap, low battery pause, expanded charging budget).
+/// - Runs predictive habit-based prefetching and active queue lookahead without
+///   blocking UI or touching permanent offline downloads.
+/// - Enforces Weighted-LRU storage cap after writes.
+class InutixSmartCacheService extends ChangeNotifier {
+  InutixSmartCacheService({
+    required SmartCacheStore store,
+    required SmartCacheDeviceStateReader deviceReader,
+    InutixPredictiveEngine? predictiveEngine,
+    SmartCacheBytesDownloader? downloader,
+    SmartCacheCanvasUrlLookup? canvasUrlLookup,
+    Future<SharedPreferences> Function()? prefsProvider,
+    DateTime Function()? clock,
+  }) : this._internal(
+         store,
+         deviceReader,
+         predictiveEngine,
+         downloader ?? _defaultDownloader,
+         canvasUrlLookup,
+         prefsProvider ?? SharedPreferences.getInstance,
+         clock ?? DateTime.now,
+       );
+
+  InutixSmartCacheService._internal(
+    this._store,
+    this._deviceReader,
+    this._predictiveEngine,
+    this._downloader,
+    this._canvasUrlLookup,
+    this._prefsProvider,
+    this._clock,
+  );
+
+  static const String _configPrefsKey = 'inutix_smart_cache_config_v1';
+  static const String _mobileDayPrefsKey = 'inutix_smart_cache_mobile_day_v1';
+  static const String _mobileBytesPrefsKey =
+      'inutix_smart_cache_mobile_bytes_v1';
+  static const String _lastSyncPrefsKey = 'inutix_smart_cache_last_sync_ms_v1';
+
+  static const int _maxCoverDownloadBytes = 4 * 1024 * 1024;
+  static const int _maxCanvasDownloadBytes = 12 * 1024 * 1024;
+
+  final SmartCacheStore _store;
+  final SmartCacheDeviceStateReader _deviceReader;
+  final InutixPredictiveEngine? _predictiveEngine;
+  final SmartCacheBytesDownloader _downloader;
+  final SmartCacheCanvasUrlLookup? _canvasUrlLookup;
+  final Future<SharedPreferences> Function() _prefsProvider;
+  final DateTime Function() _clock;
+
+  SmartCacheConfig _config = const SmartCacheConfig();
+  SmartCacheDeviceSnapshot _device = SmartCacheDeviceSnapshot.fallback;
+  SmartCacheStats _stats = SmartCacheStats.empty;
+  DateTime? _lastSyncAt;
+  int _mobileBytesUsedToday = 0;
+  String _mobileDayStamp = '';
+  int _pendingCount = 0;
+  bool _isSyncing = false;
+  bool _initialized = false;
+  bool _cancelRequested = false;
+  String? _lastLookaheadAnchorKey;
+  Future<void>? _initFuture;
+  final Map<String, Future<File?>> _inFlight = <String, Future<File?>>{};
+
+  SmartCacheConfig get config => _config;
+  SmartCacheDeviceSnapshot get deviceSnapshot => _device;
+  SmartCacheStats get stats => _stats;
+  bool get isSyncing => _isSyncing;
+  bool get isInitialized => _initialized;
+
+  Future<void> initialize() {
+    return _initFuture ??= _doInitialize();
+  }
+
+  Future<void> _doInitialize() async {
+    try {
+      final prefs = await _prefsProvider();
+      _config = SmartCacheConfig.decode(prefs.getString(_configPrefsKey));
+      _mobileDayStamp = prefs.getString(_mobileDayPrefsKey) ?? _todayStamp();
+      _mobileBytesUsedToday =
+          _mobileDayStamp == _todayStamp()
+              ? (prefs.getInt(_mobileBytesPrefsKey) ?? 0)
+              : 0;
+      final lastSyncMs = prefs.getInt(_lastSyncPrefsKey);
+      _lastSyncAt = lastSyncMs == null
+          ? null
+          : DateTime.fromMillisecondsSinceEpoch(lastSyncMs);
+    } catch (_) {
+      // Keep safe defaults in isolated test environments.
+    }
+    await _store.ensureReady();
+    _initialized = true;
+    await _refreshStatusInternal();
+  }
+
+  Future<void> updateConfig(SmartCacheConfig next) async {
+    await initialize();
+    final capShrank = next.maxCacheBytes < _config.maxCacheBytes;
+    _config = next;
+    try {
+      final prefs = await _prefsProvider();
+      await prefs.setString(_configPrefsKey, next.encode());
+    } catch (_) {}
+    if (!next.enabled) {
+      cancelPendingPrefetch();
+    }
+    if (capShrank) {
+      await _store.enforceMaxBytes(next.maxCacheBytes);
+    }
+    await _refreshStatusInternal();
+  }
+
+  Future<void> refreshStatus() async {
+    await initialize();
+    await _refreshStatusInternal();
+  }
+
+  Future<void> _refreshStatusInternal() async {
+    _device = await _deviceReader.read();
+    _stats = await _store.computeStats(
+      maxBytes: _config.maxCacheBytes,
+      deviceFreeBytes: _device.deviceFreeBytes,
+      pendingCount: _pendingCount,
+      mobileBytesUsedToday: _mobileBytesUsedToday,
+      lastSyncAt: _lastSyncAt,
+    );
+    notifyListeners();
+  }
+
+  void cancelPendingPrefetch() {
+    _cancelRequested = true;
+  }
+
+  /// Stage 5 (Playback): instant local lookup before any network request.
+  Future<File?> lookupCachedCover(String sourceUrl) async {
+    if (!_config.enabled) return null;
+    await initialize();
+    return _store.lookupBySourceUrl(sourceUrl);
+  }
+
+  Future<File?> lookupCachedCanvas({
+    required String trackKey,
+    Uri? sourceUrl,
+  }) async {
+    if (!_config.enabled) return null;
+    await initialize();
+    if (sourceUrl != null) {
+      final byUrl = await _store.lookupBySourceUrl(sourceUrl.toString());
+      if (byUrl != null) return byUrl;
+    }
+    return _store.lookupByTrackAndKind(
+      trackKey,
+      SmartCacheAssetKind.trackCanvas,
+    );
+  }
+
+  /// Synchronous snapshot check mirroring
+  /// [shouldDownloadPlaybackVideoOnCurrentNetwork] for UI streaming gates.
+  /// Already-cached assets always play offline with 0 bytes regardless of this.
+  bool get allowsUncachedPlaybackVideoOnCurrentNetwork {
+    if (!_config.enabled) return true;
+    if (_device.isOffline) return false;
+    if (_device.networkKind == SmartCacheNetworkKind.wifiMetered) {
+      return false;
+    }
+    if (!_device.isMobile) return true;
+    if (_config.mobileDailyLimitMb > 0 &&
+        _mobileBytesUsedToday >=
+            _config.mobileDailyLimitMb * SmartCacheConfig.mb) {
+      return false;
+    }
+    return _config.mobilePolicy == SmartCacheMobilePolicy.allowAll;
+  }
+
+  /// Checks whether active playback is allowed to download a NEW uncached
+  /// Canvas/video over the current network according to Smart Cache mobile data
+  /// policy and daily mobile cap. Already-cached videos always play offline
+  /// with 0 bytes of data.
+  Future<bool> shouldDownloadPlaybackVideoOnCurrentNetwork() async {
+    if (!_config.enabled) return true;
+    await initialize();
+    final device = await _deviceReader.read();
+    _device = device;
+    if (device.isOffline) return false;
+    if (device.networkKind == SmartCacheNetworkKind.wifiMetered) {
+      return false;
+    }
+    if (!device.isMobile) return true;
+    if (_config.mobileDailyLimitMb > 0 &&
+        _mobileBytesUsedToday >=
+            _config.mobileDailyLimitMb * SmartCacheConfig.mb) {
+      return false;
+    }
+    return _config.mobilePolicy == SmartCacheMobilePolicy.allowAll;
+  }
+
+  /// Persists a cover or Canvas already fetched during active playback so
+  /// future replays are instant and offline-ready, and accounts for mobile
+  /// data consumption when downloaded over cellular / metered connections.
+  Future<File?> persistPlaybackAsset({
+    required String trackKey,
+    required String trackLabel,
+    required SmartCacheAssetKind kind,
+    required String sourceUrl,
+    required List<int> bytes,
+    required String extension,
+    SmartCachePriority priority = SmartCachePriority.veryHigh,
+    double affinityScore = 0.75,
+  }) async {
+    if (!_config.enabled || bytes.isEmpty) return null;
+    await initialize();
+    final device = await _deviceReader.read();
+    _device = device;
+    if (device.isMobile ||
+        device.networkKind == SmartCacheNetworkKind.wifiMetered) {
+      await _recordMobileBytes(bytes.length);
+    }
+    final cacheKey = _cacheKeyFor(kind, trackKey, sourceUrl);
+    final entry = await _store.putBytes(
+      cacheKey: cacheKey,
+      trackKey: trackKey,
+      trackLabel: trackLabel,
+      kind: kind,
+      priority: priority,
+      bytes: bytes,
+      sourceUrl: sourceUrl,
+      extension: extension,
+      affinityScore: affinityScore,
+    );
+    await _store.enforceMaxBytes(_config.maxCacheBytes);
+    await refreshStatus();
+    return _store.lookupByCacheKey(entry.cacheKey);
+  }
+
+  /// Evaluates connectivity, battery, metered Wi-Fi, and mobile daily cap rules.
+  SmartCachePrefetchDecision evaluatePrefetchPermission({
+    required SmartCacheAssetKind kind,
+    required SmartCacheDeviceSnapshot device,
+  }) {
+    if (!_config.enabled) {
+      return const SmartCachePrefetchDecision.deny(
+        'Almacenamiento inteligente desactivado',
+      );
+    }
+    if (device.isOffline) {
+      return const SmartCachePrefetchDecision.deny('Sin conexión a internet');
+    }
+    if (device.isPowerSaveMode || device.isLowBattery) {
+      return const SmartCachePrefetchDecision.deny(
+        'Pausado por batería baja o ahorro de energía',
+      );
+    }
+    if (_config.preferWhileCharging && !device.isCharging) {
+      return const SmartCachePrefetchDecision.deny(
+        'Esperando conexión a cargador',
+      );
+    }
+    if (kind.isImage && !_config.autoDownloadCovers) {
+      return const SmartCachePrefetchDecision.deny(
+        'Descarga automática de portadas desactivada',
+      );
+    }
+    if (kind.isVideo && !_config.autoDownloadCanvas) {
+      return const SmartCachePrefetchDecision.deny(
+        'Descarga automática de Canvas desactivada',
+      );
+    }
+
+    if (device.networkKind == SmartCacheNetworkKind.wifiUnmetered) {
+      if (!_config.wifiPrefetchEnabled) {
+        return const SmartCachePrefetchDecision.deny(
+          'Precarga por Wi-Fi desactivada',
+        );
+      }
+      return const SmartCachePrefetchDecision.allow();
+    }
+
+    if (device.networkKind == SmartCacheNetworkKind.wifiMetered) {
+      if (!_config.wifiPrefetchEnabled) {
+        return const SmartCachePrefetchDecision.deny(
+          'Precarga por Wi-Fi desactivada',
+        );
+      }
+      // Metered Wi-Fi (hotspot): allow lightweight covers, block heavy Canvas
+      if (kind.isVideo) {
+        return const SmartCachePrefetchDecision.deny(
+          'Red Wi-Fi medida: precarga de Canvas bloqueada',
+        );
+      }
+      return const SmartCachePrefetchDecision.allow();
+    }
+
+    if (device.isMobile) {
+      if (_config.mobileDailyLimitMb > 0 &&
+          _mobileBytesUsedToday >= _config.mobileDailyLimitMb * SmartCacheConfig.mb) {
+        return const SmartCachePrefetchDecision.deny(
+          'Límite diario de datos móviles alcanzado',
+        );
+      }
+      switch (_config.mobilePolicy) {
+        case SmartCacheMobilePolicy.essentialOnly:
+          return const SmartCachePrefetchDecision.deny(
+            'Datos móviles: solo recursos esenciales',
+          );
+        case SmartCacheMobilePolicy.coversOnly:
+          if (kind.isVideo) {
+            return const SmartCachePrefetchDecision.deny(
+              'Datos móviles: precarga de Canvas desactivada',
+            );
+          }
+          return const SmartCachePrefetchDecision.allow();
+        case SmartCacheMobilePolicy.allowAll:
+          if (kind == SmartCacheAssetKind.recommendedCanvas) {
+            return const SmartCachePrefetchDecision.deny(
+              'Datos móviles: videos recomendados desactivados',
+            );
+          }
+          return const SmartCachePrefetchDecision.allow();
+      }
+    }
+
+    return const SmartCachePrefetchDecision.deny('Tipo de red no verificado');
+  }
+
+  /// Runs a controlled, deduplicated predictive prefetch pass based on local
+  /// listening habits. Safe to call manually from Settings or on app resume.
+  Future<int> runPredictivePrefetch({int? maxItemsOverride}) async {
+    await initialize();
+    if (_isSyncing) return 0;
+
+    final device = await _deviceReader.read();
+    _device = device;
+    if (!_config.enabled || device.isOffline || device.isLowBattery) {
+      await refreshStatus();
+      return 0;
+    }
+
+    final engine = _predictiveEngine;
+    if (engine == null) {
+      await refreshStatus();
+      return 0;
+    }
+
+    _isSyncing = true;
+    _cancelRequested = false;
+    var downloaded = 0;
+
+    try {
+      // Expanded budget while charging on unmetered Wi-Fi; conservative otherwise
+      final maxTracks =
+          maxItemsOverride ??
+          (device.isCharging &&
+                  device.networkKind == SmartCacheNetworkKind.wifiUnmetered
+              ? 35
+              : (device.networkKind == SmartCacheNetworkKind.wifiUnmetered
+                  ? 18
+                  : 6));
+
+      final candidates = await engine.predictCandidates(
+        maxCandidates: maxTracks,
+      );
+      _pendingCount = candidates.length;
+      notifyListeners();
+
+      for (final candidate in candidates) {
+        if (_cancelRequested) break;
+        final liveDevice = await _deviceReader.read();
+        _device = liveDevice;
+
+        // 1. Cover prefetch
+        final coverUrl = candidate.thumbnailUrl;
+        if (coverUrl != null && coverUrl.startsWith('http')) {
+          final decision = evaluatePrefetchPermission(
+            kind: SmartCacheAssetKind.trackCover,
+            device: liveDevice,
+          );
+          if (decision.allowed) {
+            final ok = await _prefetchSingle(
+              trackKey: candidate.trackKey,
+              trackLabel: candidate.displayLabel,
+              kind: SmartCacheAssetKind.trackCover,
+              priority: candidate.coverPriority,
+              uri: Uri.tryParse(coverUrl),
+              affinityScore: candidate.affinityScore,
+              device: liveDevice,
+              maxBytes: _maxCoverDownloadBytes,
+            );
+            if (ok) downloaded++;
+          }
+        }
+
+        // 2. Canvas prefetch (when resolver is wired and policy allows video)
+        final canvasLookup = _canvasUrlLookup;
+        if (!_cancelRequested && canvasLookup != null) {
+          final decision = evaluatePrefetchPermission(
+            kind: SmartCacheAssetKind.trackCanvas,
+            device: liveDevice,
+          );
+          if (decision.allowed) {
+            final canvasUri = await canvasLookup(candidate);
+            if (canvasUri != null) {
+              final ok = await _prefetchSingle(
+                trackKey: candidate.trackKey,
+                trackLabel: candidate.displayLabel,
+                kind: SmartCacheAssetKind.trackCanvas,
+                priority: candidate.canvasPriority,
+                uri: canvasUri,
+                affinityScore: candidate.affinityScore,
+                device: liveDevice,
+                maxBytes: _maxCanvasDownloadBytes,
+              );
+              if (ok) downloaded++;
+            }
+          }
+        }
+
+        _pendingCount = (_pendingCount - 1).clamp(0, 10000);
+      }
+
+      await _store.enforceMaxBytes(_config.maxCacheBytes);
+      _lastSyncAt = _clock();
+      try {
+        final prefs = await _prefsProvider();
+        await prefs.setInt(
+          _lastSyncPrefsKey,
+          _lastSyncAt!.millisecondsSinceEpoch,
+        );
+      } catch (_) {}
+    } finally {
+      _pendingCount = 0;
+      _isSyncing = false;
+      await refreshStatus();
+    }
+    return downloaded;
+  }
+
+  /// Reloads Smart Cache config after a cloud backup restore and schedules a
+  /// silent Wi-Fi warmup so a freshly reinstalled app prepares the user's
+  /// restored favorites automatically.
+  Future<void> onCloudBackupRestored() async {
+    await initialize();
+    try {
+      final prefs = await _prefsProvider();
+      _config = SmartCacheConfig.decode(prefs.getString(_configPrefsKey));
+    } catch (_) {}
+    await _refreshStatusInternal();
+    await maybeRunBackgroundAutoPrefetch(force: true);
+  }
+
+  /// Runs a silent predictive prefetch only when on unmetered Wi-Fi (respecting
+  /// battery/charging preferences) and at most once per [minInterval].
+  Future<int> maybeRunBackgroundAutoPrefetch({
+    Duration minInterval = const Duration(hours: 6),
+    bool force = false,
+  }) async {
+    await initialize();
+    if (!_config.enabled || !_config.wifiPrefetchEnabled || _isSyncing) {
+      return 0;
+    }
+    final last = _lastSyncAt;
+    if (!force && last != null && _clock().difference(last) < minInterval) {
+      return 0;
+    }
+    final device = await _deviceReader.read();
+    _device = device;
+    if (device.networkKind != SmartCacheNetworkKind.wifiUnmetered) {
+      return 0;
+    }
+    if (device.isLowBattery || device.isPowerSaveMode) {
+      return 0;
+    }
+    if (_config.preferWhileCharging && !device.isCharging) {
+      return 0;
+    }
+    return runPredictivePrefetch();
+  }
+
+  /// Queue lookahead: prefetches cover (and Canvas on unmetered Wi-Fi when
+  /// available) for the next 1–2 upcoming songs in the active playback queue
+  /// without blocking UI.
+  Future<void> prefetchQueueLookahead(
+    List<PredictivePrefetchCandidate> upcoming, {
+    String? anchorTrackKey,
+  }) async {
+    if (!_config.enabled || upcoming.isEmpty) return;
+    if (anchorTrackKey != null &&
+        anchorTrackKey.isNotEmpty &&
+        anchorTrackKey == _lastLookaheadAnchorKey) {
+      return;
+    }
+    _lastLookaheadAnchorKey = anchorTrackKey;
+    await initialize();
+    final device = await _deviceReader.read();
+    _device = device;
+    for (final item in upcoming.take(2)) {
+      final url = item.thumbnailUrl;
+      if (url != null && url.startsWith('http')) {
+        final coverDecision = evaluatePrefetchPermission(
+          kind: SmartCacheAssetKind.trackCover,
+          device: device,
+        );
+        if (coverDecision.allowed) {
+          unawaited(
+            _prefetchSingle(
+              trackKey: item.trackKey,
+              trackLabel: item.displayLabel,
+              kind: SmartCacheAssetKind.trackCover,
+              priority: SmartCachePriority.veryHigh,
+              uri: Uri.tryParse(url),
+              affinityScore: 0.9,
+              device: device,
+              maxBytes: _maxCoverDownloadBytes,
+            ),
+          );
+        }
+      }
+
+      final canvasLookup = _canvasUrlLookup;
+      if (canvasLookup != null &&
+          device.networkKind == SmartCacheNetworkKind.wifiUnmetered) {
+        final canvasDecision = evaluatePrefetchPermission(
+          kind: SmartCacheAssetKind.trackCanvas,
+          device: device,
+        );
+        if (canvasDecision.allowed) {
+          unawaited(() async {
+            try {
+              final uri = await canvasLookup(item);
+              if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+                return;
+              }
+              await _prefetchSingle(
+                trackKey: item.trackKey,
+                trackLabel: item.displayLabel,
+                kind: SmartCacheAssetKind.trackCanvas,
+                priority: SmartCachePriority.high,
+                uri: uri,
+                affinityScore: 0.9,
+                device: device,
+                maxBytes: _maxCanvasDownloadBytes,
+              );
+            } catch (_) {}
+          }());
+        }
+      }
+    }
+  }
+
+  Future<bool> _prefetchSingle({
+    required String trackKey,
+    required String trackLabel,
+    required SmartCacheAssetKind kind,
+    required SmartCachePriority priority,
+    required Uri? uri,
+    required double affinityScore,
+    required SmartCacheDeviceSnapshot device,
+    required int maxBytes,
+  }) async {
+    if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+      return false;
+    }
+    final sourceUrl = uri.toString();
+    final cacheKey = _cacheKeyFor(kind, trackKey, sourceUrl);
+
+    // Already cached locally? Zero duplicate network download.
+    final existing = await _store.lookupByCacheKey(cacheKey);
+    if (existing != null) return false;
+
+    // Already downloading right now? Share in-flight future (zero duplicate requests).
+    if (_inFlight.containsKey(cacheKey)) {
+      await _inFlight[cacheKey];
+      return false;
+    }
+
+    var saved = false;
+    final future = () async {
+      try {
+        final bytes = await _downloader(uri, maxBytes: maxBytes);
+        if (bytes == null || bytes.isEmpty) {
+          await _store.logHistory(
+            trackLabel: trackLabel,
+            kind: kind,
+            status: 'error',
+            bytes: 0,
+            reason: 'Respuesta vacía o excedió el límite',
+          );
+          return null;
+        }
+
+        if (device.isMobile) {
+          await _recordMobileBytes(bytes.length);
+        }
+
+        final ext = kind.isVideo ? 'mp4' : _guessImageExtension(uri.path);
+        var bytesToPersist = bytes;
+        if (kind.isVideo && uri.host == 'mvod.itunes.apple.com') {
+          final repaired = repairedFragmentedArtworkMp4(
+            Uint8List.fromList(bytes),
+          );
+          if (repaired != null) {
+            bytesToPersist = repaired;
+          }
+        }
+        final entry = await _store.putBytes(
+          cacheKey: cacheKey,
+          trackKey: trackKey,
+          trackLabel: trackLabel,
+          kind: kind,
+          priority: priority,
+          bytes: bytesToPersist,
+          sourceUrl: sourceUrl,
+          extension: ext,
+          affinityScore: affinityScore,
+        );
+        await _store.logHistory(
+          trackLabel: trackLabel,
+          kind: kind,
+          status: 'cached',
+          bytes: entry.bytes,
+          reason: device.networkKind.labelEs,
+        );
+        saved = true;
+        return await _store.lookupByCacheKey(entry.cacheKey);
+      } catch (_) {
+        await _store.logHistory(
+          trackLabel: trackLabel,
+          kind: kind,
+          status: 'error',
+          bytes: 0,
+          reason: 'Error de red durante precarga',
+        );
+        return null;
+      } finally {
+        _inFlight.remove(cacheKey);
+      }
+    }();
+
+    _inFlight[cacheKey] = future;
+    await future;
+    return saved;
+  }
+
+  Future<List<SmartCacheEntry>> listStoredResources({int limit = 150}) async {
+    await initialize();
+    return _store.listEntries(limit: limit);
+  }
+
+  Future<List<SmartCacheHistoryItem>> listHistory({int limit = 60}) async {
+    await initialize();
+    return _store.listHistory(limit: limit);
+  }
+
+  Future<void> removeStoredResource(String cacheKey) async {
+    await initialize();
+    await _store.deleteEntry(cacheKey);
+    await refreshStatus();
+  }
+
+  /// Deletes ONLY automatic Smart Cache files. Permanent offline downloads are
+  /// stored in a separate directory and are NEVER modified.
+  Future<void> clearAutomaticCache() async {
+    await initialize();
+    cancelPendingPrefetch();
+    await _store.clearAllAutomaticCache();
+    await refreshStatus();
+  }
+
+  Future<void> _recordMobileBytes(int deltaBytes) async {
+    final today = _todayStamp();
+    if (_mobileDayStamp != today) {
+      _mobileDayStamp = today;
+      _mobileBytesUsedToday = 0;
+    }
+    _mobileBytesUsedToday += deltaBytes;
+    try {
+      final prefs = await _prefsProvider();
+      await prefs.setString(_mobileDayPrefsKey, _mobileDayStamp);
+      await prefs.setInt(_mobileBytesPrefsKey, _mobileBytesUsedToday);
+    } catch (_) {}
+  }
+
+  String _todayStamp() {
+    final now = _clock();
+    return '${now.year}-${now.month.toString().padLeft(2, '0')}-${now.day.toString().padLeft(2, '0')}';
+  }
+
+  static String _cacheKeyFor(
+    SmartCacheAssetKind kind,
+    String trackKey,
+    String sourceUrl,
+  ) {
+    final hash = sha256.convert('$trackKey|$sourceUrl'.codeUnits).toString();
+    return '${kind.dbValue}:$hash';
+  }
+
+  static String _guessImageExtension(String path) {
+    final lower = path.toLowerCase();
+    if (lower.endsWith('.webp')) return 'webp';
+    if (lower.endsWith('.png')) return 'png';
+    return 'jpg';
+  }
+
+  static Future<List<int>?> _defaultDownloader(
+    Uri uri, {
+    required int maxBytes,
+  }) async {
+    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    try {
+      final req = await client.getUrl(uri);
+      req.headers.set(HttpHeaders.userAgentHeader, 'InutixMusicSmartCache/1.0');
+      final resp = await req.close().timeout(const Duration(seconds: 15));
+      if (resp.statusCode != HttpStatus.ok) {
+        await resp.drain<void>();
+        return null;
+      }
+      final contentLen = resp.contentLength;
+      if (contentLen > 0 && contentLen > maxBytes) {
+        await resp.drain<void>();
+        return null;
+      }
+      final builder = BytesBuilder(copy: false);
+      await for (final chunk in resp) {
+        if (builder.length + chunk.length > maxBytes) {
+          return null;
+        }
+        builder.add(chunk);
+      }
+      return builder.takeBytes();
+    } finally {
+      client.close(force: true);
+    }
+  }
+}

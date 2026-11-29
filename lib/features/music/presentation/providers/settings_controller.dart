@@ -63,6 +63,26 @@ enum LyricsTextAlignment {
   }
 }
 
+enum MiniPlayerEffectStyle {
+  spectrum,
+  neonWave,
+  aurora,
+  pulseOrbs,
+  minimal;
+
+  String get code => name;
+
+  static MiniPlayerEffectStyle fromCode(String? code) {
+    return switch (code) {
+      'neonWave' => MiniPlayerEffectStyle.neonWave,
+      'aurora' => MiniPlayerEffectStyle.aurora,
+      'pulseOrbs' => MiniPlayerEffectStyle.pulseOrbs,
+      'minimal' => MiniPlayerEffectStyle.minimal,
+      _ => MiniPlayerEffectStyle.spectrum,
+    };
+  }
+}
+
 enum LocalMusicFilter {
   hideWhatsAppAudio,
   hideTelegramAudio,
@@ -114,6 +134,19 @@ enum PlayerVisualBackdropMode {
   videoCanvas,
 }
 
+enum PlayerVisualTransitionStyle {
+  blurMorph('blur_morph'),
+  directionalSlide('directional_slide');
+
+  const PlayerVisualTransitionStyle(this.code);
+  final String code;
+
+  static PlayerVisualTransitionStyle fromCode(String? code) => switch (code) {
+    'directional_slide' => PlayerVisualTransitionStyle.directionalSlide,
+    _ => PlayerVisualTransitionStyle.blurMorph,
+  };
+}
+
 AudioQualityProfile _audioQualityProfileFromCode(
   String? code, {
   required AudioQualityProfile fallback,
@@ -129,6 +162,8 @@ class SettingsState {
     required this.language,
     this.themeMode = AppThemeMode.dark,
     this.accent = AppAccent.white,
+    this.appVisualTheme = AppVisualTheme.carbonNeutral,
+    this.appShapeStyle = AppShapeStyle.editorial,
     this.surfaceBackgroundMode = SurfaceBackgroundMode.accent,
     this.appBackgroundFileName,
     this.appBackgroundPath,
@@ -143,8 +178,11 @@ class SettingsState {
     this.playerArtworkStyle = defaultPlayerArtworkStyle,
     this.appleAnimatedArtworkEnabled = false,
     this.spotifyCanvasEnabled = false,
+    this.preferAnimatedCover = true,
+    this.playerVisualTransitionStyle = PlayerVisualTransitionStyle.blurMorph,
     this.miniPlayerMode = defaultMiniPlayerMode,
     this.miniPlayerBackgroundMode = defaultMiniPlayerBackgroundMode,
+    this.miniPlayerEffectStyle = MiniPlayerEffectStyle.spectrum,
     this.lyricsTextAlignment = LyricsTextAlignment.normal,
     this.enabledLyricsProviders = defaultLyricsProviders,
     this.lyricsAnimationStyle = LyricsAnimationStyle.smooth,
@@ -157,6 +195,8 @@ class SettingsState {
     this.crossfadeEnabled = false,
     this.crossfadeDuration = defaultCrossfadeDuration,
     this.skipSilenceEnabled = false,
+    this.playbackSpeed = defaultPlaybackSpeed,
+    this.equalizer = EqualizerSettings.defaults,
     this.dynamicPlayerAccent = false,
     this.playerSaveButtonAction = PlayerSaveButtonAction.smart,
     this.algorithmControl = AlgorithmControlSettings.defaults,
@@ -167,6 +207,8 @@ class SettingsState {
   final AppLanguage language;
   final AppThemeMode themeMode;
   final AppAccent accent;
+  final AppVisualTheme appVisualTheme;
+  final AppShapeStyle appShapeStyle;
   final SurfaceBackgroundMode surfaceBackgroundMode;
 
   /// Relative file name owned by [AppBackgroundImageService].
@@ -185,8 +227,11 @@ class SettingsState {
   final PlayerArtworkStyle playerArtworkStyle;
   final bool appleAnimatedArtworkEnabled;
   final bool spotifyCanvasEnabled;
+  final bool preferAnimatedCover;
+  final PlayerVisualTransitionStyle playerVisualTransitionStyle;
   final MiniPlayerMode miniPlayerMode;
   final MiniPlayerBackgroundMode miniPlayerBackgroundMode;
+  final MiniPlayerEffectStyle miniPlayerEffectStyle;
   final LyricsTextAlignment lyricsTextAlignment;
   final Set<LyricsProvider> enabledLyricsProviders;
   final LyricsAnimationStyle lyricsAnimationStyle;
@@ -199,6 +244,8 @@ class SettingsState {
   final bool crossfadeEnabled;
   final Duration crossfadeDuration;
   final bool skipSilenceEnabled;
+  final double playbackSpeed;
+  final EqualizerSettings equalizer;
   final bool dynamicPlayerAccent;
   final PlayerSaveButtonAction playerSaveButtonAction;
   final AlgorithmControlSettings algorithmControl;
@@ -218,6 +265,8 @@ class SettingsState {
     AppLanguage? language,
     AppThemeMode? themeMode,
     AppAccent? accent,
+    AppVisualTheme? appVisualTheme,
+    AppShapeStyle? appShapeStyle,
     SurfaceBackgroundMode? surfaceBackgroundMode,
     Object? appBackgroundFileName = _unchangedAppBackground,
     Object? appBackgroundPath = _unchangedAppBackground,
@@ -232,8 +281,11 @@ class SettingsState {
     PlayerArtworkStyle? playerArtworkStyle,
     bool? appleAnimatedArtworkEnabled,
     bool? spotifyCanvasEnabled,
+    bool? preferAnimatedCover,
+    PlayerVisualTransitionStyle? playerVisualTransitionStyle,
     MiniPlayerMode? miniPlayerMode,
     MiniPlayerBackgroundMode? miniPlayerBackgroundMode,
+    MiniPlayerEffectStyle? miniPlayerEffectStyle,
     LyricsTextAlignment? lyricsTextAlignment,
     Set<LyricsProvider>? enabledLyricsProviders,
     LyricsAnimationStyle? lyricsAnimationStyle,
@@ -246,6 +298,8 @@ class SettingsState {
     bool? crossfadeEnabled,
     Duration? crossfadeDuration,
     bool? skipSilenceEnabled,
+    double? playbackSpeed,
+    EqualizerSettings? equalizer,
     bool? dynamicPlayerAccent,
     PlayerSaveButtonAction? playerSaveButtonAction,
     AlgorithmControlSettings? algorithmControl,
@@ -256,6 +310,8 @@ class SettingsState {
       language: language ?? this.language,
       themeMode: themeMode ?? this.themeMode,
       accent: accent ?? this.accent,
+      appVisualTheme: appVisualTheme ?? this.appVisualTheme,
+      appShapeStyle: appShapeStyle ?? this.appShapeStyle,
       surfaceBackgroundMode:
           surfaceBackgroundMode ?? this.surfaceBackgroundMode,
       appBackgroundFileName:
@@ -278,9 +334,14 @@ class SettingsState {
       appleAnimatedArtworkEnabled:
           appleAnimatedArtworkEnabled ?? this.appleAnimatedArtworkEnabled,
       spotifyCanvasEnabled: spotifyCanvasEnabled ?? this.spotifyCanvasEnabled,
+      preferAnimatedCover: preferAnimatedCover ?? this.preferAnimatedCover,
+      playerVisualTransitionStyle:
+          playerVisualTransitionStyle ?? this.playerVisualTransitionStyle,
       miniPlayerMode: miniPlayerMode ?? this.miniPlayerMode,
       miniPlayerBackgroundMode:
           miniPlayerBackgroundMode ?? this.miniPlayerBackgroundMode,
+      miniPlayerEffectStyle:
+          miniPlayerEffectStyle ?? this.miniPlayerEffectStyle,
       lyricsTextAlignment: lyricsTextAlignment ?? this.lyricsTextAlignment,
       enabledLyricsProviders:
           enabledLyricsProviders ?? this.enabledLyricsProviders,
@@ -299,6 +360,8 @@ class SettingsState {
       crossfadeEnabled: crossfadeEnabled ?? this.crossfadeEnabled,
       crossfadeDuration: crossfadeDuration ?? this.crossfadeDuration,
       skipSilenceEnabled: skipSilenceEnabled ?? this.skipSilenceEnabled,
+      playbackSpeed: playbackSpeed ?? this.playbackSpeed,
+      equalizer: equalizer ?? this.equalizer,
       dynamicPlayerAccent: dynamicPlayerAccent ?? this.dynamicPlayerAccent,
       playerSaveButtonAction:
           playerSaveButtonAction ?? this.playerSaveButtonAction,
@@ -325,6 +388,8 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   static const _languageKey = 'settings.language';
   static const _themeModeKey = 'settings.themeMode';
   static const _accentKey = 'settings.accent';
+  static const _appVisualThemeKey = 'settings.appVisualTheme';
+  static const _appShapeStyleKey = 'settings.appShapeStyle';
   static const _surfaceBackgroundModeKey = 'settings.surfaceBackgroundMode';
   static const _appBackgroundFileNameKey = 'settings.appBackgroundFileName';
   static const _playerStyleKey = 'settings.playerStyle';
@@ -334,14 +399,20 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   static const _jioSaavnEnabledKey = 'settings.jioSaavnEnabled';
   static const _wifiAudioQualityKey = 'settings.wifiAudioQuality';
   static const _mobileAudioQualityKey = 'settings.mobileAudioQuality';
+  static const _audioQualityNormalizedV261Key =
+      'settings.audioQualityNormalizedV261';
   static const _animatedArtworkEnabledKey = 'settings.animatedArtworkEnabled';
   static const _playerArtworkStyleKey = 'settings.playerArtworkStyle';
   static const _appleAnimatedArtworkEnabledKey =
       'settings.appleAnimatedArtworkEnabled';
+  static const _preferAnimatedCoverKey = 'settings.preferAnimatedCover';
   static const _spotifyCanvasEnabledKey = 'settings.spotifyCanvasEnabled';
+  static const _playerVisualTransitionStyleKey =
+      'settings.playerVisualTransitionStyle';
   static const _miniPlayerModeKey = 'settings.miniPlayerMode';
   static const _miniPlayerBackgroundModeKey =
       'settings.miniPlayerBackgroundMode';
+  static const _miniPlayerEffectStyleKey = 'settings.miniPlayerEffectStyle';
   static const _lyricsTextAlignmentKey = 'settings.lyricsAlignment';
   static const _enabledLyricsProvidersKey = 'settings.enabledLyricsProviders';
   static const _lyricsAnimationStyleKey = 'settings.lyricsAnimation';
@@ -358,6 +429,8 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   static const _crossfadeEnabledKey = 'settings.crossfadeEnabled';
   static const _crossfadeSecondsKey = 'settings.crossfadeSeconds';
   static const _skipSilenceEnabledKey = 'settings.skipSilenceEnabled';
+  static const _playbackSpeedKey = 'settings.playbackSpeed';
+  static const _equalizerKey = 'settings.equalizer.v1';
   static const _dynamicPlayerAccentKey = 'settings.dynamicPlayerAccent';
   static const _playerSaveButtonActionKey = 'settings.playerSaveButtonAction';
   static const _algorithmControlKey = 'settings.algorithmControl';
@@ -374,6 +447,8 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   Future<void> _localMusicFiltersWriteTail = Future<void>.value();
   Future<void> _crossfadeWriteTail = Future<void>.value();
   Future<void> _skipSilenceWriteTail = Future<void>.value();
+  Future<void> _playbackSpeedWriteTail = Future<void>.value();
+  Future<void> _equalizerWriteTail = Future<void>.value();
   Future<void> _appBackgroundWriteTail = Future<void>.value();
   Future<void> _liveWidgetStyleWriteTail = Future<void>.value();
 
@@ -388,6 +463,12 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     if (storedAccentCode == 'amber') {
       await prefs.setString(_accentKey, accent.code);
     }
+    final appVisualTheme = AppVisualTheme.fromCode(
+      prefs.getString(_appVisualThemeKey),
+    );
+    final appShapeStyle = AppShapeStyle.fromCode(
+      prefs.getString(_appShapeStyleKey),
+    );
     final surfaceBackgroundMode = SurfaceBackgroundMode.fromCode(
       prefs.getString(_surfaceBackgroundModeKey),
     );
@@ -444,14 +525,24 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     );
     final showAudioQuality = prefs.getBool(_showAudioQualityKey) ?? false;
     final jioSaavnEnabled = prefs.getBool(_jioSaavnEnabledKey) ?? true;
-    final wifiAudioQuality = _audioQualityProfileFromCode(
+    var wifiAudioQuality = _audioQualityProfileFromCode(
       prefs.getString(_wifiAudioQualityKey),
       fallback: AudioQualityProfile.high,
     );
-    final mobileAudioQuality = _audioQualityProfileFromCode(
+    var mobileAudioQuality = _audioQualityProfileFromCode(
       prefs.getString(_mobileAudioQualityKey),
       fallback: AudioQualityProfile.standard,
     );
+    if (prefs.getBool(_audioQualityNormalizedV261Key) != true) {
+      if (wifiAudioQuality == AudioQualityProfile.standard &&
+          mobileAudioQuality == AudioQualityProfile.high) {
+        wifiAudioQuality = AudioQualityProfile.high;
+        mobileAudioQuality = AudioQualityProfile.standard;
+        await prefs.setString(_wifiAudioQualityKey, wifiAudioQuality.name);
+        await prefs.setString(_mobileAudioQualityKey, mobileAudioQuality.name);
+      }
+      await prefs.setBool(_audioQualityNormalizedV261Key, true);
+    }
     final animatedArtworkEnabled =
         prefs.getBool(_animatedArtworkEnabledKey) ??
         defaultAnimatedArtworkEnabled;
@@ -467,12 +558,21 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     final appleAnimatedArtworkEnabled =
         (prefs.getBool(_appleAnimatedArtworkEnabledKey) ?? false) &&
         !spotifyCanvasEnabled;
+    final preferAnimatedCover =
+        prefs.getBool(_preferAnimatedCoverKey) ??
+        (appleAnimatedArtworkEnabled || animatedArtworkEnabled);
+    final playerVisualTransitionStyle = PlayerVisualTransitionStyle.fromCode(
+      prefs.getString(_playerVisualTransitionStyleKey),
+    );
     final miniPlayerMode = MiniPlayerMode.fromCode(
       prefs.getString(_miniPlayerModeKey),
       platform: defaultTargetPlatform,
     );
     final miniPlayerBackgroundMode = MiniPlayerBackgroundMode.fromCode(
       prefs.getString(_miniPlayerBackgroundModeKey),
+    );
+    final miniPlayerEffectStyle = MiniPlayerEffectStyle.fromCode(
+      prefs.getString(_miniPlayerEffectStyleKey),
     );
     final lyricsTextAlignment = LyricsTextAlignment.fromCode(
       prefs.getString(_lyricsTextAlignmentKey),
@@ -513,6 +613,12 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     );
     final crossfadeEnabled = prefs.getBool(_crossfadeEnabledKey) ?? false;
     final skipSilenceEnabled = prefs.getBool(_skipSilenceEnabledKey) ?? false;
+    final playbackSpeed = clampPlaybackSpeed(
+      prefs.getDouble(_playbackSpeedKey) ?? defaultPlaybackSpeed,
+    );
+    final equalizer = EqualizerSettings.fromJsonString(
+      prefs.getString(_equalizerKey),
+    );
     final dynamicPlayerAccent = prefs.getBool(_dynamicPlayerAccentKey) ?? false;
     final playerSaveButtonAction = PlayerSaveButtonAction.fromCode(
       prefs.getString(_playerSaveButtonActionKey),
@@ -678,6 +784,8 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       language: language,
       themeMode: themeMode,
       accent: accent,
+      appVisualTheme: appVisualTheme,
+      appShapeStyle: appShapeStyle,
       surfaceBackgroundMode: surfaceBackgroundMode,
       appBackgroundFileName: appBackgroundPath == null
           ? null
@@ -694,8 +802,11 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       playerArtworkStyle: playerArtworkStyle,
       appleAnimatedArtworkEnabled: appleAnimatedArtworkEnabled,
       spotifyCanvasEnabled: spotifyCanvasEnabled,
+      preferAnimatedCover: preferAnimatedCover,
+      playerVisualTransitionStyle: playerVisualTransitionStyle,
       miniPlayerMode: miniPlayerMode,
       miniPlayerBackgroundMode: miniPlayerBackgroundMode,
+      miniPlayerEffectStyle: miniPlayerEffectStyle,
       lyricsTextAlignment: lyricsTextAlignment,
       enabledLyricsProviders: enabledLyricsProviders,
       lyricsAnimationStyle: lyricsAnimationStyle,
@@ -708,6 +819,8 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       crossfadeEnabled: crossfadeEnabled,
       crossfadeDuration: crossfadeDuration,
       skipSilenceEnabled: skipSilenceEnabled,
+      playbackSpeed: playbackSpeed,
+      equalizer: equalizer,
       dynamicPlayerAccent: dynamicPlayerAccent,
       playerSaveButtonAction: playerSaveButtonAction,
       algorithmControl: algorithmControl,
@@ -923,6 +1036,27 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     await prefs.setString(_accentKey, accent.code);
     final current = await future;
     state = AsyncData(current.copyWith(accent: accent));
+  }
+
+  Future<void> setAppVisualTheme(AppVisualTheme visualTheme) async {
+    final current = state.asData?.value ?? await future;
+    final matchingAccent = visualTheme.matchingAccent;
+    state = AsyncData(
+      current.copyWith(appVisualTheme: visualTheme, accent: matchingAccent),
+    );
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_appVisualThemeKey, visualTheme.code);
+    await prefs.setString(_accentKey, matchingAccent.code);
+  }
+
+  Future<void> setAppShapeStyle(AppShapeStyle shapeStyle) async {
+    final current = state.asData?.value ?? await future;
+    if (current.appShapeStyle == shapeStyle) {
+      return;
+    }
+    state = AsyncData(current.copyWith(appShapeStyle: shapeStyle));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_appShapeStyleKey, shapeStyle.code);
   }
 
   Future<void> setSurfaceBackgroundMode(SurfaceBackgroundMode mode) async {
@@ -1141,6 +1275,13 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     await write;
   }
 
+  Future<void> setPreferAnimatedCover(bool animated) async {
+    final targetMode = animated
+        ? PlayerVisualBackdropMode.appleAnimatedArtwork
+        : PlayerVisualBackdropMode.staticCover;
+    await setPlayerVisualBackdropMode(targetMode);
+  }
+
   Future<void> setPlayerVisualBackdropMode(
     PlayerVisualBackdropMode mode,
   ) async {
@@ -1148,9 +1289,16 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     final animated = mode != PlayerVisualBackdropMode.staticCover;
     final apple = mode == PlayerVisualBackdropMode.appleAnimatedArtwork;
     final canvas = mode == PlayerVisualBackdropMode.videoCanvas;
+    final nextPreferAnimated = switch (mode) {
+      PlayerVisualBackdropMode.appleAnimatedArtwork => true,
+      PlayerVisualBackdropMode.staticCover ||
+      PlayerVisualBackdropMode.subtleMotion => false,
+      PlayerVisualBackdropMode.videoCanvas => current.preferAnimatedCover,
+    };
     if (current.animatedArtworkEnabled == animated &&
         current.appleAnimatedArtworkEnabled == apple &&
-        current.spotifyCanvasEnabled == canvas) {
+        current.spotifyCanvasEnabled == canvas &&
+        current.preferAnimatedCover == nextPreferAnimated) {
       return;
     }
     state = AsyncData(
@@ -1158,6 +1306,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
         animatedArtworkEnabled: animated,
         appleAnimatedArtworkEnabled: apple,
         spotifyCanvasEnabled: canvas,
+        preferAnimatedCover: nextPreferAnimated,
       ),
     );
     final write = _remoteArtworkWriteTail.catchError((_) {}).then((_) async {
@@ -1165,9 +1314,20 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       await prefs.setBool(_animatedArtworkEnabledKey, animated);
       await prefs.setBool(_appleAnimatedArtworkEnabledKey, apple);
       await prefs.setBool(_spotifyCanvasEnabledKey, canvas);
+      await prefs.setBool(_preferAnimatedCoverKey, nextPreferAnimated);
     });
     _remoteArtworkWriteTail = write.catchError((_) {});
     await write;
+  }
+
+  Future<void> setPlayerVisualTransitionStyle(
+    PlayerVisualTransitionStyle style,
+  ) async {
+    final current = state.asData?.value ?? await future;
+    if (current.playerVisualTransitionStyle == style) return;
+    state = AsyncData(current.copyWith(playerVisualTransitionStyle: style));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_playerVisualTransitionStyleKey, style.code);
   }
 
   Future<void> setDynamicPlayerAccent(bool enabled) async {
@@ -1321,6 +1481,18 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     state = AsyncData(current.copyWith(lyricsBackdropOpacity: clamped));
     final prefs = await SharedPreferences.getInstance();
     await prefs.setDouble(_lyricsBackdropOpacityKey, clamped);
+  }
+
+  Future<void> setMiniPlayerEffectStyle(
+    MiniPlayerEffectStyle effectStyle,
+  ) async {
+    final current = state.asData?.value ?? await future;
+    if (current.miniPlayerEffectStyle == effectStyle) {
+      return;
+    }
+    state = AsyncData(current.copyWith(miniPlayerEffectStyle: effectStyle));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_miniPlayerEffectStyleKey, effectStyle.code);
   }
 
   Future<void> setLyricsRomanizationEnabled(bool enabled) async {
@@ -1521,6 +1693,83 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     _skipSilenceWriteTail = write.catchError((_) {});
     await write;
   }
+
+  Future<void> setPlaybackSpeed(double speed) async {
+    final normalized = clampPlaybackSpeed(speed);
+    final current = state.asData?.value ?? await future;
+    if ((current.playbackSpeed - normalized).abs() < 0.001) {
+      return;
+    }
+    state = AsyncData(current.copyWith(playbackSpeed: normalized));
+    final write = _playbackSpeedWriteTail.catchError((_) {}).then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setDouble(_playbackSpeedKey, normalized);
+    });
+    _playbackSpeedWriteTail = write.catchError((_) {});
+    await write;
+  }
+
+  Future<void> _updateEqualizerSettings(
+    EqualizerSettings Function(EqualizerSettings current) transform,
+  ) async {
+    final current = state.asData?.value ?? await future;
+    final updated = transform(current.equalizer);
+    if (updated == current.equalizer) {
+      return;
+    }
+    state = AsyncData(current.copyWith(equalizer: updated));
+    final serialized = updated.toJsonString();
+    final write = _equalizerWriteTail.catchError((_) {}).then((_) async {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.setString(_equalizerKey, serialized);
+    });
+    _equalizerWriteTail = write.catchError((_) {});
+    await write;
+  }
+
+  Future<void> setEqualizerEnabled(bool enabled) =>
+      _updateEqualizerSettings((current) => current.copyWith(enabled: enabled));
+
+  Future<void> setEqualizerPreset(String presetId) =>
+      _updateEqualizerSettings((current) {
+        final preset = EqualizerSettings.presetById(presetId);
+        if (preset == null) return current;
+        return current.copyWith(
+          enabled: true,
+          presetId: preset.id,
+          bandGainsDb: preset.gainsDb,
+        );
+      });
+
+  Future<void> setEqualizerBandGain(int bandIndex, double gainDb) =>
+      _updateEqualizerSettings((current) {
+        if (bandIndex < 0 || bandIndex >= audioEqualizerBands.length) {
+          return current;
+        }
+        final updatedBands = List<double>.of(current.bandGainsDb);
+        updatedBands[bandIndex] = gainDb
+            .clamp(audioEqualizerMinGainDb, audioEqualizerMaxGainDb)
+            .toDouble();
+        return current.copyWith(
+          enabled: true,
+          presetId: customAudioEqualizerPresetId,
+          bandGainsDb: updatedBands,
+        );
+      });
+
+  Future<void> setLoudnessEnhancerEnabled(bool enabled) =>
+      _updateEqualizerSettings(
+        (current) => current.copyWith(loudnessEnabled: enabled),
+      );
+
+  Future<void> setLoudnessEnhancerGain(double gainDb) =>
+      _updateEqualizerSettings(
+        (current) => current.copyWith(loudnessGainDb: gainDb),
+      );
+
+  Future<void> resetEqualizer() => _updateEqualizerSettings(
+    (_) => EqualizerSettings.defaults,
+  );
 
   Future<File> createBackupFile() async {
     final current = await future;

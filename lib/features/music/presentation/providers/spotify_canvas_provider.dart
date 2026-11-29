@@ -3,9 +3,12 @@ import 'dart:async';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import 'smart_cache_provider.dart';
 
 final spotifyCanvasResolverProvider = Provider<SpotifyCanvasResolver>(
-  (ref) => SpotifyCanvasResolver(),
+  (ref) => SpotifyCanvasResolver(
+    smartCache: ref.read(inutixSmartCacheProvider),
+  ),
 );
 
 final spotifyCanvasUrlProvider = FutureProvider.autoDispose

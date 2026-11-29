@@ -493,9 +493,6 @@ class _RemoteCollectionDetailPageState
           queue: tracks,
           queueSourceId: widget.queueSourceId,
         );
-    if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    }
     widget.onOpenPlayer();
     unawaited(
       playback.catchError((Object error, StackTrace stackTrace) {
@@ -507,9 +504,6 @@ class _RemoteCollectionDetailPageState
   }
 
   void _openPlayer(BuildContext context) {
-    if (Navigator.of(context).canPop()) {
-      Navigator.of(context).pop();
-    }
     widget.onOpenPlayer();
   }
 }

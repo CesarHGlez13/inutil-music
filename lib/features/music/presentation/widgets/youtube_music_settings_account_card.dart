@@ -16,11 +16,16 @@ class YouTubeMusicSettingsAccountCard extends ConsumerStatefulWidget {
   const YouTubeMusicSettingsAccountCard({
     required this.strings,
     this.active = true,
+    this.compact = false,
     super.key,
   });
 
   final AppStrings strings;
   final bool active;
+
+  /// When `true`, renders as a standard compact settings row matching the
+  /// height and proportions of every other option in Settings.
+  final bool compact;
 
   @override
   ConsumerState<YouTubeMusicSettingsAccountCard> createState() =>
@@ -63,6 +68,125 @@ class _YouTubeMusicSettingsAccountCardState
     final profile = isSignedIn ? auth.profile : null;
     final secondary = profile?.handle ?? profile?.email;
     final colors = Theme.of(context).colorScheme;
+
+    if (widget.compact) {
+      final isDark = Theme.of(context).brightness == Brightness.dark;
+      final title = isSignedIn
+          ? (profile?.displayName ?? 'YouTube Music')
+          : 'YouTube Music';
+      final subtitle = isRestoring
+          ? widget.strings.choose('Comprobando cuenta…', 'Checking account…')
+          : isSignedIn
+          ? (secondary != null && secondary.isNotEmpty
+                ? '$secondary · ${widget.strings.choose('Conectada', 'Connected')}'
+                : widget.strings.choose(
+                    'Cuenta conectada · Toca para cerrar sesión',
+                    'Connected · Tap to sign out',
+                  ))
+          : widget.strings.choose(
+              'Iniciar sesión para sincronizar biblioteca y recomendaciones',
+              'Sign in to sync your library and recommendations',
+            );
+      return Material(
+        key: const ValueKey('settings-youtube-music-account-card'),
+        color: Colors.transparent,
+        child: InkWell(
+          key: ValueKey(
+            isSignedIn
+                ? 'settings-youtube-music-sign-out'
+                : 'settings-youtube-music-sign-in',
+          ),
+          onTap: isRestoring || _actionBusy
+              ? null
+              : isSignedIn
+              ? _confirmSignOut
+              : _openSignIn,
+          borderRadius: BorderRadius.circular(14),
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                if (isSignedIn)
+                  YouTubeMusicAccountAvatar(profile: profile, size: 40)
+                else
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : colors.surfaceContainerHighest,
+                      borderRadius: BorderRadius.circular(12),
+                      border: Border.all(
+                        color: colors.outlineVariant.withValues(
+                          alpha: isDark ? 0.25 : 0.45,
+                        ),
+                      ),
+                    ),
+                    child: Icon(
+                      Icons.play_circle_outline_rounded,
+                      size: 22,
+                      color: colors.onSurface,
+                    ),
+                  ),
+                const SizedBox(width: 14),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        title,
+                        key: const ValueKey('settings-youtube-music-account-name'),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.titleMedium?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          height: 1.25,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                const SizedBox(width: 10),
+                if (_actionBusy || isRestoring)
+                  const SizedBox.square(
+                    dimension: 20,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                else ...[
+                  if (isSignedIn) ...[
+                    Container(
+                      width: 8,
+                      height: 8,
+                      decoration: const BoxDecoration(
+                        color: Color(0xFF4ADE80),
+                        shape: BoxShape.circle,
+                      ),
+                    ),
+                    const SizedBox(width: 6),
+                  ],
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    size: 20,
+                    color: colors.onSurfaceVariant.withValues(alpha: 0.72),
+                  ),
+                ],
+              ],
+            ),
+          ),
+        ),
+      );
+    }
 
     return Card(
       key: const ValueKey('settings-youtube-music-account-card'),

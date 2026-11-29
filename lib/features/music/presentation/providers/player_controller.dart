@@ -152,6 +152,8 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
 
   Future<void> _crossfadeConfigurationTail = Future<void>.value();
   Future<void> _skipSilenceConfigurationTail = Future<void>.value();
+  Future<void> _playbackSpeedConfigurationTail = Future<void>.value();
+  Future<void> _audioEffectsConfigurationTail = Future<void>.value();
   final _CrossfadePreparationCoordinator _crossfadePreparation =
       _CrossfadePreparationCoordinator();
   final PlaybackPreloadCoordinator _playbackPreloader =
@@ -200,6 +202,32 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       (previous, next) {
         if (next != null && next != previous) {
           _scheduleSkipSilenceConfiguration(next);
+        }
+      },
+      fireImmediately: true,
+    );
+    ref.listen<double?>(
+      settingsControllerProvider.select(
+        (settings) => settings.asData?.value.playbackSpeed,
+      ),
+      (previous, next) {
+        if (next != null &&
+            (previous != null
+                ? next != previous
+                : (next - defaultPlaybackSpeed).abs() > 0.001)) {
+          _schedulePlaybackSpeedConfiguration(next);
+        }
+      },
+      fireImmediately: true,
+    );
+    ref.listen<EqualizerSettings?>(
+      settingsControllerProvider.select(
+        (settings) => settings.asData?.value.equalizer,
+      ),
+      (previous, next) {
+        if (next != null &&
+            (previous != null ? next != previous : next.hasActiveProcessing)) {
+          _scheduleAudioEffectsConfiguration(next);
         }
       },
       fireImmediately: true,
@@ -1425,6 +1453,43 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     );
   }
 
+  void _schedulePlaybackSpeedConfiguration(double speed) {
+    final previous = _playbackSpeedConfigurationTail;
+    _playbackSpeedConfigurationTail = () async {
+      await previous;
+      if (_disposed) return;
+      final service = ref.read(playerServiceProvider);
+      if (service is! PlaybackSpeedCapablePlayer) return;
+      await (service as PlaybackSpeedCapablePlayer).setPlaybackSpeed(speed);
+    }();
+    _playbackSpeedConfigurationTail = _playbackSpeedConfigurationTail
+        .then<void>(
+          (_) {},
+          onError: (Object error, StackTrace stackTrace) {
+            debugPrint('Playback speed configuration failed: $error\n$stackTrace');
+          },
+        );
+  }
+
+  void _scheduleAudioEffectsConfiguration(EqualizerSettings settings) {
+    final previous = _audioEffectsConfigurationTail;
+    _audioEffectsConfigurationTail = () async {
+      await previous;
+      if (_disposed) return;
+      final service = ref.read(playerServiceProvider);
+      if (service is! AudioEffectsCapablePlayer) return;
+      final effectsService = service as AudioEffectsCapablePlayer;
+      if (!effectsService.supportsAudioEffects) return;
+      await effectsService.configureAudioEffects(settings);
+    }();
+    _audioEffectsConfigurationTail = _audioEffectsConfigurationTail.then<void>(
+      (_) {},
+      onError: (Object error, StackTrace stackTrace) {
+        debugPrint('Audio effects configuration failed: $error\n$stackTrace');
+      },
+    );
+  }
+
   Future<void> playRemote(
     TrackInfo track, {
     List<TrackInfo>? queue,
@@ -1478,12 +1543,38 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     return (items: items, index: mappedIndex);
   }
 
+  bool _ensurePlaybackAuthorized({required bool online}) {
+    if (Platform.environment.containsKey('FLUTTER_TEST')) {
+      return true;
+    }
+    final auth = InutilAuthService.instance;
+    final allowed = online ? auth.canStreamOnline : auth.canPlay;
+    if (allowed) return true;
+    final reason = auth.blockedReason.isNotEmpty
+        ? auth.blockedReason
+        : 'Licencia requerida para reproducir.';
+    debugPrint('PlayerController: playback blocked ($reason)');
+    unawaited(auth.refreshCurrentUserProfile());
+    final current = state.asData?.value;
+    if (current != null) {
+      state = AsyncData(
+        current.copyWith(
+          status: PlayerStatus.failed,
+          playWhenReady: false,
+          errorMessage: reason,
+        ),
+      );
+    }
+    return false;
+  }
+
   Future<void> _startRemoteQueue(
     TrackInfo track, {
     List<TrackInfo>? queue,
     String? queueSourceId,
     int? initialQueueIndex,
   }) async {
+    if (!_ensurePlaybackAuthorized(online: true)) return;
     _prepareQueueSourceTransition(queueSourceId);
     _resetQueueNavigation();
     _clearRecommendationQueueExtension();
@@ -3455,6 +3546,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     String? queueSourceId,
     int? initialQueueIndex,
   }) async {
+    if (!_ensurePlaybackAuthorized(online: false)) return;
     _prepareQueueSourceTransition(queueSourceId);
     _resetQueueNavigation();
     _clearRecommendationQueueExtension();
@@ -4384,11 +4476,25 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       }
       return;
     }
-    if (_queue.isEmpty) {
+    if (automatic && _repeatMode == PlaybackRepeatMode.one && _queue.isNotEmpty) {
+      await _playQueueItem(_queue[_queueIndex], automaticTransition: true);
       return;
     }
-    if (automatic && _repeatMode == PlaybackRepeatMode.one) {
-      await _playQueueItem(_queue[_queueIndex], automaticTransition: true);
+
+    // Listening Room host priority: if friends or the host queued songs in the
+    // collaborative room queue, Next plays the #1 voted room track first while
+    // preserving the underlying playlist right behind it.
+    final roomService = ref.read(listeningRoomServiceProvider);
+    if (roomService.isHost &&
+        (roomService.room?.sortedQueue.isNotEmpty ?? false)) {
+      final popped = await roomService.popNextQueuedTrack();
+      if (popped != null &&
+          navigationGeneration == _queueNavigationGeneration) {
+        await playInsertedNextRemote(popped.track.toTrackInfo());
+        return;
+      }
+    }
+    if (_queue.isEmpty) {
       return;
     }
 
@@ -4517,11 +4623,30 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     final nextQueue = List<_QueueItem>.from(_queue);
     final insertIndex = (_queueIndex + 1).clamp(0, nextQueue.length);
     nextQueue.insert(insertIndex, _remoteQueueEntries.newRemoteItem(track));
+    _useNativeLocalQueue = false;
     _queue = List<_QueueItem>.unmodifiable(nextQueue);
     _resetShuffleHistory();
     _publishPlaybackQueue();
     _remotePrefetch.invalidate();
     unawaited(_warmUpcomingRemoteTracks(_playRequestId));
+  }
+
+  /// Inserts [track] right after the current item (preserving the rest of the
+  /// active playlist/radio queue) and immediately starts playing it.
+  Future<void> playInsertedNextRemote(TrackInfo track) async {
+    if (_queue.isEmpty || _queueIndex < 0) {
+      await playRemote(track, queue: [track]);
+      return;
+    }
+    final nextQueue = List<_QueueItem>.from(_queue);
+    final insertIndex = (_queueIndex + 1).clamp(0, nextQueue.length);
+    nextQueue.insert(insertIndex, _remoteQueueEntries.newRemoteItem(track));
+    _useNativeLocalQueue = false;
+    _queue = List<_QueueItem>.unmodifiable(nextQueue);
+    _resetShuffleHistory();
+    _publishPlaybackQueue();
+    _remotePrefetch.invalidate();
+    await playQueueIndex(insertIndex);
   }
 
   Future<void> stop() async {

@@ -16,6 +16,42 @@ import 'player_service.dart';
 typedef MediaKitOperationDeadline = Future<void> Function(Duration duration);
 typedef MediaKitPlayerBackendFactory = MediaKitPlayerBackend Function();
 
+/// Builds the libmpv `af` filter string for the active equalizer and loudness
+/// settings, or an empty string when no audio processing is active.
+String buildMpvAudioFilterGraph(EqualizerSettings settings) {
+  if (!settings.hasActiveProcessing) {
+    return '';
+  }
+  final stages = <String>[];
+  var needsLimiter = false;
+  if (settings.enabled) {
+    for (final band in audioEqualizerBands) {
+      final gain = band.index < settings.bandGainsDb.length
+          ? settings.bandGainsDb[band.index]
+          : 0.0;
+      if (gain.abs() >= 0.05) {
+        stages.add(
+          'equalizer=f=${band.frequencyHz}:t=q:w=1.2:g=${gain.toStringAsFixed(2)}',
+        );
+        if (gain >= 0.05) {
+          needsLimiter = true;
+        }
+      }
+    }
+  }
+  if (settings.loudnessEnabled) {
+    stages.add('dynaudnorm=f=150:g=15');
+    needsLimiter = true;
+  }
+  if (stages.isEmpty) {
+    return '';
+  }
+  if (needsLimiter) {
+    stages.add('alimiter=limit=0.96');
+  }
+  return 'lavfi=[${stages.join(',')}]';
+}
+
 abstract interface class MediaKitPlayerBackend {
   Stream<Duration> get positionStream;
   Stream<Duration> get durationStream;
@@ -47,7 +83,11 @@ abstract interface class MediaKitPlayerBackend {
 }
 
 class _MediaKitPlayerBackend
-    implements MediaKitPlayerBackend, PlayerAudioOutput {
+    implements
+        MediaKitPlayerBackend,
+        PlayerAudioOutput,
+        PlaybackSpeedCapablePlayer,
+        AudioEffectsCapablePlayer {
   _MediaKitPlayerBackend() {
     _player = _createPlayer();
     _playerInitialization = _headlessInitialization(_player);
@@ -75,6 +115,49 @@ class _MediaKitPlayerBackend
   final _audioOutputs = StreamController<PlayerAudioOutputState>.broadcast();
   List<PlayerAudioDevice> _audioDevices = const [];
   String _audioDeviceId = systemDefaultAudioDeviceId;
+  double _playbackSpeed = defaultPlaybackSpeed;
+  EqualizerSettings _audioEffects = EqualizerSettings.defaults;
+
+  @override
+  double get playbackSpeed => _playbackSpeed;
+
+  @override
+  bool get supportsAudioEffects => true;
+
+  @override
+  EqualizerSettings get audioEffects => _audioEffects;
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    final normalized = clampPlaybackSpeed(speed);
+    _playbackSpeed = normalized;
+    final epoch = _epoch;
+    await _withPlayer((player) async {
+      if (_disposed || epoch != _epoch) return;
+      await player.setRate(normalized);
+    });
+  }
+
+  Future<void> _setPlayerProperty(Player player, String key, String value) async {
+    final platform = player.platform;
+    if (platform == null) return;
+    try {
+      await (platform as dynamic).setProperty(key, value);
+    } catch (_) {
+      // Ignore on mock/platform implementations that do not expose mpv options.
+    }
+  }
+
+  @override
+  Future<void> configureAudioEffects(EqualizerSettings settings) async {
+    _audioEffects = settings;
+    final filter = buildMpvAudioFilterGraph(settings);
+    final epoch = _epoch;
+    await _withPlayer((player) async {
+      if (_disposed || epoch != _epoch) return;
+      await _setPlayerProperty(player, 'af', filter);
+    });
+  }
 
   @override
   PlayerAudioOutputState get audioOutputState => PlayerAudioOutputState(
@@ -158,6 +241,14 @@ class _MediaKitPlayerBackend
       'stream-lavf-o',
       'reconnect=1,reconnect_streamed=1,reconnect_delay_max=5',
     );
+
+    final filterGraph = buildMpvAudioFilterGraph(_audioEffects);
+    if (filterGraph.isNotEmpty) {
+      await setProp('af', filterGraph);
+    }
+    if ((_playbackSpeed - defaultPlaybackSpeed).abs() > 0.001) {
+      await player.setRate(_playbackSpeed);
+    }
 
     if (_useHeadlessAudio) {
       // GitHub's hosted Windows runners do not expose an audio device. libmpv's
@@ -327,6 +418,8 @@ class MediaKitPlayerService
     implements
         PlayerService,
         CrossfadeCapablePlayer,
+        PlaybackSpeedCapablePlayer,
+        AudioEffectsCapablePlayer,
         AudioSourceUpgradePlayer,
         PlayerAudioOutput {
   static const _crossfadeShutdownGrace = Duration(seconds: 2);
@@ -394,6 +487,14 @@ class MediaKitPlayerService
   Future<void> _crossfadeVolumeWriteTail = Future<void>.value();
   Future<void> _seekTail = Future<void>.value();
   int _seekRevision = 0;
+  double _playbackSpeed = defaultPlaybackSpeed;
+  bool _playbackSpeedConfigured = false;
+  int _playbackSpeedRevision = 0;
+  Future<void> _playbackSpeedTail = Future<void>.value();
+  EqualizerSettings _audioEffects = EqualizerSettings.defaults;
+  bool _audioEffectsConfigured = false;
+  int _audioEffectsRevision = 0;
+  Future<void> _audioEffectsTail = Future<void>.value();
   Duration _standbyPosition = Duration.zero;
   Duration? _standbyDuration;
   Duration? _standbyDecodedDuration;
@@ -412,6 +513,68 @@ class MediaKitPlayerService
 
   @override
   bool get crossfadeEnabled => _crossfadeEnabled;
+
+  @override
+  double get playbackSpeed => _playbackSpeed;
+
+  @override
+  bool get supportsAudioEffects => true;
+
+  @override
+  EqualizerSettings get audioEffects => _audioEffects;
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) {
+    final normalized = clampPlaybackSpeed(speed);
+    if ((_playbackSpeed - normalized).abs() < 0.001 &&
+        _playbackSpeedConfigured) {
+      return Future<void>.value();
+    }
+    _playbackSpeed = normalized;
+    _playbackSpeedConfigured = true;
+    final revision = ++_playbackSpeedRevision;
+    if (_disposed) return Future<void>.value();
+    final previous = _playbackSpeedTail;
+    final write = previous.catchError((_) {}).then((_) async {
+      if (_disposed || revision != _playbackSpeedRevision) return;
+      final backends = <MediaKitPlayerBackend>[
+        _player,
+        ?_standbyPlayer,
+      ];
+      await Future.wait<void>([
+        for (final backend in backends)
+          if (backend case final PlaybackSpeedCapablePlayer speedBackend)
+            speedBackend.setPlaybackSpeed(normalized).catchError((Object _) {}),
+      ]);
+    });
+    _playbackSpeedTail = write.catchError((_) {});
+    return write;
+  }
+
+  @override
+  Future<void> configureAudioEffects(EqualizerSettings settings) {
+    _audioEffects = settings;
+    _audioEffectsConfigured = true;
+    final revision = ++_audioEffectsRevision;
+    if (_disposed) return Future<void>.value();
+    final previous = _audioEffectsTail;
+    final write = previous.catchError((_) {}).then((_) async {
+      if (_disposed || revision != _audioEffectsRevision) return;
+      final backends = <MediaKitPlayerBackend>[
+        _player,
+        ?_standbyPlayer,
+      ];
+      await Future.wait<void>([
+        for (final backend in backends)
+          if (backend case final AudioEffectsCapablePlayer effectsBackend)
+            effectsBackend
+                .configureAudioEffects(settings)
+                .catchError((Object _) {}),
+      ]);
+    });
+    _audioEffectsTail = write.catchError((_) {});
+    return write;
+  }
 
   @override
   PlayerAudioOutputState get audioOutputState => _audioOutputState;
@@ -978,7 +1141,25 @@ class MediaKitPlayerService
     if (_usesDefaultBackendFactory) {
       _ensureInitialized();
     }
-    return _backendFactory();
+    final backend = _backendFactory();
+    if (_playbackSpeedConfigured ||
+        (_playbackSpeed - defaultPlaybackSpeed).abs() > 0.001) {
+      if (backend case final PlaybackSpeedCapablePlayer speedBackend) {
+        unawaited(
+          speedBackend.setPlaybackSpeed(_playbackSpeed).catchError((Object _) {}),
+        );
+      }
+    }
+    if (_audioEffectsConfigured || _audioEffects.hasActiveProcessing) {
+      if (backend case final AudioEffectsCapablePlayer effectsBackend) {
+        unawaited(
+          effectsBackend
+              .configureAudioEffects(_audioEffects)
+              .catchError((Object _) {}),
+        );
+      }
+    }
+    return backend;
   }
 
   void _attachStandbyPlayer(MediaKitPlayerBackend player, int generation) {

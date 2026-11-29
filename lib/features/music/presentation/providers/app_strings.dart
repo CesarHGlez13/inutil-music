@@ -1221,20 +1221,52 @@ class AppStrings {
   );
   String get playerVisualBackdrop =>
       choose('Fondo visual del reproductor', 'Player visual backdrop');
-  String get playerVisualBackdropStatic => choose('Estático', 'Static');
+  String get playerCoverModeTitle =>
+      choose('Portada del reproductor', 'Player cover mode');
+  String get playerCoverNormalHd => choose('Normal HD', 'Normal HD');
+  String get playerCoverNormalHdDescription => choose(
+    'Portada fija en alta calidad (1280px), sin descargas de video ni gasto extra de datos',
+    'Crisp full-screen HD cover art (1280px), no video downloads',
+  );
+  String get playerCoverAnimated => choose('Animada', 'Animated');
+  String get playerCoverAnimatedDescription => choose(
+    'Portada animada de Apple Music · respeta ahorro de datos y caché en Wi-Fi',
+    'Apple Music animated cover · honors data saver and Wi-Fi cache',
+  );
+  String get playerVisualTransitionTitle =>
+      choose('Transición al cambiar canción', 'Track switch transition');
+  String get playerVisualTransitionBlurMorph =>
+      choose('Disolución', 'Dissolve');
+  String get playerVisualTransitionBlurMorphDescription => choose(
+    'Estilo Apple Music · mantiene la portada anterior y la funde directo a la nueva sin pantalla negra',
+    'Apple Music style · holds the previous artwork and cross-dissolves directly into the new one',
+  );
+  String get playerVisualTransitionSlide =>
+      choose('Deslizar', 'Slide');
+  String get playerVisualTransitionSlideDescription => choose(
+    'Estilo Spotify · entra deslizando suavemente sin pasar por negro',
+    'Spotify style · smoothly slides into the next artwork without any black flash',
+  );
+  String get playerMenuVisualModeTitle =>
+      choose('Estilo visual del reproductor', 'Player visual style');
+  String get playerMenuModeCanvas => choose('Canvas', 'Canvas');
+  String get playerMenuModeAnimated => choose('Animada', 'Animated');
+  String get playerMenuModeHdCover => choose('Normal HD', 'Normal HD');
+  String get playerVisualBackdropStatic =>
+      choose('Portada normal HD', 'Normal HD cover');
   String get playerVisualBackdropStaticDescription => choose(
-    'Portada fija sin animaciones ni video',
-    'Static artwork without motion or video',
+    'Portada fija en alta calidad sin animaciones ni video',
+    'High-resolution still cover without motion or video',
   );
   String get playerVisualBackdropMotion =>
       choose('Movimiento suave', 'Subtle motion');
   String get playerVisualBackdropMotionDescription => choose(
-    'Efecto cinematográfico suave sobre la carátula',
-    'Subtle cinematic zoom and pan on the cover art',
+    'Efecto cinematográfico suave sobre la carátula HD',
+    'Subtle cinematic zoom and pan on the HD cover art',
   );
   String get playerVisualBackdropAppleDescription => choose(
-    'Portada animada oficial de Apple Music cuando esté disponible',
-    'Official Apple Music animated cover when available',
+    'Portada animada oficial de Apple Music · respeta ahorro de datos y caché Wi-Fi',
+    'Official Apple Music animated cover · honors data saver & Wi-Fi cache',
   );
   String get playerVisualBackdropCanvas => choose('Video Canvas', 'Video Canvas');
   String get playerArtworkStyleDisabledCanvas => choose(
@@ -1454,6 +1486,37 @@ class AppStrings {
     'Acorta automáticamente los silencios detectados para que las canciones comiencen y enlacen sin esperas.',
     'Automatically shortens detected silence so songs start and transition without waiting.',
   );
+  String get playbackSpeed =>
+      choose('Velocidad de reproducción', 'Playback speed');
+  String get playbackSpeedSummary => choose(
+    'Ajusta el ritmo de reproducción entre 0.5× y 2.0× en canciones y podcasts.',
+    'Adjust playback speed between 0.5× and 2.0× across songs and podcasts.',
+  );
+  String get normalSpeed => choose('Normal (1×)', 'Normal (1×)');
+  String get equalizer => choose('Ecualizador', 'Equalizer');
+  String get equalizerAndAudio =>
+      choose('Ecualizador y Audio', 'Equalizer & Audio');
+  String get equalizerSummary => choose(
+    'Personaliza las 5 bandas de frecuencia o activa el potenciador de volumen.',
+    'Customize the 5 frequency bands or enable loudness normalization.',
+  );
+  String get loudnessEnhancer =>
+      choose('Normalizador / Loudness', 'Loudness Enhancer');
+  String get loudnessEnhancerSummary => choose(
+    'Realza la presencia sonora y nivela el volumen entre canciones.',
+    'Boosts perceived clarity and evens out volume across tracks.',
+  );
+  String get resetEqualizer => choose('Restablecer', 'Reset');
+  String equalizerPresetLabel(String presetId) => switch (presetId) {
+    'flat' => choose('Plano', 'Flat'),
+    'bass_boost' => 'Bass Boost',
+    'pop' => 'Pop',
+    'rock' => 'Rock',
+    'regional' => choose('Regional / Banda', 'Regional'),
+    'electronic' => choose('Electrónica', 'Electronic'),
+    'vocal' => 'Vocal',
+    _ => choose('Personalizado', 'Custom'),
+  };
   String secondsShort(int seconds) => '$seconds s';
   String get customDuration => choose('Personalizar', 'Custom');
   String get apply => choose('Aplicar', 'Apply');

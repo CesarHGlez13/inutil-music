@@ -222,14 +222,51 @@ class InutilWrappedService {
   InutilWrappedService._();
   static final InutilWrappedService instance = InutilWrappedService._();
 
-  static const _prefsPrefix = 'inutil_wrapped_stats_v1_';
-  static const _prefsShownYearKey = 'inutil_wrapped_auto_shown_year_v1';
+  static const prefsPrefix = 'inutil_wrapped_stats_v1_';
+  static const prefsShownYearKey = 'inutil_wrapped_auto_shown_year_v1';
   static const _maxStoredTracks = 120;
   static const _maxStoredArtists = 80;
   static const _minSecondsForPlay = 15;
   // Tope del store diario: un año completo cabe holgado, y el tope evita que
   // el documento de preferencias crezca sin límite.
   static const _maxStoredDays = 400;
+
+  /// Clave local del cubo del año. Lleva el uid porque `SharedPreferences` es
+  /// POR DISPOSITIVO, no por cuenta: con la clave vieja (`...v1_<año>`, sin uid)
+  /// dos cuentas del mismo teléfono compartían el mismo cubo, y como el empuje a
+  /// nube es un REPLACE (`setDocument`), la cuenta que abría la app después le
+  /// escribía en su documento `users/<uid>/data/wrapped_<año>` lo que había
+  /// escuchado la otra. Medido el 2026-11-28: cuatro cuentas del mismo
+  /// dispositivo tenían `dailyCounters`, `topTrack` y `hourBuckets` idénticos en
+  /// Google (`g_1025640657…`, `R5Le1MWILROd…`, `g_1030637029…`, `6Y4Hr8LTc9VZ…`),
+  /// y de ahí salen los totales inflados que ve la consola.
+  ///
+  /// Sin sesión se usa la clave vieja, que es la que ya tienen los dispositivos
+  /// con una sola cuenta (ver `_readBucketJson`, que migra desde ahí).
+  String _prefsKey(int year) {
+    final uid = _uidForScope();
+    if (uid.isEmpty) return '$prefsPrefix$year';
+    return '$prefsPrefix${uid}_$year';
+  }
+
+  /// Lectura con migración: si el cubo todavía vive bajo la clave sin uid se le
+  /// desde ahí, para que un dispositivo con una sola cuenta no pierda su año al
+  /// actualizar la app; el próximo `persistNow` ya lo escribe bajo la clave nueva.
+  Future<String?> _readBucketJson(SharedPreferences prefs, int year) async {
+    final raw = prefs.getString(_prefsKey(year));
+    if (raw != null && raw.isNotEmpty) return raw;
+    if (_prefsKey(year) == '$prefsPrefix$year') return raw; // ya es la vieja
+    return prefs.getString('$prefsPrefix$year');
+  }
+
+  /// uid que aisla el almacenamiento local. Las pruebas lo fijan con
+  /// [uidForTesting] sin arrancar Firebase.
+  String _uidForScope() =>
+      _uidOverride ?? InutilAuthService.instance.currentUser?.uid ?? '';
+
+  @visibleForTesting
+  set uidForTesting(String? uid) => _uidOverride = uid;
+  String? _uidOverride;
 
   final Map<int, _YearBucket> _buckets = <int, _YearBucket>{};
   String? _activeTrackId;
@@ -429,7 +466,7 @@ class InutilWrappedService {
     try {
       final prefs = await SharedPreferences.getInstance();
       if (!bucket.hydratedFromDisk) {
-        final existingRaw = prefs.getString('$_prefsPrefix$targetYear');
+        final existingRaw = await _readBucketJson(prefs, targetYear);
         if (existingRaw != null && existingRaw.isNotEmpty) {
           final diskBucket = _YearBucket.fromJsonString(
             targetYear,
@@ -440,7 +477,7 @@ class InutilWrappedService {
         bucket.hydratedFromDisk = true;
       }
       bucket.prune(_maxStoredTracks, _maxStoredArtists);
-      await prefs.setString('$_prefsPrefix$targetYear', bucket.toJsonString());
+      await prefs.setString(_prefsKey(targetYear), bucket.toJsonString());
     } catch (e) {
       debugPrint('Wrapped local persist failed: $e');
     }
@@ -450,7 +487,7 @@ class InutilWrappedService {
     final bucket = _ensureBucketInMemory(year);
     if (!bucket.hydratedFromDisk) {
       final prefs = await SharedPreferences.getInstance();
-      final raw = prefs.getString('$_prefsPrefix$year');
+      final raw = await _readBucketJson(prefs, year);
       if (raw != null && raw.isNotEmpty) {
         final disk = _YearBucket.fromJsonString(year, raw);
         bucket.mergeFrom(disk);
@@ -458,6 +495,31 @@ class InutilWrappedService {
       bucket.hydratedFromDisk = true;
     }
     return bucket;
+  }
+
+  /// Cambió la cuenta en este dispositivo (login, cambio de cuenta, logout).
+  ///
+  /// El cubo que está en memoria ya no pertenece a quien va a recibir el próximo
+  /// `syncCurrentYearToCloud` —que es un REPLACE sobre
+  /// `users/<uid>/data/wrapped_<año>`—, así que se descarta, se cancelan los
+  /// timers pendientes (si no, disparan con el cubo de la cuenta anterior y le
+  /// escriben encima del documento de la nueva) y se recarga lo que sí es de la
+  /// cuenta nueva: su clave local y su documento en la nube.
+  ///
+  /// Lo que se escucha en una cuenta NO se le puede sumar a la otra; mezclar los
+  /// contadores es exactamente lo que infló los totales de las cuentas que
+  /// comparten teléfono (ver [_prefsKey]).
+  Future<void> onAccountSwitch() async {
+    _persistTimer?.cancel();
+    _cloudPushTimer?.cancel();
+    _persistTimer = null;
+    _cloudPushTimer = null;
+    _buckets.clear();
+    _dirty = false;
+    _openCountedThisForeground = false;
+    if (!_canSyncCloud) return;
+    await _loadBucket(DateTime.now().year);
+    await pullYearFromCloud();
   }
 
   /// Empuja las estadísticas anuales del usuario a Firestore
@@ -496,7 +558,7 @@ class InutilWrappedService {
       local.mergeTakingMax(remoteBucket);
       local.prune(_maxStoredTracks, _maxStoredArtists);
       final prefs = await SharedPreferences.getInstance();
-      await prefs.setString('$_prefsPrefix$targetYear', local.toJsonString());
+      await prefs.setString(_prefsKey(targetYear), local.toJsonString());
     } catch (e) {
       debugPrint('Wrapped cloud pull failed: $e');
     }
@@ -592,12 +654,12 @@ class InutilWrappedService {
   Future<int?> evaluateAutoWrappedYear({DateTime? now}) async {
     final current = now ?? DateTime.now();
     final prefs = await SharedPreferences.getInstance();
-    final alreadyShownYear = prefs.getInt(_prefsShownYearKey) ?? 0;
+    final alreadyShownYear = prefs.getInt(prefsShownYearKey) ?? 0;
 
     // 1. Posibilidad de activar Wrapped remotamente en cualquier fecha.
     final remoteYear = await _fetchRemoteForcedWrappedYear();
     if (remoteYear != null && remoteYear != alreadyShownYear) {
-      await prefs.setInt(_prefsShownYearKey, remoteYear);
+      await prefs.setInt(prefsShownYearKey, remoteYear);
       return remoteYear;
     }
 
@@ -610,7 +672,7 @@ class InutilWrappedService {
     }
     if (targetYear == null || targetYear == alreadyShownYear) return null;
 
-    await prefs.setInt(_prefsShownYearKey, targetYear);
+    await prefs.setInt(prefsShownYearKey, targetYear);
     return targetYear;
   }
 

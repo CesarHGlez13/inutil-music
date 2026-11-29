@@ -4,6 +4,7 @@ import 'dart:math';
 import 'package:flutter/foundation.dart';
 
 import '../../features/music/domain/entities/track_info.dart';
+import '../../services/sharing/inutix_encrypted_link.dart';
 import 'firebase_auth_service.dart';
 import 'firebase_firestore_service.dart';
 
@@ -47,6 +48,29 @@ class ListeningRoomTrack {
     url: resolvedUrl,
     duration: durationMs > 0 ? Duration(milliseconds: durationMs) : null,
   );
+
+  static ListeningRoomTrack fromTrackInfo(TrackInfo track) {
+    final rawUrl = track.url.trim();
+    var id = track.id.trim();
+    final urlMatch = RegExp(r'[?&]v=([A-Za-z0-9_-]{11})').firstMatch(rawUrl) ??
+        RegExp(r'youtu\.be/([A-Za-z0-9_-]{11})').firstMatch(rawUrl);
+    if (urlMatch != null) {
+      id = urlMatch.group(1)!;
+    }
+    return ListeningRoomTrack(
+      trackId: id,
+      title: track.title.trim().isNotEmpty ? track.title.trim() : 'Canción',
+      artist: track.artist.trim().isNotEmpty
+          ? track.artist.trim()
+          : 'Inutix Music',
+      album: track.album,
+      thumbnailUrl: track.thumbnailUrl,
+      durationMs: track.duration?.inMilliseconds ?? 0,
+      url: rawUrl.isNotEmpty
+          ? rawUrl
+          : 'https://music.youtube.com/watch?v=$id',
+    );
+  }
 
   Map<String, dynamic> toJson() => <String, dynamic>{
     'trackId': trackId,
@@ -293,6 +317,8 @@ class ListeningRoomState {
   final int createdAtMs;
 
   String get shareUri => 'inutilmusic://room/$code';
+  String get webShareUrl =>
+      const InutixEncryptedLinkCodec().encodeRoomUri(code).toString();
 
   /// Collaborative queue sorted by upvotes descending, then oldest first.
   List<ListeningRoomQueueItem> get sortedQueue {
@@ -376,20 +402,38 @@ class ListeningRoomState {
     final code = (json['code'] ?? '').toString().trim().toUpperCase();
     final hostUid = (json['hostUid'] ?? '').toString().trim();
     if (code.isEmpty || hostUid.isEmpty) return null;
+    final parsedMembers = (json['members'] as List? ?? const [])
+        .map(ListeningRoomMember.fromJson)
+        .whereType<ListeningRoomMember>()
+        .toList(growable: false);
+    final rawHostName = (json['hostName'] ?? '').toString().trim();
+    String resolvedHostName = rawHostName;
+    if (resolvedHostName.isEmpty) {
+      for (final m in parsedMembers) {
+        if (m.uid == hostUid || m.isHost) {
+          if (m.displayName.trim().isNotEmpty) {
+            resolvedHostName = m.displayName.trim();
+            break;
+          }
+        }
+      }
+    }
+    if (resolvedHostName.isEmpty) resolvedHostName = 'Anfitrión';
+    final rawName = (json['name'] ?? '').toString().trim();
+    final resolvedName = rawName.isNotEmpty
+        ? rawName
+        : 'Sala de $resolvedHostName';
     return ListeningRoomState(
       code: code,
-      name: (json['name'] ?? 'Sala de Inutix Music').toString(),
+      name: resolvedName,
       hostUid: hostUid,
-      hostName: (json['hostName'] ?? 'Anfitrión').toString(),
+      hostName: resolvedHostName,
       allowGuestQueue: json['allowGuestQueue'] != false,
       currentTrack: ListeningRoomTrack.fromJson(json['currentTrack']),
       positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
       isPlaying: json['isPlaying'] == true,
       playbackUpdatedAtMs: (json['playbackUpdatedAtMs'] as num?)?.toInt() ?? 0,
-      members: (json['members'] as List? ?? const [])
-          .map(ListeningRoomMember.fromJson)
-          .whereType<ListeningRoomMember>()
-          .toList(growable: false),
+      members: parsedMembers,
       queue: (json['queue'] as List? ?? const [])
           .map(ListeningRoomQueueItem.fromJson)
           .whereType<ListeningRoomQueueItem>()
@@ -477,12 +521,34 @@ class ListeningRoomService extends ChangeNotifier {
 
   bool get isHost => _room != null && myUid != null && _room!.hostUid == myUid;
   bool get isGuest => _room != null && !isHost;
+  bool get canCurrentUserQueue =>
+      _room != null && (isHost || _room!.allowGuestQueue);
 
-  /// Parses either a raw 6-char room code or a share/QR link
-  /// (`inutilmusic://room/K7M9P2` or `https://.../room/K7M9P2`).
+  /// Parses a raw 6-char room code, a share/QR link
+  /// (`inutilmusic://room/K7M9P2` or `https://.../room/K7M9P2`), or a full
+  /// pasted WhatsApp/chat invite message containing the link or code.
   static String? parseRoomCode(String input) {
     final trimmed = input.trim();
     if (trimmed.isEmpty) return null;
+
+    // 0. Encrypted room links (`https://go.inutix.com/r/<TOKEN>` or `inutilmusic://r/<TOKEN>`).
+    final encryptedCode =
+        const InutixEncryptedLinkCodec().tryDecodeRoomFromText(trimmed);
+    if (encryptedCode != null) {
+      return encryptedCode;
+    }
+
+    // 1. Extract an embedded deep link / URL even inside a multi-line chat invite.
+    final embeddedLink = RegExp(
+      r'(?:inutilmusic://room/|https?://\S+/room/)([A-Za-z0-9_-]{4,12})',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (embeddedLink != null) {
+      final candidate = _cleanCode(embeddedLink.group(1)!);
+      if (candidate != null) return candidate;
+    }
+
+    // 2. Direct URI parsing (covers query params like ?room=... or ?code=...).
     final uri = Uri.tryParse(trimmed);
     if (uri != null &&
         (uri.scheme == 'inutilmusic' ||
@@ -499,6 +565,17 @@ class ListeningRoomService extends ChangeNotifier {
       final queryCode = uri.queryParameters['room'] ?? uri.queryParameters['code'];
       if (queryCode != null) return _cleanCode(queryCode);
     }
+
+    // 3. Extract "Código: XXXXXX" or "Code: XXXXXX" inside a pasted invite.
+    final labeledCode = RegExp(
+      r'(?:c[oó]digo|code|sala|room)\s*[:#-]?\s*([A-Za-z0-9]{4,10})\b',
+      caseSensitive: false,
+    ).firstMatch(trimmed);
+    if (labeledCode != null) {
+      final candidate = _cleanCode(labeledCode.group(1)!);
+      if (candidate != null) return candidate;
+    }
+
     return _cleanCode(trimmed);
   }
 
@@ -627,7 +704,8 @@ class ListeningRoomService extends ChangeNotifier {
         'members': updatedMembers.map((m) => m.toJson()).toList(growable: false),
       });
       if (!ok) {
-        _lastError = 'No se pudo entrar a la sala.';
+        _lastError =
+            'El servidor rechazó la entrada a la sala $code. Verifica que tu cuenta esté activa e intenta de nuevo.';
         return false;
       }
       _room = ListeningRoomState(

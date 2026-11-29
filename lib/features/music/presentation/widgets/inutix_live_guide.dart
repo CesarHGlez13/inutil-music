@@ -6,6 +6,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/theme/app_ui.dart';
+
 /// Secciones reales de la app que el recorrido interactivo puede navegar en vivo.
 enum InutixGuideSection {
   home,
@@ -25,6 +27,9 @@ class InutixGuideAnchors {
   static const String playerShareMomentId = 'player-share-moment';
   static const String playerMenuId = 'player-menu';
 
+  static final GlobalKey voiceSearchButton = GlobalKey(
+    debugLabel: 'guide-voice-search',
+  );
   static final GlobalKey connectButton = GlobalKey(debugLabel: 'guide-connect');
   static final GlobalKey accountButton = GlobalKey(debugLabel: 'guide-account');
   static final GlobalKey timeMachineChip = GlobalKey(
@@ -162,7 +167,7 @@ class InutixLiveGuideController extends ChangeNotifier {
       id: 'search_swipe_queue',
       section: InutixGuideSection.search,
       icon: Icons.swipe_right_rounded,
-      accent: Color(0xFF38BDF8),
+      accent: Color(0xFFE8E8EA),
       title: 'Gesto rápido en resultados',
       body:
           'Desliza cualquier canción hacia la derecha para ponerla «A continuación» sin cortar lo que está sonando.',
@@ -171,16 +176,16 @@ class InutixLiveGuideController extends ChangeNotifier {
       id: 'local_offline_hifi',
       section: InutixGuideSection.local,
       icon: Icons.offline_bolt_rounded,
-      accent: Color(0xFF20E09B),
+      accent: Color(0xFF8FB8A6),
       title: 'Tu bóveda sin internet',
       body:
-          'Todas tus descargas viven aquí en calidad original y se reproducen al instante incluso en modo avión.',
+          'Tus descargas permanentes viven aquí intactas, separadas del Caché Inteligente que acelera tus portadas y Canvas en Wi-Fi.',
     ),
     InutixContextualTip(
       id: 'library_cloud_import',
       section: InutixGuideSection.library,
       icon: Icons.cloud_done_rounded,
-      accent: Color(0xFFFBBF24),
+      accent: Color(0xFFC8A97E),
       title: 'Importa desde Spotify o CSV',
       body:
           'Trae tus playlists externas en segundos. Tus favoritos y listas se sincronizan automáticamente en tu cuenta Inutix.',
@@ -189,11 +194,11 @@ class InutixLiveGuideController extends ChangeNotifier {
       id: 'player_share_moment',
       section: InutixGuideSection.player,
       icon: Icons.movie_creation_rounded,
-      accent: Color(0xFFFF3D71),
-      badge: 'FUNCIÓN ESTRELLA',
+      accent: Color(0xFFD6A0A6),
+      badge: 'STUDIO',
       title: 'Compartir momento en 1080p 60 fps',
       body:
-          'Toca Compartir o el menú ⋯ → «Compartir momento» para exportar un video de 5–30 s con letras karaoke, Canvas animado o tu Echo Memory listo para WhatsApp HD, Instagram y TikTok sin grabar pantalla.',
+          'Toca Compartir o el menú ⋯ → «Compartir momento» para exportar un video de 5–30 s con letras karaoke, Canvas o tu Echo Memory.',
     ),
   ];
 
@@ -507,32 +512,48 @@ class _InutixLiveSpotlightOverlayState
     const _LiveTourStep(
       id: 'welcome',
       section: InutixGuideSection.home,
-      accent: Color(0xFF20E09B),
-      icon: Icons.auto_awesome_rounded,
+      accent: Color(0xFFF2F2F2),
+      icon: Icons.graphic_eq_rounded,
       eyebrow: 'RECORRIDO EN VIVO',
-      title: 'Descubre el poder real\nde Inutix Music',
+      title: 'Conoce lo nuevo en\nInutix Music',
       body:
-          'Este recorrido se desplaza directamente sobre tu app en tiempo real '
-          'para enseñarte sus funciones más épicas en menos de un minuto.',
+          'Un recorrido directo sobre tu app real para descubrir las herramientas '
+          'más útiles: tarareo, temas OLED, Caché Inteligente y sincronía con tu PC.',
       highlights: <String>[
+        'Voz y Tarareo',
+        'Temas OLED y Carbón',
+        'Caché Inteligente',
         'Inutix Connect',
         'Compartir Momento',
-        'Máquina del Tiempo',
-        'Echo Memory',
-        'Salas en vivo',
       ],
       isHeroWelcome: true,
     ),
     _LiveTourStep(
+      id: 'voice_search',
+      section: InutixGuideSection.home,
+      accent: const Color(0xFFE4E4E7),
+      icon: Icons.mic_rounded,
+      eyebrow: 'VOZ Y TARAREO',
+      title: 'Identifica canciones\ncantando o tarareando',
+      body:
+          '¿Tienes una melodía en la cabeza? Toca el micrófono, tararea o canta '
+          'unos segundos y la encontramos al instante para reproducirla.',
+      highlights: <String>['Reconocimiento acústico', '1 toque desde Inicio'],
+      anchorKey: InutixGuideAnchors.voiceSearchButton,
+      fallbackAnchorKey: InutixGuideAnchors.connectButton,
+      padding: const EdgeInsets.all(7),
+      borderRadius: 999,
+    ),
+    _LiveTourStep(
       id: 'connect',
       section: InutixGuideSection.home,
-      accent: const Color(0xFF22D3EE),
+      accent: const Color(0xFFB8C4D4),
       icon: Icons.devices_rounded,
       eyebrow: 'INUTIX CONNECT',
       title: 'Tu PC y tu celular,\nun solo reproductor',
       body:
           'Abre Inutix Music en tu computadora y contrólala desde aquí al '
-          'instante: pausa, cambia de canción o transfiere la sesión sin cortes.',
+          'instante: volumen, pausa o transferencia de sesión sin cortes.',
       highlights: <String>['Sincronía instantánea', 'Control remoto LAN/Nube'],
       anchorKey: InutixGuideAnchors.connectButton,
       padding: const EdgeInsets.all(7),
@@ -540,16 +561,32 @@ class _InutixLiveSpotlightOverlayState
       actionHint: 'Toca aquí en cualquier momento para ver tus dispositivos',
     ),
     _LiveTourStep(
+      id: 'themes_studio',
+      section: InutixGuideSection.home,
+      accent: const Color(0xFFD4C5A9),
+      icon: Icons.palette_outlined,
+      eyebrow: 'ESTUDIO VISUAL',
+      title: 'Carbón, Negro Puro OLED\no Spotify a tu medida',
+      body:
+          'Cambia la paleta visual, la barra sólida y la geometría de tarjetas '
+          '(Editorial, Orgánico o Estudio) en vivo sin salir de Inicio.',
+      highlights: <String>['4 temas editoriales', '3 estilos de forma'],
+      anchorKey: InutixGuideAnchors.accountButton,
+      fallbackAnchorKey: InutixGuideAnchors.connectButton,
+      padding: const EdgeInsets.all(7),
+      borderRadius: 999,
+    ),
+    _LiveTourStep(
       id: 'time_machine',
       section: InutixGuideSection.home,
-      accent: const Color(0xFFA78BFA),
+      accent: const Color(0xFFC8A97E),
       icon: Icons.history_toggle_off_rounded,
       eyebrow: 'MÁQUINA DEL TIEMPO',
       title: 'Viaja a cualquier mes\nde tu historia musical',
       body:
-          'Revive exactamente las canciones, artistas y vibras que escuchabas '
-          'en cualquier mes o año anterior con una playlist generada al vuelo.',
-      highlights: <String>['Viaje por mes y año', 'Top personal instantáneo'],
+          'Revive tus canciones olvidadas, lo que sonaba en esta época y explora '
+          'tu historial mes a mes con un toque para guardarlo como playlist.',
+      highlights: <String>['Modo Nostalgia', 'Explorar por mes'],
       anchorKey: InutixGuideAnchors.timeMachineChip,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       borderRadius: 999,
@@ -558,13 +595,13 @@ class _InutixLiveSpotlightOverlayState
     _LiveTourStep(
       id: 'echo_memory',
       section: InutixGuideSection.home,
-      accent: const Color(0xFFF472B6),
+      accent: const Color(0xFFC99A9E),
       icon: Icons.auto_stories_rounded,
       eyebrow: 'ECHO MEMORY',
       title: 'Guarda recuerdos dentro\nde cada canción',
       body:
-          'Anota un momento, un lugar o una dedicatoria ligada a tu canción '
-          'favorita. Cada vez que vuelva a sonar, tu recuerdo reaparece contigo.',
+          'Anota un momento, fecha o foto ligada a tu canción favorita. Cada vez '
+          'que vuelva a sonar, tu recuerdo reaparece contigo de forma privada.',
       highlights: <String>['Diario musical privado', 'Respaldo en tu cuenta'],
       anchorKey: InutixGuideAnchors.echoMemoryChip,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
@@ -574,14 +611,14 @@ class _InutixLiveSpotlightOverlayState
     _LiveTourStep(
       id: 'algorithm_control',
       section: InutixGuideSection.home,
-      accent: const Color(0xFF20E09B),
+      accent: const Color(0xFF8FB8A6),
       icon: Icons.tune_rounded,
       eyebrow: 'CONTROL DEL ALGORITMO',
       title: 'Tú mandas sobre lo que\nte recomendamos',
       body:
-          'Activa el modo «Sin algoritmo», silencia artistas que no quieres '
-          'volver a escuchar o ajusta la intensidad del descubrimiento a tu gusto.',
-      highlights: <String>['Modo sin algoritmo', 'Bloqueo de artistas'],
+          'Activa el modo «Sin algoritmo», ajusta el equilibrio entre conocidas, '
+          'descubrimiento y nostalgia, o activa anti-repetición por días.',
+      highlights: <String>['Modo sin algoritmo', 'Mezcla personalizable'],
       anchorKey: InutixGuideAnchors.algorithmChip,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       borderRadius: 999,
@@ -590,14 +627,14 @@ class _InutixLiveSpotlightOverlayState
     _LiveTourStep(
       id: 'listening_rooms',
       section: InutixGuideSection.home,
-      accent: const Color(0xFF1ED760),
+      accent: const Color(0xFF9AC2B0),
       icon: Icons.groups_rounded,
       eyebrow: 'SALAS EN VIVO',
       title: 'Escucha al mismo segundo\njunto con tus amigos',
       body:
-          'Crea una sala privada con código y comparte tu cola en tiempo real: '
-          'todos escuchan el mismo beat sincronizado aunque estén a kilómetros.',
-      highlights: <String>['Código de sala rápido', 'Sincronía milimétrica'],
+          'Crea una sala privada con código o QR y comparte tu cola colaborativa '
+          'en tiempo real aunque estén a kilómetros de distancia.',
+      highlights: <String>['Código o QR rápido', 'Cola colaborativa'],
       anchorKey: InutixGuideAnchors.listeningRoomsChip,
       padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 6),
       borderRadius: 999,
@@ -606,17 +643,17 @@ class _InutixLiveSpotlightOverlayState
     _LiveTourStep(
       id: 'mini_player',
       section: InutixGuideSection.home,
-      accent: const Color(0xFFFB923C),
+      accent: const Color(0xFFD4B28C),
       icon: Icons.music_note_rounded,
-      eyebrow: 'REPRODUCTOR CINEMÁTICO',
-      title: 'Letras karaoke en vivo\ny Detector de versiones',
+      eyebrow: 'REPRODUCTOR',
+      title: 'Canvas, letras karaoke\ny Otras versiones',
       body:
           'Toca el mini-reproductor para expandir la vista completa con Canvas '
-          'animado, letras sincronizadas palabra por palabra y versiones '
-          'Acústica, En vivo o Remix.',
+          'animado, letras sincronizadas, doble toque ±10 s y versiones En vivo, '
+          'Acústica o Remix.',
       highlights: <String>[
         'Letras karaoke',
-        'Detector de versiones',
+        'Otras versiones',
         'Canvas animado',
       ],
       anchorKey: InutixGuideAnchors.miniPlayer,
@@ -628,14 +665,14 @@ class _InutixLiveSpotlightOverlayState
     const _LiveTourStep(
       id: 'share_moment',
       section: InutixGuideSection.player,
-      accent: Color(0xFFFF3D71),
+      accent: Color(0xFFD6A0A6),
       icon: Icons.movie_creation_rounded,
       eyebrow: 'COMPARTIR MOMENTO · STUDIO',
       title: 'Exporta clips en 1080p\n60 fps desde el reproductor',
       body:
           'Toca Compartir (o el menú ⋯) → «Compartir momento». Recorta 5–30 s '
-          'con letras karaoke, Canvas o tu Echo Memory para WhatsApp HD, '
-          'Instagram y TikTok sin grabar pantalla.',
+          'con letras karaoke, Canvas o tu Echo Memory listo para WhatsApp HD, '
+          'Reels y TikTok sin grabar pantalla.',
       highlights: <String>[
         '5–30 s · MP4 1080p 60 fps',
         'Letras o Canvas',
@@ -650,13 +687,13 @@ class _InutixLiveSpotlightOverlayState
     _LiveTourStep(
       id: 'search_tab',
       section: InutixGuideSection.search,
-      accent: const Color(0xFF38BDF8),
+      accent: const Color(0xFFA8B9CE),
       icon: Icons.search_rounded,
       eyebrow: 'BÚSQUEDA + RADIO INFINITA',
       title: 'Encuentra todo al instante\ny desliza a la cola',
       body:
-          'Ya estamos en Buscar: escribe cualquier canción, álbum o artista. '
-          'Desliza una pista hacia la derecha para ponerla «A continuación».',
+          'Escribe cualquier canción, álbum o artista. Desliza una pista hacia '
+          'la derecha para ponerla «A continuación» sin interrumpir tu sesión.',
       highlights: <String>['Desliza → A continuación', 'Audio Hi-Fi y video'],
       anchorKey: InutixGuideAnchors.bottomNav,
       fallbackAnchorKey: InutixGuideAnchors.sideNav,
@@ -666,14 +703,14 @@ class _InutixLiveSpotlightOverlayState
     _LiveTourStep(
       id: 'library_tab',
       section: InutixGuideSection.library,
-      accent: const Color(0xFFFBBF24),
+      accent: const Color(0xFFD1B88E),
       icon: Icons.library_music_rounded,
       eyebrow: 'BIBLIOTECA Y OFFLINE',
       title: 'Importa Spotify/CSV\ny escucha sin internet',
       body:
-          'Aquí viven tus playlists, favoritos y descargas offline. Todo se '
-          'respalda en tu cuenta Inutix para que nunca pierdas tu música.',
-      highlights: <String>['Importador Spotify/CSV', 'Modo sin internet'],
+          'Aquí viven tus playlists, favoritos y descargas permanentes. Todo se '
+          'respalda automáticamente en tu cuenta Inutix.',
+      highlights: <String>['Importador Spotify/CSV', 'Descargas permanentes'],
       anchorKey: InutixGuideAnchors.bottomNav,
       fallbackAnchorKey: InutixGuideAnchors.sideNav,
       padding: const EdgeInsets.all(6),
@@ -682,18 +719,18 @@ class _InutixLiveSpotlightOverlayState
     _LiveTourStep(
       id: 'settings_finish',
       section: InutixGuideSection.settings,
-      accent: const Color(0xFF818CF8),
-      icon: Icons.auto_fix_high_rounded,
-      eyebrow: 'PERSONALIZACIÓN Y CUENTA',
-      title: 'Hazla 100 % tuya\ny activa tips en vivo',
+      accent: const Color(0xFFF2F2F2),
+      icon: Icons.bolt_rounded,
+      eyebrow: 'CACHÉ INTELIGENTE Y CUENTA',
+      title: 'Carga instantánea en Wi-Fi\ny respaldo en la nube',
       body:
-          'En Ajustes cambias temas Liquid Glass, calidad de audio y puedes '
-          'repetir esta guía cuando quieras. Recuerda abrir la app al menos '
-          'una vez cada ${widget.inactivityDays} días para mantener tu acceso activo.',
+          'En Ajustes → Almacenamiento controla el Caché Inteligente que precarga '
+          'tus portadas y Canvas favoritos sin gastar datos. Recuerda abrir la app '
+          'al menos cada ${widget.inactivityDays} días para mantener tu acceso activo.',
       highlights: <String>[
-        'Liquid Glass',
-        'Consejos contextuales',
+        'Caché Inteligente',
         'Respaldo en la nube',
+        'Tips contextuales',
       ],
       anchorKey: InutixGuideAnchors.bottomNav,
       fallbackAnchorKey: InutixGuideAnchors.sideNav,
@@ -1174,17 +1211,10 @@ class _SpotlightBackdropPainter extends CustomPainter {
     final rect = spotlightRect;
 
     if (rect == null) {
-      // Fondo oscuro con sutil aura radial para la bienvenida hero.
-      final bgPaint = Paint()
-        ..shader = RadialGradient(
-          center: const Alignment(0, -0.25),
-          radius: 0.95,
-          colors: <Color>[
-            accent.withValues(alpha: 0.16),
-            const Color(0xFF05070C).withValues(alpha: backdropAlpha),
-          ],
-        ).createShader(Offset.zero & size);
-      canvas.drawRect(Offset.zero & size, bgPaint);
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()..color = Colors.black.withValues(alpha: backdropAlpha),
+      );
       return;
     }
 
@@ -1201,59 +1231,32 @@ class _SpotlightBackdropPainter extends CustomPainter {
 
     canvas.drawPath(
       overlayPath,
-      Paint()..color = const Color(0xFF04060B).withValues(alpha: backdropAlpha),
+      Paint()..color = Colors.black.withValues(alpha: backdropAlpha),
     );
 
-    // 1. Dos anillos sonar expansivos y respirantes alrededor del recorte real.
-    for (var i = 0; i < 2; i++) {
-      final p = (phase + i * 0.5) % 1.0;
-      final inflate = 3.0 + p * 18.0;
-      final alpha = (1.0 - p) * (1.0 - p) * 0.48;
-      final pulseRRect = RRect.fromRectAndRadius(
-        rect.inflate(inflate),
-        Radius.circular(effectiveRadius + inflate * 0.65),
-      );
-      canvas.drawRRect(
-        pulseRRect,
-        Paint()
-          ..style = PaintingStyle.stroke
-          ..strokeWidth = 2.0 * (1.0 - p * 0.5)
-          ..color = accent.withValues(alpha: alpha),
-      );
-    }
-
-    // 2. Resplandor suave exterior.
+    // 1. Pulso sutil y sobrio alrededor del control real (sin aura neón).
+    final pulsePhase = phase % 1.0;
+    final inflate = 2.0 + pulsePhase * 11.0;
+    final pulseAlpha = (1.0 - pulsePhase) * (1.0 - pulsePhase) * 0.34;
+    final pulseRRect = RRect.fromRectAndRadius(
+      rect.inflate(inflate),
+      Radius.circular(effectiveRadius + inflate * 0.55),
+    );
     canvas.drawRRect(
-      RRect.fromRectAndRadius(
-        rect.inflate(2.0),
-        Radius.circular(effectiveRadius + 2.0),
-      ),
+      pulseRRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 6.0
-        ..maskFilter = const MaskFilter.blur(BlurStyle.normal, 9)
-        ..color = accent.withValues(alpha: 0.45),
+        ..strokeWidth = 1.4
+        ..color = Colors.white.withValues(alpha: pulseAlpha),
     );
 
-    // 3. Borde prismático líquido giratorio (efecto Apple Intelligence / Liquid Glass).
-    final sweepShader = SweepGradient(
-      colors: <Color>[
-        accent.withValues(alpha: 0.35),
-        accent,
-        Colors.white,
-        accent,
-        accent.withValues(alpha: 0.35),
-      ],
-      stops: const <double>[0.0, 0.28, 0.5, 0.72, 1.0],
-      transform: GradientRotation(phase * math.pi * 2),
-    ).createShader(rect.inflate(6));
-
+    // 2. Marco editorial nítido sobre el control enfocado.
     canvas.drawRRect(
       holeRRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.4
-        ..shader = sweepShader,
+        ..strokeWidth = 2.0
+        ..color = Colors.white.withValues(alpha: 0.90),
     );
   }
 
@@ -1289,34 +1292,31 @@ class _GlassTourCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final accent = step.accent;
+    final theme = Theme.of(context);
+    final visual = appVisualThemeFor(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final cardSurface = isDark
+        ? visual.surfaceDark.withValues(alpha: 0.96)
+        : const Color(0xFF18181A).withValues(alpha: 0.96);
+    final accent = visual.isNeutral ? step.accent : theme.colorScheme.primary;
+    final ctaBg = theme.colorScheme.primary;
+    final ctaFg = ctaBg.computeLuminance() > 0.38
+        ? const Color(0xFF0A0A0A)
+        : Colors.white;
+    final cardRadius = math.max(appCardRadiusFor(context), 18.0);
     return ClipRRect(
-      borderRadius: BorderRadius.circular(26),
+      borderRadius: BorderRadius.circular(cardRadius),
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
         child: Container(
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(26),
-            gradient: LinearGradient(
-              begin: Alignment.topLeft,
-              end: Alignment.bottomRight,
-              colors: <Color>[
-                Color.lerp(const Color(0xFF131926), accent, 0.14)!
-                    .withValues(alpha: 0.92),
-                const Color(0xFF0A0D14).withValues(alpha: 0.95),
-              ],
-            ),
+            borderRadius: BorderRadius.circular(cardRadius),
+            color: cardSurface,
             border: Border.all(
-              color: accent.withValues(alpha: 0.45),
-              width: 1.2,
+              color: Colors.white.withValues(alpha: 0.14),
+              width: 1.0,
             ),
             boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: accent.withValues(alpha: 0.18),
-                blurRadius: 34,
-                spreadRadius: -4,
-                offset: const Offset(0, 12),
-              ),
               BoxShadow(
                 color: Colors.black.withValues(alpha: 0.55),
                 blurRadius: 28,
@@ -1330,7 +1330,7 @@ class _GlassTourCard extends StatelessWidget {
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
               children: <Widget>[
-                // Barra de progreso segmentada animada
+                // Barra de progreso segmentada editorial
                 Row(
                   children: List<Widget>.generate(total, (i) {
                     final active = i == index;
@@ -1338,25 +1338,17 @@ class _GlassTourCard extends StatelessWidget {
                     return Expanded(
                       flex: active ? 2 : 1,
                       child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 300),
+                        duration: const Duration(milliseconds: 280),
                         curve: Curves.easeOutCubic,
-                        height: 4,
+                        height: 3.5,
                         margin: EdgeInsets.only(right: i == total - 1 ? 0 : 4),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(999),
                           color: active
-                              ? accent
+                              ? ctaBg
                               : done
-                                  ? accent.withValues(alpha: 0.48)
+                                  ? ctaBg.withValues(alpha: 0.45)
                                   : Colors.white.withValues(alpha: 0.14),
-                          boxShadow: active
-                              ? <BoxShadow>[
-                                  BoxShadow(
-                                    color: accent.withValues(alpha: 0.65),
-                                    blurRadius: 8,
-                                  ),
-                                ]
-                              : null,
                         ),
                       ),
                     );
@@ -1364,7 +1356,7 @@ class _GlassTourCard extends StatelessWidget {
                 ),
                 const SizedBox(height: 14),
 
-                // Encabezado: icono + eyebrow + botón Saltar
+                // Encabezado: icono + eyebrow + botón Omitir
                 Row(
                   children: <Widget>[
                     Container(
@@ -1372,9 +1364,9 @@ class _GlassTourCard extends StatelessWidget {
                       height: 34,
                       decoration: BoxDecoration(
                         shape: BoxShape.circle,
-                        color: accent.withValues(alpha: 0.16),
+                        color: Colors.white.withValues(alpha: 0.08),
                         border: Border.all(
-                          color: accent.withValues(alpha: 0.5),
+                          color: Colors.white.withValues(alpha: 0.16),
                         ),
                       ),
                       child: Icon(step.icon, size: 18, color: accent),
@@ -1574,68 +1566,50 @@ class _GlassTourCard extends StatelessWidget {
                     Expanded(
                       child: SizedBox(
                         height: 46,
-                        child: DecoratedBox(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(15),
-                            gradient: LinearGradient(
-                              colors: <Color>[
-                                accent,
-                                Color.lerp(accent, Colors.white, 0.22)!,
-                              ],
-                            ),
-                            boxShadow: <BoxShadow>[
-                              BoxShadow(
-                                color: accent.withValues(alpha: 0.42),
-                                blurRadius: 18,
-                                offset: const Offset(0, 6),
-                              ),
-                            ],
+                        child: FilledButton(
+                          key: ValueKey(
+                            isLast ? 'live-tour-finish' : 'live-tour-next',
                           ),
-                          child: FilledButton(
-                            key: ValueKey(
-                              isLast ? 'live-tour-finish' : 'live-tour-next',
+                          onPressed: onNext,
+                          style: FilledButton.styleFrom(
+                            backgroundColor: ctaBg,
+                            foregroundColor: ctaFg,
+                            elevation: 0,
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 14,
                             ),
-                            onPressed: onNext,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.transparent,
-                              shadowColor: Colors.transparent,
-                              foregroundColor: const Color(0xFF06100C),
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                              ),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(15),
-                              ),
+                            shape: RoundedRectangleBorder(
+                              borderRadius: BorderRadius.circular(14),
                             ),
-                            child: Row(
-                              mainAxisAlignment: MainAxisAlignment.center,
-                              children: <Widget>[
-                                Flexible(
-                                  child: Text(
-                                    step.nextLabel ??
-                                        (step.isHeroWelcome
-                                            ? 'Comenzar recorrido'
-                                            : isLast
-                                                ? '¡Listo, a escuchar!'
-                                                : 'Siguiente'),
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      fontSize: 14.5,
-                                      fontWeight: FontWeight.w900,
-                                      letterSpacing: -0.1,
-                                    ),
+                          ),
+                          child: Row(
+                            mainAxisAlignment: MainAxisAlignment.center,
+                            children: <Widget>[
+                              Flexible(
+                                child: Text(
+                                  step.nextLabel ??
+                                      (step.isHeroWelcome
+                                          ? 'Comenzar recorrido'
+                                          : isLast
+                                              ? '¡Listo, a escuchar!'
+                                              : 'Siguiente'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    fontSize: 14.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.1,
                                   ),
                                 ),
-                                const SizedBox(width: 6),
-                                Icon(
-                                  isLast
-                                      ? Icons.check_rounded
-                                      : Icons.arrow_forward_rounded,
-                                  size: 18,
-                                ),
-                              ],
-                            ),
+                              ),
+                              const SizedBox(width: 6),
+                              Icon(
+                                isLast
+                                    ? Icons.check_rounded
+                                    : Icons.arrow_forward_rounded,
+                                size: 18,
+                              ),
+                            ],
                           ),
                         ),
                       ),
@@ -1659,64 +1633,45 @@ class _HeroBrandEmblem extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final breathe = 0.94 + math.sin(phase * math.pi * 2) * 0.06;
+    final breathe = 0.96 + math.sin(phase * math.pi * 2) * 0.04;
     return SizedBox(
-      width: 112,
-      height: 112,
+      width: 100,
+      height: 100,
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
           Transform.scale(
             scale: breathe,
             child: Container(
-              width: 108,
-              height: 108,
+              width: 96,
+              height: 96,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
-                gradient: RadialGradient(
-                  colors: <Color>[
-                    accent.withValues(alpha: 0.34),
-                    accent.withValues(alpha: 0.0),
-                  ],
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.16),
+                  width: 1.2,
                 ),
-              ),
-            ),
-          ),
-          Transform.rotate(
-            angle: phase * math.pi * 2,
-            child: Container(
-              width: 92,
-              height: 92,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                gradient: SweepGradient(
-                  colors: <Color>[
-                    accent.withValues(alpha: 0.05),
-                    accent,
-                    const Color(0xFF22D3EE),
-                    accent.withValues(alpha: 0.05),
-                  ],
-                ),
+                color: Colors.white.withValues(alpha: 0.04),
               ),
             ),
           ),
           Container(
-            width: 86,
-            height: 86,
+            width: 80,
+            height: 80,
             decoration: const BoxDecoration(
               shape: BoxShape.circle,
-              color: Color(0xFF0C0F16),
+              color: Color(0xFF141416),
             ),
             padding: const EdgeInsets.all(5),
             child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
+              borderRadius: BorderRadius.circular(18),
               child: Image.asset(
                 'assets/icons/inutil_icon.png',
                 fit: BoxFit.cover,
                 errorBuilder: (_, _, _) => Icon(
                   Icons.music_note_rounded,
                   color: accent,
-                  size: 40,
+                  size: 38,
                 ),
               ),
             ),
@@ -1749,17 +1704,10 @@ class _ShareMomentStudioPreview extends StatelessWidget {
       height: 68,
       padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
       decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(16),
-        gradient: LinearGradient(
-          begin: Alignment.topLeft,
-          end: Alignment.bottomRight,
-          colors: <Color>[
-            accent.withValues(alpha: 0.18),
-            const Color(0xFF0E1320).withValues(alpha: 0.92),
-          ],
-        ),
+        borderRadius: BorderRadius.circular(14),
+        color: Colors.white.withValues(alpha: 0.05),
         border: Border.all(
-          color: accent.withValues(alpha: 0.36),
+          color: Colors.white.withValues(alpha: 0.14),
           width: 1,
         ),
       ),
@@ -1775,9 +1723,9 @@ class _ShareMomentStudioPreview extends StatelessWidget {
                 begin: Alignment.topLeft,
                 end: Alignment.bottomRight,
                 colors: <Color>[
-                  accent.withValues(alpha: 0.85),
-                  const Color(0xFF6366F1),
-                  const Color(0xFF0B0F1A),
+                  accent.withValues(alpha: 0.72),
+                  const Color(0xFF262629),
+                  const Color(0xFF121214),
                 ],
               ),
               border: Border.all(
@@ -2031,33 +1979,24 @@ class InutixContextualCoachBanner extends StatelessWidget {
                       child: ClipRRect(
                         borderRadius: BorderRadius.circular(20),
                         child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
                           child: Container(
                             padding: const EdgeInsets.fromLTRB(14, 12, 12, 12),
                             decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(20),
-                              gradient: LinearGradient(
-                                begin: Alignment.topLeft,
-                                end: Alignment.bottomRight,
-                                colors: <Color>[
-                                  Color.lerp(
-                                    const Color(0xFF141A26),
-                                    tip.accent,
-                                    0.16,
-                                  )!
-                                      .withValues(alpha: 0.92),
-                                  const Color(0xFF0A0D14)
-                                      .withValues(alpha: 0.95),
-                                ],
+                              borderRadius: BorderRadius.circular(
+                                math.max(appCardRadiusFor(context), 14.0),
                               ),
+                              color: appVisualThemeFor(context)
+                                  .surfaceDark
+                                  .withValues(alpha: 0.96),
                               border: Border.all(
-                                color: tip.accent.withValues(alpha: 0.48),
-                                width: 1.1,
+                                color: Colors.white.withValues(alpha: 0.14),
+                                width: 1.0,
                               ),
                               boxShadow: <BoxShadow>[
                                 BoxShadow(
                                   color: Colors.black.withValues(alpha: 0.45),
-                                  blurRadius: 24,
+                                  blurRadius: 22,
                                   offset: const Offset(0, 10),
                                 ),
                               ],

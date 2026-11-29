@@ -17,6 +17,7 @@ import 'firebase_firestore_service.dart';
 import 'firebase_playback_sync_service.dart';
 import 'daily_usage_report_service.dart';
 import 'inutil_wrapped_service.dart';
+import 'legacy_data_cleanup.dart';
 
 typedef CloudDocumentGetter =
     Future<Map<String, dynamic>?> Function(String path);
@@ -63,6 +64,7 @@ class InutilCloudBackupService {
     required LocalDatabaseService database,
     @visibleForTesting this.hooks,
     this.dailyReport,
+    this.onAfterRestore,
   }) : _db = database;
 
   final LocalDatabaseService _db;
@@ -72,6 +74,10 @@ class InutilCloudBackupService {
   /// Reporte diario de telemetría al relay. `null` = no se manda (los builds de
   /// prueba y las cuentas sin relay siguen exactamente como antes).
   final DailyUsageReportService? dailyReport;
+
+  /// Hook opcional ejecutado después de una restauración exitosa (por ejemplo,
+  /// para recargar la configuración de Smart Cache y precalentar en Wi-Fi).
+  final Future<void> Function()? onAfterRestore;
 
   CloudDocumentGetter get _getDocument =>
       hooks?.getDocument ?? InutilFirestoreService.instance.getDocument;
@@ -110,6 +116,11 @@ class InutilCloudBackupService {
     'inutil_music_device_id_v2',
     'inutil_music_cached_release_v2',
     'inutil_release_manifest_url',
+    // Contadores locales de Smart Cache por dispositivo/día (la configuración
+    // `inutix_smart_cache_config_v1` SÍ se respalda y restaura entre equipos).
+    'inutix_smart_cache_mobile_day_v1',
+    'inutix_smart_cache_mobile_bytes_v1',
+    'inutix_smart_cache_last_sync_ms_v1',
   };
 
   String? get _activeUid =>
@@ -425,10 +436,28 @@ class InutilCloudBackupService {
     },
   };
 
+  /// Claves que NO se respaldan ni se restauran: son estado **local por
+  /// dispositivo/cuenta**, y restaurarlas desde la nube era justo el camino por el
+  /// que la contaminación de un teléfono compartido saltaba de una cuenta a otra
+  /// (medido el 2026-11-28, ver `legacy_data_cleanup.dart`). El cubo del Wrapped
+  /// se reconstruye desde el documento `users/<uid>/data/wrapped_<año>` de cada
+  /// cuenta, y el marker del reporte diario y el «año ya mostrado» se vuelven a
+  /// calcular solos.
+  static const Set<String> _nonBackupPrefKeys = <String>{
+    DailyUsageReportService.reportedDayPrefKey,
+    InutilWrappedService.prefsShownYearKey,
+    InutilLegacyDataCleanup.cleanupFlagKey,
+    'inutix_l2_signed_ticket_v1',
+    'inutix_l2_last_server_now_v1',
+  };
+  static const String _nonBackupPrefPrefix = InutilWrappedService.prefsPrefix;
+
   Map<String, dynamic> _collectSettings(SharedPreferences prefs) {
     final result = <String, dynamic>{};
     for (final key in prefs.getKeys()) {
       if (_volatilePrefKeys.contains(key)) continue;
+      if (_nonBackupPrefKeys.contains(key)) continue;
+      if (key.startsWith(_nonBackupPrefPrefix)) continue;
       if (key.contains('token') || key.contains('secret')) continue;
       final value = prefs.get(key);
       if (value == null) continue;
@@ -499,6 +528,12 @@ class InutilCloudBackupService {
         if (settings is Map) {
           settings.cast<String, dynamic>().forEach((key, value) {
             if (_volatilePrefKeys.contains(key)) return;
+            // Un respaldo viejo (de la versión anterior) todavía trae el cubo
+            // compartido del Wrapped y las claves por dispositivo; restaurarlas
+            // aquí sería volver a meter la contaminación justo después de la
+            // limpieza (`legacy_data_cleanup.dart`).
+            if (_nonBackupPrefKeys.contains(key)) return;
+            if (key.startsWith(_nonBackupPrefPrefix)) return;
             if (value is String) {
               prefs.setString(key, value);
             } else if (value is bool) {
@@ -727,6 +762,12 @@ class InutilCloudBackupService {
       _lastError = '';
       if (!_lastRestoreHadChanges && meta == null) {
         return 'Aún no hay respaldo en la nube para esta cuenta.';
+      }
+      final afterRestore = onAfterRestore;
+      if (afterRestore != null) {
+        unawaited(
+          Future<void>.sync(afterRestore).catchError((Object _) {}),
+        );
       }
       return 'Respaldo restaurado: $restoredPlaylists playlists, '
           '$restoredEntries canciones en listas, $restoredTracks pistas locales.';

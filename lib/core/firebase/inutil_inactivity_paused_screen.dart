@@ -40,7 +40,7 @@ class InutilInactivityPausedScreen extends StatefulWidget {
 class _InutilInactivityPausedScreenState
     extends State<InutilInactivityPausedScreen>
     with SingleTickerProviderStateMixin {
-  static const Color _accent = Color(0xFF8B9CFF);
+  static const Color _accent = Color(0xFFE4E4E7);
 
   late final AnimationController _breath = AnimationController(
     vsync: this,
@@ -113,13 +113,13 @@ class _InutilInactivityPausedScreenState
 
     return Scaffold(
       key: const ValueKey('inutil-inactivity-paused-screen'),
-      backgroundColor: InutilDesignSystem.surfaceDark,
+      backgroundColor: const Color(0xFF121212),
       body: DecoratedBox(
         decoration: const BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Color(0xFF12142A), InutilDesignSystem.surfaceDark],
+            colors: [Color(0xFF1A1A1C), Color(0xFF121212)],
           ),
         ),
         child: SafeArea(
@@ -260,10 +260,11 @@ class _InutilInactivityPausedScreenState
                             : 'Solicitar reactivación',
                       ),
                       style: FilledButton.styleFrom(
-                        backgroundColor: InutilDesignSystem.primaryNeon,
-                        foregroundColor: Colors.white,
-                        disabledBackgroundColor: InutilDesignSystem.primaryNeon
-                            .withValues(alpha: 0.35),
+                        backgroundColor: const Color(0xFFF2F2F2),
+                        foregroundColor: const Color(0xFF0A0A0A),
+                        disabledBackgroundColor: Colors.white.withValues(
+                          alpha: 0.22,
+                        ),
                         disabledForegroundColor: Colors.white70,
                         padding: const EdgeInsets.symmetric(vertical: 15),
                         shape: RoundedRectangleBorder(
@@ -306,7 +307,7 @@ class _InutilInactivityPausedScreenState
                         'Apoya al creador y obtén acceso permanente',
                       ),
                       style: TextButton.styleFrom(
-                        foregroundColor: const Color(0xFFFBBF24),
+                        foregroundColor: const Color(0xFFD4B483),
                       ),
                     ),
                     if (_feedback != null) ...[

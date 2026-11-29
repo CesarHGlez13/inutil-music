@@ -59,6 +59,7 @@ class MainActivity : AudioServiceActivity() {
     private var previousSystemBarsBehavior: Int? = null
     private var audioOutputPlugin: AudioOutputPlugin? = null
     private var localAudioQualityPlugin: LocalAudioQualityPlugin? = null
+    private var smartCacheDevicePlugin: InutixSmartCacheDevicePlugin? = null
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -88,6 +89,10 @@ class MainActivity : AudioServiceActivity() {
         localAudioQualityPlugin = LocalAudioQualityPlugin(
             this, flutterEngine.dartExecutor.binaryMessenger,
         )
+        smartCacheDevicePlugin?.dispose()
+        smartCacheDevicePlugin = InutixSmartCacheDevicePlugin(
+            this, flutterEngine.dartExecutor.binaryMessenger,
+        )
         if (!flutterEngine.plugins.has(InutilCastEnginePlugin::class.java)) {
             flutterEngine.plugins.add(InutilCastEnginePlugin())
         }
@@ -97,6 +102,7 @@ class MainActivity : AudioServiceActivity() {
         if (!flutterEngine.plugins.has(com.inutilmusic.app.moment.InutilMomentExporterPlugin::class.java)) {
             flutterEngine.plugins.add(com.inutilmusic.app.moment.InutilMomentExporterPlugin())
         }
+        InutixAppIntegrityPlugin.register(flutterEngine.dartExecutor.binaryMessenger, this)
 
         homeWidgetChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,

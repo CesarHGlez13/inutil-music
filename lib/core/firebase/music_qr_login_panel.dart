@@ -5,7 +5,8 @@ import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:qr_flutter/qr_flutter.dart';
 
-import '../theme/inutil_design_system.dart';
+import '../theme/app_colors.dart';
+import '../theme/app_ui.dart';
 import 'firebase_auth_service.dart';
 import 'music_qr_pairing_service.dart';
 
@@ -123,33 +124,34 @@ class _MusicQrLoginPanelState extends State<MusicQrLoginPanel> {
 
   @override
   Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
     return Container(
       key: const ValueKey('pc-qr-login-panel'),
       width: 320,
       padding: const EdgeInsets.all(24),
       decoration: BoxDecoration(
-        color: InutilDesignSystem.surfaceElevated.withValues(alpha: 0.85),
-        borderRadius: BorderRadius.circular(24),
-        border: Border.all(color: InutilDesignSystem.borderSubtle),
+        color: AppColors.cardSurfaceFor(context),
+        borderRadius: BorderRadius.circular(appCardRadiusFor(context)),
+        border: Border.all(color: colors.outlineVariant),
       ),
       child: Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const Row(
+          Row(
             mainAxisAlignment: MainAxisAlignment.center,
             children: [
               Icon(
                 Icons.qr_code_2_rounded,
-                color: InutilDesignSystem.accentCyan,
+                color: colors.primary,
                 size: 22,
               ),
-              SizedBox(width: 8),
+              const SizedBox(width: 8),
               Flexible(
                 child: Text(
                   'Entrar con tu celular',
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: Colors.white,
+                    color: colors.onSurface,
                     fontSize: 16,
                     fontWeight: FontWeight.w800,
                   ),
@@ -158,11 +160,11 @@ class _MusicQrLoginPanelState extends State<MusicQrLoginPanel> {
             ],
           ),
           const SizedBox(height: 6),
-          const Text(
+          Text(
             'En la app del celular abre Mi cuenta → «Iniciar sesión en PC» y escanea este código.',
             textAlign: TextAlign.center,
             style: TextStyle(
-              color: InutilDesignSystem.textSecondary,
+              color: colors.onSurfaceVariant,
               fontSize: 12,
               height: 1.35,
             ),
@@ -177,21 +179,26 @@ class _MusicQrLoginPanelState extends State<MusicQrLoginPanel> {
   }
 
   Widget _buildQrArea() {
+    final colors = Theme.of(context).colorScheme;
+    // The QR area always uses a bright white surface so phone cameras can scan
+    // reliably even under dark themes, so text inside keeps dark contrast.
+    const onWhiteText = Color(0xFF18181B);
+    const onWhiteMuted = Color(0xFF52525B);
     final session = _session;
     Widget child;
     if (_loading || _signingIn) {
       child = Column(
         mainAxisSize: MainAxisSize.min,
         children: [
-          const CircularProgressIndicator(
-            color: InutilDesignSystem.primaryNeon,
+          CircularProgressIndicator(
+            color: colors.primary,
           ),
           if (_signingIn) ...[
             const SizedBox(height: 12),
             const Text(
               'Iniciando sesión…',
               style: TextStyle(
-                color: Colors.black87,
+                color: onWhiteText,
                 fontWeight: FontWeight.w700,
               ),
             ),
@@ -204,14 +211,14 @@ class _MusicQrLoginPanelState extends State<MusicQrLoginPanel> {
         children: [
           Icon(
             _expired ? Icons.timer_off_rounded : Icons.wifi_off_rounded,
-            color: Colors.black54,
+            color: onWhiteMuted,
             size: 40,
           ),
           const SizedBox(height: 10),
           Text(
             _expired ? 'El código expiró' : 'Sin código',
             style: const TextStyle(
-              color: Colors.black87,
+              color: onWhiteText,
               fontWeight: FontWeight.w700,
             ),
           ),
@@ -220,7 +227,8 @@ class _MusicQrLoginPanelState extends State<MusicQrLoginPanel> {
             key: const ValueKey('pc-qr-refresh'),
             onPressed: _start,
             style: FilledButton.styleFrom(
-              backgroundColor: InutilDesignSystem.primaryNeon,
+              backgroundColor: colors.primary,
+              foregroundColor: colors.onPrimary,
             ),
             icon: const Icon(Icons.refresh_rounded, size: 18),
             label: const Text('Generar nuevo'),
@@ -250,6 +258,7 @@ class _MusicQrLoginPanelState extends State<MusicQrLoginPanel> {
   }
 
   Widget _buildFooter() {
+    final colors = Theme.of(context).colorScheme;
     final session = _session;
     if (_error != null) {
       return Column(
@@ -270,17 +279,20 @@ class _MusicQrLoginPanelState extends State<MusicQrLoginPanel> {
     if (session == null || _expired) return const SizedBox.shrink();
     return Column(
       children: [
-        const Text(
+        Text(
           '¿Sin cámara? Escribe este código en el celular:',
           textAlign: TextAlign.center,
-          style: TextStyle(color: InutilDesignSystem.textMuted, fontSize: 11.5),
+          style: TextStyle(
+            color: colors.onSurfaceVariant.withValues(alpha: 0.6),
+            fontSize: 11.5,
+          ),
         ),
         const SizedBox(height: 6),
         SelectableText(
           session.displayCode,
           key: const ValueKey('pc-qr-display-code'),
-          style: const TextStyle(
-            color: Colors.white,
+          style: TextStyle(
+            color: colors.onSurface,
             fontSize: 26,
             fontWeight: FontWeight.w900,
             letterSpacing: 4,
@@ -288,9 +300,12 @@ class _MusicQrLoginPanelState extends State<MusicQrLoginPanel> {
           ),
         ),
         const SizedBox(height: 4),
-        const Text(
+        Text(
           'Válido 3 minutos · cifrado de extremo a extremo',
-          style: TextStyle(color: InutilDesignSystem.textMuted, fontSize: 10.5),
+          style: TextStyle(
+            color: colors.onSurfaceVariant.withValues(alpha: 0.6),
+            fontSize: 10.5,
+          ),
         ),
       ],
     );

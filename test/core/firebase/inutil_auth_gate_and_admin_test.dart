@@ -355,6 +355,68 @@ void main() {
       expect(find.text('APP_INTERIOR'), findsNothing);
     });
 
+    testWidgets(
+      'Bloquea cuenta pending incluso si llega isActive=true y fecha futura (+30d)',
+      (tester) async {
+        final futureDate = DateTime.now().add(const Duration(days: 30));
+        await seedSession(
+          uid: 'uid_pend_bypass',
+          email: 'google_nuevo@inutil.com',
+          status: 'pending',
+          isActive: true,
+          expiresAt: futureDate.toIso8601String(),
+        );
+        await InutilAuthService.instance.initialize();
+
+        expect(InutilAuthService.instance.isAccessAllowed, isFalse);
+        expect(InutilAuthService.instance.canPlay, isFalse);
+
+        await tester.pumpWidget(
+          const ProviderScope(
+            child: MaterialApp(
+              home: InutilAuthGate(child: Scaffold(body: Text('APP_INTERIOR'))),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+
+        expect(find.byType(InutilLicenseExpiredScreen), findsOneWidget);
+        expect(find.text('CUENTA PENDIENTE'), findsOneWidget);
+        expect(find.text('APP_INTERIOR'), findsNothing);
+      },
+    );
+
+    testWidgets(
+      'Bloquea cuenta status=blocked incluso si tiene fecha futura',
+      (tester) async {
+        final futureDate = DateTime.now().add(const Duration(days: 30));
+        await seedSession(
+          uid: 'uid_blocked_bypass',
+          email: 'bloqueado@inutil.com',
+          status: 'blocked',
+          isActive: true,
+          expiresAt: futureDate.toIso8601String(),
+        );
+        await InutilAuthService.instance.initialize();
+
+        expect(InutilAuthService.instance.isAccessAllowed, isFalse);
+
+        await tester.pumpWidget(
+          const ProviderScope(
+            child: MaterialApp(
+              home: InutilAuthGate(child: Scaffold(body: Text('APP_INTERIOR'))),
+            ),
+          ),
+        );
+
+        await tester.pumpAndSettle();
+
+        expect(find.byType(InutilLicenseExpiredScreen), findsOneWidget);
+        expect(find.text('APP_INTERIOR'), findsNothing);
+      },
+    );
+
     testWidgets('Muestra InutilLicenseExpiredScreen cuando la cuenta expiró', (
       tester,
     ) async {

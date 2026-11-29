@@ -1,9 +1,10 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
-/// Canvas generativo en GPU que renderiza una malla de gradientes líquidos
-/// orgánicos y partículas flotantes neón. Reemplaza de forma 100% autónoma y
-/// sin consumo de red a scrapers externos caídos (`spotycovs.lol`).
+import '../../../../core/theme/app_ui.dart';
+
+/// Canvas generativo en GPU que renderiza una atmósfera de luz difusa
+/// editorial derivada de la portada y del tema activo.
 class GenerativeMeshCanvas extends StatefulWidget {
   const GenerativeMeshCanvas({
     super.key,
@@ -24,16 +25,12 @@ class _GenerativeMeshCanvasState extends State<GenerativeMeshCanvas>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
 
-  static const Color _defaultCyan = Color(0xFF00E5FF);
-  static const Color _defaultPurple = Color(0xFF7C4DFF);
-  static const Color _deepBackground = Color(0xFF0A0B10);
-
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
       vsync: this,
-      duration: const Duration(seconds: 14),
+      duration: const Duration(seconds: 16),
     );
 
     if (widget.isPlaying) {
@@ -59,26 +56,35 @@ class _GenerativeMeshCanvasState extends State<GenerativeMeshCanvas>
     super.dispose();
   }
 
-  /// Asegura que el color tenga suficiente vivacidad y contraste,
-  /// evitando negros o blancos planos que degradarían la estética Inutix.
+  /// Mantiene los tonos derivados de la portada sobrios y legibles sobre el
+  /// fondo del tema activo, sin inyectar colores neón artificiales.
   Color _resolveColor(Color? color, Color fallback) {
     if (color == null) return fallback;
     final luminance = color.computeLuminance();
-    if (luminance < 0.08) {
-      // Demasiado oscuro / negro: mezclar con el fallback neón
-      return Color.alphaBlend(fallback.withValues(alpha: 0.65), color);
+    if (luminance < 0.06) {
+      return Color.alphaBlend(fallback.withValues(alpha: 0.45), color);
     }
-    if (luminance > 0.85) {
-      // Demasiado claro / blanco: atenuar
-      return Color.alphaBlend(color.withValues(alpha: 0.5), fallback);
+    if (luminance > 0.82) {
+      return Color.alphaBlend(color.withValues(alpha: 0.48), fallback);
     }
     return color;
   }
 
   @override
   Widget build(BuildContext context) {
-    final c1 = _resolveColor(widget.primaryColor, _defaultCyan);
-    final c2 = _resolveColor(widget.secondaryColor, _defaultPurple);
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final bgColor = isDark ? visual.scaffoldDark : theme.colorScheme.surface;
+    final primaryFallback = isDark
+        ? Color.lerp(visual.surfaceElevatedDark, theme.colorScheme.primary, 0.16)!
+        : Color.lerp(theme.colorScheme.surfaceContainerHighest, theme.colorScheme.primary, 0.14)!;
+    final secondaryFallback = isDark
+        ? visual.surfaceElevatedDark
+        : theme.colorScheme.surfaceContainerHigh;
+
+    final c1 = _resolveColor(widget.primaryColor, primaryFallback);
+    final c2 = _resolveColor(widget.secondaryColor, secondaryFallback);
 
     return RepaintBoundary(
       child: AnimatedBuilder(
@@ -89,7 +95,7 @@ class _GenerativeMeshCanvasState extends State<GenerativeMeshCanvas>
               progress: _controller.value,
               color1: c1,
               color2: c2,
-              backgroundColor: _deepBackground,
+              backgroundColor: bgColor,
             ),
             size: Size.infinite,
           );
@@ -118,7 +124,6 @@ class _GenerativeMeshPainter extends CustomPainter {
     final h = size.height;
     if (w <= 0 || h <= 0) return;
 
-    // Fondo profundo carbón Inutix
     canvas.drawRect(
       Offset.zero & size,
       Paint()..color = backgroundColor,
@@ -126,90 +131,76 @@ class _GenerativeMeshPainter extends CustomPainter {
 
     final angle = progress * 2 * math.pi;
 
-    // 4 nodos de color fluidos con movimiento sinusoidal orgánico
+    // 4 nodos suaves con desplazamiento lento estilo atmósfera editorial
     final node1 = Offset(
-      w * 0.25 + math.sin(angle) * (w * 0.18),
-      h * 0.28 + math.cos(angle * 0.8) * (h * 0.15),
+      w * 0.25 + math.sin(angle) * (w * 0.16),
+      h * 0.26 + math.cos(angle * 0.8) * (h * 0.12),
     );
     final node2 = Offset(
-      w * 0.78 + math.cos(angle * 0.9) * (w * 0.16),
-      h * 0.38 + math.sin(angle * 1.1) * (h * 0.14),
+      w * 0.78 + math.cos(angle * 0.9) * (w * 0.14),
+      h * 0.36 + math.sin(angle * 1.1) * (h * 0.12),
     );
     final node3 = Offset(
-      w * 0.32 + math.sin(angle * 1.2) * (w * 0.15),
-      h * 0.74 + math.cos(angle) * (h * 0.16),
+      w * 0.32 + math.sin(angle * 1.2) * (w * 0.14),
+      h * 0.72 + math.cos(angle) * (h * 0.14),
     );
     final node4 = Offset(
-      w * 0.72 + math.cos(angle * 0.7) * (w * 0.18),
-      h * 0.78 + math.sin(angle * 0.85) * (h * 0.15),
+      w * 0.72 + math.cos(angle * 0.7) * (w * 0.16),
+      h * 0.76 + math.sin(angle * 0.85) * (h * 0.12),
     );
 
     final paint1 = Paint()
       ..shader = RadialGradient(
         colors: [
-          color1.withValues(alpha: 0.38),
-          color1.withValues(alpha: 0.15),
+          color1.withValues(alpha: 0.28),
+          color1.withValues(alpha: 0.10),
           Colors.transparent,
         ],
-        stops: const [0.0, 0.5, 1.0],
-      ).createShader(Rect.fromCircle(center: node1, radius: w * 0.65))
-      ..blendMode = BlendMode.screen;
+        stops: const [0.0, 0.52, 1.0],
+      ).createShader(Rect.fromCircle(center: node1, radius: w * 0.68));
 
     final paint2 = Paint()
       ..shader = RadialGradient(
         colors: [
-          color2.withValues(alpha: 0.35),
-          color2.withValues(alpha: 0.12),
+          color2.withValues(alpha: 0.24),
+          color2.withValues(alpha: 0.08),
           Colors.transparent,
         ],
         stops: const [0.0, 0.55, 1.0],
-      ).createShader(Rect.fromCircle(center: node2, radius: w * 0.62))
-      ..blendMode = BlendMode.screen;
+      ).createShader(Rect.fromCircle(center: node2, radius: w * 0.64));
 
     final paint3 = Paint()
       ..shader = RadialGradient(
         colors: [
-          color2.withValues(alpha: 0.30),
+          color2.withValues(alpha: 0.18),
           Colors.transparent,
         ],
         stops: const [0.0, 1.0],
-      ).createShader(Rect.fromCircle(center: node3, radius: w * 0.58))
-      ..blendMode = BlendMode.screen;
+      ).createShader(Rect.fromCircle(center: node3, radius: w * 0.60));
 
     final paint4 = Paint()
       ..shader = RadialGradient(
         colors: [
-          color1.withValues(alpha: 0.32),
+          color1.withValues(alpha: 0.20),
           Colors.transparent,
         ],
         stops: const [0.0, 1.0],
-      ).createShader(Rect.fromCircle(center: node4, radius: w * 0.60))
-      ..blendMode = BlendMode.screen;
+      ).createShader(Rect.fromCircle(center: node4, radius: w * 0.62));
 
-    canvas.drawCircle(node1, w * 0.65, paint1);
-    canvas.drawCircle(node2, w * 0.62, paint2);
-    canvas.drawCircle(node3, w * 0.58, paint3);
-    canvas.drawCircle(node4, w * 0.60, paint4);
+    canvas.drawCircle(node1, w * 0.68, paint1);
+    canvas.drawCircle(node2, w * 0.64, paint2);
+    canvas.drawCircle(node3, w * 0.60, paint3);
+    canvas.drawCircle(node4, w * 0.62, paint4);
 
-    // Micro-partículas estelares sutiles Inutix
-    final particlePaint = Paint()..color = Colors.white.withValues(alpha: 0.25);
-    for (int i = 0; i < 12; i++) {
-      final pPhase = (progress + (i * 0.083)) % 1.0;
-      final px = (w * (0.1 + (i * 0.075) % 0.8)) + math.sin(angle + i) * 15;
-      final py = h * (1.0 - pPhase);
-      final pRadius = 1.2 + (i % 3) * 0.6;
-      canvas.drawCircle(Offset(px, py), pRadius, particlePaint);
-    }
-
-    // Viñeta periférica para asegurar máxima legibilidad de textos y controles
+    // Viñeta periférica limpia para máxima legibilidad de controles y letras
     final vignettePaint = Paint()
       ..shader = RadialGradient(
         colors: [
           Colors.transparent,
-          backgroundColor.withValues(alpha: 0.45),
-          backgroundColor.withValues(alpha: 0.85),
+          backgroundColor.withValues(alpha: 0.50),
+          backgroundColor.withValues(alpha: 0.90),
         ],
-        stops: const [0.55, 0.85, 1.0],
+        stops: const [0.50, 0.84, 1.0],
       ).createShader(Offset.zero & size);
 
     canvas.drawRect(Offset.zero & size, vignettePaint);
@@ -219,6 +210,7 @@ class _GenerativeMeshPainter extends CustomPainter {
   bool shouldRepaint(covariant _GenerativeMeshPainter oldDelegate) {
     return oldDelegate.progress != progress ||
         oldDelegate.color1 != color1 ||
-        oldDelegate.color2 != color2;
+        oldDelegate.color2 != color2 ||
+        oldDelegate.backgroundColor != backgroundColor;
   }
 }

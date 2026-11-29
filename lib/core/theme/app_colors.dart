@@ -540,13 +540,17 @@ abstract final class AppColors {
 
   static Color homeCardSurfaceFor(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     if (surfaceBackgroundModeFor(context).isLiquidGlass) {
       return cardSurfaceFor(context);
     }
+    if (theme.brightness == Brightness.dark) {
+      final visual = theme.extension<AppVisualThemeData>();
+      return visual?.surfaceDark ?? const Color(0xFF181818);
+    }
+    final colors = theme.colorScheme;
     final accent = theme.extension<AppAccentTheme>()?.seed ?? colors.primary;
     final tintedSurface = Color.alphaBlend(
-      accent.withValues(alpha: 0.07),
+      accent.withValues(alpha: 0.05),
       colors.surface,
     );
     return tintedSurface.withValues(alpha: cardSurfaceOpacityFor(context));
@@ -556,71 +560,54 @@ abstract final class AppColors {
   /// another card. The content underneath remains the dominant surface.
   static Color tabBackgroundOverlayFor(BuildContext context) {
     final theme = Theme.of(context);
-    final colors = theme.colorScheme;
     if (surfaceBackgroundModeFor(context).isLiquidGlass) {
       return Colors.transparent;
     }
+    if (theme.brightness == Brightness.dark) {
+      return Colors.transparent;
+    }
+    final colors = theme.colorScheme;
     final accent = theme.extension<AppAccentTheme>()?.seed ?? colors.primary;
     return accent.withValues(alpha: 0.025);
   }
 
-  /// Distinct surface for fixed tab headers. It is slightly more accent-aware
-  /// than [cardSurfaceFor], but remains neutral enough to sit above content.
+  /// Distinct surface for fixed tab headers. Keeps a clean Spotify/Deezer
+  /// dark header without muddy green/neon color casts.
   static Color tabHeaderSurfaceFor(
     BuildContext context, {
     required bool scrolledUnder,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final accent = theme.extension<AppAccentTheme>()?.seed ?? colors.primary;
-    final accentDark =
-        theme.extension<AppAccentTheme>()?.dark ?? colors.primary;
-    final headerAccent = theme.brightness == Brightness.dark
-        ? accent
-        : accentDark;
     final surfaceMode = surfaceBackgroundModeFor(context);
     if (surfaceMode.isLiquidGlass) {
       final isDark = theme.brightness == Brightness.dark;
       final alpha = isDark
           ? scrolledUnder
-                ? 0.12
+                ? 0.14
                 : 0.065
           : scrolledUnder
           ? 0.18
           : 0.11;
       return (isDark ? Colors.black : Colors.white).withValues(alpha: alpha);
     }
+    if (theme.brightness == Brightness.dark) {
+      final visual = theme.extension<AppVisualThemeData>();
+      final base = scrolledUnder
+          ? (visual?.surfaceDark ?? const Color(0xFF181818))
+          : (visual?.scaffoldDark ?? theme.scaffoldBackgroundColor);
+      return surfaceMode.usesBackdrop ? base.withValues(alpha: 0.78) : base;
+    }
+    final accent = theme.extension<AppAccentTheme>()?.dark ?? colors.primary;
     if (surfaceMode.usesBackdrop) {
-      final base = colors.surface.withValues(
-        alpha: theme.brightness == Brightness.dark
-            ? scrolledUnder
-                  ? 0.52
-                  : 0.38
-            : scrolledUnder
-            ? 0.6
-            : 0.46,
-      );
-      final tintStrength = theme.brightness == Brightness.dark
-          ? scrolledUnder
-                ? 0.11
-                : 0.085
-          : scrolledUnder
-          ? 0.085
-          : 0.065;
+      final base = colors.surface.withValues(alpha: scrolledUnder ? 0.6 : 0.46);
       return Color.alphaBlend(
-        headerAccent.withValues(alpha: tintStrength),
+        accent.withValues(alpha: scrolledUnder ? 0.06 : 0.04),
         base,
       );
     }
-    final tintStrength = theme.brightness == Brightness.dark
-        ? scrolledUnder
-              ? 0.13
-              : 0.1
-        : scrolledUnder
-        ? 0.105
-        : 0.08;
     return Color.alphaBlend(
-      headerAccent.withValues(alpha: tintStrength),
+      accent.withValues(alpha: scrolledUnder ? 0.07 : 0.05),
       colors.surface,
     );
   }

@@ -101,14 +101,19 @@ class DailyUsageReportHooks {
   final DailyReportClock? clock;
 }
 
-/// Reporte diario de uso de INUTIX MUSIC: una sola escritura al día, disparada
-/// en el momento de cierre que ya existe.
+/// Reporte diario de uso de INUTIX MUSIC: se dispara en el momento de cierre
+/// que ya existe, y se repite cuando el total del día creció.
 ///
-/// El marker de «ya reportado hoy» se persiste en `SharedPreferences` porque el
-/// límite es una escritura por DÍA, no por sesión de la app. Si la escritura
-/// falla por red, el día queda pendiente y se reintenta en el siguiente momento
-/// de cierre con el total acumulado a ese momento — el relay hace merge por
-/// columna, así que reenviar es seguro.
+/// El marker de «ya reportado» se persiste en `SharedPreferences` porque el
+/// umbral es por DÍA, no por sesión de la app. Antes se guardaba sólo
+/// `<uid>|YYYYMMDD` — o sea UNA escritura por día — y todo lo escuchado después
+/// del primer cierre se perdía para siempre: la consola mostraba 0.2 min cuando
+/// la app tenía 3 min contados (Leilany) o 51.5 min cuando tenía 880.7 (Sergio),
+/// medido en producción el 2026-11-28. Ahora el marker guarda el total enviado y
+/// el momento del envío, y sólo se reescribe si el total es mayor y ya pasó
+/// `_minGapBetweenReports`. Si la escritura falla por red, el marker no se toca y
+/// el siguiente momento de cierre reintenta con el total acumulado a ese momento
+/// — el relay hace merge por columna, así que reenviar es seguro.
 class DailyUsageReportService {
   /// `[database]` es la base local: de ella salen los conteos de playlists y
   /// favoritos. `null` = sin fuente, y entonces esos dos números sólo los
@@ -120,9 +125,11 @@ class DailyUsageReportService {
   @visibleForTesting
   final DailyUsageReportHooks? hooks;
 
-  /// Clave de prefs del último día ya reportado. El valor es `<uid>|YYYYMMDD`
-  /// UTC: el límite de una escritura por día es por cuenta, así que cambiar de
-  /// cuenta no deja al usuario nuevo sin su reporte.
+  /// Clave de prefs del último reporte. El valor nuevo es
+  /// `<uid>|YYYYMMDD|<minutos reportados>|<epochMillis>` (ver `_markerOf`): el
+  /// umbral de reescritura es por cuenta, así que cambiar de cuenta no deja al
+  /// usuario nuevo sin su reporte, y el total guardado es lo que permite decidir
+  /// si hay total nuevo. Se sigue leyendo el formato viejo `<uid>|YYYYMMDD`.
   static const String reportedDayPrefKey = 'inutil_music_daily_report_day_v1';
 
   /// Clave de esta app en el contrato del relay.
@@ -198,11 +205,13 @@ class DailyUsageReportService {
   }
 
   /// Manda el reporte del día. Devuelve `true` sólo si la escritura llegó; en
-  /// ese caso el día queda marcado y ya no se repite hoy.
+  /// ese caso se guarda el total enviado, y el día se vuelve a reescribir cuando
+  /// el total crece (ver `_parseMarker`).
   ///
-  /// Devuelve `false` sin intentar nada cuando: no hay sesión, el día ya está
-  /// reportado, el día no tiene ninguna actividad, o el tier de datos no tiene
-  /// ruta por el relay (no se inventa una escritura nueva contra Google).
+  /// Devuelve `false` sin intentar nada cuando: no hay sesión, el tier de datos
+  /// no tiene ruta por el relay (no se inventa una escritura nueva contra
+  /// Google), el día no tiene ninguna actividad, o el total no creció desde el
+  /// último reporte.
   Future<bool> reportNow() async {
     final uid = _uid;
     if (uid == null || uid.isEmpty) return false;
@@ -210,13 +219,6 @@ class DailyUsageReportService {
 
     final clock = hooks?.clock ?? DateTime.now;
     final dayKey = dayKeyOf(clock());
-
-    final prefs = await SharedPreferences.getInstance();
-    final marker = '$uid|$dayKey';
-    if (prefs.getString(reportedDayPrefKey) == marker) {
-      // Ya se escribió hoy: el límite es una escritura por día.
-      return false;
-    }
 
     final tier = hooks?.dataTier?.call() ?? FirebaseConfig.dataTier;
     final host =
@@ -236,6 +238,28 @@ class DailyUsageReportService {
       return false;
     }
 
+    final prefs = await SharedPreferences.getInstance();
+    // Umbral de reescritura. El límite viejo era «una sola escritura por día» y
+    // el marker sólo guardaba `<uid>|YYYYMMDD`, así que todo lo escuchado
+    // después del primer cierre del día se perdía para siempre (medido en
+    // producción, 2026-11-28: Leilany tenía 179 s = 3 min en `wrapped_2026` y el
+    // nodo registraba 0.2 min; Sergio tenía 52 839 s = 880.7 min y el nodo
+    // 51.5 min). Ahora el marker guarda el total enviado y su momento, y sólo se
+    // reescribe si el total CRECIÓ: reenviar un total igual o MENOR sí perdería
+    // información, porque `upsert_daily_usage` del relay reemplaza los campos
+    // que le mandan.
+    final last = _parseMarker(prefs.getString(reportedDayPrefKey), uid, dayKey);
+    if (last != null) {
+      final grew = totals.minutes > last.minutes ||
+          totals.plays > last.plays ||
+          totals.opens > last.opens;
+      if (!grew) return false;
+      if (clock().difference(last.postedAt) < _minGapBetweenReports) {
+        // Creció, pero todavía no toca: el próximo cierre manda el acumulado.
+        return false;
+      }
+    }
+
     final body = buildBody(
       dayKey: dayKey,
       minutes: totals.minutes,
@@ -252,17 +276,97 @@ class DailyUsageReportService {
       // acumulado a ese momento.
       return false;
     }
-    await prefs.setString(reportedDayPrefKey, marker);
+    // Se guarda el MISMO total que se envió (redondeado a un decimal, como el
+    // cuerpo), junto con plays y opens: así el siguiente cierre puede comparar
+    // y decidir si hubo actividad nueva.
+    await prefs.setString(
+      reportedDayPrefKey,
+      _markerOf(
+        uid,
+        dayKey,
+        body['musicMinutes'] as double,
+        totals.plays,
+        totals.opens,
+        clock(),
+      ),
+    );
     return true;
   }
 
-  /// true si el día ya quedó reportado en este equipo para la cuenta actual: el
-  /// llamante puede saber si todavía hay algo pendiente.
+  /// Formato del marker de prefs:
+  /// `<uid>|YYYYMMDD|<minutos>|<plays>|<opens>|<epochMillis>`.
+  /// Se mantienen compatibles el formato viejo de 2 partes (`<uid>|YYYYMMDD`)
+  /// y el intermedio de 4 partes (`<uid>|YYYYMMDD|<minutos>|<epochMillis>`).
+  static String _markerOf(
+    String uid,
+    String dayKey,
+    double minutes,
+    int plays,
+    int opens,
+    DateTime postedAt,
+  ) =>
+      '$uid|$dayKey|${minutes.toStringAsFixed(1)}|$plays|$opens|'
+      '${postedAt.toUtc().millisecondsSinceEpoch}';
+
+  /// Lee el marker anterior. Devuelve `null` cuando es de otra cuenta, de otro
+  /// día o está corrupto. Tolera el formato viejo `<uid>|YYYYMMDD` interpretán-
+  /// dolo como «reportado una vez, total desconocido» (`minutes: -1`), que es
+  /// justo lo que permite UNA reescritura tras actualizar la app: esa es la que
+  /// corrige el día a medias que el usuario ya tenía marcado.
+  static _LastReport? _parseMarker(
+    String? raw,
+    String uid,
+    String dayKey,
+  ) {
+    if (raw == null || raw.isEmpty) return null;
+    final parts = raw.split('|');
+    if (parts.length < 2 || parts[0] != uid || parts[1] != dayKey) return null;
+    if (parts.length == 2) {
+      return (minutes: -1, plays: -1, opens: -1, postedAt: DateTime.utc(2000));
+    }
+    if (parts.length == 4) {
+      final minutes = double.tryParse(parts[2]);
+      final millis = int.tryParse(parts[3]);
+      if (minutes == null || millis == null) return null;
+      return (
+        minutes: minutes,
+        plays: -1,
+        opens: -1,
+        postedAt: DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true),
+      );
+    }
+    if (parts.length != 6) return null;
+    final minutes = double.tryParse(parts[2]);
+    final plays = int.tryParse(parts[3]);
+    final opens = int.tryParse(parts[4]);
+    final millis = int.tryParse(parts[5]);
+    if (minutes == null || plays == null || opens == null || millis == null) {
+      return null;
+    }
+    return (
+      minutes: minutes,
+      plays: plays,
+      opens: opens,
+      postedAt: DateTime.fromMillisecondsSinceEpoch(millis, isUtc: true),
+    );
+  }
+
+  /// Mínimo entre dos reportes del mismo día cuando el total creció. La app
+  /// cierra/respalda con frecuencia, y sin este tope el cambio de umbral se
+  /// convertiría en una escritura cada pocos minutos.
+  static const Duration _minGapBetweenReports = Duration(minutes: 15);
+
+  /// true si YA hay al menos un reporte de ese día en este equipo para la cuenta
+  /// actual: el llamante puede saber si todavía hay algo pendiente. Con el marker
+  /// nuevo (`<uid>|YYYYMMDD|<min>|<epoch>`) se compara por prefijo, y el formato
+  /// viejo `<uid>|YYYYMMDD` también cuenta como reportado.
   Future<bool> isDayReported(String dayKey) async {
     final uid = _uid;
     if (uid == null || uid.isEmpty) return false;
     final prefs = await SharedPreferences.getInstance();
-    return prefs.getString(reportedDayPrefKey) == '$uid|$dayKey';
+    final raw = prefs.getString(reportedDayPrefKey);
+    return raw != null &&
+        (raw == '$uid|$dayKey' || raw.startsWith('$uid|$dayKey|'));
   }
 
   Future<WrappedDayTotals> _dayTotals(String dayKey) async {
@@ -293,3 +397,13 @@ class DailyUsageReportService {
   Future<http.Response> _defaultTransport(String path, String jsonBody) =>
       InutilFirestoreService.instance.postJsonToRelay(path, jsonBody);
 }
+
+/// Último reporte del día tal como lo describe el marker de prefs. `minutes` es
+/// el total que se envió (no un flag), así `reportNow` puede comparar contra el
+/// acumulado actual y decidir si hay algo nuevo que mandar.
+typedef _LastReport = ({
+  double minutes,
+  int plays,
+  int opens,
+  DateTime postedAt,
+});

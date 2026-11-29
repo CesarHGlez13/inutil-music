@@ -223,7 +223,6 @@ class _SearchBrowseCategoryPageState
   }
 
   void _openPlayer() {
-    Navigator.of(context).pop();
     widget.onOpenPlayer();
   }
 

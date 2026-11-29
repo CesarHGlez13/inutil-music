@@ -24,6 +24,7 @@ import 'core/firebase/firebase_sync_providers.dart';
 import 'core/firebase/inutil_auth_gate.dart';
 import 'core/firebase/inutil_wrapped_service.dart';
 import 'core/firebase/inutil_update_gate.dart';
+import 'core/firebase/legacy_data_cleanup.dart';
 import 'core/startup/inutil_settings_hydration_gate.dart';
 
 void main() {
@@ -227,15 +228,27 @@ class _LocalArtworkMaintenanceState
     // auto-respaldo periódico mientras la app vive.
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
-        // Arranque en frío: es la primera apertura del día y el momento que ya
-        // existe para contarla. El store lo marca sucio y el flush diferido de
-        // siempre lo baja a disco; no hay timers nuevos.
-        InutilWrappedService.instance.recordAppOpen();
-        final backup = ref.read(inutilCloudBackupProvider);
-        backup.startAutoSync();
-        unawaited(_restoreCloudBackupAndRefresh());
+        unawaited(_postStartupFirstFrame());
       }
     });
+  }
+
+  /// Primer plano del arranque en frío. La limpieza de datos de la versión
+  /// anterior corre PRIMERO —con la sesión ya restaurada— para que el cubo del
+  /// Wrapped que se lee sea el de esta cuenta, y recién después se cuenta la
+  /// apertura y arranca el respaldo, que es justo el camino por el que el cubo
+  /// compartido de un teléfono viajaba de una cuenta a otra. Sin sesión todavía,
+  /// `runOnce` no hace nada y la limpieza corre al iniciar sesión.
+  Future<void> _postStartupFirstFrame() async {
+    await InutilLegacyDataCleanup.instance.runOnce();
+    if (!mounted) return;
+    // Arranque en frío: es la primera apertura del día y el momento que ya
+    // existe para contarla. El store lo marca sucio y el flush diferido de
+    // siempre lo baja a disco; no hay timers nuevos.
+    InutilWrappedService.instance.recordAppOpen();
+    final backup = ref.read(inutilCloudBackupProvider);
+    backup.startAutoSync();
+    unawaited(_restoreCloudBackupAndRefresh());
   }
 
   Future<void> _restoreCloudBackupAndRefresh() async {
@@ -387,6 +400,9 @@ class InutilMusicApp extends ConsumerWidget {
         return (
           language: value?.language ?? AppLanguage.spanish,
           accent: value?.accent ?? AppAccent.white,
+          appVisualTheme:
+              value?.appVisualTheme ?? AppVisualTheme.carbonNeutral,
+          appShapeStyle: value?.appShapeStyle ?? AppShapeStyle.editorial,
           surfaceBackgroundMode:
               value?.surfaceBackgroundMode ?? SurfaceBackgroundMode.accent,
           playerFont: value?.playerFont ?? defaultPlayerFont,
@@ -396,6 +412,8 @@ class InutilMusicApp extends ConsumerWidget {
     );
     final language = appearance.language;
     final accent = appearance.accent;
+    final appVisualTheme = appearance.appVisualTheme;
+    final appShapeStyle = appearance.appShapeStyle;
     final surfaceBackgroundMode = appearance.surfaceBackgroundMode;
     final playerFont = appearance.playerFont;
     final themeMode = appearance.themeMode;
@@ -424,6 +442,8 @@ class InutilMusicApp extends ConsumerWidget {
       themeMode: themeMode,
       theme: _buildLightTheme(
         accent: accent,
+        appVisualTheme: appVisualTheme,
+        appShapeStyle: appShapeStyle,
         surfaceBackgroundMode: surfaceBackgroundMode,
         playerFont: playerFont,
         isDesktop: isDesktop,
@@ -432,6 +452,8 @@ class InutilMusicApp extends ConsumerWidget {
       ),
       darkTheme: _buildDarkTheme(
         accent: accent,
+        appVisualTheme: appVisualTheme,
+        appShapeStyle: appShapeStyle,
         surfaceBackgroundMode: surfaceBackgroundMode,
         playerFont: playerFont,
         isDesktop: isDesktop,
@@ -470,30 +492,41 @@ class InutilMusicApp extends ConsumerWidget {
 
 ThemeData _buildDarkTheme({
   required AppAccent accent,
+  required AppVisualTheme appVisualTheme,
+  required AppShapeStyle appShapeStyle,
   required SurfaceBackgroundMode surfaceBackgroundMode,
   required PlayerFont playerFont,
   required bool isDesktop,
   required double iconButtonSize,
   required double textButtonHeight,
 }) {
+  final effectivePrimary = accent == AppAccent.white
+      ? appVisualTheme.primaryAccent
+      : accent.seedColor;
   final scheme =
       ColorScheme.fromSeed(
-        seedColor: accent.seedColor,
+        seedColor: effectivePrimary,
         brightness: Brightness.dark,
       ).copyWith(
-        surface: const Color(0xFF0C0C0F),
-        surfaceContainerHighest: const Color(0xFF14141A),
-        primary: accent.seedColor,
+        surface: appVisualTheme.surfaceDark,
+        surfaceContainerLowest: appVisualTheme.scaffoldDark,
+        surfaceContainerLow: appVisualTheme.surfaceDark,
+        surfaceContainer: appVisualTheme.surfaceElevatedDark,
+        surfaceContainerHighest: appVisualTheme.surfaceElevatedDark,
+        primary: effectivePrimary,
         primaryContainer: accent.darkColor,
         secondary: accent.darkColor,
-        tertiary: accent.seedColor,
+        tertiary: effectivePrimary,
+        onSurface: const Color(0xFFF5F5F7),
+        onSurfaceVariant: const Color(0xFFA7A7B3),
+        outlineVariant: const Color(0xFF2C2C32),
       );
   final menuIcon = Color.alphaBlend(
-    accent.seedColor.withValues(alpha: 0.62),
+    effectivePrimary.withValues(alpha: 0.62),
     AppColors.menuForeground,
   );
   final menuForeground = Color.alphaBlend(
-    accent.seedColor.withValues(alpha: 0.04),
+    effectivePrimary.withValues(alpha: 0.04),
     Colors.white,
   );
 
@@ -509,29 +542,25 @@ ThemeData _buildDarkTheme({
     extensions: [
       AppAccentTheme.fromAccent(accent),
       AppSurfaceTheme(backgroundMode: surfaceBackgroundMode),
+      AppVisualThemeData(theme: appVisualTheme),
+      AppShapeTheme(style: appShapeStyle),
     ],
-    scaffoldBackgroundColor: const Color(0xFF070709),
+    scaffoldBackgroundColor: appVisualTheme.scaffoldDark,
     navigationRailTheme: NavigationRailThemeData(
-      backgroundColor: const Color(0xFF09090C),
-      indicatorColor: accent.darkColor.withValues(alpha: 0.34),
+      backgroundColor: appVisualTheme.scaffoldDark,
+      indicatorColor: effectivePrimary.withValues(alpha: 0.18),
     ),
     navigationBarTheme: NavigationBarThemeData(
-      backgroundColor: const Color(0xFF09090C),
-      indicatorColor: accent.darkColor.withValues(alpha: 0.34),
+      backgroundColor: appVisualTheme.scaffoldDark,
+      indicatorColor: effectivePrimary.withValues(alpha: 0.18),
     ),
     cardTheme: CardThemeData(
-      color: Color.alphaBlend(
-        accent.seedColor.withValues(alpha: 0.055),
-        scheme.surface,
-      ).withValues(alpha: 0.72),
+      color: appVisualTheme.surfaceDark,
       elevation: 0,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(8),
+        borderRadius: BorderRadius.circular(appShapeStyle.cardRadius),
         side: BorderSide(
-          color: Color.alphaBlend(
-            accent.seedColor.withValues(alpha: 0.18),
-            scheme.outlineVariant,
-          ).withValues(alpha: 0.78),
+          color: Colors.white.withValues(alpha: 0.06),
         ),
       ),
     ),
@@ -602,6 +631,8 @@ ThemeData _buildDarkTheme({
 
 ThemeData _buildLightTheme({
   required AppAccent accent,
+  required AppVisualTheme appVisualTheme,
+  required AppShapeStyle appShapeStyle,
   required SurfaceBackgroundMode surfaceBackgroundMode,
   required PlayerFont playerFont,
   required bool isDesktop,
@@ -639,6 +670,8 @@ ThemeData _buildLightTheme({
     extensions: [
       AppAccentTheme.fromAccent(accent),
       AppSurfaceTheme(backgroundMode: surfaceBackgroundMode),
+      AppVisualThemeData(theme: appVisualTheme),
+      AppShapeTheme(style: appShapeStyle),
     ],
     scaffoldBackgroundColor: const Color(0xFFF5F8F6),
     navigationRailTheme: NavigationRailThemeData(

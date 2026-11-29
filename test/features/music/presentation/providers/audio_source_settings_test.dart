@@ -152,4 +152,23 @@ void main() {
       expect(strings.wifiNetwork, 'Wi-Fi');
     }
   });
+
+  test('normalizes legacy inverted Wi-Fi/mobile audio quality once on 2.6.1', () async {
+    SharedPreferences.setMockInitialValues({
+      'settings.wifiAudioQuality': 'standard',
+      'settings.mobileAudioQuality': 'high',
+    });
+    final first = container();
+    final normalized = await first.read(settingsControllerProvider.future);
+    expect(normalized.wifiAudioQuality, AudioQualityProfile.high);
+    expect(normalized.mobileAudioQuality, AudioQualityProfile.standard);
+
+    // Explicit user override afterward is preserved
+    final controller = first.read(settingsControllerProvider.notifier);
+    await controller.setWifiAudioQuality(AudioQualityProfile.standard);
+    await controller.setMobileAudioQuality(AudioQualityProfile.high);
+    final reloaded = await container().read(settingsControllerProvider.future);
+    expect(reloaded.wifiAudioQuality, AudioQualityProfile.standard);
+    expect(reloaded.mobileAudioQuality, AudioQualityProfile.high);
+  });
 }

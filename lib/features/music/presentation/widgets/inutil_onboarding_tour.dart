@@ -106,78 +106,78 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
 
   late final List<_TourStep> _steps = <_TourStep>[
     _TourStep(
-      accent: const Color(0xFF34D399),
-      background: const Color(0xFF0B1A16),
+      accent: const Color(0xFFF2F2F2),
+      background: const Color(0xFF161618),
       eyebrow: 'BIENVENIDO',
       title: 'Hola, esto es\nInutix Music',
       body:
           'En menos de un minuto te mostramos lo esencial. Toca y desliza las '
           'demos: funcionan igual que en la app.',
-      demo: (_) => const _WelcomeDemo(accent: Color(0xFF34D399)),
+      demo: (_) => const _WelcomeDemo(accent: Color(0xFFF2F2F2)),
     ),
     _TourStep(
-      accent: const Color(0xFF38BDF8),
-      background: const Color(0xFF0A1622),
-      eyebrow: 'INICIO Y BÚSQUEDA',
-      title: 'Encuentra cualquier\ncanción al instante',
+      accent: const Color(0xFFB4C2D6),
+      background: const Color(0xFF14161A),
+      eyebrow: 'BÚSQUEDA Y TARAREO',
+      title: 'Encuentra canciones\npor texto, voz o tarareo',
       body:
-          'Escribe un artista, canción o álbum en Buscar. En Inicio tienes tus '
-          'recientes y recomendaciones; desliza hacia abajo para refrescar.',
-      demo: (_) => const _SearchDemo(accent: Color(0xFF38BDF8)),
+          'Escribe un artista, canción o álbum en Buscar, o toca el micrófono en '
+          'Inicio para tararear una melodía e identificarla al instante.',
+      demo: (_) => const _SearchDemo(accent: Color(0xFFB4C2D6)),
     ),
     _TourStep(
-      accent: const Color(0xFFC084FC),
-      background: const Color(0xFF160E22),
+      accent: const Color(0xFFD4B483),
+      background: const Color(0xFF181613),
       eyebrow: 'REPRODUCTOR',
-      title: 'Letras, video y\ntemporizador',
+      title: 'Letras, Canvas y\nOtras versiones',
       body:
-          'Abre el reproductor tocando el mini-reproductor. Ahí encuentras letras '
-          'sincronizadas, video Canvas y temporizador de sueño. Prueba el botón ▶.',
-      demo: (_) => const _PlayerDemo(accent: Color(0xFFC084FC)),
+          'Abre el reproductor tocando el mini-reproductor. Encuentra letras '
+          'karaoke, Canvas animado, temporizador y versiones En vivo o Acústica. Prueba ▶.',
+      demo: (_) => const _PlayerDemo(accent: Color(0xFFD4B483)),
     ),
     _TourStep(
-      accent: const Color(0xFFFB923C),
-      background: const Color(0xFF1E120A),
+      accent: const Color(0xFFC8A97E),
+      background: const Color(0xFF171512),
       eyebrow: 'GESTO RÁPIDO',
       title: 'Desliza para añadir\na la cola',
       body:
           'En cualquier lista, desliza una canción hacia la derecha y sonará '
           'justo después de la actual. ¡Inténtalo con la canción de abajo!',
-      demo: (_) => const _SwipeDemo(accent: Color(0xFFFB923C)),
+      demo: (_) => const _SwipeDemo(accent: Color(0xFFC8A97E)),
     ),
     _TourStep(
-      accent: const Color(0xFFF472B6),
-      background: const Color(0xFF200C19),
+      accent: const Color(0xFFD4A0A7),
+      background: const Color(0xFF181315),
       eyebrow: 'TU BIBLIOTECA',
       title: 'Guarda lo que amas,\nnunca lo pierdes',
       body:
-          'Toca el corazón para guardar en Favoritos y crea tus playlists. Todo '
-          'se respalda en la nube: si cambias de teléfono, vuelve contigo.',
-      demo: (_) => const _FavoriteDemo(accent: Color(0xFFF472B6)),
+          'Toca el corazón para guardar en Favoritos, guarda recuerdos con Echo '
+          'Memory y crea playlists respaldadas automáticamente en tu cuenta.',
+      demo: (_) => const _FavoriteDemo(accent: Color(0xFFD4A0A7)),
     ),
     _TourStep(
-      accent: const Color(0xFF22D3EE),
-      background: const Color(0xFF07181C),
-      eyebrow: 'SIN INTERNET Y EN TU PC',
-      title: 'Descarga y conecta\ntus dispositivos',
+      accent: const Color(0xFF8FB8A6),
+      background: const Color(0xFF121715),
+      eyebrow: 'CACHÉ INTELIGENTE Y PC',
+      title: 'Carga instantánea\ny control en tu PC',
       body:
-          'Descarga canciones para escucharlas sin datos y abre Inutix Music en '
-          'tu PC con la misma cuenta para controlarla desde el teléfono.',
-      demo: (_) => const _OfflineDemo(accent: Color(0xFF22D3EE)),
+          'El Caché Inteligente precarga portadas y Canvas en Wi-Fi sin tocar '
+          'tus descargas permanentes. Además, controla tu PC con Inutix Connect.',
+      demo: (_) => const _OfflineDemo(accent: Color(0xFF8FB8A6)),
     ),
     _TourStep(
-      accent: const Color(0xFFFBBF24),
-      background: const Color(0xFF1C160A),
-      eyebrow: 'HAZLA TUYA',
-      title: 'Personaliza todo\ndesde Ajustes',
+      accent: const Color(0xFFE4E4E7),
+      background: const Color(0xFF141416),
+      eyebrow: 'ESTUDIO VISUAL',
+      title: 'Carbón, Negro Puro OLED\no Spotify a tu gusto',
       body:
-          'Cambia el estilo del reproductor, importa tus listas de Spotify o '
-          'YouTube Music y revive tu Resumen del Año cuando quieras.',
-      demo: (_) => const _PersonalizeDemo(accent: Color(0xFFFBBF24)),
+          'Personaliza temas, barra sólida y geometría (Editorial, Orgánico o '
+          'Estudio), importa Spotify/CSV y controla el algoritmo.',
+      demo: (_) => const _PersonalizeDemo(accent: Color(0xFFE4E4E7)),
     ),
     _TourStep(
-      accent: const Color(0xFF8B9CFF),
-      background: const Color(0xFF10132A),
+      accent: const Color(0xFFF2F2F2),
+      background: const Color(0xFF121214),
       eyebrow: 'MANTÉN TU CUENTA ACTIVA',
       title: 'Tu acceso gratuito\nse cuida solo',
       body:
@@ -185,7 +185,7 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
           '${widget.inactivityDays} días, tu acceso se pausa automáticamente. '
           'Tus playlists siempre quedan a salvo en la nube.',
       demo: (_) => _ActiveDemo(
-        accent: const Color(0xFF8B9CFF),
+        accent: const Color(0xFFF2F2F2),
         days: widget.inactivityDays,
       ),
     ),
@@ -340,19 +340,8 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
                               ),
                       ),
                       Expanded(
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 450),
+                        child: SizedBox(
                           height: 54,
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(16),
-                            boxShadow: [
-                              BoxShadow(
-                                color: step.accent.withValues(alpha: 0.35),
-                                blurRadius: 22,
-                                offset: const Offset(0, 8),
-                              ),
-                            ],
-                          ),
                           child: FilledButton(
                             key: ValueKey(
                               _isLast ? 'onboarding-finish' : 'onboarding-next',
@@ -360,13 +349,14 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
                             onPressed: _next,
                             style: FilledButton.styleFrom(
                               backgroundColor: step.accent,
-                              foregroundColor: const Color(0xFF07080B),
+                              foregroundColor: const Color(0xFF0A0A0A),
+                              elevation: 0,
                               shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
+                                borderRadius: BorderRadius.circular(14),
                               ),
                               textStyle: const TextStyle(
                                 fontSize: 16,
-                                fontWeight: FontWeight.w900,
+                                fontWeight: FontWeight.w800,
                               ),
                             ),
                             child: Text(
@@ -603,21 +593,14 @@ class _WelcomeDemoState extends State<_WelcomeDemo>
           child: Stack(
             alignment: Alignment.center,
             children: [
-              Transform.rotate(
-                angle: _spin.value * math.pi * 2,
-                child: Container(
-                  width: 220,
-                  height: 220,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: SweepGradient(
-                      colors: [
-                        accent.withValues(alpha: 0),
-                        accent.withValues(alpha: 0.65),
-                        const Color(0xFF38BDF8).withValues(alpha: 0.5),
-                        accent.withValues(alpha: 0),
-                      ],
-                    ),
+              Container(
+                width: 212,
+                height: 212,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.12),
+                    width: 1.5,
                   ),
                 ),
               ),
@@ -626,32 +609,25 @@ class _WelcomeDemoState extends State<_WelcomeDemo>
                 height: 196,
                 decoration: const BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Color(0xFF07080B),
+                  color: Color(0xFF121214),
                 ),
               ),
               Container(
-                width: 132 + 10 * pulse,
-                height: 132 + 10 * pulse,
+                width: 132 + 8 * pulse,
+                height: 132 + 8 * pulse,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [accent, const Color(0xFF0EA5E9)],
+                  color: const Color(0xFF232326),
+                  border: Border.all(
+                    color: accent.withValues(alpha: 0.45),
+                    width: 1.5,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: accent.withValues(alpha: 0.35 + 0.2 * pulse),
-                      blurRadius: 40,
-                      spreadRadius: 4,
-                    ),
-                  ],
                 ),
-                child: const Center(
+                child: Center(
                   child: InutilIcon(
                     InutilGlyph.player,
-                    size: 58,
-                    color: Colors.white,
+                    size: 54,
+                    color: accent,
                     filled: true,
                   ),
                 ),
@@ -763,13 +739,13 @@ class _SearchDemoState extends State<_SearchDemo>
                       _FakeTrackRow(
                         title: q[1],
                         artist: q[0],
-                        colors: [accent, const Color(0xFF1E3A8A)],
+                        colors: [accent, const Color(0xFF23262E)],
                       ),
                       const SizedBox(height: 12),
                       _FakeTrackRow(
                         title: q[2],
                         artist: q[0],
-                        colors: const [Color(0xFF0EA5E9), Color(0xFF312E81)],
+                        colors: const [Color(0xFF5A6577), Color(0xFF1F2229)],
                       ),
                     ],
                   ),
@@ -825,7 +801,7 @@ class _PlayerDemoState extends State<_PlayerDemo>
         children: [
           Row(
             children: [
-              _FakeArt(colors: [accent, const Color(0xFF4C1D95)], size: 64),
+              _FakeArt(colors: [accent, const Color(0xFF2B251F)], size: 64),
               const SizedBox(width: 14),
               Expanded(
                 child: Column(
@@ -1062,11 +1038,11 @@ class _SwipeDemoState extends State<_SwipeDemo>
                     onHorizontalDragCancel: _onEnd,
                     child: Container(
                       padding: const EdgeInsets.all(12),
-                      color: const Color(0xFF1A1410),
+                      color: const Color(0xFF1C1C1E),
                       child: _FakeTrackRow(
                         title: 'Sé Feliz X Mí',
                         artist: 'Christian Nodal',
-                        colors: [accent, const Color(0xFF7C2D12)],
+                        colors: [accent, const Color(0xFF2E261E)],
                         trailing: Icon(
                           Icons.drag_indicator_rounded,
                           color: Colors.white.withValues(alpha: 0.4),
@@ -1140,7 +1116,7 @@ class _FavoriteDemoState extends State<_FavoriteDemo> {
           _FakeTrackRow(
             title: 'Amor Completo',
             artist: 'Mon Laferte',
-            colors: [accent, const Color(0xFF831843)],
+            colors: [accent, const Color(0xFF2E2226)],
             trailing: GestureDetector(
               key: const ValueKey('onboarding-demo-heart'),
               onTap: () {
@@ -1331,11 +1307,11 @@ class _PersonalizeDemo extends StatefulWidget {
 
 class _PersonalizeDemoState extends State<_PersonalizeDemo> {
   static const List<Color> _swatches = [
-    Color(0xFFFBBF24),
-    Color(0xFF34D399),
-    Color(0xFF38BDF8),
-    Color(0xFFC084FC),
-    Color(0xFFF472B6),
+    Color(0xFFF2F2F2),
+    Color(0xFF8FB8A6),
+    Color(0xFFC8A97E),
+    Color(0xFFB4C2D6),
+    Color(0xFFD4A0A7),
   ];
   int _selected = 0;
 

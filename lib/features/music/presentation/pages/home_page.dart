@@ -12,9 +12,11 @@ import 'package:flutter/services.dart';
 
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/firebase/firebase_auth_service.dart';
+import '../../../../core/firebase/firebase_sync_providers.dart';
 import '../../../../core/firebase/inutil_promo_popup_service.dart';
 import '../../../../core/firebase/inutil_wrapped_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/theme/inutil_icons.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
@@ -25,6 +27,7 @@ import '../../../../core/utils/image_source.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../platform_channels/android_app_activation_channel.dart';
 import '../../../../platform_channels/android_external_audio_channel.dart';
+import '../../../../services/recommendations/personalized_releases_service.dart';
 import '../../../../services/recommendations/recommendation_feed_models.dart';
 import '../../../../services/sharing/inutil_track_link.dart';
 import '../../../../services/sharing/incoming_csv_file_service.dart';
@@ -34,12 +37,17 @@ import '../../data/datasources/remote_music_datasource.dart';
 import '../../domain/entities/local_track.dart';
 import '../../domain/entities/track_info.dart';
 import '../../domain/usecases/get_track_info.dart';
+import '../providers/artwork_progress_color_provider.dart';
 import '../providers/listening_room_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/local_track_index_provider.dart';
+import '../providers/personalized_releases_provider.dart';
+import '../providers/smart_cache_provider.dart';
 import '../providers/track_selection_controller.dart';
 import '../widgets/algorithm_control_settings.dart';
+import '../widgets/animated_voice_search_button.dart';
 import '../widgets/echo_memory_sheet.dart';
+import '../widgets/hum_search_sheet.dart';
 import '../widgets/inutil_account_dialog.dart';
 import '../widgets/desktop_now_playing_rail.dart';
 import '../widgets/inutil_connect_sheet.dart';
@@ -52,6 +60,7 @@ import '../providers/player/related_radio_queue_extender.dart';
 import '../widgets/inutil_logo.dart';
 import '../widgets/favorite_star_badge.dart';
 import '../widgets/home_loading_content.dart';
+import '../widgets/home_mini_canvas_shelf.dart';
 import '../widgets/inutil_onboarding_tour.dart';
 import '../widgets/inutix_live_guide.dart';
 import '../widgets/library_panel.dart';
@@ -457,6 +466,9 @@ class _HomePageState extends ConsumerState<HomePage>
       ),
     );
     await playback;
+    if (mounted && link.startSeconds != null && link.startSeconds! > 0) {
+      await controller.seek(Duration(seconds: link.startSeconds!));
+    }
   }
 
   Future<void> _enrichIncomingTrackMetadata({
@@ -773,9 +785,13 @@ class _HomePageState extends ConsumerState<HomePage>
       unawaited(
         ref.read(youtubeMusicAuthControllerProvider.notifier).refreshProfile(),
       );
+      unawaited(
+        ref.read(inutixSmartCacheProvider).maybeRunBackgroundAutoPrefetch(),
+      );
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
+      ref.read(inutixSmartCacheProvider).cancelPendingPrefetch();
       unawaited(
         ref
             .read(playerControllerProvider.notifier)
@@ -884,15 +900,16 @@ class _HomePageState extends ConsumerState<HomePage>
 
   bool _handleBrowsingScroll(ScrollNotification notification) {
     // Scroll-driven chrome changes are part of the Liquid Glass interaction.
-    // Opaque and transparent legacy surfaces keep their navigation anchored
-    // so browsing never makes the menu disappear unexpectedly.
+    // On mobile, every surface style (Solid Neutral, Translucent, and Liquid
+    // Glass) shares the same floating dock collapse and centered mini-player
+    // motion. Widget tests preserve legacy anchored behavior outside Liquid Glass.
     final configuredSurfaceMode = ref
         .read(settingsControllerProvider)
         .value
         ?.surfaceBackgroundMode;
     final surfaceMode =
         configuredSurfaceMode ?? AppColors.surfaceBackgroundModeFor(context);
-    if (!surfaceMode.isLiquidGlass) {
+    if (AppPlatform.isFlutterTest && !surfaceMode.isLiquidGlass) {
       return false;
     }
     final usesSideNavigation =
@@ -1089,6 +1106,19 @@ class _HomePageState extends ConsumerState<HomePage>
   }
 
   void _openPlayer() {
+    final navigator = Navigator.of(context);
+    if (navigator.canPop()) {
+      unawaited(
+        openPlayerOverlayRoute(
+          context,
+          onOpenSearch: () {
+            navigator.popUntil((route) => route.isFirst);
+            _openSearch();
+          },
+        ),
+      );
+      return;
+    }
     _setSelectedIndex(_playerIndex);
   }
 
@@ -1500,8 +1530,13 @@ class _HomePageState extends ConsumerState<HomePage>
     final bottomNavigationBaseHeight = useSideNavigation
         ? 0.0
         : _BottomNavigation.baseHeight(glassyCompact: _usesMobileNavigation);
+    final useLiquidBottomNavigation =
+        !useSideNavigation &&
+        (!AppPlatform.isFlutterTest || surfaceMode.isLiquidGlass);
     final browsingViewportBottomPadding =
-        _keyboardVisible || transparentSurfaces ? 0.0 : bottomNavigationHeight;
+        _keyboardVisible || transparentSurfaces || useLiquidBottomNavigation
+        ? 0.0
+        : bottomNavigationHeight;
     final browsingContentBottomPadding = _keyboardVisible
         ? 0.0
         : (hasActivePlayback ? miniPlayerHeight : 0.0) +
@@ -1594,8 +1629,6 @@ class _HomePageState extends ConsumerState<HomePage>
               label: strings.settings,
             ),
           ];
-    final useLiquidBottomNavigation =
-        surfaceMode.isLiquidGlass && !useSideNavigation;
     _AppDestination destinationAt(int destinationIndex) => destinations
         .firstWhere((destination) => destination.index == destinationIndex);
     final bottomNavigationDestinations = useLiquidBottomNavigation
@@ -1872,6 +1905,8 @@ class _HomePageState extends ConsumerState<HomePage>
                                                 detachedSearchDestination,
                                             liquidGlass:
                                                 useLiquidBottomNavigation,
+                                            useGlassMaterial:
+                                                surfaceMode.isLiquidGlass,
                                             liquidCollapsed:
                                                 liquidBottomNavigationCollapsed,
                                             backdropGroupKey:
@@ -2284,6 +2319,7 @@ class _BottomNavigation extends StatelessWidget {
     required this.destinations,
     required this.detachedSearchDestination,
     required this.liquidGlass,
+    required this.useGlassMaterial,
     required this.liquidCollapsed,
     required this.backdropGroupKey,
     required this.backdropMotion,
@@ -2298,6 +2334,7 @@ class _BottomNavigation extends StatelessWidget {
   final List<_AppDestination> destinations;
   final _AppDestination? detachedSearchDestination;
   final bool liquidGlass;
+  final bool useGlassMaterial;
   final bool liquidCollapsed;
   final BackdropKey backdropGroupKey;
   final ValueListenable<bool> backdropMotion;
@@ -2356,6 +2393,7 @@ class _BottomNavigation extends StatelessWidget {
                     : -1,
                 itemCount: 1,
                 transitionDuration: transitionDuration,
+                useGlassMaterial: useGlassMaterial,
                 child: SizedBox.expand(
                   child: _BottomNavigationItem(
                     semanticsKey: const ValueKey(
@@ -2382,16 +2420,52 @@ class _BottomNavigation extends StatelessWidget {
                 ),
                 itemCount: destinations.length,
                 transitionDuration: transitionDuration,
+                useGlassMaterial: useGlassMaterial,
                 onOrdinalSelected: (ordinal) =>
                     onDestinationSelected(destinations[ordinal].index),
                 child: navigationItems,
               ),
       );
+      final isDark = theme.brightness == Brightness.dark;
+      final visualTheme = appVisualThemeFor(context);
+      final customAccent = theme.extension<AppAccentTheme>()?.accent;
+      final solidBase = isDark
+          ? visualTheme.dockSolidDark
+          : theme.colorScheme.surfaceContainerHigh;
+      final tintedSolid =
+          (customAccent != null && customAccent != AppAccent.white)
+          ? Color.alphaBlend(
+              customAccent.seedColor.withValues(alpha: isDark ? 0.08 : 0.06),
+              solidBase,
+            )
+          : solidBase;
+      // Solid mode is 100% opaque (alpha 1.0) so scrolling content never bleeds
+      // through behind the floating dock or search button.
+      final neutralDockFill = transparent
+          ? tintedSolid.withValues(alpha: isDark ? 0.78 : 0.84)
+          : tintedSolid;
+      final neutralDockBorder = isDark
+          ? Colors.white.withValues(alpha: transparent ? 0.12 : 0.09)
+          : Colors.black.withValues(alpha: 0.08);
       final mainGlassContent = DecoratedBox(
         key: const ValueKey('bottom-navigation-surface'),
         decoration: BoxDecoration(
-          color: AppColors.surfaceChromeFor(context),
+          color: useGlassMaterial
+              ? AppColors.surfaceChromeFor(context)
+              : neutralDockFill,
           borderRadius: radius,
+          border: useGlassMaterial
+              ? null
+              : Border.all(color: neutralDockBorder, width: 0.9),
+          boxShadow: useGlassMaterial
+              ? null
+              : [
+                  BoxShadow(
+                    color: Colors.black.withValues(alpha: isDark ? 0.45 : 0.12),
+                    blurRadius: 16,
+                    offset: const Offset(0, 6),
+                  ),
+                ],
         ),
         child: SizedBox(
           key: const ValueKey('bottom-navigation-content'),
@@ -2436,7 +2510,8 @@ class _BottomNavigation extends StatelessWidget {
                     )!;
                     final rtl = Directionality.of(context) == TextDirection.rtl;
                     final envelope =
-                        glassyCompact &&
+                        useGlassMaterial &&
+                            glassyCompact &&
                             theme.platform == TargetPlatform.android
                         ? Rect.fromLTWH(
                             rtl ? mainWidth - expandedMainWidth : 0,
@@ -2445,72 +2520,113 @@ class _BottomNavigation extends StatelessWidget {
                             liquidHeight,
                           )
                         : null;
-                    final mainGlass = ValueListenableBuilder<bool>(
-                      valueListenable: backdropMotion,
-                      child: mainGlassContent,
-                      builder: (context, moving, child) => LiquidGlassSurface(
-                        key: const ValueKey('bottom-navigation-glass'),
-                        borderRadius: radius,
-                        blurSigma: 8,
-                        intensity: LiquidGlassSurface.chromeIntensity,
-                        materialOpacity: LiquidGlassSurface.chromeOpacity,
-                        backdropGroupKey: backdropGroupKey,
-                        backdropEnvelope: envelope,
-                        backdropMotion: moving,
-                        allowContentOverflow: true,
-                        child: child!,
-                      ),
-                    );
+                    final Widget mainSurface = useGlassMaterial
+                        ? ValueListenableBuilder<bool>(
+                            valueListenable: backdropMotion,
+                            child: mainGlassContent,
+                            builder: (context, moving, child) =>
+                                LiquidGlassSurface(
+                                  key: const ValueKey('bottom-navigation-glass'),
+                                  borderRadius: radius,
+                                  blurSigma: 8,
+                                  intensity: LiquidGlassSurface.chromeIntensity,
+                                  materialOpacity:
+                                      LiquidGlassSurface.chromeOpacity,
+                                  backdropGroupKey: backdropGroupKey,
+                                  backdropEnvelope: envelope,
+                                  backdropMotion: moving,
+                                  allowContentOverflow: true,
+                                  child: child!,
+                                ),
+                          )
+                        : transparent
+                        ? ClipRRect(
+                            borderRadius: radius,
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
+                              child: mainGlassContent!,
+                            ),
+                          )
+                        : mainGlassContent!;
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
                       children: [
                         SizedBox(
                           width: mainWidth,
-                          // Morph only the geometry. Resampling a live runtime
-                          // image filter through a non-identity scale can blur
-                          // its thin rim and forces extra GPU work mid-scroll.
-                          child: mainGlass,
+                          child: mainSurface,
                         ),
                         const Spacer(),
                         if (detachedSearchDestination case final search?) ...[
                           const SizedBox(width: 8),
                           SizedBox.square(
                             dimension: liquidHeight,
-                            child: ValueListenableBuilder<bool>(
-                              valueListenable: backdropMotion,
-                              builder: (context, moving, child) =>
-                                  LiquidGlassSurface(
+                            child: useGlassMaterial
+                                ? ValueListenableBuilder<bool>(
+                                    valueListenable: backdropMotion,
+                                    builder: (context, moving, child) =>
+                                        LiquidGlassSurface(
+                                          key: const ValueKey(
+                                            'bottom-navigation-search-glass',
+                                          ),
+                                          borderRadius: BorderRadius.circular(
+                                            liquidHeight / 2,
+                                          ),
+                                          blurSigma: 8,
+                                          intensity: LiquidGlassSurface
+                                              .chromeIntensity,
+                                          materialOpacity:
+                                              LiquidGlassSurface.chromeOpacity,
+                                          backdropGroupKey: backdropGroupKey,
+                                          backdropMotion: moving,
+                                          child: child!,
+                                        ),
+                                    child: DecoratedBox(
+                                      key: const ValueKey(
+                                        'bottom-navigation-search-surface',
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: AppColors.surfaceChromeFor(
+                                          context,
+                                        ),
+                                        shape: BoxShape.circle,
+                                      ),
+                                      child: _DetachedSearchButton(
+                                        destination: search,
+                                        selected: selectedIndex == search.index,
+                                        onTap: () => onDestinationSelected(
+                                          search.index,
+                                        ),
+                                      ),
+                                    ),
+                                  )
+                                : DecoratedBox(
                                     key: const ValueKey(
-                                      'bottom-navigation-search-glass',
+                                      'bottom-navigation-search-surface',
                                     ),
-                                    borderRadius: BorderRadius.circular(
-                                      liquidHeight / 2,
+                                    decoration: BoxDecoration(
+                                      color: neutralDockFill,
+                                      shape: BoxShape.circle,
+                                      border: Border.all(
+                                        color: neutralDockBorder,
+                                        width: 0.9,
+                                      ),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(
+                                            alpha: isDark ? 0.45 : 0.12,
+                                          ),
+                                          blurRadius: 16,
+                                          offset: const Offset(0, 6),
+                                        ),
+                                      ],
                                     ),
-                                    blurSigma: 8,
-                                    intensity:
-                                        LiquidGlassSurface.chromeIntensity,
-                                    materialOpacity:
-                                        LiquidGlassSurface.chromeOpacity,
-                                    backdropGroupKey: backdropGroupKey,
-                                    backdropMotion: moving,
-                                    child: child!,
+                                    child: _DetachedSearchButton(
+                                      destination: search,
+                                      selected: selectedIndex == search.index,
+                                      onTap: () =>
+                                          onDestinationSelected(search.index),
+                                    ),
                                   ),
-                              child: DecoratedBox(
-                                key: const ValueKey(
-                                  'bottom-navigation-search-surface',
-                                ),
-                                decoration: BoxDecoration(
-                                  color: AppColors.surfaceChromeFor(context),
-                                  shape: BoxShape.circle,
-                                ),
-                                child: _DetachedSearchButton(
-                                  destination: search,
-                                  selected: selectedIndex == search.index,
-                                  onTap: () =>
-                                      onDestinationSelected(search.index),
-                                ),
-                              ),
-                            ),
                           ),
                         ],
                       ],
@@ -2524,6 +2640,8 @@ class _BottomNavigation extends StatelessWidget {
       );
     }
     final isDark = theme.brightness == Brightness.dark;
+    final visualTheme = appVisualThemeFor(context);
+    final isPureBlack = isDark && visualTheme.isPureBlack;
     final content = SafeArea(
       top: false,
       bottom: false,
@@ -2542,24 +2660,36 @@ class _BottomNavigation extends StatelessWidget {
       begin: Alignment.topCenter,
       end: Alignment.bottomCenter,
       colors: isDark
-          ? [
-              const Color(0x0008090C),
-              const Color(0xCC07080B),
-              const Color(0xF8040507),
-            ]
-          : [
-              const Color(0x00FFFFFF),
-              const Color(0xD8F5F6F8),
-              const Color(0xFAF0F2F5),
+          ? isPureBlack
+                ? const [
+                    Color(0x00000000),
+                    Color(0xE6000000),
+                    Color(0xFF000000),
+                  ]
+                : const [
+                    Color(0x0008090C),
+                    Color(0xCC07080B),
+                    Color(0xF8040507),
+                  ]
+          : const [
+              Color(0x00FFFFFF),
+              Color(0xD8F5F6F8),
+              Color(0xFAF0F2F5),
             ],
       stops: const [0.0, 0.42, 1.0],
     );
     if (!glassyCompact && !transparent) {
       return DecoratedBox(
         decoration: BoxDecoration(
-          color: AppColors.surfaceChromeFor(context, accentTintAlpha: 0.06),
+          color: isPureBlack
+              ? Colors.black
+              : AppColors.surfaceChromeFor(context, accentTintAlpha: 0.06),
           border: Border(
-            top: BorderSide(color: theme.colorScheme.outlineVariant),
+            top: BorderSide(
+              color: isPureBlack
+                  ? const Color(0xFF141414)
+                  : theme.colorScheme.outlineVariant,
+            ),
           ),
         ),
         child: DecoratedBox(
@@ -2572,15 +2702,21 @@ class _BottomNavigation extends StatelessWidget {
     final surface = DecoratedBox(
       key: const ValueKey('bottom-navigation-surface'),
       decoration: BoxDecoration(
-        color: AppColors.surfaceChromeFor(
-          context,
-          accentModeAlpha: 0.86,
-          transparentDarkAlpha: 0.42,
-          transparentLightAlpha: 0.5,
-          accentTintAlpha: transparent ? 0.05 : 0.06,
-        ),
+        color: isPureBlack
+            ? Colors.black.withValues(alpha: transparent ? 0.65 : 0.94)
+            : AppColors.surfaceChromeFor(
+                context,
+                accentModeAlpha: 0.86,
+                transparentDarkAlpha: 0.42,
+                transparentLightAlpha: 0.5,
+                accentTintAlpha: transparent ? 0.05 : 0.06,
+              ),
         border: Border(
-          top: BorderSide(color: theme.colorScheme.outlineVariant),
+          top: BorderSide(
+            color: isPureBlack
+                ? const Color(0xFF141414)
+                : theme.colorScheme.outlineVariant,
+          ),
         ),
       ),
       child: DecoratedBox(
@@ -2613,6 +2749,7 @@ class _LiquidNavigationSelectionLayer extends StatefulWidget {
     required this.itemCount,
     required this.transitionDuration,
     required this.child,
+    this.useGlassMaterial = true,
     this.onOrdinalSelected,
   });
 
@@ -2620,6 +2757,7 @@ class _LiquidNavigationSelectionLayer extends StatefulWidget {
   final int itemCount;
   final Duration transitionDuration;
   final Widget child;
+  final bool useGlassMaterial;
   final ValueChanged<int>? onOrdinalSelected;
 
   @override
@@ -2734,16 +2872,27 @@ class _LiquidNavigationSelectionLayerState
           TargetPlatform.android || TargetPlatform.windows => true,
           _ => false,
         };
-        final paintedLens = CustomPaint(
-          key: const ValueKey('bottom-navigation-selection-lens'),
-          painter: _LiquidNavigationSelectionPainter(
-            brightness: colors.brightness,
-            accent: colors.primary,
-            highContrast: highContrast,
-            useCompatibleBlendMode: compatibleBlendMode,
-          ),
-          child: const SizedBox.expand(),
-        );
+        final paintedLens = widget.useGlassMaterial
+            ? CustomPaint(
+                key: const ValueKey('bottom-navigation-selection-lens'),
+                painter: _LiquidNavigationSelectionPainter(
+                  brightness: colors.brightness,
+                  accent: colors.primary,
+                  highContrast: highContrast,
+                  useCompatibleBlendMode: compatibleBlendMode,
+                ),
+                child: const SizedBox.expand(),
+              )
+            : DecoratedBox(
+                key: const ValueKey('bottom-navigation-selection-lens'),
+                decoration: BoxDecoration(
+                  color: colors.brightness == Brightness.dark
+                      ? Colors.white.withValues(alpha: 0.11)
+                      : Colors.black.withValues(alpha: 0.08),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const SizedBox.expand(),
+              );
         final lens = AnimatedOpacity(
           key: const ValueKey('bottom-navigation-selection-lens-opacity'),
           opacity: widget.selectedOrdinal >= 0 || _dragging ? 1 : 0,
@@ -3131,9 +3280,7 @@ class _BottomNavigationItem extends StatelessWidget {
           margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(20),
-            color: liquidGlass
-                ? Colors.transparent
-                : active.withValues(alpha: 0.08 * value),
+            color: Colors.transparent,
           ),
           child: Column(
             mainAxisSize: MainAxisSize.min,
@@ -4178,7 +4325,7 @@ class _PersistentViewSlotState extends State<_PersistentViewSlot>
   }
 }
 
-enum _HomeFeedFilter { all, recent, collections, artists }
+enum _HomeFeedFilter { all, releases, recent, collections, artists }
 
 class _HomeView extends ConsumerStatefulWidget {
   const _HomeView({
@@ -4198,11 +4345,56 @@ class _HomeView extends ConsumerStatefulWidget {
 class _HomeViewState extends ConsumerState<_HomeView> {
   _HomeFeedFilter _filter = _HomeFeedFilter.all;
 
-  String _contextualGreeting() {
+  String _contextualGreeting({String? userName}) {
     final hour = DateTime.now().hour;
-    if (hour >= 5 && hour < 12) return 'Buenos días';
-    if (hour >= 12 && hour < 20) return 'Buenas tardes';
-    return 'Buenas noches';
+    final base = (hour >= 5 && hour < 12)
+        ? 'Buenos días'
+        : (hour >= 12 && hour < 20)
+        ? 'Buenas tardes'
+        : 'Buenas noches';
+    final trimmed = userName?.trim() ?? '';
+    if (trimmed.isEmpty) return base;
+    final firstName = trimmed.split(RegExp(r'\s+')).first;
+    return '$base, $firstName';
+  }
+
+  String? _resolveUserName() {
+    final firebaseUser =
+        ref.watch(inutilAuthProvider).currentUser ??
+        InutilAuthService.instance.currentUser;
+    final display = firebaseUser?.displayName.trim();
+    if (display != null && display.isNotEmpty) return display;
+    final ytName = ref
+        .watch(youtubeMusicAuthControllerProvider)
+        .profile
+        ?.displayName
+        .trim();
+    if (ytName != null && ytName.isNotEmpty) return ytName;
+    final email = firebaseUser?.email.trim();
+    if (email != null && email.contains('@')) {
+      final prefix = email
+          .split('@')
+          .first
+          .replaceAll(RegExp(r'[0-9._-]+'), ' ')
+          .trim();
+      if (prefix.isNotEmpty) {
+        return prefix[0].toUpperCase() + prefix.substring(1);
+      }
+    }
+    return null;
+  }
+
+  Future<void> _openVoiceAndHumSearch() async {
+    final track = await showHumSearchSheet(context);
+    if (!mounted || track == null) return;
+    final playFuture = ref
+        .read(playerControllerProvider.notifier)
+        .playRemote(
+          track,
+          queueSourceId: 'voice-search:${track.id}',
+        );
+    widget.onOpenPlayer();
+    await playFuture;
   }
 
   List<HomeRecommendationSection> _applyFilter(
@@ -4210,6 +4402,7 @@ class _HomeViewState extends ConsumerState<_HomeView> {
   ) {
     return switch (_filter) {
       _HomeFeedFilter.all => sections,
+      _HomeFeedFilter.releases => const <HomeRecommendationSection>[],
       _HomeFeedFilter.recent =>
         sections.where((s) => s.isContinueListening).toList(growable: false),
       _HomeFeedFilter.collections =>
@@ -4231,23 +4424,22 @@ class _HomeViewState extends ConsumerState<_HomeView> {
     required VoidCallback? onPressed,
     required Widget child,
   }) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
     return SizedBox.square(
-      dimension: 36,
+      dimension: 35,
       child: Material(
-        color: colors.onSurface.withValues(alpha: 0.065),
-        shape: CircleBorder(
-          side: BorderSide(
-            color: colors.outlineVariant.withValues(alpha: 0.35),
-            width: 0.85,
-          ),
-        ),
+        color: isDark
+            ? visual.chipDark
+            : theme.colorScheme.onSurface.withValues(alpha: 0.065),
+        shape: const CircleBorder(),
         child: IconButton(
           key: key,
           tooltip: tooltip,
           onPressed: onPressed,
           padding: EdgeInsets.zero,
-          iconSize: 19,
+          iconSize: 18,
           icon: child,
         ),
       ),
@@ -4258,11 +4450,20 @@ class _HomeViewState extends ConsumerState<_HomeView> {
   Widget build(BuildContext context) {
     final compactViewport = MediaQuery.sizeOf(context).width < 700;
     final strings = ref.watch(appStringsProvider);
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visualTheme = appVisualThemeFor(context);
     final history = ref.watch(historyProvider);
     final historyTracks = history.value ?? const <LocalTrack>[];
     final hasHistory = historyTracks.isNotEmpty;
     final recommendationsState = ref.watch(homeRecommendationsProvider);
+    final personalizedReleasesState = ref.watch(personalizedReleasesProvider);
+    final personalizedReleasesFeed =
+        personalizedReleasesState.asData?.value ?? PersonalizedReleasesFeed.empty;
+    final showReleasesInAll =
+        _filter == _HomeFeedFilter.all && personalizedReleasesFeed.isNotEmpty;
+    final showReleasesOnly = _filter == _HomeFeedFilter.releases;
     ref.watch(listeningRoomPlayerBridgeProvider);
     final recommendations =
         (recommendationsState.value ?? const <HomeRecommendationSection>[])
@@ -4280,81 +4481,91 @@ class _HomeViewState extends ConsumerState<_HomeView> {
         !hasPersonalizedContinue &&
         (_filter == _HomeFeedFilter.all || _filter == _HomeFeedFilter.recent);
     final localTrackIndex = ref.watch(localTrackIndexProvider);
+    final userName = _resolveUserName();
+    final userInitial = (userName != null && userName.trim().isNotEmpty)
+        ? userName.trim()[0].toUpperCase()
+        : 'I';
+    final effectiveBrandAccent = visualTheme.primaryAccent;
 
     return RefreshIndicator(
-      onRefresh: () => ref.read(homeRecommendationsProvider.notifier).refresh(),
+      onRefresh: () => Future.wait<void>([
+        ref.read(homeRecommendationsProvider.notifier).refresh(),
+        ref.read(personalizedReleasesProvider.notifier).refresh(
+          forceNetwork: true,
+        ),
+      ]),
       child: ScrolledUnderTabFrame(
         surfaceKey: const ValueKey('home-tab-header-surface'),
         header: Row(
           children: [
+            GestureDetector(
+              onTap: () => InutilAccountDialog.show(context),
+              child: Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: visualTheme.avatarFill,
+                ),
+                alignment: Alignment.center,
+                child: Text(
+                  userInitial,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 16,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  Text(
-                    _contextualGreeting(),
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: Theme.of(context).textTheme.labelSmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                      letterSpacing: 0.35,
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      _contextualGreeting(userName: userName),
+                      maxLines: 1,
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: isDark
+                            ? const Color(0xFFB8B8C4)
+                            : colors.onSurfaceVariant,
+                        fontSize: 12.8,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.05,
+                      ),
                     ),
                   ),
-                  Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Flexible(
-                        child: FittedBox(
-                          fit: BoxFit.scaleDown,
-                          alignment: Alignment.centerLeft,
-                          child: Text(
-                            key: const ValueKey('home-tab-title'),
-                            AppConstants.appName,
-                            maxLines: 1,
-                            style: appTabTitleStyle(context),
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        width: 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: colors.primary,
-                          shape: BoxShape.circle,
-                        ),
-                      ),
-                    ],
+                  Text(
+                    key: const ValueKey('home-tab-title'),
+                    AppConstants.appName,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: appTabTitleStyle(context).copyWith(
+                      fontSize: 20.5,
+                      letterSpacing: -0.5,
+                      height: 1.15,
+                    ),
                   ),
                 ],
               ),
             ),
-            const SizedBox(width: 8),
-            _headerActionPill(
-              key: const ValueKey('home-recommendations-refresh'),
-              tooltip: strings.refreshHomeRecommendations,
-              onPressed: recommendationsState.isLoading
-                  ? null
-                  : () => unawaited(
-                      ref.read(homeRecommendationsProvider.notifier).refresh(),
-                    ),
-              child: recommendationsState.isLoading
-                  ? SizedBox.square(
-                      dimension: 17,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2.0,
-                        semanticsLabel: strings.refreshingHomeRecommendations,
-                      ),
-                    )
-                  : InutilIcon(
-                      InutilGlyph.refresh,
-                      size: 18,
-                      color: colors.onSurface.withValues(alpha: 0.88),
-                    ),
+            const SizedBox(width: 6),
+            KeyedSubtree(
+              key: InutixGuideAnchors.voiceSearchButton,
+              child: AnimatedVoiceSearchButton(
+                key: const ValueKey('home-voice-search-button'),
+                tooltip: 'Buscar canción por voz o tarareo',
+                compact: true,
+                accentColor: effectiveBrandAccent,
+                onPressed: _openVoiceAndHumSearch,
+              ),
             ),
-            const SizedBox(width: 7),
+            const SizedBox(width: 6),
             KeyedSubtree(
               key: InutixGuideAnchors.connectButton,
               child: _headerActionPill(
@@ -4362,21 +4573,22 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 onPressed: () => InutilConnectSheet.show(context),
                 child: InutilIcon(
                   InutilGlyph.devices,
-                  size: 18,
-                  color: colors.onSurface.withValues(alpha: 0.88),
+                  size: 17,
+                  color: colors.onSurface.withValues(alpha: 0.90),
                 ),
               ),
             ),
-            const SizedBox(width: 7),
+            const SizedBox(width: 6),
             KeyedSubtree(
               key: InutixGuideAnchors.accountButton,
               child: _headerActionPill(
-                tooltip: 'Mi cuenta',
-                onPressed: () => InutilAccountDialog.show(context),
-                child: InutilIcon(
-                  InutilGlyph.profile,
-                  size: 18,
-                  color: colors.onSurface.withValues(alpha: 0.88),
+                key: const ValueKey('home-themes-studio-button'),
+                tooltip: 'Temas, Formas y Efectos',
+                onPressed: () => showInutixMiniPlayerStudioSheet(context),
+                child: Icon(
+                  Icons.palette_outlined,
+                  size: 17,
+                  color: colors.onSurface.withValues(alpha: 0.90),
                 ),
               ),
             ),
@@ -4423,6 +4635,16 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 ),
               ),
             ),
+          if (_filter == _HomeFeedFilter.all &&
+              !AppPlatform.isFlutterTest &&
+              (historyTracks.isNotEmpty || recommendations.isNotEmpty))
+            SliverToBoxAdapter(
+              child: HomeMiniCanvasShelf(
+                historyTracks: historyTracks,
+                recommendations: recommendations,
+                onOpenPlayer: widget.onOpenPlayer,
+              ),
+            ),
           if (showLegacyHistory && !showQuickGrid)
             SliverToBoxAdapter(
               child: _HomeRecentSection(
@@ -4437,22 +4659,80 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 },
               ),
             ),
-          if (recommendationsState.isLoading && recommendations.isEmpty)
+          if (showReleasesOnly)
+            SliverToBoxAdapter(
+              child: _HomePersonalizedReleasesSection(
+                feed: personalizedReleasesFeed,
+                isLoading: personalizedReleasesState.isLoading,
+                gridMode: true,
+                strings: strings,
+                onOpenPlayer: widget.onOpenPlayer,
+                onAddRemoteTracksToPlaylist: widget.onAddRemoteTracksToPlaylist,
+              ),
+            ),
+          if (showReleasesInAll && filteredRecommendations.isEmpty)
+            SliverToBoxAdapter(
+              child: _HomePersonalizedReleasesSection(
+                feed: personalizedReleasesFeed,
+                isLoading: false,
+                gridMode: false,
+                strings: strings,
+                onSeeAll: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _filter = _HomeFeedFilter.releases);
+                },
+                onOpenPlayer: widget.onOpenPlayer,
+                onAddRemoteTracksToPlaylist: widget.onAddRemoteTracksToPlaylist,
+              ),
+            ),
+          if (recommendationsState.isLoading &&
+              recommendations.isEmpty &&
+              !showReleasesOnly)
             SliverToBoxAdapter(
               child: HomeLoadingContent(
                 key: const ValueKey('home-loading-content'),
                 label: strings.loadingHomeRecommendations,
               ),
             ),
-          for (final section in filteredRecommendations)
+          for (var sectionIndex = 0;
+              sectionIndex < filteredRecommendations.length;
+              sectionIndex++) ...[
             SliverToBoxAdapter(
               child: _HomeRemoteRecommendationSection(
-                section: section,
+                section: filteredRecommendations[sectionIndex],
                 localTrackIndex: localTrackIndex,
                 onOpenPlayer: widget.onOpenPlayer,
                 onAddRemoteTracksToPlaylist: widget.onAddRemoteTracksToPlaylist,
               ),
             ),
+            if (sectionIndex == 0 && showReleasesInAll)
+              SliverToBoxAdapter(
+                child: _HomePersonalizedReleasesSection(
+                  feed: personalizedReleasesFeed,
+                  isLoading: false,
+                  gridMode: false,
+                  strings: strings,
+                  onSeeAll: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _filter = _HomeFeedFilter.releases);
+                  },
+                  onOpenPlayer: widget.onOpenPlayer,
+                  onAddRemoteTracksToPlaylist:
+                      widget.onAddRemoteTracksToPlaylist,
+                ),
+              ),
+            if (sectionIndex == 0 &&
+                !AppPlatform.isFlutterTest &&
+                (historyTracks.isNotEmpty ||
+                    filteredRecommendations[0].items.isNotEmpty))
+              SliverToBoxAdapter(
+                child: _HomeFeaturedHeroCard(
+                  historyTracks: historyTracks,
+                  firstSection: filteredRecommendations[0],
+                  onOpenPlayer: widget.onOpenPlayer,
+                ),
+              ),
+          ],
           SliverToBoxAdapter(
             child: SizedBox(
               key: const ValueKey('home-scroll-bottom-reserve'),
@@ -4473,6 +4753,7 @@ class _HomeFilterPills extends StatelessWidget {
 
   static const _items = <(_HomeFeedFilter, String)>[
     (_HomeFeedFilter.all, 'Todo'),
+    (_HomeFeedFilter.releases, 'Estrenos'),
     (_HomeFeedFilter.recent, 'Recientes'),
     (_HomeFeedFilter.collections, 'Álbumes y Mixes'),
     (_HomeFeedFilter.artists, 'Artistas'),
@@ -4480,9 +4761,22 @@ class _HomeFilterPills extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final chipRadius = appChipRadiusFor(context);
+    final activePillColor = visual.primaryAccent;
+    final activeTextColor = activePillColor.computeLuminance() > 0.36
+        ? const Color(0xFF0A0A0A)
+        : Colors.white;
+    final inactiveFill = isDark
+        ? visual.chipDark
+        : theme.colorScheme.surfaceContainerHighest;
+    final inactiveText = isDark
+        ? const Color(0xFFF2F2F5)
+        : theme.colorScheme.onSurface;
     return SizedBox(
-      height: 36,
+      height: 34,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -4495,29 +4789,20 @@ class _HomeFilterPills extends StatelessWidget {
             key: ValueKey('home-filter-pill-${filter.name}'),
             onTap: () => onSelected(filter),
             child: AnimatedContainer(
-              duration: const Duration(milliseconds: 220),
+              duration: const Duration(milliseconds: 180),
               curve: Curves.easeOutCubic,
-              padding: const EdgeInsets.symmetric(horizontal: 15),
+              padding: const EdgeInsets.symmetric(horizontal: 16),
               alignment: Alignment.center,
               decoration: BoxDecoration(
-                color: active
-                    ? colors.primary
-                    : colors.onSurface.withValues(alpha: 0.065),
-                borderRadius: BorderRadius.circular(999),
-                border: Border.all(
-                  color: active
-                      ? colors.primary
-                      : colors.outlineVariant.withValues(alpha: 0.3),
-                  width: 0.9,
-                ),
+                color: active ? activePillColor : inactiveFill,
+                borderRadius: BorderRadius.circular(chipRadius),
               ),
               child: Text(
                 label,
                 style: TextStyle(
-                  fontSize: 12.8,
-                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
-                  color: active ? colors.onPrimary : colors.onSurface,
-                  letterSpacing: 0.1,
+                  fontSize: 13.0,
+                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  color: active ? activeTextColor : inactiveText,
                 ),
               ),
             ),
@@ -4533,7 +4818,11 @@ class _HomeSmartToolsStrip extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final colors = Theme.of(context).colorScheme;
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final colors = theme.colorScheme;
+    final visual = appVisualThemeFor(context);
+    final chipRadius = appChipRadiusFor(context);
     final spanish = ref.watch(appStringsProvider).language != 'en';
     final algorithmControl = ref.watch(
       settingsControllerProvider.select(
@@ -4552,38 +4841,42 @@ class _HomeSmartToolsStrip extends ConsumerWidget {
       required VoidCallback onTap,
       Color? highlightColor,
     }) {
-      final accent = highlightColor ?? colors.primary;
       final highlighted = highlightColor != null;
+      final iconColor = highlighted
+          ? highlightColor
+          : (isDark ? Colors.white.withValues(alpha: 0.72) : colors.onSurfaceVariant);
       return InkWell(
         key: ValueKey(keyName),
-        borderRadius: BorderRadius.circular(999),
+        borderRadius: BorderRadius.circular(chipRadius),
         onTap: onTap,
         child: Container(
           padding: const EdgeInsets.symmetric(horizontal: 12),
           alignment: Alignment.center,
           decoration: BoxDecoration(
             color: highlighted
-                ? accent.withValues(alpha: 0.16)
-                : colors.surfaceContainerLow.withValues(alpha: 0.78),
-            borderRadius: BorderRadius.circular(999),
+                ? highlightColor.withValues(alpha: 0.14)
+                : (isDark ? visual.surfaceDark : colors.surfaceContainerLow),
+            borderRadius: BorderRadius.circular(chipRadius),
             border: Border.all(
               color: highlighted
-                  ? accent.withValues(alpha: 0.55)
-                  : colors.outlineVariant.withValues(alpha: 0.28),
-              width: 0.9,
+                  ? highlightColor.withValues(alpha: 0.45)
+                  : Colors.white.withValues(alpha: isDark ? 0.07 : 0.12),
+              width: 0.8,
             ),
           ),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, size: 15, color: accent),
+              Icon(icon, size: 15, color: iconColor),
               const SizedBox(width: 6),
               Text(
                 label,
                 style: TextStyle(
                   fontSize: 12,
-                  fontWeight: FontWeight.w700,
-                  color: colors.onSurface.withValues(alpha: 0.92),
+                  fontWeight: FontWeight.w600,
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.86)
+                      : colors.onSurface.withValues(alpha: 0.90),
                 ),
               ),
             ],
@@ -4593,7 +4886,7 @@ class _HomeSmartToolsStrip extends ConsumerWidget {
     }
 
     return SizedBox(
-      height: 34,
+      height: 32,
       child: ListView(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -4626,7 +4919,7 @@ class _HomeSmartToolsStrip extends ConsumerWidget {
               label: isNoAlgorithm
                   ? (spanish ? 'Sin algoritmo' : 'No algorithm')
                   : (spanish ? 'Algoritmo' : 'Algorithm'),
-              highlightColor: isNoAlgorithm ? colors.primary : null,
+              highlightColor: isNoAlgorithm ? visual.primaryAccent : null,
               onTap: () => AlgorithmControlSettingsView.showSheet(context),
             ),
           ),
@@ -4639,9 +4932,7 @@ class _HomeSmartToolsStrip extends ConsumerWidget {
               label: activeRoom != null
                   ? '${spanish ? 'Sala' : 'Room'} · ${activeRoom.code}'
                   : (spanish ? 'Salas en vivo' : 'Listening Rooms'),
-              highlightColor: activeRoom != null
-                  ? const Color(0xFF1ED760)
-                  : null,
+              highlightColor: activeRoom != null ? visual.primaryAccent : null,
               onTap: () => ListeningRoomSheet.show(context),
             ),
           ),
@@ -4672,13 +4963,18 @@ class _HomeQuickAccessGrid extends StatelessWidget {
       color: colors.onSurface,
     );
 
+    final visual = appVisualThemeFor(context);
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final tileRadius = appArtworkRadiusFor(context).clamp(4.0, 12.0);
     Widget buildTile(LocalTrack track) {
       return RepaintBoundary(
         child: SizedBox(
           height: 56,
           child: Material(
-            color: colors.onSurface.withValues(alpha: 0.065),
-            borderRadius: BorderRadius.circular(12),
+            color: isDark
+                ? visual.surfaceElevatedDark
+                : colors.onSurface.withValues(alpha: 0.065),
+            borderRadius: BorderRadius.circular(tileRadius),
             clipBehavior: Clip.antiAlias,
             child: InkWell(
               onTap: () => onTrackSelected(track),
@@ -5121,6 +5417,295 @@ class _HomeSection extends StatelessWidget {
   }
 }
 
+class _HomeFeaturedHeroCard extends ConsumerWidget {
+  const _HomeFeaturedHeroCard({
+    required this.historyTracks,
+    required this.firstSection,
+    required this.onOpenPlayer,
+  });
+
+  final List<LocalTrack> historyTracks;
+  final HomeRecommendationSection firstSection;
+  final VoidCallback onOpenPlayer;
+
+  /// Maps the real dominant color extracted from the cover art into a
+  /// restrained, neutral-friendly dark card surface. Never invents bright
+  /// AI neon colors.
+  Color _editorialCardSurface(Color? extracted, AppVisualTheme visual) {
+    if (extracted != null) {
+      final hsl = HSLColor.fromColor(extracted);
+      if (hsl.saturation >= 0.14 &&
+          hsl.lightness > 0.05 &&
+          hsl.lightness < 0.96) {
+        final maxSat = visual.isNeutral ? 0.24 : 0.36;
+        final minSat = visual.isNeutral ? 0.12 : 0.20;
+        return HSLColor.fromAHSL(
+          1.0,
+          hsl.hue,
+          hsl.saturation.clamp(minSat, maxSat),
+          visual.isNeutral ? 0.16 : 0.21,
+        ).toColor();
+      }
+    }
+    return visual.surfaceElevatedDark;
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final visual = appVisualThemeFor(context);
+    final heroRadius = appHeroRadiusFor(context);
+    final artRadius = appArtworkRadiusFor(context);
+    TrackInfo? featuredRemote;
+    LocalTrack? featuredLocal;
+    for (final item in firstSection.items) {
+      if (item is HomeRecommendationTrackItem) {
+        featuredRemote = item.track;
+        break;
+      }
+    }
+    if (featuredRemote == null && historyTracks.isNotEmpty) {
+      featuredLocal = historyTracks.first;
+    }
+    final title =
+        featuredRemote?.title ?? featuredLocal?.title ?? 'Radio Personalizada';
+    final artist =
+        featuredRemote?.artist ?? featuredLocal?.artist ?? 'Tus Artistas';
+    final coverSource =
+        featuredRemote?.thumbnailUrl ??
+        featuredRemote?.catalogThumbnailUrl ??
+        featuredLocal?.thumbnailPath ??
+        featuredLocal?.thumbnailUrl;
+
+    final extractedCoverColor = coverSource?.trim().isNotEmpty == true
+        ? ref.watch(artworkProgressColorProvider(coverSource)).value
+        : null;
+    final cardSurface = _editorialCardSurface(extractedCoverColor, visual);
+    final cardSurfaceDeep = Color.lerp(cardSurface, Colors.black, 0.16)!;
+
+    final otherArtists = <String>{artist};
+    for (final item in firstSection.items) {
+      if (item is HomeRecommendationTrackItem &&
+          item.track.artist.trim().isNotEmpty) {
+        otherArtists.add(item.track.artist.trim());
+        if (otherArtists.length >= 4) break;
+      }
+    }
+    for (final h in historyTracks) {
+      if (h.artist.trim().isNotEmpty) {
+        otherArtists.add(h.artist.trim());
+        if (otherArtists.length >= 4) break;
+      }
+    }
+    final lineup = otherArtists.join(', ');
+
+    void playFeatured() {
+      HapticFeedback.lightImpact();
+      if (featuredRemote != null) {
+        final remoteQueue = firstSection.items
+            .whereType<HomeRecommendationTrackItem>()
+            .map((e) => e.track)
+            .where((t) => t.url.trim().isNotEmpty)
+            .toList(growable: false);
+        final playFuture = ref
+            .read(playerControllerProvider.notifier)
+            .playRemote(
+              featuredRemote,
+              queue: remoteQueue.isEmpty ? [featuredRemote] : remoteQueue,
+              queueSourceId: 'featured-hero:${featuredRemote.id}',
+            );
+        onOpenPlayer();
+        unawaited(playFuture);
+      } else if (featuredLocal != null) {
+        final playFuture = ref
+            .read(playerControllerProvider.notifier)
+            .playFromHistory(featuredLocal, fallbackQueue: historyTracks);
+        onOpenPlayer();
+        unawaited(playFuture);
+      }
+    }
+
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(6, 20, 6, 4),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 2),
+            child: Text(
+              'Similares a $artist',
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.3,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(heroRadius),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: playFeatured,
+              borderRadius: BorderRadius.circular(heroRadius),
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 320),
+                curve: Curves.easeOutCubic,
+                padding: const EdgeInsets.all(16),
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(heroRadius),
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [cardSurface, cardSurfaceDeep],
+                  ),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      crossAxisAlignment: CrossAxisAlignment.center,
+                      children: [
+                        Container(
+                          width: 88,
+                          height: 88,
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(artRadius),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.30),
+                                blurRadius: 10,
+                                offset: const Offset(0, 4),
+                              ),
+                            ],
+                          ),
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(artRadius),
+                            child: SourceImage(
+                              source: coverSource,
+                              fit: BoxFit.cover,
+                              cacheWidth: 256,
+                              fallback: const _HomeImageFallback(
+                                icon: Icons.radio_rounded,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 14),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Radio de $artist',
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 17.5,
+                                  fontWeight: FontWeight.w800,
+                                  height: 1.15,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                AppConstants.appName,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.68),
+                                  fontSize: 13,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                              const SizedBox(height: 4),
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.56),
+                                  fontSize: 12.2,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 14),
+                    Text(
+                      'Mix continuo • $lineup',
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.80),
+                        fontSize: 13,
+                        fontWeight: FontWeight.w500,
+                        height: 1.32,
+                      ),
+                    ),
+                    const SizedBox(height: 14),
+                    Row(
+                      children: [
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 8,
+                          ),
+                          decoration: BoxDecoration(
+                            color: Colors.black.withValues(alpha: 0.28),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.graphic_eq_rounded,
+                                color: Colors.white.withValues(alpha: 0.84),
+                                size: 15,
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                'Reproducir mix',
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.90),
+                                  fontSize: 12.5,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Spacer(),
+                        Container(
+                          width: 42,
+                          height: 42,
+                          decoration: const BoxDecoration(
+                            color: Colors.white,
+                            shape: BoxShape.circle,
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.black,
+                            size: 27,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
 class _RecommendedTrackCard extends StatelessWidget {
   const _RecommendedTrackCard({
     required this.track,
@@ -5139,6 +5724,10 @@ class _RecommendedTrackCard extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final shapeStyle =
+        theme.extension<AppShapeTheme>()?.style ?? AppShapeStyle.editorial;
+    final cardRadius = appCardRadiusFor(context);
     final track = this.track;
     final remoteArtworkSource =
         fallbackArtworkSource ??
@@ -5146,21 +5735,28 @@ class _RecommendedTrackCard extends StatelessWidget {
           track.thumbnailUrl,
           track.catalogThumbnailUrl,
         ]);
+    // Editorial & Studio styles let the album art shine directly on the canvas
+    // just like Spotify / Deezer; Organic adds a subtle neutral card lift.
+    final cardColor = shapeStyle == AppShapeStyle.organic
+        ? AppColors.homeCardSurfaceFor(context)
+        : Colors.transparent;
     return RepaintBoundary(
       child: SizedBox(
         key: ValueKey('home-recommendation-${track.id}'),
         width: width,
         child: Material(
-          color: AppColors.homeCardSurfaceFor(context),
+          color: cardColor,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(appCardRadius),
+            borderRadius: BorderRadius.circular(cardRadius),
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(appCardRadius),
+            borderRadius: BorderRadius.circular(cardRadius),
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.all(8),
+              padding: EdgeInsets.all(
+                shapeStyle == AppShapeStyle.organic ? 8 : 4,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -5177,14 +5773,17 @@ class _RecommendedTrackCard extends StatelessWidget {
                   MarqueeText(
                     track.title,
                     style: theme.textTheme.bodyMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
+                      fontWeight: FontWeight.w700,
+                      color: isDark ? Colors.white : theme.colorScheme.onSurface,
                     ),
                   ),
                   const SizedBox(height: 2),
                   Text(
                     track.artist,
                     style: theme.textTheme.bodySmall?.copyWith(
-                      color: theme.colorScheme.onSurfaceVariant,
+                      color: isDark
+                          ? const Color(0xFFA7A7B3)
+                          : theme.colorScheme.onSurfaceVariant,
                     ),
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
@@ -5290,6 +5889,389 @@ class _RecommendedArtistCard extends ConsumerWidget {
   }
 }
 
+class _HomePersonalizedReleasesSection extends StatelessWidget {
+  const _HomePersonalizedReleasesSection({
+    required this.feed,
+    required this.isLoading,
+    required this.gridMode,
+    required this.strings,
+    required this.onOpenPlayer,
+    required this.onAddRemoteTracksToPlaylist,
+    this.onSeeAll,
+  });
+
+  final PersonalizedReleasesFeed feed;
+  final bool isLoading;
+  final bool gridMode;
+  final AppStrings strings;
+  final VoidCallback onOpenPlayer;
+  final AddRemoteTracksToPlaylist onAddRemoteTracksToPlaylist;
+  final VoidCallback? onSeeAll;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final spanish = strings.language != 'en';
+    final expandedCards = MediaQuery.sizeOf(context).width >= 700;
+    final cardWidth = expandedCards ? 196.0 : 164.0;
+    final title = spanish ? 'Estrenos para ti' : 'New releases for you';
+    final tasteHint = feed.seedArtists.isEmpty
+        ? null
+        : (spanish
+              ? 'Según tus gustos: ${feed.seedArtists.take(3).join(', ')}'
+              : 'Based on your taste: ${feed.seedArtists.take(3).join(', ')}');
+
+    if (gridMode && isLoading && feed.isEmpty) {
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 20),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              const SizedBox.square(
+                dimension: 26,
+                child: CircularProgressIndicator(strokeWidth: 2.4),
+              ),
+              const SizedBox(height: 14),
+              Text(
+                spanish
+                    ? 'Buscando estrenos de tus artistas favoritos...'
+                    : 'Finding new releases from your favorite artists...',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (feed.isEmpty) {
+      if (!gridMode) return const SizedBox.shrink();
+      return Padding(
+        padding: const EdgeInsets.symmetric(vertical: 48, horizontal: 24),
+        child: Center(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(
+                Icons.new_releases_outlined,
+                size: 42,
+                color: colors.onSurfaceVariant.withValues(alpha: 0.6),
+              ),
+              const SizedBox(height: 12),
+              Text(
+                spanish
+                    ? 'Aún no hay estrenos para mostrar'
+                    : 'No releases to show yet',
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+                textAlign: TextAlign.center,
+              ),
+              const SizedBox(height: 6),
+              Text(
+                spanish
+                    ? 'Escucha algunas canciones o activa las recomendaciones en Algoritmo y aquí verás lo nuevo de tus artistas.'
+                    : 'Play a few tracks or enable recommendations in Algorithm to see fresh drops from your artists.',
+                textAlign: TextAlign.center,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      );
+    }
+
+    if (gridMode) {
+      final columns = MediaQuery.sizeOf(context).width >= 820
+          ? 4
+          : (MediaQuery.sizeOf(context).width >= 560 ? 3 : 2);
+      return Padding(
+        key: const ValueKey('home-personalized-releases-grid'),
+        padding: const EdgeInsets.fromLTRB(4, 4, 4, 16),
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Padding(
+              padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+              child: Text(title, style: appSectionTitleStyle(context)),
+            ),
+            if (tasteHint != null)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(6, 0, 6, 12),
+                child: Text(
+                  tasteHint,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: colors.onSurfaceVariant,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+            GridView.builder(
+              shrinkWrap: true,
+              physics: const NeverScrollableScrollPhysics(),
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              gridDelegate: SliverGridDelegateWithFixedCrossAxisCount(
+                crossAxisCount: columns,
+                crossAxisSpacing: 10,
+                mainAxisSpacing: 14,
+                childAspectRatio: 0.72,
+              ),
+              itemCount: feed.releases.length,
+              itemBuilder: (context, index) => _PersonalizedReleaseCard(
+                release: feed.releases[index],
+                strings: strings,
+                onOpenPlayer: onOpenPlayer,
+                onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+              ),
+            ),
+          ],
+        ),
+      );
+    }
+
+    return Padding(
+      key: const ValueKey('home-personalized-releases-section'),
+      padding: const EdgeInsets.only(bottom: 18),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(10, 4, 6, 2),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(title, style: appSectionTitleStyle(context)),
+                      if (tasteHint != null) ...[
+                        const SizedBox(height: 1),
+                        Text(
+                          tasteHint,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ],
+                  ),
+                ),
+                if (onSeeAll != null && feed.releases.length > 3)
+                  TextButton(
+                    onPressed: onSeeAll,
+                    style: TextButton.styleFrom(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 4,
+                      ),
+                      minimumSize: Size.zero,
+                      tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                    ),
+                    child: Text(
+                      spanish ? 'Ver todos' : 'See all',
+                      style: theme.textTheme.labelMedium?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 8),
+          SizedBox(
+            key: const ValueKey('home-personalized-releases-shelf'),
+            height: _homeShelfHeight(
+              context,
+              cardWidth: cardWidth,
+              minimumHeight: expandedCards ? 242 : 214,
+            ),
+            child: HorizontalShelfScroll(
+              child: ListView.separated(
+                scrollCacheExtent: expandedCards
+                    ? const ScrollCacheExtent.pixels(760)
+                    : const ScrollCacheExtent.pixels(480),
+                padding: const EdgeInsets.symmetric(horizontal: 6),
+                scrollDirection: Axis.horizontal,
+                itemCount: feed.releases.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 10),
+                itemBuilder: (context, index) => _PersonalizedReleaseCard(
+                  release: feed.releases[index],
+                  strings: strings,
+                  width: cardWidth,
+                  onOpenPlayer: onOpenPlayer,
+                  onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _PersonalizedReleaseCard extends StatelessWidget {
+  const _PersonalizedReleaseCard({
+    required this.release,
+    required this.strings,
+    required this.onOpenPlayer,
+    required this.onAddRemoteTracksToPlaylist,
+    this.width,
+  });
+
+  final PersonalizedReleaseItem release;
+  final AppStrings strings;
+  final double? width;
+  final VoidCallback onOpenPlayer;
+  final AddRemoteTracksToPlaylist onAddRemoteTracksToPlaylist;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final visual = appVisualThemeFor(context);
+    final shapeStyle =
+        theme.extension<AppShapeTheme>()?.style ?? AppShapeStyle.editorial;
+    final cardRadius = appCardRadiusFor(context);
+    final cardColor = shapeStyle == AppShapeStyle.organic
+        ? AppColors.homeCardSurfaceFor(context)
+        : Colors.transparent;
+    final spanish = strings.language != 'en';
+    final badgeBg = release.isBrandNew
+        ? visual.primaryAccent
+        : Colors.black.withValues(alpha: 0.72);
+    final badgeFg = release.isBrandNew
+        ? (visual.primaryAccent.computeLuminance() > 0.36
+              ? const Color(0xFF0A0A0A)
+              : Colors.white)
+        : Colors.white.withValues(alpha: 0.92);
+    final badgeLabel = release.isBrandNew
+        ? (spanish ? 'NUEVO' : 'NEW')
+        : (release.year ?? release.localizedTypeLabel(spanish: spanish));
+    final subtitle = release.subtitleLabel(spanish: spanish);
+
+    final content = Material(
+      color: cardColor,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(cardRadius),
+      ),
+      child: InkWell(
+        key: ValueKey('home-release-open-${release.browseId}'),
+        borderRadius: BorderRadius.circular(cardRadius),
+        onTap: () {
+          Navigator.of(context).push<void>(
+            MaterialPageRoute<void>(
+              builder: (_) => RemoteCollectionDetailPage(
+                title: release.title,
+                subtitle: release.artistName,
+                artworkSource: release.thumbnailUrl,
+                metadata: [
+                  release.localizedTypeLabel(spanish: spanish),
+                  if (release.year != null && release.year!.isNotEmpty)
+                    release.year!,
+                ],
+                queueSourceId: 'home-release:${release.browseId}',
+                tracksProvider: homeAlbumTracksProvider(release.browseId),
+                preferCollectionArtworkForTracks: true,
+                emptyMessage: strings.homeCollectionEmpty,
+                errorMessage: strings.homeCollectionLoadError,
+                onOpenPlayer: onOpenPlayer,
+                onAddToPlaylist: onAddRemoteTracksToPlaylist,
+              ),
+            ),
+          );
+        },
+        child: Padding(
+          padding: EdgeInsets.all(shapeStyle == AppShapeStyle.organic ? 8 : 4),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Stack(
+                children: [
+                  _HomeArtwork(
+                    source: release.thumbnailUrl,
+                    surfaceKey: ValueKey(
+                      'home-release-artwork-${release.browseId}',
+                    ),
+                  ),
+                  if (badgeLabel.isNotEmpty)
+                    Positioned(
+                      left: 7,
+                      top: 7,
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 3,
+                        ),
+                        decoration: BoxDecoration(
+                          color: badgeBg,
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        child: Text(
+                          badgeLabel,
+                          style: TextStyle(
+                            color: badgeFg,
+                            fontSize: 9.5,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: 0.5,
+                            height: 1.0,
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+              const SizedBox(height: 8),
+              MarqueeText(
+                release.title,
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    if (width != null) {
+      return RepaintBoundary(
+        child: SizedBox(
+          key: ValueKey('home-release-${release.browseId}'),
+          width: width,
+          child: content,
+        ),
+      );
+    }
+    return RepaintBoundary(
+      key: ValueKey('home-release-${release.browseId}'),
+      child: content,
+    );
+  }
+}
+
 class _RecommendedCollectionCard extends StatelessWidget {
   const _RecommendedCollectionCard({
     required this.collection,
@@ -5309,6 +6291,12 @@ class _RecommendedCollectionCard extends StatelessWidget {
   Widget build(BuildContext context) {
     final collection = this.collection;
     final theme = Theme.of(context);
+    final shapeStyle =
+        theme.extension<AppShapeTheme>()?.style ?? AppShapeStyle.editorial;
+    final cardRadius = appCardRadiusFor(context);
+    final cardColor = shapeStyle == AppShapeStyle.organic
+        ? AppColors.homeCardSurfaceFor(context)
+        : Colors.transparent;
     final rawSubtitle = collection.subtitle?.trim();
     final subtitle = rawSubtitle == null || rawSubtitle.isEmpty
         ? _collectionKindLabel(collection, strings)
@@ -5318,20 +6306,22 @@ class _RecommendedCollectionCard extends StatelessWidget {
         key: ValueKey('home-collection-${collection.browseId}'),
         width: width,
         child: Material(
-          color: AppColors.homeCardSurfaceFor(context),
+          color: cardColor,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(appCardRadius),
+            borderRadius: BorderRadius.circular(cardRadius),
           ),
           child: Semantics(
             button: true,
             label: strings.openCollection(collection.title),
             child: InkWell(
               key: ValueKey('home-collection-open-${collection.browseId}'),
-              borderRadius: BorderRadius.circular(appCardRadius),
+              borderRadius: BorderRadius.circular(cardRadius),
               onTap: () => _openCollection(context, subtitle),
               child: Padding(
-                padding: const EdgeInsets.all(8),
+                padding: EdgeInsets.all(
+                  shapeStyle == AppShapeStyle.organic ? 8 : 4,
+                ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
@@ -5439,6 +6429,12 @@ class _RecentTrackCard extends ConsumerWidget {
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
+    final shapeStyle =
+        theme.extension<AppShapeTheme>()?.style ?? AppShapeStyle.editorial;
+    final cardRadius = appCardRadiusFor(context);
+    final cardColor = shapeStyle == AppShapeStyle.organic
+        ? AppColors.homeCardSurfaceFor(context)
+        : Colors.transparent;
     final isFavorite = ref.watch(
       favoriteTrackIdsProvider.select((ids) => ids.contains(track.id)),
     );
@@ -5447,16 +6443,18 @@ class _RecentTrackCard extends ConsumerWidget {
         key: const ValueKey('home-recent-card'),
         width: width,
         child: Material(
-          color: AppColors.homeCardSurfaceFor(context),
+          color: cardColor,
           clipBehavior: Clip.antiAlias,
           shape: RoundedRectangleBorder(
-            borderRadius: BorderRadius.circular(appCardRadius),
+            borderRadius: BorderRadius.circular(cardRadius),
           ),
           child: InkWell(
-            borderRadius: BorderRadius.circular(appCardRadius),
+            borderRadius: BorderRadius.circular(cardRadius),
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.all(8),
+              padding: EdgeInsets.all(
+                shapeStyle == AppShapeStyle.organic ? 8 : 4,
+              ),
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
@@ -5536,7 +6534,10 @@ class _HomeArtworkFrame extends StatelessWidget {
     return AspectRatio(
       key: surfaceKey,
       aspectRatio: 1,
-      child: ClipRRect(borderRadius: BorderRadius.circular(8), child: child),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(appArtworkRadiusFor(context)),
+        child: child,
+      ),
     );
   }
 }

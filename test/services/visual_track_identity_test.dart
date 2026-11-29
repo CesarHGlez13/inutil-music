@@ -28,4 +28,16 @@ void main() {
     expect(sameVisualTitle('Higher Power', 'Higher Power (Live)'), isFalse);
     expect(sameVisualTitle('Higher Power', 'Higher Power (Remix)'), isFalse);
   });
+
+  test('matches co-credited artists in any collaboration order', () {
+    expect(
+      sameVisualArtist('Natanael Cano', 'Peso Pluma & Natanael Cano'),
+      isTrue,
+    );
+    expect(
+      sameVisualArtist('Peso Pluma, Natanael Cano', 'Natanael Cano'),
+      isTrue,
+    );
+    expect(sameVisualArtist('Coldplay', 'Boston'), isFalse);
+  });
 }

@@ -1339,6 +1339,69 @@ void main() {
       },
     );
   });
+
+  group('Playback speed and audio effects', () {
+    test('buildMpvAudioFilterGraph formats equalizer bands and loudness', () {
+      expect(buildMpvAudioFilterGraph(EqualizerSettings.defaults), isEmpty);
+
+      final onlyNegativeCut = EqualizerSettings(
+        enabled: true,
+        presetId: customAudioEqualizerPresetId,
+        bandGainsDb: const [-4, 0, 0, 0, 0],
+      );
+      expect(
+        buildMpvAudioFilterGraph(onlyNegativeCut),
+        'lavfi=[equalizer=f=60:t=q:w=1.2:g=-4.00]',
+      );
+
+      final boostedWithLoudness = EqualizerSettings(
+        enabled: true,
+        presetId: customAudioEqualizerPresetId,
+        bandGainsDb: const [6, 0, -2.5, 0, 4],
+        loudnessEnabled: true,
+      );
+      expect(
+        buildMpvAudioFilterGraph(boostedWithLoudness),
+        'lavfi=[equalizer=f=60:t=q:w=1.2:g=6.00,'
+        'equalizer=f=910:t=q:w=1.2:g=-2.50,'
+        'equalizer=f=12000:t=q:w=1.2:g=4.00,'
+        'dynaudnorm=f=150:g=15,'
+        'alimiter=limit=0.96]',
+      );
+    });
+
+    test('propagates playback speed and equalizer to active and standby decks', () async {
+      final active = _AudioEffectsMediaKitBackend();
+      final standby = _AudioEffectsMediaKitBackend();
+      final service = MediaKitPlayerService(
+        backend: active,
+        backendFactory: () => standby,
+      );
+      addTearDown(service.dispose);
+
+      final eq = EqualizerSettings(
+        enabled: true,
+        presetId: 'pop',
+        bandGainsDb: const [1, 3, 4, 3, 1],
+        loudnessEnabled: true,
+      );
+      await service.setPlaybackSpeed(1.25);
+      await service.configureAudioEffects(eq);
+
+      expect(active.speedCalls, [1.25]);
+      expect(active.effectCalls, [eq]);
+
+      await _playAndComplete(service, active, 'a');
+      await service.configureCrossfade(
+        enabled: true,
+        duration: const Duration(milliseconds: 400),
+      );
+      await _prepareAndComplete(service, standby, 'b');
+
+      expect(standby.speedCalls, [1.25]);
+      expect(standby.effectCalls, [eq]);
+    });
+  });
 }
 
 TrackInfo _track(
@@ -1503,6 +1566,35 @@ class _AudioOutputBackend extends _FakeMediaKitBackend
   Future<void> dispose() async {
     await outputs.close();
     await super.dispose();
+  }
+}
+
+class _AudioEffectsMediaKitBackend extends _FakeMediaKitBackend
+    implements PlaybackSpeedCapablePlayer, AudioEffectsCapablePlayer {
+  final speedCalls = <double>[];
+  final effectCalls = <EqualizerSettings>[];
+  double _speed = defaultPlaybackSpeed;
+  EqualizerSettings _effects = EqualizerSettings.defaults;
+
+  @override
+  double get playbackSpeed => _speed;
+
+  @override
+  bool get supportsAudioEffects => true;
+
+  @override
+  EqualizerSettings get audioEffects => _effects;
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    _speed = clampPlaybackSpeed(speed);
+    speedCalls.add(_speed);
+  }
+
+  @override
+  Future<void> configureAudioEffects(EqualizerSettings settings) async {
+    _effects = settings;
+    effectCalls.add(settings);
   }
 }
 

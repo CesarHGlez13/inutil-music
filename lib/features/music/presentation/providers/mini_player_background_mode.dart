@@ -31,4 +31,4 @@ enum MiniPlayerBackgroundMode {
   }
 }
 
-const defaultMiniPlayerBackgroundMode = MiniPlayerBackgroundMode.accent;
+const defaultMiniPlayerBackgroundMode = MiniPlayerBackgroundMode.artwork;

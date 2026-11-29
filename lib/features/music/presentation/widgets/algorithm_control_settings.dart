@@ -24,6 +24,8 @@ class AlgorithmControlSettingsView extends ConsumerWidget {
       builder: (context) {
         final theme = Theme.of(context);
         final colors = theme.colorScheme;
+        final isDark = theme.brightness == Brightness.dark;
+        final visual = appVisualThemeFor(context);
         final spanish =
             Localizations.maybeLocaleOf(context)?.languageCode != 'en';
         return DraggableScrollableSheet(
@@ -34,7 +36,7 @@ class AlgorithmControlSettingsView extends ConsumerWidget {
           builder: (context, scrollController) {
             return Container(
               decoration: BoxDecoration(
-                color: colors.surface,
+                color: isDark ? visual.surfaceDark : colors.surface,
                 borderRadius: const BorderRadius.vertical(
                   top: Radius.circular(28),
                 ),
@@ -112,14 +114,22 @@ class AlgorithmControlSettingsView extends ConsumerWidget {
       await controller.setAlgorithmControl(next);
     }
 
-    const knownColor = Color(0xFF4F8CFF);
-    const discoveryColor = Color(0xFF1ED760);
-    const forgottenColor = Color(0xFFFFA94D);
-    const wildcardColor = Color(0xFFCC5DE8);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final knownColor = colors.primary;
+    final discoveryColor = isDark
+        ? const Color(0xFF7FA896)
+        : const Color(0xFF3E6E5B);
+    final forgottenColor = isDark
+        ? const Color(0xFFC8A97E)
+        : const Color(0xFF8C6B3F);
+    final wildcardColor = isDark
+        ? const Color(0xFF8C9AB5)
+        : const Color(0xFF53627D);
 
     final cardDecoration = BoxDecoration(
-      color: colors.surfaceContainerLow.withValues(alpha: 0.92),
-      borderRadius: BorderRadius.circular(appCardRadius),
+      color: isDark ? visual.surfaceElevatedDark : colors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(appCardRadiusFor(context)),
       border: Border.all(
         color: colors.outlineVariant.withValues(alpha: 0.35),
       ),
@@ -249,22 +259,22 @@ class AlgorithmControlSettingsView extends ConsumerWidget {
                             if (control.knownPercent > 0)
                               Expanded(
                                 flex: control.knownPercent,
-                                child: const ColoredBox(color: knownColor),
+                                child: ColoredBox(color: knownColor),
                               ),
                             if (control.discoveryPercent > 0)
                               Expanded(
                                 flex: control.discoveryPercent,
-                                child: const ColoredBox(color: discoveryColor),
+                                child: ColoredBox(color: discoveryColor),
                               ),
                             if (control.forgottenPercent > 0)
                               Expanded(
                                 flex: control.forgottenPercent,
-                                child: const ColoredBox(color: forgottenColor),
+                                child: ColoredBox(color: forgottenColor),
                               ),
                             if (control.wildcardPercent > 0)
                               Expanded(
                                 flex: control.wildcardPercent,
-                                child: const ColoredBox(color: wildcardColor),
+                                child: ColoredBox(color: wildcardColor),
                               ),
                           ],
                         ),

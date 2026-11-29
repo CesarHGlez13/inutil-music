@@ -47,13 +47,18 @@ void main() {
                         mainAxisAlignment: MainAxisAlignment.end,
                         children: <Widget>[
                           KeyedSubtree(
+                            key: InutixGuideAnchors.voiceSearchButton,
+                            child: const Icon(Icons.mic_rounded),
+                          ),
+                          const SizedBox(width: 8),
+                          KeyedSubtree(
                             key: InutixGuideAnchors.connectButton,
                             child: const Icon(Icons.devices_rounded),
                           ),
                           const SizedBox(width: 8),
                           KeyedSubtree(
                             key: InutixGuideAnchors.accountButton,
-                            child: const Icon(Icons.person_rounded),
+                            child: const Icon(Icons.palette_outlined),
                           ),
                         ],
                       ),
@@ -143,7 +148,7 @@ void main() {
         find.byKey(const ValueKey('inutix-live-spotlight-tour')),
         findsOneWidget,
       );
-      expect(find.text('Paso 1 de 11'), findsOneWidget);
+      expect(find.text('Paso 1 de 13'), findsOneWidget);
       expect(find.text('Comenzar recorrido'), findsOneWidget);
 
       Future<void> tapNext() async {
@@ -153,14 +158,20 @@ void main() {
         await tester.pump(const Duration(milliseconds: 400));
       }
 
-      // Recorrer pasos 2..11 verificando transiciones reales (incluyendo reproductor abierto).
-      for (var step = 2; step <= 11; step++) {
+      // Recorrer pasos 2..13 verificando transiciones reales (incluyendo voz, estudio visual y reproductor abierto).
+      for (var step = 2; step <= 13; step++) {
         await tapNext();
-        expect(find.text('Paso $step de 11'), findsOneWidget);
-        if (step == 7) {
+        expect(find.text('Paso $step de 13'), findsOneWidget);
+        if (step == 2) {
+          expect(find.text('VOZ Y TARAREO'), findsOneWidget);
+        }
+        if (step == 4) {
+          expect(find.text('ESTUDIO VISUAL'), findsOneWidget);
+        }
+        if (step == 9) {
           expect(find.text('Abrir reproductor'), findsOneWidget);
         }
-        if (step == 8) {
+        if (step == 10) {
           expect(currentSection, InutixGuideSection.player);
           expect(find.text('COMPARTIR MOMENTO · STUDIO'), findsOneWidget);
           expect(

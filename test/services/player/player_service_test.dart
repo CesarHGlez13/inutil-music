@@ -83,4 +83,73 @@ void main() {
     expect(updated.duration, isNull);
     expect(updated.errorMessage, isNull);
   });
+
+  group('PlaybackSpeed helpers', () {
+    test('clampPlaybackSpeed bounds out-of-range and non-finite inputs', () {
+      expect(clampPlaybackSpeed(0.1), minPlaybackSpeed);
+      expect(clampPlaybackSpeed(4.0), maxPlaybackSpeed);
+      expect(clampPlaybackSpeed(1.25), 1.25);
+      expect(clampPlaybackSpeed(double.nan), defaultPlaybackSpeed);
+      expect(clampPlaybackSpeed(double.infinity), defaultPlaybackSpeed);
+    });
+
+    test('formatPlaybackSpeedLabel formats multipliers cleanly', () {
+      expect(formatPlaybackSpeedLabel(1.0), '1×');
+      expect(formatPlaybackSpeedLabel(2.0), '2×');
+      expect(formatPlaybackSpeedLabel(1.5), '1.5×');
+      expect(formatPlaybackSpeedLabel(1.25), '1.25×');
+      expect(formatPlaybackSpeedLabel(0.75), '0.75×');
+    });
+  });
+
+  group('EqualizerSettings', () {
+    test('normalizes unknown presets and out-of-range band gains', () {
+      final eq = EqualizerSettings(
+        enabled: true,
+        presetId: 'nonexistent',
+        bandGainsDb: const [-30, 5, double.nan, 18, 2, 99],
+        loudnessEnabled: true,
+        loudnessGainDb: 50,
+      );
+      expect(eq.presetId, flatAudioEqualizerPresetId);
+      expect(eq.bandGainsDb, const [-12.0, 5.0, 0.0, 12.0, 2.0]);
+      expect(eq.loudnessGainDb, 12.0);
+      expect(eq.hasActiveProcessing, isTrue);
+    });
+
+    test('round-trips JSON serialization and handles malformed payloads', () {
+      final original = EqualizerSettings(
+        enabled: true,
+        presetId: 'bass_boost',
+        bandGainsDb: const [6, 4, 0, -1, 1],
+        loudnessEnabled: true,
+        loudnessGainDb: 6.0,
+      );
+      final restored = EqualizerSettings.fromJsonString(original.toJsonString());
+      expect(restored, original);
+      expect(restored.hashCode, original.hashCode);
+
+      expect(EqualizerSettings.fromJsonString(null), EqualizerSettings.defaults);
+      expect(EqualizerSettings.fromJsonString(''), EqualizerSettings.defaults);
+      expect(
+        EqualizerSettings.fromJsonString('{not valid json'),
+        EqualizerSettings.defaults,
+      );
+      expect(
+        EqualizerSettings.fromJsonString('[]'),
+        EqualizerSettings.defaults,
+      );
+    });
+
+    test('hasActiveProcessing ignores disabled flat EQ when loudness is off', () {
+      const flatDisabled = EqualizerSettings.defaults;
+      expect(flatDisabled.hasActiveProcessing, isFalse);
+
+      final flatEnabled = EqualizerSettings(enabled: true);
+      expect(flatEnabled.hasActiveProcessing, isFalse);
+
+      final loudnessOnly = EqualizerSettings(loudnessEnabled: true);
+      expect(loudnessOnly.hasActiveProcessing, isTrue);
+    });
+  });
 }

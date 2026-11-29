@@ -778,7 +778,6 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
   }
 
   void _returnToPlayer() {
-    if (Navigator.of(context).canPop()) Navigator.of(context).pop();
     widget.onOpenPlayer();
   }
 }

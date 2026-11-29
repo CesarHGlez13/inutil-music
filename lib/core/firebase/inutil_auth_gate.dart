@@ -44,7 +44,7 @@ class _InutilAuthGateState extends ConsumerState<InutilAuthGate> {
         user != null &&
         !auth.isKickedOut &&
         !auth.isInactivityPaused &&
-        (user.isAdmin || (user.isActive && !user.isExpired));
+        user.licenseValid;
 
     if (!allowed && _wasAllowed) {
       _stopPlaybackSafely();
@@ -65,8 +65,9 @@ class _InutilAuthGateState extends ConsumerState<InutilAuthGate> {
       );
     }
 
-    // 3. Si el usuario está registrado pero está inactivo o vencido y NO es admin
-    if (!user.isAdmin && (!user.isActive || user.isExpired)) {
+    // 3. Si el usuario está registrado pero sin licencia vigente
+    //    (pendiente de aprobación, bloqueado, inactivo o expirado) y NO es admin
+    if (!user.licenseValid) {
       return InutilLicenseExpiredScreen(user: user);
     }
 
@@ -237,15 +238,15 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                       content: Text(
                         'Enlace enviado a $email si está registrado.',
                       ),
-                      backgroundColor: InutilDesignSystem.primaryNeon,
                     ),
                   );
                 }
               }
             },
             style: ElevatedButton.styleFrom(
-              backgroundColor: InutilDesignSystem.primaryNeon,
-              foregroundColor: Colors.white,
+              backgroundColor: const Color(0xFFF2F2F2),
+              foregroundColor: const Color(0xFF0A0A0A),
+              elevation: 0,
             ),
             child: const Text('Enviar'),
           ),
@@ -259,52 +260,12 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
     final isDesktop = MediaQuery.of(context).size.width > 700;
 
     return Scaffold(
-      backgroundColor: InutilDesignSystem.surfaceDark,
+      backgroundColor: const Color(0xFF121212),
       body: SizedBox.expand(
         child: Stack(
           fit: StackFit.expand,
           clipBehavior: Clip.hardEdge,
           children: [
-            // Fondo ambiental con glow dinámico
-            Positioned(
-              top: -120,
-              left: -120,
-              child: IgnorePointer(
-                child: Container(
-                  width: 380,
-                  height: 380,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        InutilDesignSystem.primaryNeon.withValues(alpha: 0.18),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-            Positioned(
-              bottom: -100,
-              right: -100,
-              child: IgnorePointer(
-                child: Container(
-                  width: 350,
-                  height: 350,
-                  decoration: BoxDecoration(
-                    shape: BoxShape.circle,
-                    gradient: RadialGradient(
-                      colors: [
-                        InutilDesignSystem.accentCyan.withValues(alpha: 0.14),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
-
             // Contenido centrado
             Positioned.fill(
               child: Center(
@@ -332,20 +293,11 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                               height: 80,
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
-                                color: InutilDesignSystem.surfaceElevated,
+                                color: const Color(0xFF1C1C1E),
                                 border: Border.all(
-                                  color: InutilDesignSystem.primaryNeon
-                                      .withValues(alpha: 0.4),
-                                  width: 2,
+                                  color: Colors.white.withValues(alpha: 0.16),
+                                  width: 1.5,
                                 ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: InutilDesignSystem.primaryNeon
-                                        .withValues(alpha: 0.3),
-                                    blurRadius: 24,
-                                    spreadRadius: 4,
-                                  ),
-                                ],
                               ),
                               child: ClipOval(
                                 child: Image.asset(
@@ -354,7 +306,7 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                   errorBuilder: (_, _, _) => const Icon(
                                     Icons.album_rounded,
                                     size: 44,
-                                    color: InutilDesignSystem.primaryNeon,
+                                    color: Colors.white,
                                   ),
                                 ),
                               ),
@@ -366,39 +318,31 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                 fontSize: 26,
                                 fontWeight: FontWeight.w900,
                                 letterSpacing: 2.2,
-                                color: InutilDesignSystem.textPrimary,
+                                color: Colors.white,
                               ),
                             ),
                             const SizedBox(height: 6),
-                            const Text(
+                            Text(
                               'Plataforma de Audio & Streaming de Alta Calidad',
                               textAlign: TextAlign.center,
                               style: TextStyle(
                                 fontSize: 13,
-                                color: InutilDesignSystem.textSecondary,
+                                color: Colors.white.withValues(alpha: 0.62),
                                 letterSpacing: 0.4,
                               ),
                             ),
                             const SizedBox(height: 32),
 
-                            // Tarjeta de Formulario Glassmorphism
+                            // Tarjeta de Formulario editorial neutra
                             Container(
-                              padding: const EdgeInsets.all(26),
+                              padding: const EdgeInsets.all(24),
                               decoration: BoxDecoration(
-                                color: InutilDesignSystem.surfaceElevated
-                                    .withValues(alpha: 0.95),
-                                borderRadius: BorderRadius.circular(22),
+                                color: const Color(0xFF1A1A1C),
+                                borderRadius: BorderRadius.circular(20),
                                 border: Border.all(
-                                  color: InutilDesignSystem.borderSubtle,
-                                  width: 1.2,
+                                  color: Colors.white.withValues(alpha: 0.10),
+                                  width: 1.0,
                                 ),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: Colors.black.withValues(alpha: 0.45),
-                                    blurRadius: 30,
-                                    offset: const Offset(0, 10),
-                                  ),
-                                ],
                               ),
                               child: Column(
                                 crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -408,7 +352,7 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                     height: 44,
                                     padding: const EdgeInsets.all(3),
                                     decoration: BoxDecoration(
-                                      color: InutilDesignSystem.surfaceDark,
+                                      color: const Color(0xFF111113),
                                       borderRadius: BorderRadius.circular(12),
                                     ),
                                     child: Row(
@@ -422,22 +366,22 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                             child: Container(
                                               decoration: BoxDecoration(
                                                 color: !_isRegister
-                                                    ? InutilDesignSystem
-                                                          .primaryNeon
+                                                    ? const Color(0xFFF2F2F2)
                                                     : Colors.transparent,
                                                 borderRadius:
-                                                    BorderRadius.circular(10),
+                                                    BorderRadius.circular(9),
                                               ),
                                               alignment: Alignment.center,
                                               child: Text(
                                                 'Iniciar Sesión',
                                                 style: TextStyle(
                                                   fontSize: 13,
-                                                  fontWeight: FontWeight.bold,
+                                                  fontWeight: FontWeight.w800,
                                                   color: !_isRegister
-                                                      ? Colors.white
-                                                      : InutilDesignSystem
-                                                            .textSecondary,
+                                                      ? const Color(0xFF0A0A0A)
+                                                      : Colors.white.withValues(
+                                                          alpha: 0.62,
+                                                        ),
                                                 ),
                                               ),
                                             ),
@@ -452,22 +396,22 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                             child: Container(
                                               decoration: BoxDecoration(
                                                 color: _isRegister
-                                                    ? InutilDesignSystem
-                                                          .primaryNeon
+                                                    ? const Color(0xFFF2F2F2)
                                                     : Colors.transparent,
                                                 borderRadius:
-                                                    BorderRadius.circular(10),
+                                                    BorderRadius.circular(9),
                                               ),
                                               alignment: Alignment.center,
                                               child: Text(
                                                 'Crear Cuenta',
                                                 style: TextStyle(
                                                   fontSize: 13,
-                                                  fontWeight: FontWeight.bold,
+                                                  fontWeight: FontWeight.w800,
                                                   color: _isRegister
-                                                      ? Colors.white
-                                                      : InutilDesignSystem
-                                                            .textSecondary,
+                                                      ? const Color(0xFF0A0A0A)
+                                                      : Colors.white.withValues(
+                                                          alpha: 0.62,
+                                                        ),
                                                 ),
                                               ),
                                             ),
@@ -622,12 +566,14 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                           tapTargetSize:
                                               MaterialTapTargetSize.shrinkWrap,
                                         ),
-                                        child: const Text(
+                                        child: Text(
                                           '¿Olvidaste tu contraseña?',
                                           style: TextStyle(
-                                            color:
-                                                InutilDesignSystem.accentCyan,
+                                            color: Colors.white.withValues(
+                                              alpha: 0.72,
+                                            ),
                                             fontSize: 12,
+                                            fontWeight: FontWeight.w600,
                                           ),
                                         ),
                                       ),
@@ -640,23 +586,24 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                         ? null
                                         : _submit,
                                     style: ElevatedButton.styleFrom(
-                                      backgroundColor:
-                                          InutilDesignSystem.primaryNeon,
-                                      foregroundColor: Colors.white,
+                                      backgroundColor: const Color(0xFFF2F2F2),
+                                      foregroundColor: const Color(0xFF0A0A0A),
+                                      disabledBackgroundColor: Colors.white
+                                          .withValues(alpha: 0.24),
                                       padding: const EdgeInsets.symmetric(
                                         vertical: 14,
                                       ),
                                       shape: RoundedRectangleBorder(
                                         borderRadius: BorderRadius.circular(12),
                                       ),
-                                      elevation: 4,
+                                      elevation: 0,
                                     ),
                                     child: _isLoading
                                         ? const SizedBox.square(
                                             dimension: 20,
                                             child: CircularProgressIndicator(
                                               strokeWidth: 2,
-                                              color: Colors.white,
+                                              color: Color(0xFF0A0A0A),
                                             ),
                                           )
                                         : Text(
@@ -665,8 +612,8 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                                 : 'Acceder a Inutix Music',
                                             style: const TextStyle(
                                               fontSize: 14.5,
-                                              fontWeight: FontWeight.bold,
-                                              letterSpacing: 0.5,
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: 0.2,
                                             ),
                                           ),
                                   ),
@@ -716,13 +663,11 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                           ? null
                                           : _submitGoogle,
                                       style: OutlinedButton.styleFrom(
-                                        backgroundColor: Colors.white,
-                                        foregroundColor: const Color(
-                                          0xFF1F1F1F,
-                                        ),
+                                        backgroundColor: const Color(0xFF232326),
+                                        foregroundColor: Colors.white,
                                         side: BorderSide(
                                           color: Colors.white.withValues(
-                                            alpha: 0.2,
+                                            alpha: 0.14,
                                           ),
                                         ),
                                         shape: RoundedRectangleBorder(
@@ -735,8 +680,8 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                           ? const SizedBox.square(
                                               dimension: 20,
                                               child: CircularProgressIndicator(
-                                                strokeWidth: 2.4,
-                                                color: Color(0xFF4285F4),
+                                                strokeWidth: 2.2,
+                                                color: Colors.white,
                                               ),
                                             )
                                           : Row(
@@ -747,18 +692,18 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                                   width: 22,
                                                   height: 22,
                                                   alignment: Alignment.center,
-                                                  decoration:
-                                                      const BoxDecoration(
-                                                        shape: BoxShape.circle,
-                                                        color: Color(
-                                                          0xFFF1F3F4,
+                                                  decoration: BoxDecoration(
+                                                    shape: BoxShape.circle,
+                                                    color: Colors.white
+                                                        .withValues(
+                                                          alpha: 0.12,
                                                         ),
-                                                      ),
+                                                  ),
                                                   child: const Text(
                                                     'G',
                                                     style: TextStyle(
-                                                      color: Color(0xFF4285F4),
-                                                      fontSize: 15,
+                                                      color: Colors.white,
+                                                      fontSize: 14,
                                                       fontWeight:
                                                           FontWeight.w900,
                                                     ),
@@ -769,8 +714,8 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
                                                   'Continuar con Google',
                                                   style: TextStyle(
                                                     fontSize: 14,
-                                                    fontWeight: FontWeight.w800,
-                                                    letterSpacing: 0.2,
+                                                    fontWeight: FontWeight.w700,
+                                                    letterSpacing: 0.1,
                                                   ),
                                                 ),
                                               ],
@@ -961,11 +906,13 @@ class _InutilLicenseExpiredScreenState
                       _buildInfoRow('Correo', user.email),
                       const Divider(color: Colors.white12, height: 20),
                       _buildInfoRow('ID Cuenta', user.uid),
-                      const Divider(color: Colors.white12, height: 20),
-                      _buildInfoRow(
-                        'Vencimiento',
-                        _formatDate(user.accountExpiresAt),
-                      ),
+                      if (!isPending && user.accountExpiresAt != null) ...[
+                        const Divider(color: Colors.white12, height: 20),
+                        _buildInfoRow(
+                          'Vencimiento',
+                          _formatDate(user.accountExpiresAt),
+                        ),
+                      ],
                       const Divider(color: Colors.white12, height: 20),
                       _buildInfoRow(
                         'Estado',
@@ -994,14 +941,15 @@ class _InutilLicenseExpiredScreenState
                                 dimension: 16,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white,
+                                  color: Color(0xFF0A0A0A),
                                 ),
                               )
                             : const Icon(Icons.refresh_rounded, size: 18),
                         label: const Text('Comprobar Estado'),
                         style: ElevatedButton.styleFrom(
-                          backgroundColor: InutilDesignSystem.primaryNeon,
-                          foregroundColor: Colors.white,
+                          backgroundColor: const Color(0xFFF2F2F2),
+                          foregroundColor: const Color(0xFF0A0A0A),
+                          elevation: 0,
                           padding: const EdgeInsets.symmetric(vertical: 14),
                           shape: RoundedRectangleBorder(
                             borderRadius: BorderRadius.circular(12),

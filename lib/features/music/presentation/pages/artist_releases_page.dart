@@ -359,10 +359,7 @@ class ArtistReleasesPage extends ConsumerWidget {
           tracksProvider: homeAlbumTracksProvider(release.browseId),
           emptyMessage: strings.albumWithoutSongs,
           errorMessage: strings.albumLoadError,
-          onOpenPlayer: () {
-            Navigator.of(context).pop();
-            onOpenPlayer();
-          },
+          onOpenPlayer: onOpenPlayer,
         ),
       ),
     );

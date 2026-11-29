@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/firebase/listening_room_service.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dialog.dart';
@@ -21,10 +22,11 @@ import 'playlist_picker_dialog.dart';
 import 'playlist_artwork.dart';
 import 'source_image.dart';
 import 'track_play_button.dart';
+import '../providers/listening_room_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/track_selection_controller.dart';
 
-enum _TrackResultAction { download, addToPlaylist }
+enum _TrackResultAction { addToRoomQueue, download, addToPlaylist }
 
 class TrackResultTile extends ConsumerStatefulWidget {
   const TrackResultTile({
@@ -252,12 +254,36 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
         !AppPlatform.isMobileTargetPlatform(Theme.of(context).platform)) {
       return tile;
     }
+    final activeRoom = ref.watch(listeningRoomStateProvider).asData?.value;
+    final roomService = ref.read(listeningRoomServiceProvider);
+    final canQueueToRoom = activeRoom != null && roomService.canCurrentUserQueue;
     return Dismissible(
       key: ValueKey('track-swipe-queue-$identity'),
       direction: DismissDirection.startToEnd,
       dismissThresholds: const {DismissDirection.startToEnd: 0.25},
       confirmDismiss: (_) async {
         HapticFeedback.mediumImpact();
+        if (canQueueToRoom) {
+          final ok = await roomService.addToQueue(
+            ListeningRoomTrack.fromTrackInfo(track),
+          );
+          if (context.mounted) {
+            ScaffoldMessenger.of(context)
+              ..hideCurrentSnackBar()
+              ..showSnackBar(
+                SnackBar(
+                  duration: const Duration(seconds: 2),
+                  behavior: SnackBarBehavior.floating,
+                  content: Text(
+                    ok
+                        ? '«${track.title}» añadida a la cola de la sala'
+                        : 'No se pudo añadir «${track.title}» a la sala',
+                  ),
+                ),
+              );
+          }
+          return false;
+        }
         unawaited(
           ref.read(playerControllerProvider.notifier).enqueueRemoteNext(track),
         );
@@ -281,26 +307,33 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
           borderRadius: borderRadius,
           gradient: LinearGradient(
             colors: [
-              const Color(0xFF1DB954).withValues(alpha: 0.28),
-              const Color(0xFF1DB954).withValues(alpha: 0.08),
+              Theme.of(context).colorScheme.primary.withValues(alpha: 0.24),
+              Theme.of(context).colorScheme.primary.withValues(alpha: 0.06),
             ],
           ),
         ),
         alignment: Alignment.centerLeft,
-        child: const Row(
+        child: Row(
           mainAxisSize: MainAxisSize.min,
           children: [
-            InutilIcon(
-              InutilGlyph.queue,
-              size: 20,
-              color: Color(0xFF1DB954),
-              filled: true,
-            ),
-            SizedBox(width: 8),
+            if (canQueueToRoom)
+              Icon(
+                Icons.groups_rounded,
+                size: 20,
+                color: Theme.of(context).colorScheme.primary,
+              )
+            else
+              InutilIcon(
+                InutilGlyph.queue,
+                size: 20,
+                color: Theme.of(context).colorScheme.primary,
+                filled: true,
+              ),
+            const SizedBox(width: 8),
             Text(
-              'A la cola',
+              canQueueToRoom ? 'A la sala' : 'A la cola',
               style: TextStyle(
-                color: Color(0xFF1DB954),
+                color: Theme.of(context).colorScheme.primary,
                 fontWeight: FontWeight.w800,
                 fontSize: 13,
               ),
@@ -397,6 +430,9 @@ class _TrackResultMenu extends ConsumerWidget {
       downloadControllerProvider.select((tasks) => tasks[track.url]),
     );
     final canCancelDownload = downloadTask?.isCancellable == true;
+    final activeRoom = ref.watch(listeningRoomStateProvider).asData?.value;
+    final roomService = ref.read(listeningRoomServiceProvider);
+    final canQueueToRoom = activeRoom != null && roomService.canCurrentUserQueue;
 
     return SizedBox(
       width: buttonWidth,
@@ -414,6 +450,8 @@ class _TrackResultMenu extends ConsumerWidget {
         ),
         onSelected: (action) {
           switch (action) {
+            case _TrackResultAction.addToRoomQueue:
+              unawaited(_addToRoomQueue(context, ref));
             case _TrackResultAction.download:
               _toggleDownload(ref);
             case _TrackResultAction.addToPlaylist:
@@ -421,6 +459,29 @@ class _TrackResultMenu extends ConsumerWidget {
           }
         },
         itemBuilder: (context) => [
+          if (canQueueToRoom)
+            PopupMenuItem(
+              value: _TrackResultAction.addToRoomQueue,
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.groups_rounded,
+                    color: Theme.of(context).colorScheme.primary,
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      strings.language == 'en'
+                          ? 'Add to room queue'
+                          : 'Añadir a la cola de la sala',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                  ),
+                ],
+              ),
+            ),
           PopupMenuItem(
             value: _TrackResultAction.download,
             child: Row(
@@ -463,6 +524,31 @@ class _TrackResultMenu extends ConsumerWidget {
         ],
       ),
     );
+  }
+
+  Future<void> _addToRoomQueue(BuildContext context, WidgetRef ref) async {
+    final roomService = ref.read(listeningRoomServiceProvider);
+    final ok = await roomService.addToQueue(
+      ListeningRoomTrack.fromTrackInfo(track),
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            ok
+                ? (strings.language == 'en'
+                      ? '«${track.title}» added to room queue'
+                      : '«${track.title}» añadida a la cola de la sala')
+                : (strings.language == 'en'
+                      ? 'Could not add to room queue'
+                      : 'No se pudo añadir a la cola de la sala'),
+          ),
+        ),
+      );
   }
 
   void _toggleDownload(WidgetRef ref) {

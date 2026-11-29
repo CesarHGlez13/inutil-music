@@ -40,9 +40,9 @@ class AppleAnimatedArtworkTrack {
 /// Resolves Apple Music animated artwork without interrupting the still cover.
 /// m8tec is tried first; boidu.dev is used when it cannot serve a playable MP4.
 class AppleAnimatedArtworkResolver {
-  static const _maxVideoDimension = 960;
-  static const _targetVideoDimension = 720;
-  static const _maxVideoBandwidth = 3000000;
+  static const _maxVideoDimension = 1440;
+  static const _targetVideoDimension = 1080;
+  static const _maxVideoBandwidth = 6000000;
 
   AppleAnimatedArtworkResolver({
     ArtworkJsonFetcher? fetchJson,
@@ -53,7 +53,88 @@ class AppleAnimatedArtworkResolver {
   final ArtworkJsonFetcher _fetchJson;
   final ArtworkTextFetcher _fetchText;
   final Map<AppleAnimatedArtworkTrack, _CachedArtwork> _cache = {};
+  final Map<String, _CachedArtwork> _albumCache = {};
   final Map<AppleAnimatedArtworkTrack, Future<Uri?>> _inFlight = {};
+  final Map<String, _CachedCover> _coverCache = {};
+  final Map<String, Future<String?>> _coverInFlight = {};
+
+  /// Resolves an official 1200×1200 Apple Music / iTunes album cover URL so
+  /// tracks that only have low-res YouTube video frames (e.g. 480×360
+  /// `hqdefault.jpg`) display crisp full-screen editorial artwork.
+  Future<String?> resolveHighResCover(AppleAnimatedArtworkTrack track) {
+    final title = cleanVisualTrackTitle(track.title);
+    final artist = primaryVisualArtist(track.artist);
+    if (title.isEmpty || artist.isEmpty) {
+      return Future.value(null);
+    }
+    final key = '${normalVisualText(title)}|${normalVisualText(artist)}';
+    final cached = _coverCache[key];
+    if (cached != null && cached.expires.isAfter(DateTime.now())) {
+      return Future.value(cached.url);
+    }
+    return _coverInFlight.putIfAbsent(key, () async {
+      String? coverUrl;
+      try {
+        final data = await _fetchJson(
+          Uri.https('itunes.apple.com', '/search', {
+            'term': '$title $artist',
+            'entity': 'song',
+            'limit': '10',
+          }),
+        );
+        final results = data?['results'];
+        if (results is List) {
+          for (final item in results) {
+            if (item is! Map) continue;
+            final name = item['trackName'];
+            final performer = item['artistName'];
+            final rawArt = item['artworkUrl100'] ?? item['artworkUrl60'];
+            if (name is! String ||
+                performer is! String ||
+                rawArt is! String ||
+                !sameVisualTitle(title, name) ||
+                !sameVisualArtist(track.artist, performer)) {
+              continue;
+            }
+            coverUrl = rawArt.replaceFirst(
+              RegExp(r'/\d+x\d+[a-z]*\.(?:jpg|png|webp)$', caseSensitive: false),
+              '/1200x1200bb.jpg',
+            );
+            break;
+          }
+        }
+      } catch (_) {
+        // Network failures must never affect playback.
+      } finally {
+        _coverInFlight.remove(key);
+      }
+      _coverCache[key] = _CachedCover(
+        coverUrl,
+        DateTime.now().add(
+          coverUrl == null
+              ? const Duration(minutes: 5)
+              : const Duration(hours: 6),
+        ),
+      );
+      if (_coverCache.length > 120) _coverCache.remove(_coverCache.keys.first);
+      return coverUrl;
+    });
+  }
+
+  static String? _albumCacheKey(AppleAnimatedArtworkTrack track) {
+    final album = track.album.trim();
+    if (album.isEmpty ||
+        RegExp(
+          r'^(youtube music|unknown album|single)$',
+          caseSensitive: false,
+        ).hasMatch(album)) {
+      return null;
+    }
+    final artist = normalVisualText(primaryVisualArtist(track.artist));
+    final normalizedAlbum = normalVisualText(album);
+    if (artist.isEmpty || normalizedAlbum.isEmpty) return null;
+    return '$artist|$normalizedAlbum|${track.preferVertical ? "v" : "s"}';
+  }
 
   Future<Uri?> resolve(AppleAnimatedArtworkTrack track) {
     if (track.title.trim().isEmpty || track.artist.trim().isEmpty) {
@@ -67,6 +148,19 @@ class AppleAnimatedArtworkResolver {
       );
       return Future.value(cached.url);
     }
+    final albumKey = _albumCacheKey(track);
+    if (albumKey != null) {
+      final albumHit = _albumCache[albumKey];
+      if (albumHit != null &&
+          albumHit.url != null &&
+          albumHit.expires.isAfter(DateTime.now())) {
+        logVisualLoad(
+          'apple lookup album-cache hit',
+          track: '${track.title}|${track.artist}',
+        );
+        return Future.value(albumHit.url);
+      }
+    }
     return _inFlight.putIfAbsent(track, () async {
       final timer = Stopwatch()..start();
       Uri? url;
@@ -77,13 +171,15 @@ class AppleAnimatedArtworkResolver {
       } finally {
         _inFlight.remove(track);
       }
-      _cache[track] = _CachedArtwork(
-        url,
-        DateTime.now().add(
-          url == null ? const Duration(minutes: 2) : const Duration(hours: 3),
-        ),
+      final expires = DateTime.now().add(
+        url == null ? const Duration(minutes: 2) : const Duration(hours: 3),
       );
+      _cache[track] = _CachedArtwork(url, expires);
       if (_cache.length > 100) _cache.remove(_cache.keys.first);
+      if (url != null && albumKey != null) {
+        _albumCache[albumKey] = _CachedArtwork(url, expires);
+        if (_albumCache.length > 60) _albumCache.remove(_albumCache.keys.first);
+      }
       logVisualLoad(
         url == null ? 'apple lookup unavailable' : 'apple lookup resolved',
         track: '${track.title}|${track.artist}',
@@ -110,6 +206,7 @@ class AppleAnimatedArtworkResolver {
           Uri.https('artwork.m8tec.top', '/api/v1/artwork/search', {
             'artist': artist,
             'album': album,
+            if (title.isNotEmpty) 'title': title,
           }),
         );
         logVisualLoad(
@@ -119,7 +216,7 @@ class AppleAnimatedArtworkResolver {
         );
         if (data != null &&
             data['artist'] is String &&
-            sameVisualArtist(artist, data['artist'] as String) &&
+            sameVisualArtist(track.artist, data['artist'] as String) &&
             data['album'] is String &&
             normalVisualText(album) ==
                 normalVisualText(data['album'] as String)) {
@@ -163,7 +260,7 @@ class AppleAnimatedArtworkResolver {
       final result = await _boiduMp4(
         query,
         title,
-        artist,
+        track.artist,
         track.preferVertical,
       );
       if (result != null) return result;
@@ -173,23 +270,81 @@ class AppleAnimatedArtworkResolver {
     // Consult Apple's song catalog after direct lookups miss even when boidu
     // found no song; otherwise a valid animated album can never be reached.
     // Keep this bounded to two verified editions.
-    for (final alternativeAlbum in await _alternateAlbums(
-      track,
-      title,
-      artist,
-    )) {
+    final catalogEditions = await _catalogEditions(track, title, artist);
+    for (final alternativeAlbum in catalogEditions.alternateAlbums) {
       if (normalVisualText(alternativeAlbum) == normalVisualText(album)) {
         continue;
       }
       final result = await _boiduMp4(
         {'s': title, 'a': artist, 'al': alternativeAlbum},
         title,
-        artist,
+        track.artist,
+        track.preferVertical,
+      );
+      if (result != null) return result;
+    }
+    // If boidu missed, query m8tec's direct Apple Music URL endpoint using the
+    // canonical `collectionViewUrl` returned by iTunes Search (handles accents
+    // like GENESIS vs GÉNESIS and deluxe/regional titles reliably).
+    for (final appleUrl in catalogEditions.appleAlbumUrls) {
+      final result = await _m8tecByUrl(
+        appleUrl,
+        track.title,
+        track.artist,
+        track.preferVertical,
+      );
+      if (result != null) return result;
+    }
+    // When YouTube passes a single/edition album name (e.g. `al=abcdefu`) that
+    // matches a static-only edition on boidu and iTunes exposes no alternate
+    // album, retry boidu without `al` so Apple's canonical animated edition
+    // can still be resolved.
+    if (knownAlbum && catalogEditions.alternateAlbums.isEmpty) {
+      final result = await _boiduMp4(
+        {'s': title, 'a': artist},
+        title,
+        track.artist,
         track.preferVertical,
       );
       if (result != null) return result;
     }
     return null;
+  }
+
+  Future<Uri?> _m8tecByUrl(
+    String appleMusicUrl,
+    String title,
+    String artist,
+    bool preferVertical,
+  ) async {
+    try {
+      final providerTimer = Stopwatch()..start();
+      final data = await _fetchJson(
+        Uri.https('artwork.m8tec.top', '/api/v1/artwork/url', {
+          'url': appleMusicUrl,
+        }),
+      );
+      logVisualLoad(
+        'apple m8tec url response',
+        track: '$title|$artist',
+        elapsedMs: providerTimer.elapsedMilliseconds,
+      );
+      if (data == null ||
+          data['artist'] is! String ||
+          !sameVisualArtist(artist, data['artist'] as String)) {
+        return null;
+      }
+      final hls =
+          _appleUrl(
+            preferVertical ? data['url_tall'] : data['url'],
+            '.m3u8',
+          ) ??
+          _appleUrl(data['url'], '.m3u8');
+      if (hls == null) return null;
+      return await _playlistMp4(hls);
+    } catch (_) {
+      return null;
+    }
   }
 
   Future<Uri?> _boiduMp4(
@@ -238,7 +393,8 @@ class AppleAnimatedArtworkResolver {
     }
   }
 
-  Future<List<String>> _alternateAlbums(
+  Future<({List<String> alternateAlbums, List<String> appleAlbumUrls})>
+  _catalogEditions(
     AppleAnimatedArtworkTrack track,
     String title,
     String artist,
@@ -252,8 +408,11 @@ class AppleAnimatedArtworkResolver {
         }),
       );
       final results = data?['results'];
-      if (results is! List) return const [];
+      if (results is! List) {
+        return (alternateAlbums: const <String>[], appleAlbumUrls: const <String>[]);
+      }
       final albums = <String>[];
+      final appleUrls = <String>[];
       final originalAlbum = normalVisualText(track.album);
       for (final item in results) {
         if (item is! Map) continue;
@@ -264,7 +423,7 @@ class AppleAnimatedArtworkResolver {
             performer is! String ||
             collection is! String ||
             !sameVisualTitle(title, name) ||
-            !sameVisualArtist(artist, performer) ||
+            !sameVisualArtist(track.artist, performer) ||
             RegExp(
               r'\b(?:remix|live|acoustic|instrumental|karaoke)\b',
               caseSensitive: false,
@@ -277,18 +436,30 @@ class AppleAnimatedArtworkResolver {
             (track.duration.inMilliseconds - durationMs).abs() > 60000) {
           continue;
         }
+        final rawCollectionUrl = item['collectionViewUrl'];
+        final parsedUrl = rawCollectionUrl is String
+            ? Uri.tryParse(rawCollectionUrl)
+            : null;
+        if (parsedUrl != null &&
+            parsedUrl.scheme == 'https' &&
+            parsedUrl.host == 'music.apple.com' &&
+            appleUrls.length < 2 &&
+            !appleUrls.contains(rawCollectionUrl)) {
+          appleUrls.add(rawCollectionUrl as String);
+        }
         final normalizedAlbum = normalVisualText(collection);
-        if (normalizedAlbum != originalAlbum &&
+        if (albums.length < 2 &&
+            normalizedAlbum != originalAlbum &&
             !albums.any(
               (other) => normalVisualText(other) == normalizedAlbum,
             )) {
           albums.add(collection);
         }
-        if (albums.length == 2) break;
+        if (albums.length == 2 && appleUrls.length == 2) break;
       }
-      return albums;
+      return (alternateAlbums: albums, appleAlbumUrls: appleUrls);
     } catch (_) {
-      return const [];
+      return (alternateAlbums: const <String>[], appleAlbumUrls: const <String>[]);
     }
   }
 
@@ -414,5 +585,11 @@ class AppleAnimatedArtworkResolver {
 class _CachedArtwork {
   const _CachedArtwork(this.url, this.expires);
   final Uri? url;
+  final DateTime expires;
+}
+
+class _CachedCover {
+  const _CachedCover(this.url, this.expires);
+  final String? url;
   final DateTime expires;
 }

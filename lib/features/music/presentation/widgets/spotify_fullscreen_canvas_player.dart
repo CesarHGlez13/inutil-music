@@ -15,8 +15,14 @@ class _SpotifyFullscreenCanvasPlayer extends ConsumerStatefulWidget {
     required this.trackTransitionsEnabled,
     this.transitioning = false,
     this.animatedArtworkEnabled = true,
+    this.spotifyCanvasEnabled = false,
+    this.appleAnimatedArtworkEnabled = false,
+    this.visualEngineKind = PlayerVisualEngineKind.hdCover,
+    this.visualTransitionStyle = PlayerVisualTransitionStyle.blurMorph,
+    this.trackTransitionDirection = 1,
     required this.canvasUrl,
     this.isResolvingCanvas = false,
+    this.isResolvingArtwork = false,
     required this.videoStartOffset,
     required this.videoDurationHint,
     required this.hasTrack,
@@ -41,8 +47,14 @@ class _SpotifyFullscreenCanvasPlayer extends ConsumerStatefulWidget {
   final bool trackTransitionsEnabled;
   final bool transitioning;
   final bool animatedArtworkEnabled;
+  final bool spotifyCanvasEnabled;
+  final bool appleAnimatedArtworkEnabled;
+  final PlayerVisualEngineKind visualEngineKind;
+  final PlayerVisualTransitionStyle visualTransitionStyle;
+  final int trackTransitionDirection;
   final Uri? canvasUrl;
   final bool isResolvingCanvas;
+  final bool isResolvingArtwork;
   final Duration videoStartOffset;
   final Duration videoDurationHint;
   final bool hasTrack;
@@ -80,7 +92,6 @@ class _SpotifyFullscreenCanvasPlayerState
   }
 
   late final AnimationController _lyricsController;
-  bool _canvasVideoReady = false;
   bool _lyricsSheetOpenFlag = false;
   double _viewportHeight = 760.0;
   LocalHistoryEntry? _lyricsHistoryEntry;
@@ -148,24 +159,6 @@ class _SpotifyFullscreenCanvasPlayerState
   }
 
   @override
-  void didUpdateWidget(covariant _SpotifyFullscreenCanvasPlayer oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    final isCacheUpgrade =
-        oldWidget.visualIdentity == widget.visualIdentity &&
-        oldWidget.canvasUrl != null &&
-        widget.canvasUrl != null &&
-        oldWidget.canvasUrl!.scheme.startsWith('http') &&
-        widget.canvasUrl!.scheme == 'file';
-    if (widget.canvasUrl == null) {
-      _canvasVideoReady = false;
-    } else if (!isCacheUpgrade &&
-        (oldWidget.visualIdentity != widget.visualIdentity ||
-            oldWidget.canvasUrl != widget.canvasUrl)) {
-      _canvasVideoReady = false;
-    }
-  }
-
-  @override
   void dispose() {
     _mountedInstances.remove(this);
     _removeLyricsHistoryEntry();
@@ -221,6 +214,7 @@ class _SpotifyFullscreenCanvasPlayerState
   bool get animatedArtworkEnabled => widget.animatedArtworkEnabled;
   Uri? get canvasUrl => widget.canvasUrl;
   bool get isResolvingCanvas => widget.isResolvingCanvas;
+  bool get isResolvingArtwork => widget.isResolvingArtwork;
   Duration get videoStartOffset => widget.videoStartOffset;
   Duration get videoDurationHint => widget.videoDurationHint;
   bool get hasTrack => widget.hasTrack;
@@ -236,6 +230,46 @@ class _SpotifyFullscreenCanvasPlayerState
   VoidCallback? get onOpenArtist => widget.onOpenArtist;
   VoidCallback? get onOpenAlbum => widget.onOpenAlbum;
   AppStrings get strings => widget.strings;
+
+  Widget _buildAudioEffectsButton(
+    BuildContext context, {
+    required Color effectiveAccent,
+    required double playbackSpeed,
+    required EqualizerSettings equalizer,
+  }) {
+    final speedModified =
+        (playbackSpeed - defaultPlaybackSpeed).abs() >= 0.005;
+    final active = speedModified || equalizer.hasActiveProcessing;
+    return IconButton(
+      key: const ValueKey('spotify-canvas-audio-effects'),
+      tooltip: strings.equalizerAndAudio,
+      onPressed: () => InutilAudioEffectsSheet.show(context),
+      icon: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InutilIcon(
+            InutilGlyph.equalizer,
+            size: 21,
+            filled: active,
+            color: active
+                ? effectiveAccent
+                : Colors.white.withValues(alpha: 0.88),
+          ),
+          if (speedModified) ...[
+            const SizedBox(width: 4),
+            Text(
+              formatPlaybackSpeedLabel(playbackSpeed),
+              style: TextStyle(
+                color: effectiveAccent,
+                fontSize: 11.5,
+                fontWeight: FontWeight.w800,
+              ),
+            ),
+          ],
+        ],
+      ),
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -263,17 +297,16 @@ class _SpotifyFullscreenCanvasPlayerState
 
     final disableAnimations =
         AppPlatform.isFlutterTest && MediaQuery.disableAnimationsOf(context);
-    final backdropFadeDuration = disableAnimations
-        ? Duration.zero
-        : const Duration(milliseconds: 850);
-    final videoRevealDuration = disableAnimations
-        ? Duration.zero
-        : const Duration(milliseconds: 950);
     final activeCanvasUrl = canvasUrl;
     final artworkAccentColor = artworkSource?.trim().isNotEmpty == true
         ? ref.watch(artworkProgressColorProvider(artworkSource)).value
         : null;
     final settings = ref.watch(settingsControllerProvider).value;
+    final playbackSpeed = settings?.playbackSpeed ?? defaultPlaybackSpeed;
+    final equalizer = settings?.equalizer ?? EqualizerSettings.defaults;
+    final supportsAudioEffectsSheet =
+        ref.watch(playbackSpeedSupportedProvider) ||
+        ref.watch(audioEffectsSupportedProvider);
     final dynamicAccentEnabled = settings?.dynamicPlayerAccent ?? false;
     final themePrimary = Theme.of(context).colorScheme.primary;
     final rawAccent = dynamicAccentEnabled
@@ -292,122 +325,35 @@ class _SpotifyFullscreenCanvasPlayerState
       key: const ValueKey('spotify-fullscreen-canvas-player'),
       fit: StackFit.expand,
       children: [
-        // 1 & 2. Background Canvas & Video Stack.
-        // Se traslada interactivamente con el arrastre horizontal del gesto,
-        // mientras los controles de reproducción permanecen fijos como en Spotify.
+        // 1 & 2. Dedicated Visual Backdrop Engine (Canvas / Animated Cover /
+        // HD Cover) running inside a double-buffered Hold-Previous-Until-Ready
+        // transition stage (zero black veil, user-selectable Dissolve or Slide).
         Positioned.fill(
           child: Transform.translate(
             offset: Offset(canvasOffset, 0),
             child: Opacity(
               opacity: canvasDragFraction,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  // 1. Generative Mesh Canvas en GPU con gradientes líquidos y partículas
-                  // neón reactivas que aseguran 100% de cobertura visual sin depender
-                  // de scrapers externos caídos ni consumir datos móviles.
-                  Positioned.fill(
-                    child: GenerativeMeshCanvas(
-                      primaryColor: artworkAccentColor ?? effectiveAccent,
-                      secondaryColor: effectiveAccent,
-                      isPlaying: isPlaying && !widget.transitioning,
-                    ),
-                  ),
-
-                  // 1b. Smooth full-bleed cinematic crossfade + subtle zoom when changing
-                  // tracks or while a Canvas video is resolving/decoding its first frame.
-                  // Uses AnimationBehavior.preserve so track changes always cross-dissolve
-                  // fluidly even when Android's animator_duration_scale is 0.
-                  Positioned.fill(
-                    child: _CanvasTrackCrossfade(
-                      identity: (activeCanvasUrl != null || isResolvingCanvas) &&
-                              artworkSource?.trim().isNotEmpty == true
-                          ? 'canvas-fullbleed-${artworkSource ?? visualIdentity}'
-                          : 'canvas-fullbleed-empty',
-                      duration: backdropFadeDuration,
-                      child: (activeCanvasUrl != null || isResolvingCanvas) &&
-                              artworkSource?.trim().isNotEmpty == true
-                          ? RepaintBoundary(
-                              child: AnimatedArtworkMotion(
-                                enabled: motionAllowed,
-                                isPlaying: isPlaying,
-                                identity: visualIdentity,
-                                borderRadius: BorderRadius.zero,
-                                depthEnabled: false,
-                                motionScale: 1.0,
-                                zoomDuration:
-                                    AnimatedArtworkMotion.defaultZoomDuration,
-                                panDuration:
-                                    AnimatedArtworkMotion.defaultPanDuration,
-                                child: SourceImage(
-                                  source: artworkSource,
-                                  fallbackSource: artworkFallbackSource,
-                                  fit: BoxFit.cover,
-                                  fallback: const SizedBox.shrink(),
-                                ),
-                              ),
-                            )
-                          : const SizedBox.expand(),
-                    ),
-                  ),
-
-                  // 1c. Dynamic breathing ambient glow when displaying the centered cover
-                  // for tracks that genuinely have no Canvas video.
-                  if (activeCanvasUrl == null &&
-                      !isResolvingCanvas &&
-                      artworkSource?.trim().isNotEmpty == true)
-                    Positioned.fill(
-                      child: IgnorePointer(
-                        child: _CanvasArtworkAmbientAura(
-                          accentColor: artworkAccentColor ?? effectiveAccent,
-                          enabled: motionAllowed,
-                          isPlaying: isPlaying,
-                        ),
-                      ),
-                    ),
-
-                  // 2. Full-bleed edge-to-edge looping muted video Canvas that fades in
-                  // smoothly over the animated cover once frame 1 is decoded.
-                  Positioned.fill(
-                    key: const ValueKey('player-canvas-viewport'),
-                    child: IgnorePointer(
-                      child: AnimatedSwitcher(
-                        duration: disableAnimations
-                            ? Duration.zero
-                            : const Duration(milliseconds: 650),
-                        reverseDuration: disableAnimations
-                            ? Duration.zero
-                            : const Duration(milliseconds: 500),
-                        switchInCurve: Curves.easeInOutCubic,
-                        switchOutCurve: Curves.easeInOutCubic,
-                        layoutBuilder: (currentChild, previousChildren) => Stack(
-                          fit: StackFit.expand,
-                          children: [...previousChildren, ?currentChild],
-                        ),
-                        child: activeCanvasUrl != null &&
-                                (!widget.transitioning || _canvasVideoReady)
-                            ? SpotifyCanvasVideo(
-                                key: const ValueKey('fullscreen-canvas-video'),
-                                url: activeCanvasUrl,
-                                isPlaying: isPlaying,
-                                identity: visualIdentity,
-                                startOffset: videoStartOffset,
-                                durationHint: videoDurationHint,
-                                revealDuration: videoRevealDuration,
-                                revealCurve: Curves.easeInOutCubic,
-                                onReadyChanged: (ready) {
-                                  if (mounted && _canvasVideoReady != ready) {
-                                    setState(() => _canvasVideoReady = ready);
-                                  }
-                                },
-                              )
-                            : const SizedBox.expand(
-                                key: ValueKey('fullscreen-canvas-pending'),
-                              ),
-                      ),
-                    ),
-                  ),
-                ],
+              child: PlayerVisualBackdropStage(
+                request: PlayerVisualBackdropRequest(
+                  engineKind: widget.visualEngineKind,
+                  trackIdentity: visualIdentity,
+                  artworkSource: artworkSource,
+                  artworkFallbackSource: artworkFallbackSource,
+                  isResolvingArtwork: isResolvingArtwork,
+                  videoUrl: activeCanvasUrl,
+                  isResolvingVideo: isResolvingCanvas,
+                  videoStartOffset: videoStartOffset,
+                  videoDurationHint: videoDurationHint,
+                  isPlaying: isPlaying && !widget.transitioning,
+                  isLoadingAudio: snapshot.status == PlayerStatus.loading,
+                  motionAllowed: motionAllowed,
+                  accentColor: artworkAccentColor ?? effectiveAccent,
+                  secondaryAccentColor: effectiveAccent,
+                  transitionStyle: widget.visualTransitionStyle,
+                  trackTransitionsEnabled: trackTransitionsEnabled,
+                  disableAnimations: disableAnimations,
+                  transitionDirection: widget.trackTransitionDirection,
+                ),
               ),
             ),
           ),
@@ -492,25 +438,40 @@ class _SpotifyFullscreenCanvasPlayerState
                               horizontal: 8,
                               vertical: 4,
                             ),
-                            child: Row(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
                               mainAxisSize: MainAxisSize.min,
                               children: [
+                                Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Text(
+                                      'Reproduciendo desde Artista',
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(alpha: 0.75),
+                                        fontSize: 12.5,
+                                        fontWeight: FontWeight.w500,
+                                        letterSpacing: 0.2,
+                                      ),
+                                    ),
+                                    const SizedBox(width: 8),
+                                    Text(
+                                      artistLabel,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 14,
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                    ),
+                                  ],
+                                ),
                                 Text(
-                                  'Reproduciendo desde Artista',
+                                  'Por Inutix Music',
                                   style: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.75),
                                     fontSize: 12.5,
                                     fontWeight: FontWeight.w500,
                                     letterSpacing: 0.2,
-                                  ),
-                                ),
-                                const SizedBox(width: 8),
-                                Text(
-                                  artistLabel,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 14,
-                                    fontWeight: FontWeight.w800,
                                   ),
                                 ),
                               ],
@@ -533,86 +494,8 @@ class _SpotifyFullscreenCanvasPlayerState
                     ),
                   ),
 
-                  // Open center window with live synced lyrics over Canvas video
-                  Expanded(
-                    child: Center(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 750),
-                        reverseDuration: const Duration(milliseconds: 700),
-                        switchInCurve: Curves.easeInOutCubic,
-                        switchOutCurve: Curves.easeInOutCubic,
-                        transitionBuilder: (child, animation) {
-                          return FadeTransition(
-                            opacity: CurvedAnimation(
-                              parent: animation,
-                              curve: Curves.easeInOutCubic,
-                            ),
-                            child: ScaleTransition(
-                              scale: Tween<double>(begin: 0.94, end: 1.0).animate(
-                                CurvedAnimation(
-                                  parent: animation,
-                                  curve: Curves.easeOutCubic,
-                                ),
-                              ),
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: activeCanvasUrl == null &&
-                                !isResolvingCanvas &&
-                                artworkSource?.trim().isNotEmpty == true
-                            ? Transform.translate(
-                                key: ValueKey(
-                                  'desktop-canvas-center-art-${artworkSource ?? visualIdentity}',
-                                ),
-                                offset: Offset(canvasOffset, 0),
-                                child: Opacity(
-                                  opacity: canvasDragFraction,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(vertical: 12),
-                                    child: Container(
-                                      constraints: const BoxConstraints(
-                                        maxWidth: 340.0,
-                                        maxHeight: 340.0,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(16),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: (artworkAccentColor ?? effectiveAccent).withValues(alpha: 0.38),
-                                            blurRadius: 36,
-                                            spreadRadius: 2,
-                                            offset: const Offset(0, 12),
-                                          ),
-                                          BoxShadow(
-                                            color: Colors.black.withValues(alpha: 0.60),
-                                            blurRadius: 20,
-                                            offset: const Offset(0, 8),
-                                          ),
-                                        ],
-                                      ),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(16),
-                                        child: AspectRatio(
-                                          aspectRatio: 1.0,
-                                          child: SourceImage(
-                                            source: artworkSource,
-                                            fallbackSource: artworkFallbackSource,
-                                            fit: BoxFit.cover,
-                                            fallback: const SizedBox.shrink(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : const SizedBox.shrink(
-                                key: ValueKey('canvas-center-art-hidden'),
-                              ),
-                      ),
-                    ),
-                  ),
+                  // Open center window showcasing full-bleed HD animated artwork / video.
+                  const Expanded(child: SizedBox.expand()),
                   Center(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 48),
@@ -702,10 +585,12 @@ class _SpotifyFullscreenCanvasPlayerState
                                                 Row(
                                                   mainAxisSize: MainAxisSize.min,
                                                   children: [
-                                                    const Icon(
+                                                    Icon(
                                                       Icons.speaker_group_rounded,
                                                       size: 13,
-                                                      color: Color(0xFF1DB954),
+                                                      color: Theme.of(context)
+                                                          .colorScheme
+                                                          .primary,
                                                     ),
                                                     const SizedBox(width: 4),
                                                     Flexible(
@@ -714,10 +599,11 @@ class _SpotifyFullscreenCanvasPlayerState
                                                         maxLines: 1,
                                                         overflow:
                                                             TextOverflow.ellipsis,
-                                                        style: const TextStyle(
+                                                        style: TextStyle(
                                                           fontSize: 12.5,
-                                                          color:
-                                                              Color(0xFF1DB954),
+                                                          color: Theme.of(context)
+                                                              .colorScheme
+                                                              .primary,
                                                           fontWeight:
                                                               FontWeight.w700,
                                                         ),
@@ -924,6 +810,13 @@ class _SpotifyFullscreenCanvasPlayerState
                                           onPressed: onOpenLyrics,
                                           icon: const PlayerLyricsIcon(),
                                         ),
+                                        if (supportsAudioEffectsSheet)
+                                          _buildAudioEffectsButton(
+                                            context,
+                                            effectiveAccent: effectiveAccent,
+                                            playbackSpeed: playbackSpeed,
+                                            equalizer: equalizer,
+                                          ),
                                         IconButton(
                                           key: const ValueKey(
                                             'spotify-canvas-sleep-timer',
@@ -1068,6 +961,18 @@ class _SpotifyFullscreenCanvasPlayerState
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
+                                const SizedBox(height: 1),
+                                Text(
+                                  'Por Inutix Music',
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.78),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w500,
+                                    letterSpacing: 0.2,
+                                  ),
+                                ),
                               ],
                             ),
                           ),
@@ -1090,94 +995,15 @@ class _SpotifyFullscreenCanvasPlayerState
                     ],
                   ),
 
-                  const SizedBox(height: 10),
+                  const SizedBox(height: 8),
                   _PlayerLiveOverlaysBar(
                     snapshot: snapshot,
                     spanish: strings.language != 'en',
                     accentColor: effectiveAccent,
                   ),
 
-                  // Open center window: if activeCanvasUrl == null, show beautiful centered album art
-                  // over the GenerativeMeshCanvas; if activeCanvasUrl != null, keep open for full-bleed video.
-                  Expanded(
-                    child: Center(
-                      child: AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 750),
-                        reverseDuration: const Duration(milliseconds: 700),
-                        switchInCurve: Curves.easeInOutCubic,
-                        switchOutCurve: Curves.easeInOutCubic,
-                        transitionBuilder: (child, animation) {
-                          return FadeTransition(
-                            opacity: CurvedAnimation(
-                              parent: animation,
-                              curve: Curves.easeInOutCubic,
-                            ),
-                            child: ScaleTransition(
-                              scale: Tween<double>(begin: 0.94, end: 1.0).animate(
-                                CurvedAnimation(
-                                  parent: animation,
-                                  curve: Curves.easeOutCubic,
-                                ),
-                              ),
-                              child: child,
-                            ),
-                          );
-                        },
-                        child: activeCanvasUrl == null &&
-                                !isResolvingCanvas &&
-                                artworkSource?.trim().isNotEmpty == true
-                            ? Transform.translate(
-                                key: ValueKey(
-                                  'canvas-center-art-${artworkSource ?? visualIdentity}',
-                                ),
-                                offset: Offset(canvasOffset, 0),
-                                child: Opacity(
-                                  opacity: canvasDragFraction,
-                                  child: Padding(
-                                    padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 8),
-                                    child: Container(
-                                      constraints: BoxConstraints(
-                                        maxWidth: math.min(constraints.maxWidth * 0.88, 380.0),
-                                        maxHeight: math.min(constraints.maxWidth * 0.88, 380.0),
-                                      ),
-                                      decoration: BoxDecoration(
-                                        borderRadius: BorderRadius.circular(14),
-                                        boxShadow: [
-                                          BoxShadow(
-                                            color: (artworkAccentColor ?? effectiveAccent).withValues(alpha: 0.38),
-                                            blurRadius: 36,
-                                            spreadRadius: 2,
-                                            offset: const Offset(0, 12),
-                                          ),
-                                          BoxShadow(
-                                            color: Colors.black.withValues(alpha: 0.60),
-                                            blurRadius: 20,
-                                            offset: const Offset(0, 8),
-                                          ),
-                                        ],
-                                      ),
-                                      child: ClipRRect(
-                                        borderRadius: BorderRadius.circular(14),
-                                        child: AspectRatio(
-                                          aspectRatio: 1.0,
-                                          child: SourceImage(
-                                            source: artworkSource,
-                                            fallbackSource: artworkFallbackSource,
-                                            fit: BoxFit.cover,
-                                            fallback: const SizedBox.shrink(),
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ),
-                              )
-                            : const SizedBox.shrink(
-                                key: ValueKey('canvas-center-art-hidden'),
-                              ),
-                      ),
-                    ),
-                  ),
+                  // Open center window showcasing full-bleed HD animated artwork / video.
+                  const Expanded(child: SizedBox.expand()),
 
                   // Live floating synced lyric line right over the video.
                   _CanvasFloatingLyricLine(onTap: openLyricsDrawer),
@@ -1247,15 +1073,8 @@ class _SpotifyFullscreenCanvasPlayerState
 
                   const SizedBox(height: 12),
 
-                  // Audio quality pill (honors Apariencia -> Mostrar calidad de audio).
-                  const Align(
-                    alignment: Alignment.centerLeft,
-                    child: _PlaybackTimelineQuality(),
-                  ),
-
-                  const SizedBox(height: 6),
-
-                  // Crisp white progress bar with timestamps.
+                  // Crisp white progress bar with timestamps (includes the
+                  // optional audio quality pill when enabled in Settings).
                   _AppleMusicTimeline(
                     strings: strings,
                     compact: true,
@@ -1394,6 +1213,13 @@ class _SpotifyFullscreenCanvasPlayerState
                         ),
                       ),
                       const Spacer(),
+                      if (supportsAudioEffectsSheet)
+                        _buildAudioEffectsButton(
+                          context,
+                          effectiveAccent: effectiveAccent,
+                          playbackSpeed: playbackSpeed,
+                          equalizer: equalizer,
+                        ),
                       IconButton(
                         key: const ValueKey('spotify-canvas-sleep-timer'),
                         tooltip: 'Temporizador de sueño',
@@ -1983,98 +1809,6 @@ class _SpotifyCircleFavoriteButton extends ConsumerWidget {
   }
 }
 
-/// Paint-only breathing color aura layered over the expanded full-bleed album
-/// artwork when a song does not have an exact Spotify Canvas / music-video
-/// match. Freezes cleanly when playback is paused.
-class _CanvasArtworkAmbientAura extends StatefulWidget {
-  const _CanvasArtworkAmbientAura({
-    required this.accentColor,
-    required this.enabled,
-    required this.isPlaying,
-  });
-
-  final Color accentColor;
-  final bool enabled;
-  final bool isPlaying;
-
-  @override
-  State<_CanvasArtworkAmbientAura> createState() =>
-      _CanvasArtworkAmbientAuraState();
-}
-
-class _CanvasArtworkAmbientAuraState extends State<_CanvasArtworkAmbientAura>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-
-  @override
-  void initState() {
-    super.initState();
-    _controller = AnimationController(
-      vsync: this,
-      duration: const Duration(seconds: 12),
-    );
-    _syncAnimation();
-  }
-
-  @override
-  void didUpdateWidget(covariant _CanvasArtworkAmbientAura oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (oldWidget.enabled != widget.enabled ||
-        oldWidget.isPlaying != widget.isPlaying) {
-      _syncAnimation();
-    }
-  }
-
-  void _syncAnimation() {
-    if (widget.enabled && widget.isPlaying) {
-      if (!_controller.isAnimating) {
-        _controller.repeat();
-      }
-    } else {
-      if (_controller.isAnimating) {
-        _controller.stop(canceled: false);
-      }
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return RepaintBoundary(
-      key: const ValueKey('canvas-artwork-ambient-aura'),
-      child: AnimatedBuilder(
-        animation: _controller,
-        builder: (context, _) {
-          final phase = _controller.value * math.pi * 2;
-          final dx = math.sin(phase) * 0.42;
-          final dy = math.cos(phase * 0.5) * 0.28 - 0.18;
-          final pulse = 0.5 + 0.5 * math.sin(phase);
-          final glowAlpha = 0.16 + 0.12 * pulse;
-          return DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: RadialGradient(
-                center: Alignment(dx, dy),
-                radius: 1.05,
-                colors: [
-                  widget.accentColor.withValues(alpha: glowAlpha),
-                  widget.accentColor.withValues(alpha: glowAlpha * 0.25),
-                  Colors.transparent,
-                ],
-                stops: const [0.0, 0.48, 1.0],
-              ),
-            ),
-          );
-        },
-      ),
-    );
-  }
-}
-
 enum _CanvasShareChoice { moment, song }
 
 Future<void> _showCanvasSharePicker({
@@ -2381,109 +2115,3 @@ class _PlayerLiveOverlaysBarState
   }
 }
 
-/// Smooth cinematic track-change cross-dissolve + gentle zoom for the Canvas
-/// backdrop that uses [AnimationBehavior.preserve] on real devices so changing
-/// songs always glides smoothly even when Android's animator scale is 0.
-class _CanvasTrackCrossfade extends StatefulWidget {
-  const _CanvasTrackCrossfade({
-    required this.identity,
-    required this.duration,
-    required this.child,
-  });
-
-  final String identity;
-  final Duration duration;
-  final Widget child;
-
-  @override
-  State<_CanvasTrackCrossfade> createState() => _CanvasTrackCrossfadeState();
-}
-
-class _CanvasTrackCrossfadeState extends State<_CanvasTrackCrossfade>
-    with SingleTickerProviderStateMixin {
-  late final AnimationController _controller;
-  Widget? _outgoingChild;
-  late Widget _currentChild;
-  late String _currentIdentity;
-
-  @override
-  void initState() {
-    super.initState();
-    _currentChild = widget.child;
-    _currentIdentity = widget.identity;
-    _controller = AnimationController(
-      vsync: this,
-      duration: widget.duration,
-      value: 1.0,
-      animationBehavior: AppPlatform.isFlutterTest
-          ? AnimationBehavior.normal
-          : AnimationBehavior.preserve,
-    );
-    _controller.addStatusListener((status) {
-      if (status == AnimationStatus.completed && _outgoingChild != null) {
-        if (mounted) {
-          setState(() => _outgoingChild = null);
-        }
-      }
-    });
-  }
-
-  @override
-  void didUpdateWidget(covariant _CanvasTrackCrossfade oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    if (widget.duration != oldWidget.duration) {
-      _controller.duration = widget.duration;
-    }
-    if (widget.identity != _currentIdentity) {
-      _outgoingChild = _currentChild;
-      _currentChild = widget.child;
-      _currentIdentity = widget.identity;
-      if (widget.duration == Duration.zero) {
-        _outgoingChild = null;
-        _controller.value = 1.0;
-      } else {
-        _controller.forward(from: 0.0);
-      }
-    } else {
-      _currentChild = widget.child;
-    }
-  }
-
-  @override
-  void dispose() {
-    _controller.dispose();
-    super.dispose();
-  }
-
-  @override
-  Widget build(BuildContext context) {
-    return AnimatedBuilder(
-      animation: _controller,
-      builder: (context, _) {
-        final t = Curves.easeInOutCubic.transform(_controller.value);
-        return Stack(
-          fit: StackFit.expand,
-          children: [
-            if (_outgoingChild != null && t < 1.0)
-              Opacity(
-                opacity: (1.0 - t).clamp(0.0, 1.0),
-                child: Transform.scale(
-                  scale: lerpDouble(1.0, 0.96, t)!,
-                  child: _outgoingChild,
-                ),
-              ),
-            Opacity(
-              opacity: _outgoingChild != null ? t.clamp(0.0, 1.0) : 1.0,
-              child: Transform.scale(
-                scale: _outgoingChild != null
-                    ? lerpDouble(1.06, 1.0, t)!
-                    : 1.0,
-                child: _currentChild,
-              ),
-            ),
-          ],
-        );
-      },
-    );
-  }
-}

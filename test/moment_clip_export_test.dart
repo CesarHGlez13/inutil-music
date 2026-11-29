@@ -212,8 +212,10 @@ void main() {
         filePath: result.outputPath,
         title: 'Nadie Sabe Lo Que Tiene',
         sharePositionOrigin: const Rect.fromLTWH(0, 0, 100, 100),
+        text: '🎧 Nadie Sabe Lo Que Tiene\nhttps://go.inutix.com/t/testtoken',
       );
       expect(capturedShare?.files?.single.mimeType, 'video/mp4');
+      expect(capturedShare?.text, contains('https://go.inutix.com/t/'));
 
       final savedUri = await service.saveClip(
         filePath: result.outputPath,
@@ -372,6 +374,7 @@ class _FakeMomentClipExportService implements MomentClipExportService {
     required String filePath,
     required String title,
     required Rect sharePositionOrigin,
+    String? text,
   }) async {}
 
   @override

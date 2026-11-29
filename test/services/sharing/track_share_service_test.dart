@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:inutil_music/features/music/domain/entities/track_info.dart';
+import 'package:inutil_music/services/sharing/inutil_track_link.dart';
 import 'package:inutil_music/services/sharing/track_share_service.dart';
 import 'package:flutter_test/flutter_test.dart';
 
@@ -51,14 +52,17 @@ void main() {
         );
 
         expect(gateway.callCount, 1);
+        expect(gateway.text, startsWith('$message\n\nhttps://go.inutix.com/t/'));
+        final sharedUrl = gateway.text!.split('\n\n').last;
+        expect(sharedUrl, isNot(contains(videoId)));
         expect(
-          gateway.text,
-          '$message\n\nhttps://www.youtube.com/watch?v=$videoId',
+          const InutilTrackLinkCodec().decode(Uri.parse(sharedUrl)).videoId,
+          videoId,
         );
       });
     }
 
-    test('uses YouTube Music for YouTube Music catalog metadata', () async {
+    test('uses encrypted go.inutix.com link for YouTube Music catalog metadata', () async {
       final gateway = _RecordingGateway();
       final service = SharePlusTrackShareService(gateway: gateway);
 
@@ -70,14 +74,19 @@ void main() {
 
       expect(
         gateway.text,
-        'Listen to this song:\n\n'
-        'https://music.youtube.com/watch?v=$videoId',
+        startsWith('Listen to this song:\n\nhttps://go.inutix.com/t/'),
       );
       expect(gateway.text, isNot(contains('inutilmusic://track/')));
-      expect(gateway.text, isNot(contains('https://www.youtube.com/')));
+      expect(gateway.text, isNot(contains('youtube.com')));
+      expect(gateway.text, isNot(contains(videoId)));
+      final sharedUrl = gateway.text!.split('\n\n').last;
+      expect(
+        const InutilTrackLinkCodec().decode(Uri.parse(sharedUrl)).videoId,
+        videoId,
+      );
     });
 
-    test('uses and canonicalizes an existing YouTube Music URL', () async {
+    test('uses and seals an existing YouTube Music URL without tracking params', () async {
       const urlVideoId = 'M7lc1UVf-VE';
       final gateway = _RecordingGateway();
       final service = SharePlusTrackShareService(gateway: gateway);
@@ -95,12 +104,16 @@ void main() {
 
       expect(
         gateway.text,
-        'Listen to this song:\n\n'
-        'https://music.youtube.com/watch?v=$urlVideoId',
+        startsWith('Listen to this song:\n\nhttps://go.inutix.com/t/'),
       );
       expect(gateway.text, isNot(contains('list=')));
       expect(gateway.text, isNot(contains('si=')));
       expect(gateway.text, isNot(contains('YouTube:')));
+      final sharedUrl = gateway.text!.split('\n\n').last;
+      expect(
+        const InutilTrackLinkCodec().decode(Uri.parse(sharedUrl)).videoId,
+        urlVideoId,
+      );
     });
 
     test('never shares the temporary stream URL', () async {
@@ -119,8 +132,7 @@ void main() {
       expect(gateway.text, isNot(contains('googlevideo.com')));
       expect(
         gateway.text,
-        'Listen to this song:\n\n'
-        'https://www.youtube.com/watch?v=$videoId',
+        startsWith('Listen to this song:\n\nhttps://go.inutix.com/t/'),
       );
     });
 

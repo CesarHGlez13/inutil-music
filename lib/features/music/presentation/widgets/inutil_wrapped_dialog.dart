@@ -78,21 +78,21 @@ class _InutilWrappedDialogState extends State<InutilWrappedDialog>
   int _index = 0;
 
   static const List<List<Color>> _slidePalettes = <List<Color>>[
-    [Color(0xFF0A1614), Color(0xFF103B30), Color(0xFF07090E)],
-    [Color(0xFF180D24), Color(0xFF3A1C5E), Color(0xFF090A10)],
-    [Color(0xFF20120B), Color(0xFF5A2A14), Color(0xFF0A090B)],
-    [Color(0xFF0B1626), Color(0xFF164366), Color(0xFF080A10)],
-    [Color(0xFF220E1D), Color(0xFF5C1D42), Color(0xFF0A090E)],
-    [Color(0xFF0C1512), Color(0xFF193C2D), Color(0xFF07090C)],
+    [Color(0xFF18181A), Color(0xFF121214), Color(0xFF0A0A0B)],
+    [Color(0xFF1E1A15), Color(0xFF14120F), Color(0xFF0A0A0A)],
+    [Color(0xFF14181F), Color(0xFF101318), Color(0xFF090A0C)],
+    [Color(0xFF121B17), Color(0xFF0E1411), Color(0xFF090B0A)],
+    [Color(0xFF1E1518), Color(0xFF141012), Color(0xFF0A090A)],
+    [Color(0xFF141414), Color(0xFF0B0B0B), Color(0xFF000000)],
   ];
 
   static const List<Color> _slideAccents = <Color>[
-    Color(0xFF34D399),
-    Color(0xFFC084FC),
-    Color(0xFFFB923C),
-    Color(0xFF38BDF8),
-    Color(0xFFF472B6),
-    Color(0xFF1DB954),
+    Color(0xFFF4F4F5),
+    Color(0xFFD4B483),
+    Color(0xFFB4C2D6),
+    Color(0xFF8FB8A6),
+    Color(0xFFD4A0A7),
+    Color(0xFFFFFFFF),
   ];
 
   @override
@@ -207,7 +207,7 @@ class _InutilWrappedDialogState extends State<InutilWrappedDialog>
                           shape: BoxShape.circle,
                           gradient: RadialGradient(
                             colors: [
-                              accent.withValues(alpha: 0.34),
+                              accent.withValues(alpha: 0.15),
                               accent.withValues(alpha: 0.0),
                             ],
                           ),

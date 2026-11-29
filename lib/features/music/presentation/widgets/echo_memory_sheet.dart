@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 
 import '../../../../core/platform/app_platform.dart';
+import '../../../../core/theme/app_ui.dart';
 import '../../../../services/memories/echo_memory.dart';
 import '../../../../services/sharing/inutil_track_link.dart';
 import '../../domain/entities/track_info.dart';
@@ -189,6 +190,8 @@ class _EchoMemoryEditorSheetState extends ConsumerState<EchoMemoryEditorSheet> {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
     final spanish = ref.watch(appStringsProvider).language != 'en';
     final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
     final activePhotoPath = _pickedPhoto?.path ??
@@ -209,7 +212,7 @@ class _EchoMemoryEditorSheetState extends ConsumerState<EchoMemoryEditorSheet> {
       padding: EdgeInsets.only(bottom: bottomInset),
       child: Container(
         decoration: BoxDecoration(
-          color: colors.surface,
+          color: isDark ? visual.surfaceDark : colors.surface,
           borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
           border: Border.all(
             color: colors.outlineVariant.withValues(alpha: 0.35),
@@ -495,6 +498,8 @@ class _EchoMemoriesGallerySheetState
     final spanish = ref.watch(appStringsProvider).language != 'en';
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.88,
@@ -504,7 +509,7 @@ class _EchoMemoriesGallerySheetState
       builder: (context, scrollController) {
         return Container(
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: isDark ? visual.surfaceDark : colors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             border: Border.all(
               color: colors.outlineVariant.withValues(alpha: 0.35),
@@ -704,12 +709,14 @@ class _EchoMemoryCard extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
     final photoService = ref.watch(echoMemoryPhotoServiceProvider);
 
     return Container(
       decoration: BoxDecoration(
-        color: colors.surfaceContainerLow,
-        borderRadius: BorderRadius.circular(20),
+        color: isDark ? visual.surfaceElevatedDark : colors.surfaceContainerLow,
+        borderRadius: BorderRadius.circular(appCardRadiusFor(context)),
         border: Border.all(
           color: colors.outlineVariant.withValues(alpha: 0.35),
         ),
@@ -785,7 +792,9 @@ class _EchoMemoryCard extends ConsumerWidget {
                 Row(
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(8),
+                      borderRadius: BorderRadius.circular(
+                        appArtworkRadiusFor(context),
+                      ),
                       child: SizedBox(
                         width: 40,
                         height: 40,

@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
 import '../../../../core/firebase/firebase_playback_sync_service.dart';
+import '../../../../core/firebase/listening_room_service.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dialog.dart';
@@ -24,6 +25,7 @@ import '../../domain/entities/local_track.dart';
 import '../../domain/entities/playlist.dart';
 import '../../domain/entities/playlist_entry.dart';
 import '../../domain/entities/track_info.dart';
+import '../providers/listening_room_providers.dart';
 import '../providers/local_audio_availability.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_queue_selection_provider.dart';
@@ -51,12 +53,86 @@ enum _LibraryRouteType { root, downloads, live, playlist }
 enum _DownloadsMenuAction { refreshMetadata }
 
 enum _TrackMenuAction {
+  addToRoomQueue,
   download,
   renameTrack,
   addToPlaylist,
   toggleFavorite,
   deleteTrack,
   removeFromPlaylist,
+}
+
+Future<void> _queueLibraryTrackToListeningRoom(
+  BuildContext context,
+  WidgetRef ref, {
+  TrackInfo? remote,
+  LocalTrack? local,
+}) async {
+  final roomService = ref.read(listeningRoomServiceProvider);
+  if (!roomService.canCurrentUserQueue) return;
+  final spanish = ref.read(appStringsProvider).language != 'en';
+
+  ListeningRoomTrack? target;
+  if (remote != null) {
+    target = ListeningRoomTrack.fromTrackInfo(remote);
+  } else if (local != null) {
+    final src = (local.sourceUrl ?? '').trim();
+    final ytMatch =
+        RegExp(r'[?&]v=([A-Za-z0-9_-]{11})').firstMatch(src) ??
+        RegExp(r'youtu\.be/([A-Za-z0-9_-]{11})').firstMatch(src);
+    if (ytMatch != null) {
+      final vid = ytMatch.group(1)!;
+      target = ListeningRoomTrack(
+        trackId: vid,
+        title: local.title,
+        artist: local.artist,
+        album: local.album,
+        thumbnailUrl: local.catalogThumbnailUrl ?? local.thumbnailUrl,
+        durationMs: local.duration?.inMilliseconds ?? 0,
+        url: src.isNotEmpty ? src : 'https://music.youtube.com/watch?v=$vid',
+      );
+    } else {
+      try {
+        final query = '${local.title} ${local.artist}'.trim();
+        final found = await ref
+            .read(youtubeMusicSearchProvider)
+            .searchSongs(query, limit: 1);
+        if (found.isNotEmpty) {
+          final song = found.first;
+          target = ListeningRoomTrack(
+            trackId: song.videoId,
+            title: song.title,
+            artist: song.artists.join(', '),
+            album: song.album,
+            thumbnailUrl: song.thumbnailUrl,
+            durationMs: song.duration?.inMilliseconds ?? 0,
+            url: 'https://music.youtube.com/watch?v=${song.videoId}',
+          );
+        }
+      } catch (_) {}
+    }
+  }
+
+  final ok = target != null && await roomService.addToQueue(target);
+  if (!context.mounted) return;
+  final title = target?.title ?? remote?.title ?? local?.title ?? '';
+  ScaffoldMessenger.of(context)
+    ..hideCurrentSnackBar()
+    ..showSnackBar(
+      SnackBar(
+        duration: const Duration(seconds: 2),
+        behavior: SnackBarBehavior.floating,
+        content: Text(
+          ok
+              ? (spanish
+                    ? '«$title» añadida a la cola de la sala'
+                    : '«$title» added to room queue')
+              : (spanish
+                    ? 'No se pudo añadir «$title» a la sala'
+                    : 'Could not add «$title» to room queue'),
+        ),
+      ),
+    );
 }
 
 enum _TrackSelectionAction { addToPlaylist, download, remove }
@@ -1247,14 +1323,17 @@ class _LibraryRootView extends StatelessWidget {
                   // queda como icono con tooltip y la fila deja de desbordar.
                   builder: (context, ref, _) {
                     final showLabel = MediaQuery.sizeOf(context).width >= 460;
+                    final theme = Theme.of(context);
+                    final colors = theme.colorScheme;
+                    final accent = colors.primary;
                     final button = OutlinedButton.icon(
                       key: const ValueKey('library-import-spotify-button'),
                       onPressed: () =>
                           showInutilSpotifyImportDialog(context, ref),
-                      icon: const Icon(
+                      icon: Icon(
                         Icons.queue_music_rounded,
                         size: 17,
-                        color: Color(0xFF1DB954),
+                        color: accent,
                       ),
                       label: showLabel
                           ? const Text(
@@ -1268,14 +1347,11 @@ class _LibraryRootView extends StatelessWidget {
                             )
                           : const SizedBox.shrink(),
                       style: OutlinedButton.styleFrom(
-                        foregroundColor: Colors.white,
-                        backgroundColor: const Color(
-                          0xFF1DB954,
-                        ).withValues(alpha: 0.14),
+                        foregroundColor: colors.onSurface,
+                        backgroundColor: colors.surfaceContainerHighest
+                            .withValues(alpha: 0.84),
                         side: BorderSide(
-                          color: const Color(
-                            0xFF1DB954,
-                          ).withValues(alpha: 0.55),
+                          color: colors.outlineVariant.withValues(alpha: 0.8),
                         ),
                         padding: const EdgeInsets.symmetric(
                           horizontal: 11,
@@ -1283,7 +1359,9 @@ class _LibraryRootView extends StatelessWidget {
                         ),
                         minimumSize: const Size(0, 34),
                         shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(999),
+                          borderRadius: BorderRadius.circular(
+                            appChipRadiusFor(context),
+                          ),
                         ),
                       ),
                     );
@@ -2385,6 +2463,24 @@ class _CatalogTrackTileState extends ConsumerState<_CatalogTrackTile> {
                             itemBuilder: (context) {
                               final entries =
                                   <PopupMenuEntry<_TrackMenuAction>>[];
+                              final roomService = ref.read(
+                                listeningRoomServiceProvider,
+                              );
+                              if (roomService.canCurrentUserQueue &&
+                                  widget.item.isPlayable) {
+                                entries.add(
+                                  PopupMenuItem<_TrackMenuAction>(
+                                    value: _TrackMenuAction.addToRoomQueue,
+                                    child: _trackMenuItem(
+                                      context,
+                                      Icons.groups_rounded,
+                                      strings.language == 'en'
+                                          ? 'Add to room queue'
+                                          : 'Añadir a la cola de la sala',
+                                    ),
+                                  ),
+                                );
+                              }
                               final remote = widget.item.playback?.remoteTrack;
                               if (remote != null &&
                                   (!isDownloaded || canCancelDownload)) {
@@ -2513,6 +2609,13 @@ class _CatalogTrackTileState extends ConsumerState<_CatalogTrackTile> {
   ) async {
     final controller = ref.read(playlistsControllerProvider.notifier);
     switch (action) {
+      case _TrackMenuAction.addToRoomQueue:
+        await _queueLibraryTrackToListeningRoom(
+          context,
+          ref,
+          remote: widget.item.playback?.remoteTrack,
+          local: widget.item.localTrack,
+        );
       case _TrackMenuAction.download:
         final remote = widget.item.playback?.remoteTrack;
         if (remote == null) return;
@@ -4621,6 +4724,28 @@ class _LocalTrackTileState extends ConsumerState<_LocalTrackTile> {
                                       ],
                                     ),
                                   ),
+                                  if (ref
+                                      .read(listeningRoomServiceProvider)
+                                      .canCurrentUserQueue)
+                                    PopupMenuItem(
+                                      value: _TrackMenuAction.addToRoomQueue,
+                                      child: Row(
+                                        children: [
+                                          Icon(
+                                            Icons.groups_rounded,
+                                            color: Theme.of(
+                                              context,
+                                            ).colorScheme.primary,
+                                          ),
+                                          const SizedBox(width: 12),
+                                          Text(
+                                            strings.language == 'en'
+                                                ? 'Add to room queue'
+                                                : 'Añadir a la cola de la sala',
+                                          ),
+                                        ],
+                                      ),
+                                    ),
                                   PopupMenuItem(
                                     value: _TrackMenuAction.addToPlaylist,
                                     child: Row(
@@ -4683,6 +4808,19 @@ class _LocalTrackTileState extends ConsumerState<_LocalTrackTile> {
                                         canCancelDownload
                                             ? strings.cancelDownload
                                             : strings.download,
+                                      ),
+                                    ),
+                                  if (ref
+                                      .read(listeningRoomServiceProvider)
+                                      .canCurrentUserQueue)
+                                    PopupMenuItem(
+                                      value: _TrackMenuAction.addToRoomQueue,
+                                      child: _trackMenuItem(
+                                        context,
+                                        Icons.groups_rounded,
+                                        strings.language == 'en'
+                                            ? 'Add to room queue'
+                                            : 'Añadir a la cola de la sala',
                                       ),
                                     ),
                                   PopupMenuItem(
@@ -4808,6 +4946,13 @@ class _LocalTrackTileState extends ConsumerState<_LocalTrackTile> {
     _TrackMenuAction action,
   ) async {
     switch (action) {
+      case _TrackMenuAction.addToRoomQueue:
+        await _queueLibraryTrackToListeningRoom(
+          context,
+          ref,
+          remote: _remoteTrackInfoForLocal(track),
+          local: track,
+        );
       case _TrackMenuAction.download:
         final remote = _remoteTrackInfoForLocal(track);
         if (remote == null) return;

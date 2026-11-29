@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
 
+import '../../../core/firebase/inutil_license_ticket_service.dart';
 import '../../../core/utils/background_work.dart';
 import '../innertube_search_service.dart';
 import 'ejs_solver.dart';
@@ -1180,6 +1181,11 @@ class InnerTubePlaybackService {
     InnerTubeClientProfile profile,
     InnerTubePlayerBootstrap? bootstrap,
   ) {
+    final serverVersion =
+        InutixLicenseTicketService.instance.dynamicProfileVersions[profile.key];
+    if (serverVersion != null && serverVersion.trim().isNotEmpty) {
+      return serverVersion.trim();
+    }
     if (!profile.allowDynamicClientVersion) return null;
     final version = bootstrap?.clientVersion;
     if (version == null || version.isEmpty) return null;

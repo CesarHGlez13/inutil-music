@@ -31,10 +31,13 @@ import 'app_update_dialog.dart';
 import 'library_csv_import_dialog.dart';
 import 'lyrics_animation_transition.dart';
 import 'live_widget_style_settings.dart';
+import 'mini_player.dart' show showInutixMiniPlayerStudioSheet;
 import 'scrolled_under_tab_frame.dart';
+import 'smart_cache_settings_page.dart';
 import 'player_style_gallery.dart';
 import 'youtube_music_settings_account_card.dart';
 import 'inutil_account_dialog.dart';
+import 'inutil_audio_effects_sheet.dart';
 import 'inutil_connect_sheet.dart';
 import 'inutil_onboarding_tour.dart';
 import 'inutix_live_guide.dart';
@@ -162,6 +165,7 @@ enum _SettingsRoute {
   lyricsProviders,
   algorithmControl,
   storage,
+  smartCache,
   audioSources,
   dataSaving,
   live,
@@ -440,6 +444,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         'Algorithm control center',
       ),
       _SettingsRoute.storage => strings.storage,
+      _SettingsRoute.smartCache => 'Inutix Smart Cache',
       _SettingsRoute.audioSources => strings.audioSources,
       _SettingsRoute.dataSaving => strings.dataSaving,
       _SettingsRoute.live => strings.liveConnection,
@@ -472,7 +477,9 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         playerArtworkStyle: state.playerArtworkStyle,
         appleAnimatedArtworkEnabled: state.appleAnimatedArtworkEnabled,
         spotifyCanvasEnabled: state.spotifyCanvasEnabled,
+        preferAnimatedCover: state.preferAnimatedCover,
         visualBackdropMode: state.visualBackdropMode,
+        playerVisualTransitionStyle: state.playerVisualTransitionStyle,
         dynamicPlayerAccent: state.dynamicPlayerAccent,
         playerSaveButtonAction: state.playerSaveButtonAction,
         miniPlayerMode: state.miniPlayerMode,
@@ -510,9 +517,15 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         onSpotifyCanvasEnabledChanged: (enabled) => ref
             .read(settingsControllerProvider.notifier)
             .setSpotifyCanvasEnabled(enabled),
+        onPreferAnimatedCoverChanged: (animated) => ref
+            .read(settingsControllerProvider.notifier)
+            .setPreferAnimatedCover(animated),
         onPlayerVisualBackdropModeChanged: (mode) => ref
             .read(settingsControllerProvider.notifier)
             .setPlayerVisualBackdropMode(mode),
+        onPlayerVisualTransitionStyleChanged: (style) => ref
+            .read(settingsControllerProvider.notifier)
+            .setPlayerVisualTransitionStyle(style),
         onDynamicPlayerAccentChanged: (enabled) => ref
             .read(settingsControllerProvider.notifier)
             .setDynamicPlayerAccent(enabled),
@@ -592,6 +605,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         onWifiTap: () => _chooseAudioQuality(wifi: true),
         onMobileTap: () => _chooseAudioQuality(wifi: false),
       ),
+      _SettingsRoute.smartCache => const SmartCacheSettingsPage(),
       _SettingsRoute.storage => _StorageSettings(
         strings: strings,
         canChangeDownloadDirectory:
@@ -653,6 +667,14 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         AppPlatform.isAndroid ||
         Theme.of(context).platform == TargetPlatform.android;
     final showSkipSilence = ref.watch(skipSilenceSupportedProvider);
+    final showAudioEffects =
+        ref.watch(playbackSpeedSupportedProvider) ||
+        ref.watch(audioEffectsSupportedProvider);
+    final audioEffectsSummary = buildAudioEffectsStatusSummary(
+      playbackSpeed: state.playbackSpeed,
+      equalizer: state.equalizer,
+      strings: strings,
+    );
     return [
       SliverPadding(
         padding: EdgeInsets.fromLTRB(
@@ -670,30 +692,31 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 padding: EdgeInsets.only(bottom: appSectionGap),
                 child: _InutilAccountSettingsCard(),
               ),
-            Padding(
-              padding: const EdgeInsets.only(bottom: appSectionGap),
-              child: YouTubeMusicSettingsAccountCard(
-                strings: strings,
-                active: widget.active,
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.only(bottom: appSectionGap),
-              child: _SpotifyImportSettingsHeroCard(),
-            ),
             _SettingsGroup(
               titleKey: const ValueKey('settings-first-section-title'),
-              title: strings.general,
+              title: strings.choose(
+                'Servicios y bibliotecas',
+                'Services & libraries',
+              ),
               children: [
+                YouTubeMusicSettingsAccountCard(
+                  strings: strings,
+                  active: widget.active,
+                  compact: true,
+                ),
+                const SizedBox(height: appCardGap),
                 _SettingsEntryCard(
-                  key: const ValueKey('settings-card-language'),
-                  glyph: InutilGlyph.globe,
-                  title: strings.language,
-                  subtitle: state.language.label,
-                  onTap: () => _chooseLanguage(
-                    currentLanguage: state.language,
-                    strings: strings,
+                  key: const ValueKey('settings-card-spotify-import'),
+                  glyph: InutilGlyph.library,
+                  title: strings.choose(
+                    'Importar desde Spotify',
+                    'Import from Spotify',
                   ),
+                  subtitle: strings.choose(
+                    'Trae tus playlists públicas directo a tu biblioteca',
+                    'Bring your public playlists straight into your library',
+                  ),
+                  onTap: () => showInutilSpotifyImportDialog(context, ref),
                 ),
               ],
             ),
@@ -757,11 +780,83 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                         .setSkipSilenceEnabled,
                   ),
                 ],
+                if (showAudioEffects) ...[
+                  const SizedBox(height: appCardGap),
+                  _SettingsEntryCard(
+                    key: const ValueKey('settings-card-audio-effects'),
+                    glyph: InutilGlyph.equalizer,
+                    title: strings.equalizerAndAudio,
+                    subtitle: audioEffectsSummary.isEmpty
+                        ? strings.equalizerSummary
+                        : audioEffectsSummary,
+                    status: audioEffectsSummary.isNotEmpty,
+                    onTap: () => unawaited(InutilAudioEffectsSheet.show(context)),
+                  ),
+                ],
+              ],
+            ),
+            _SettingsGroup(
+              title: strings.storage,
+              children: [
+                _SettingsEntryCard(
+                  key: const ValueKey('settings-card-smart-cache'),
+                  glyph: InutilGlyph.storage,
+                  title: 'Inutix Smart Cache',
+                  subtitle: strings.choose(
+                    'Precarga predictiva de portadas y Canvas con ahorro de datos',
+                    'Predictive cover and Canvas cache with data saving',
+                  ),
+                  onTap: () => _openRoute(_SettingsRoute.smartCache),
+                ),
+                const SizedBox(height: appCardGap),
+                _SettingsEntryCard(
+                  key: const ValueKey('storage-data-saving'),
+                  glyph: InutilGlyph.dataSaver,
+                  title: strings.dataSaving,
+                  subtitle: _usesSingleAudioQuality(context)
+                      ? strings.desktopDataSavingSummary
+                      : strings.dataSavingSummary,
+                  onTap: () => _openRoute(_SettingsRoute.dataSaving),
+                ),
+                const SizedBox(height: appCardGap),
+                _SettingsEntryCard(
+                  key: const ValueKey('settings-card-storage'),
+                  glyph: InutilGlyph.storage,
+                  title: strings.backupAndRestore,
+                  subtitle: strings.storageSummary,
+                  onTap: () => _openRoute(_SettingsRoute.storage),
+                ),
+                const SizedBox(height: appCardGap),
+                _SettingsEntryCard(
+                  key: const ValueKey('storage-local-music-filters'),
+                  glyph: InutilGlyph.filter,
+                  title: strings.localMusicFilters,
+                  subtitle: strings.localMusicFiltersSummary(
+                    state.localMusicFilters.length,
+                  ),
+                  onTap: () => _chooseLocalMusicFilters(
+                    filters: state.localMusicFilters,
+                    strings: strings,
+                  ),
+                ),
               ],
             ),
             _SettingsGroup(
               title: strings.privacyAndRecommendations,
               children: [
+                _SettingsEntryCard(
+                  key: const ValueKey('settings-card-algorithm-control'),
+                  glyph: InutilGlyph.sparkles,
+                  title: strings.choose(
+                    'Centro de control del algoritmo',
+                    'Algorithm control center',
+                  ),
+                  subtitle: state.algorithmControl.summaryLabel(
+                    spanish: strings.language != 'en',
+                  ),
+                  onTap: () => _openRoute(_SettingsRoute.algorithmControl),
+                ),
+                const SizedBox(height: appCardGap),
                 _SettingsEntryCard(
                   key: const ValueKey('settings-card-recommendation-history'),
                   glyph: InutilGlyph.sparkles,
@@ -805,41 +900,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 ),
               ],
             ),
-            _SettingsGroup(
-              title: strings.storage,
-              children: [
-                _SettingsEntryCard(
-                  key: const ValueKey('storage-data-saving'),
-                  glyph: InutilGlyph.dataSaver,
-                  title: strings.dataSaving,
-                  subtitle: _usesSingleAudioQuality(context)
-                      ? strings.desktopDataSavingSummary
-                      : strings.dataSavingSummary,
-                  onTap: () => _openRoute(_SettingsRoute.dataSaving),
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-storage'),
-                  glyph: InutilGlyph.storage,
-                  title: strings.backupAndRestore,
-                  subtitle: strings.storageSummary,
-                  onTap: () => _openRoute(_SettingsRoute.storage),
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('storage-local-music-filters'),
-                  glyph: InutilGlyph.filter,
-                  title: strings.localMusicFilters,
-                  subtitle: strings.localMusicFiltersSummary(
-                    state.localMusicFilters.length,
-                  ),
-                  onTap: () => _chooseLocalMusicFilters(
-                    filters: state.localMusicFilters,
-                    strings: strings,
-                  ),
-                ),
-              ],
-            ),
             Consumer(
               builder: (context, scopedRef, _) {
                 final tiktokLive = supportsTikTokLive
@@ -855,19 +915,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                       title: strings.audioSources,
                       subtitle: strings.audioSourcesSummary,
                       onTap: () => _openRoute(_SettingsRoute.audioSources),
-                    ),
-                    const SizedBox(height: appCardGap),
-                    _SettingsEntryCard(
-                      key: const ValueKey('settings-card-algorithm-control'),
-                      glyph: InutilGlyph.sparkles,
-                      title: strings.choose(
-                        'Centro de control del algoritmo',
-                        'Algorithm control center',
-                      ),
-                      subtitle: state.algorithmControl.summaryLabel(
-                        spanish: strings.language != 'en',
-                      ),
-                      onTap: () => _openRoute(_SettingsRoute.algorithmControl),
                     ),
                     if (showSupportedLinks || tiktokLive != null)
                       const SizedBox(height: appCardGap),
@@ -910,8 +957,19 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
               },
             ),
             _SettingsGroup(
-              title: strings.applicationInformation,
+              title: strings.general,
               children: [
+                _SettingsEntryCard(
+                  key: const ValueKey('settings-card-language'),
+                  glyph: InutilGlyph.globe,
+                  title: strings.language,
+                  subtitle: state.language.label,
+                  onTap: () => _chooseLanguage(
+                    currentLanguage: state.language,
+                    strings: strings,
+                  ),
+                ),
+                const SizedBox(height: appCardGap),
                 _SettingsEntryCard(
                   key: const ValueKey('settings-card-about'),
                   glyph: InutilGlyph.info,
@@ -2318,138 +2376,317 @@ class _PlayerFontOption extends StatelessWidget {
   }
 }
 
-class _PlayerArtworkStyleSelectorDialog extends StatelessWidget {
-  const _PlayerArtworkStyleSelectorDialog({
-    required this.style,
+class _PlayerVisualModeCard extends StatelessWidget {
+  const _PlayerVisualModeCard({
+    super.key,
+    required this.mode,
+    required this.supportsVideo,
     required this.strings,
+    required this.onChanged,
   });
 
-  final PlayerArtworkStyle style;
+  final PlayerVisualBackdropMode mode;
+  final bool supportsVideo;
   final AppStrings strings;
+  final Future<void> Function(PlayerVisualBackdropMode) onChanged;
 
   @override
   Widget build(BuildContext context) {
-    return AppAlertDialog(
-      key: const ValueKey('settings-player-artwork-style-dialog'),
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: Text(strings.playerArtworkStyle),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _SettingsDialogOption(
-              key: const ValueKey(
-                'settings-player-artwork-style-option-classic',
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final isCanvas =
+        supportsVideo && mode == PlayerVisualBackdropMode.videoCanvas;
+    final isAnimated =
+        supportsVideo && mode == PlayerVisualBackdropMode.appleAnimatedArtwork;
+    final isHd = !isCanvas && !isAnimated;
+
+    final activeSubtitle = isCanvas
+        ? strings.choose(
+            'Videos Canvas en bucle a pantalla completa · movimiento automático si el tema no tiene Canvas',
+            'Full-screen looping Canvas videos · automatic cover motion when no Canvas exists',
+          )
+        : isAnimated
+        ? strings.choose(
+            'Portadas animadas oficiales de Apple Music (y movimiento cinematográfico si no existe video) · respeta ahorro de datos y caché Wi-Fi',
+            'Official Apple Music animated covers (with automatic cinematic motion fallback) · honors data saver & Wi-Fi cache',
+          )
+        : strings.playerCoverNormalHdDescription;
+
+    Widget option({
+      required Key key,
+      required IconData icon,
+      required String label,
+      required bool selected,
+      required bool enabled,
+      required VoidCallback onTap,
+    }) {
+      final bg = selected
+          ? scheme.primary
+          : (dark
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.04));
+      final fg = selected
+          ? scheme.onPrimary
+          : scheme.onSurface.withValues(alpha: enabled ? 0.84 : 0.40);
+      return Expanded(
+        child: Material(
+          color: bg,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: key,
+            onTap: enabled ? onTap : null,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Icon(icon, size: 18, color: fg),
+                  const SizedBox(height: 4),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: fg,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                    ),
+                  ),
+                ],
               ),
-              selected: style == PlayerArtworkStyle.classic,
-              icon: Icons.crop_square_rounded,
-              label: strings.playerArtworkStyleClassic,
-              onTap: () =>
-                  Navigator.of(context).pop(PlayerArtworkStyle.classic),
             ),
-            const SizedBox(height: 8),
-            _SettingsDialogOption(
-              key: const ValueKey(
-                'settings-player-artwork-style-option-expanded',
-              ),
-              selected: style == PlayerArtworkStyle.expanded,
-              icon: Icons.aspect_ratio_rounded,
-              label: strings.playerArtworkStyleExpanded,
-              onTap: () =>
-                  Navigator.of(context).pop(PlayerArtworkStyle.expanded),
-            ),
-          ],
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: dark
+            ? Colors.white.withValues(alpha: 0.045)
+            : scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: dark ? 0.28 : 0.45),
         ),
       ),
-      actions: [
-        TextButton(
-          key: const ValueKey('settings-player-artwork-style-cancel'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(strings.cancel),
-        ),
-      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isCanvas
+                    ? Icons.movie_filter_rounded
+                    : isAnimated
+                    ? Icons.auto_awesome_rounded
+                    : Icons.hd_rounded,
+                size: 20,
+                color: scheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  strings.playerMenuVisualModeTitle,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            activeSubtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              option(
+                key: const ValueKey('player-cover-mode-canvas'),
+                icon: Icons.movie_filter_rounded,
+                label: strings.playerMenuModeCanvas,
+                selected: isCanvas,
+                enabled: supportsVideo,
+                onTap: () => unawaited(
+                  onChanged(PlayerVisualBackdropMode.videoCanvas),
+                ),
+              ),
+              const SizedBox(width: 8),
+              option(
+                key: const ValueKey('player-cover-mode-animated'),
+                icon: Icons.auto_awesome_rounded,
+                label: strings.playerMenuModeAnimated,
+                selected: isAnimated,
+                enabled: supportsVideo,
+                onTap: () => unawaited(
+                  onChanged(PlayerVisualBackdropMode.appleAnimatedArtwork),
+                ),
+              ),
+              const SizedBox(width: 8),
+              option(
+                key: const ValueKey('player-cover-mode-normal-hd'),
+                icon: Icons.hd_rounded,
+                label: strings.playerMenuModeHdCover,
+                selected: isHd,
+                enabled: true,
+                onTap: () => unawaited(
+                  onChanged(PlayerVisualBackdropMode.staticCover),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
 
-class _PlayerVisualBackdropDialog extends StatelessWidget {
-  const _PlayerVisualBackdropDialog({
-    required this.mode,
+class _PlayerVisualTransitionCard extends StatelessWidget {
+  const _PlayerVisualTransitionCard({
+    super.key,
+    required this.style,
     required this.strings,
+    required this.onChanged,
   });
 
-  final PlayerVisualBackdropMode mode;
+  final PlayerVisualTransitionStyle style;
   final AppStrings strings;
+  final Future<void> Function(PlayerVisualTransitionStyle) onChanged;
 
   @override
   Widget build(BuildContext context) {
-    final supportsVideo = AppPlatform.supportsRemoteArtworkVideo;
-    return AppAlertDialog(
-      key: const ValueKey('settings-player-visual-backdrop-dialog'),
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: Text(strings.playerVisualBackdrop),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _SettingsDialogOption(
-              key: const ValueKey('settings-backdrop-option-static'),
-              selected: mode == PlayerVisualBackdropMode.staticCover,
-              icon: Icons.crop_original_rounded,
-              label: strings.playerVisualBackdropStatic,
-              subtitle: strings.playerVisualBackdropStaticDescription,
-              onTap: () => Navigator.of(
-                context,
-              ).pop(PlayerVisualBackdropMode.staticCover),
-            ),
-            const SizedBox(height: 8),
-            _SettingsDialogOption(
-              key: const ValueKey('settings-backdrop-option-motion'),
-              selected: mode == PlayerVisualBackdropMode.subtleMotion,
-              icon: Icons.motion_photos_auto_rounded,
-              label: strings.playerVisualBackdropMotion,
-              subtitle: strings.playerVisualBackdropMotionDescription,
-              onTap: () => Navigator.of(
-                context,
-              ).pop(PlayerVisualBackdropMode.subtleMotion),
-            ),
-            if (supportsVideo) ...[
-              const SizedBox(height: 8),
-              _SettingsDialogOption(
-                key: const ValueKey('settings-backdrop-option-apple'),
-                selected: mode == PlayerVisualBackdropMode.appleAnimatedArtwork,
-                icon: Icons.live_tv_rounded,
-                label: strings.appleAnimatedArtwork,
-                subtitle: strings.playerVisualBackdropAppleDescription,
-                onTap: () => Navigator.of(
-                  context,
-                ).pop(PlayerVisualBackdropMode.appleAnimatedArtwork),
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final dark = theme.brightness == Brightness.dark;
+    final isSlide = style == PlayerVisualTransitionStyle.directionalSlide;
+    final activeSubtitle = isSlide
+        ? strings.playerVisualTransitionSlideDescription
+        : strings.playerVisualTransitionBlurMorphDescription;
+
+    Widget option({
+      required Key key,
+      required IconData icon,
+      required String label,
+      required bool selected,
+      required VoidCallback onTap,
+    }) {
+      final bg = selected
+          ? scheme.primary
+          : (dark
+                ? Colors.white.withValues(alpha: 0.06)
+                : Colors.black.withValues(alpha: 0.04));
+      final fg = selected
+          ? scheme.onPrimary
+          : scheme.onSurface.withValues(alpha: 0.84);
+      return Expanded(
+        child: Material(
+          color: bg,
+          borderRadius: BorderRadius.circular(12),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: key,
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
+              child: Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  Icon(icon, size: 17, color: fg),
+                  const SizedBox(width: 6),
+                  Flexible(
+                    child: Text(
+                      label,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.labelLarge?.copyWith(
+                        color: fg,
+                        fontWeight: selected
+                            ? FontWeight.w800
+                            : FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 8),
-              _SettingsDialogOption(
-                key: const ValueKey('settings-backdrop-option-canvas'),
-                selected: mode == PlayerVisualBackdropMode.videoCanvas,
-                icon: Icons.movie_filter_rounded,
-                label: strings.playerVisualBackdropCanvas,
-                subtitle: strings.spotifyCanvasDescription,
-                onTap: () => Navigator.of(
-                  context,
-                ).pop(PlayerVisualBackdropMode.videoCanvas),
-              ),
-            ],
-          ],
+            ),
+          ),
+        ),
+      );
+    }
+
+    return Container(
+      padding: const EdgeInsets.all(14),
+      decoration: BoxDecoration(
+        color: dark
+            ? Colors.white.withValues(alpha: 0.045)
+            : scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+        borderRadius: BorderRadius.circular(16),
+        border: Border.all(
+          color: scheme.outlineVariant.withValues(alpha: dark ? 0.28 : 0.45),
         ),
       ),
-      actions: [
-        TextButton(
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(strings.cancel),
-        ),
-      ],
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Row(
+            children: [
+              Icon(
+                isSlide ? Icons.swipe_rounded : Icons.blur_on_rounded,
+                size: 20,
+                color: scheme.primary,
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Text(
+                  strings.playerVisualTransitionTitle,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 6),
+          Text(
+            activeSubtitle,
+            style: theme.textTheme.bodySmall?.copyWith(
+              color: scheme.onSurfaceVariant,
+              height: 1.3,
+            ),
+          ),
+          const SizedBox(height: 12),
+          Row(
+            children: [
+              option(
+                key: const ValueKey('player-visual-transition-blur-morph'),
+                icon: Icons.blur_on_rounded,
+                label: strings.playerVisualTransitionBlurMorph,
+                selected: !isSlide,
+                onTap: () => unawaited(
+                  onChanged(PlayerVisualTransitionStyle.blurMorph),
+                ),
+              ),
+              const SizedBox(width: 8),
+              option(
+                key: const ValueKey('player-visual-transition-slide'),
+                icon: Icons.swipe_rounded,
+                label: strings.playerVisualTransitionSlide,
+                selected: isSlide,
+                onTap: () => unawaited(
+                  onChanged(PlayerVisualTransitionStyle.directionalSlide),
+                ),
+              ),
+            ],
+          ),
+        ],
+      ),
     );
   }
 }
@@ -2518,127 +2755,6 @@ class _PlayerSaveButtonActionDialog extends StatelessWidget {
   }
 }
 
-class _MiniPlayerModeSelectorDialog extends StatelessWidget {
-  const _MiniPlayerModeSelectorDialog({
-    required this.mode,
-    required this.strings,
-  });
-
-  final MiniPlayerMode mode;
-  final AppStrings strings;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppAlertDialog(
-      key: const ValueKey('settings-mini-player-dialog'),
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: Text(strings.miniPlayer),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _SettingsDialogOption(
-              key: const ValueKey('settings-mini-player-option-default'),
-              selected: mode == MiniPlayerMode.standard,
-              leading: const _MiniPlayerStyleIcon(
-                key: ValueKey('settings-mini-player-icon-default'),
-                mode: MiniPlayerMode.standard,
-              ),
-              label: strings.miniPlayerClassic,
-              onTap: () => Navigator.of(context).pop(MiniPlayerMode.standard),
-            ),
-            const SizedBox(height: 8),
-            _SettingsDialogOption(
-              key: const ValueKey('settings-mini-player-option-capsule'),
-              selected: mode == MiniPlayerMode.capsule,
-              leading: const _MiniPlayerStyleIcon(
-                key: ValueKey('settings-mini-player-icon-capsule'),
-                mode: MiniPlayerMode.capsule,
-              ),
-              label: strings.miniPlayerCapsule,
-              onTap: () => Navigator.of(context).pop(MiniPlayerMode.capsule),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          key: const ValueKey('settings-mini-player-cancel'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(strings.cancel),
-        ),
-      ],
-    );
-  }
-}
-
-class _SurfaceBackgroundSelectorDialog extends StatelessWidget {
-  const _SurfaceBackgroundSelectorDialog({
-    required this.mode,
-    required this.strings,
-  });
-
-  final SurfaceBackgroundMode mode;
-  final AppStrings strings;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppAlertDialog(
-      key: const ValueKey('settings-surface-background-dialog'),
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: Text(strings.surfaceBackground),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _SettingsDialogOption(
-              key: const ValueKey('settings-surface-background-option-accent'),
-              selected: mode == SurfaceBackgroundMode.accent,
-              icon: Icons.format_color_fill_rounded,
-              label: strings.surfaceBackgroundAccent,
-              onTap: () =>
-                  Navigator.of(context).pop(SurfaceBackgroundMode.accent),
-            ),
-            const SizedBox(height: 8),
-            _SettingsDialogOption(
-              key: const ValueKey(
-                'settings-surface-background-option-transparent',
-              ),
-              selected: mode == SurfaceBackgroundMode.transparent,
-              icon: Icons.blur_on_rounded,
-              label: strings.surfaceBackgroundTransparent,
-              onTap: () =>
-                  Navigator.of(context).pop(SurfaceBackgroundMode.transparent),
-            ),
-            const SizedBox(height: 8),
-            _SettingsDialogOption(
-              key: const ValueKey(
-                'settings-surface-background-option-liquid-glass',
-              ),
-              selected: mode == SurfaceBackgroundMode.liquidGlass,
-              icon: Icons.water_drop_rounded,
-              label: strings.surfaceBackgroundLiquidGlass,
-              onTap: () =>
-                  Navigator.of(context).pop(SurfaceBackgroundMode.liquidGlass),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          key: const ValueKey('settings-surface-background-cancel'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(strings.cancel),
-        ),
-      ],
-    );
-  }
-}
-
 enum _AppBackgroundChoice { none, custom }
 
 class _AppBackgroundSelectorDialog extends StatelessWidget {
@@ -2692,86 +2808,6 @@ class _AppBackgroundSelectorDialog extends StatelessWidget {
   }
 }
 
-class _MiniPlayerBackgroundSelectorDialog extends StatelessWidget {
-  const _MiniPlayerBackgroundSelectorDialog({
-    required this.mode,
-    required this.strings,
-  });
-
-  final MiniPlayerBackgroundMode mode;
-  final AppStrings strings;
-
-  @override
-  Widget build(BuildContext context) {
-    return AppAlertDialog(
-      key: const ValueKey('settings-mini-player-background-dialog'),
-      scrollable: true,
-      insetPadding: const EdgeInsets.symmetric(horizontal: 16, vertical: 24),
-      title: Text(strings.miniPlayerBackground),
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 420),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            _SettingsDialogOption(
-              key: const ValueKey(
-                'settings-mini-player-background-option-accent',
-              ),
-              selected: mode == MiniPlayerBackgroundMode.accent,
-              icon: Icons.format_color_fill_rounded,
-              label: strings.miniPlayerBackgroundAccent,
-              onTap: () =>
-                  Navigator.of(context).pop(MiniPlayerBackgroundMode.accent),
-            ),
-            const SizedBox(height: 8),
-            _SettingsDialogOption(
-              key: const ValueKey(
-                'settings-mini-player-background-option-artwork',
-              ),
-              selected: mode == MiniPlayerBackgroundMode.artwork,
-              icon: Icons.image_rounded,
-              label: strings.miniPlayerBackgroundArtwork,
-              onTap: () =>
-                  Navigator.of(context).pop(MiniPlayerBackgroundMode.artwork),
-            ),
-            const SizedBox(height: 8),
-            _SettingsDialogOption(
-              key: const ValueKey(
-                'settings-mini-player-background-option-transparent',
-              ),
-              selected: mode == MiniPlayerBackgroundMode.transparent,
-              icon: Icons.blur_on_rounded,
-              label: strings.miniPlayerBackgroundTransparent,
-              onTap: () => Navigator.of(
-                context,
-              ).pop(MiniPlayerBackgroundMode.transparent),
-            ),
-            const SizedBox(height: 8),
-            _SettingsDialogOption(
-              key: const ValueKey(
-                'settings-mini-player-background-option-liquid-glass',
-              ),
-              selected: mode == MiniPlayerBackgroundMode.liquidGlass,
-              icon: Icons.water_drop_rounded,
-              label: strings.miniPlayerBackgroundLiquidGlass,
-              onTap: () => Navigator.of(
-                context,
-              ).pop(MiniPlayerBackgroundMode.liquidGlass),
-            ),
-          ],
-        ),
-      ),
-      actions: [
-        TextButton(
-          key: const ValueKey('settings-mini-player-background-cancel'),
-          onPressed: () => Navigator.of(context).pop(),
-          child: Text(strings.cancel),
-        ),
-      ],
-    );
-  }
-}
-
 class _AppearanceSettings extends StatelessWidget {
   const _AppearanceSettings({
     required this.themeMode,
@@ -2787,7 +2823,9 @@ class _AppearanceSettings extends StatelessWidget {
     required this.playerArtworkStyle,
     required this.appleAnimatedArtworkEnabled,
     required this.spotifyCanvasEnabled,
+    required this.preferAnimatedCover,
     required this.visualBackdropMode,
+    required this.playerVisualTransitionStyle,
     required this.dynamicPlayerAccent,
     required this.playerSaveButtonAction,
     required this.miniPlayerMode,
@@ -2806,7 +2844,9 @@ class _AppearanceSettings extends StatelessWidget {
     required this.onPlayerArtworkStyleChanged,
     required this.onAppleAnimatedArtworkEnabledChanged,
     required this.onSpotifyCanvasEnabledChanged,
+    required this.onPreferAnimatedCoverChanged,
     required this.onPlayerVisualBackdropModeChanged,
+    required this.onPlayerVisualTransitionStyleChanged,
     required this.onDynamicPlayerAccentChanged,
     required this.onPlayerSaveButtonActionChanged,
     required this.onMiniPlayerModeChanged,
@@ -2826,7 +2866,9 @@ class _AppearanceSettings extends StatelessWidget {
   final PlayerArtworkStyle playerArtworkStyle;
   final bool appleAnimatedArtworkEnabled;
   final bool spotifyCanvasEnabled;
+  final bool preferAnimatedCover;
   final PlayerVisualBackdropMode visualBackdropMode;
+  final PlayerVisualTransitionStyle playerVisualTransitionStyle;
   final bool dynamicPlayerAccent;
   final PlayerSaveButtonAction playerSaveButtonAction;
   final MiniPlayerMode miniPlayerMode;
@@ -2846,28 +2888,17 @@ class _AppearanceSettings extends StatelessWidget {
   final Future<void> Function(PlayerArtworkStyle) onPlayerArtworkStyleChanged;
   final Future<void> Function(bool) onAppleAnimatedArtworkEnabledChanged;
   final Future<void> Function(bool) onSpotifyCanvasEnabledChanged;
+  final Future<void> Function(bool) onPreferAnimatedCoverChanged;
   final Future<void> Function(PlayerVisualBackdropMode)
   onPlayerVisualBackdropModeChanged;
+  final Future<void> Function(PlayerVisualTransitionStyle)
+  onPlayerVisualTransitionStyleChanged;
   final Future<void> Function(bool) onDynamicPlayerAccentChanged;
   final Future<void> Function(PlayerSaveButtonAction)
   onPlayerSaveButtonActionChanged;
   final Future<void> Function(MiniPlayerMode) onMiniPlayerModeChanged;
   final Future<void> Function(MiniPlayerBackgroundMode)
   onMiniPlayerBackgroundModeChanged;
-
-  Future<void> _choosePlayerVisualBackdrop(BuildContext context) async {
-    final selected = await showAppDialog<PlayerVisualBackdropMode>(
-      context: context,
-      builder: (_) => _PlayerVisualBackdropDialog(
-        mode: visualBackdropMode,
-        strings: strings,
-      ),
-    );
-    if (!context.mounted || selected == null || selected == visualBackdropMode) {
-      return;
-    }
-    await onPlayerVisualBackdropModeChanged(selected);
-  }
 
   Future<void> _choosePlayerSaveButtonAction(BuildContext context) async {
     final selected = await showAppDialog<PlayerSaveButtonAction>(
@@ -2885,18 +2916,6 @@ class _AppearanceSettings extends StatelessWidget {
     await onPlayerSaveButtonActionChanged(selected);
   }
 
-  Future<void> _chooseMiniPlayerMode(BuildContext context) async {
-    final selected = await showAppDialog<MiniPlayerMode>(
-      context: context,
-      builder: (_) =>
-          _MiniPlayerModeSelectorDialog(mode: miniPlayerMode, strings: strings),
-    );
-    if (!context.mounted || selected == null || selected == miniPlayerMode) {
-      return;
-    }
-    await onMiniPlayerModeChanged(selected);
-  }
-
   Future<void> _choosePlayerFont(BuildContext context) async {
     final selected = await showAppDialog<PlayerFont>(
       context: context,
@@ -2905,38 +2924,6 @@ class _AppearanceSettings extends StatelessWidget {
     );
     if (!context.mounted || selected == null || selected == playerFont) return;
     await onPlayerFontChanged(selected);
-  }
-
-  Future<void> _choosePlayerArtworkStyle(BuildContext context) async {
-    final selected = await showAppDialog<PlayerArtworkStyle>(
-      context: context,
-      builder: (_) => _PlayerArtworkStyleSelectorDialog(
-        style: playerArtworkStyle,
-        strings: strings,
-      ),
-    );
-    if (!context.mounted ||
-        selected == null ||
-        selected == playerArtworkStyle) {
-      return;
-    }
-    await onPlayerArtworkStyleChanged(selected);
-  }
-
-  Future<void> _chooseSurfaceBackgroundMode(BuildContext context) async {
-    final selected = await showAppDialog<SurfaceBackgroundMode>(
-      context: context,
-      builder: (_) => _SurfaceBackgroundSelectorDialog(
-        mode: surfaceBackgroundMode,
-        strings: strings,
-      ),
-    );
-    if (!context.mounted ||
-        selected == null ||
-        selected == surfaceBackgroundMode) {
-      return;
-    }
-    await onSurfaceBackgroundModeChanged(selected);
   }
 
   Future<void> _chooseAppBackground(BuildContext context) async {
@@ -2964,22 +2951,6 @@ class _AppearanceSettings extends StatelessWidget {
       );
       debugPrint('Could not select app background: $error');
     }
-  }
-
-  Future<void> _chooseMiniPlayerBackgroundMode(BuildContext context) async {
-    final selected = await showAppDialog<MiniPlayerBackgroundMode>(
-      context: context,
-      builder: (_) => _MiniPlayerBackgroundSelectorDialog(
-        mode: miniPlayerBackgroundMode,
-        strings: strings,
-      ),
-    );
-    if (!context.mounted ||
-        selected == null ||
-        selected == miniPlayerBackgroundMode) {
-      return;
-    }
-    await onMiniPlayerBackgroundModeChanged(selected);
   }
 
   @override
@@ -3080,21 +3051,19 @@ class _AppearanceSettings extends StatelessWidget {
           ),
           const SizedBox(height: appSectionGap),
           _SettingsSectionPanel(
-            title: strings.surfaceEffects,
+            title: 'Apariencia y Superficies',
             children: [
               _SettingsEntryCard(
-                key: const ValueKey('surface-background-selector'),
-                icon: switch (surfaceBackgroundMode) {
-                  SurfaceBackgroundMode.accent =>
-                    Icons.format_color_fill_rounded,
-                  SurfaceBackgroundMode.transparent => Icons.blur_on_rounded,
-                  SurfaceBackgroundMode.liquidGlass => Icons.water_drop_rounded,
-                },
-                title: strings.surfaceBackground,
-                subtitle: strings.surfaceBackgroundModeLabel(
-                  surfaceBackgroundMode,
-                ),
-                onTap: () => _chooseSurfaceBackgroundMode(context),
+                key: const ValueKey('appearance-themes-studio-selector'),
+                icon: Icons.palette_outlined,
+                title: 'Temas, Superficies y Mini Reproductor',
+                subtitle:
+                    '${appVisualThemeFor(context).displayName} · ${switch (surfaceBackgroundMode) {
+                      SurfaceBackgroundMode.accent => 'Sólido',
+                      SurfaceBackgroundMode.transparent => 'Traslúcido',
+                      SurfaceBackgroundMode.liquidGlass => 'Liquid Glass',
+                    }} · ${Theme.of(context).extension<AppShapeTheme>()?.style.displayName ?? 'Editorial'}',
+                onTap: () => showInutixMiniPlayerStudioSheet(context),
               ),
               const SizedBox(height: appCardGap),
               _SettingsEntryCard(
@@ -3120,30 +3089,19 @@ class _AppearanceSettings extends StatelessWidget {
           _SettingsSectionPanel(
             title: strings.player,
             children: [
-              _SettingsEntryCard(
-                key: const ValueKey('player-visual-backdrop-selector'),
-                icon: switch (visualBackdropMode) {
-                  PlayerVisualBackdropMode.staticCover =>
-                    Icons.crop_original_rounded,
-                  PlayerVisualBackdropMode.subtleMotion =>
-                    Icons.motion_photos_auto_rounded,
-                  PlayerVisualBackdropMode.appleAnimatedArtwork =>
-                    Icons.live_tv_rounded,
-                  PlayerVisualBackdropMode.videoCanvas =>
-                    Icons.movie_filter_rounded,
-                },
-                title: strings.playerVisualBackdrop,
-                subtitle: switch (visualBackdropMode) {
-                  PlayerVisualBackdropMode.staticCover =>
-                    strings.playerVisualBackdropStatic,
-                  PlayerVisualBackdropMode.subtleMotion =>
-                    strings.playerVisualBackdropMotion,
-                  PlayerVisualBackdropMode.appleAnimatedArtwork =>
-                    strings.appleAnimatedArtwork,
-                  PlayerVisualBackdropMode.videoCanvas =>
-                    strings.playerVisualBackdropCanvas,
-                },
-                onTap: () => _choosePlayerVisualBackdrop(context),
+              _PlayerVisualModeCard(
+                key: const ValueKey('player-cover-mode-selector'),
+                mode: visualBackdropMode,
+                supportsVideo: AppPlatform.supportsRemoteArtworkVideo,
+                strings: strings,
+                onChanged: onPlayerVisualBackdropModeChanged,
+              ),
+              const SizedBox(height: appCardGap),
+              _PlayerVisualTransitionCard(
+                key: const ValueKey('player-visual-transition-selector'),
+                style: playerVisualTransitionStyle,
+                strings: strings,
+                onChanged: onPlayerVisualTransitionStyleChanged,
               ),
               const SizedBox(height: appCardGap),
               _SettingsEntryCard(
@@ -3185,113 +3143,6 @@ class _AppearanceSettings extends StatelessWidget {
                   onChanged: onShowAudioQualityChanged,
                 ),
               ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('animated-artwork-toggle'),
-                icon: Icons.motion_photos_auto_rounded,
-                title: strings.animatedArtwork,
-                subtitle: strings.animatedArtworkDescription,
-                onTap: () =>
-                    onAnimatedArtworkEnabledChanged(!animatedArtworkEnabled),
-                trailing: Switch.adaptive(
-                  key: const ValueKey('animated-artwork-switch'),
-                  value: animatedArtworkEnabled,
-                  onChanged: onAnimatedArtworkEnabledChanged,
-                ),
-              ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('player-artwork-style-selector'),
-                icon: switch (playerArtworkStyle) {
-                  PlayerArtworkStyle.classic => Icons.crop_square_rounded,
-                  PlayerArtworkStyle.expanded => Icons.aspect_ratio_rounded,
-                },
-                title: strings.playerArtworkStyle,
-                subtitle: spotifyCanvasEnabled
-                    ? strings.playerArtworkStyleDisabledCanvas
-                    : strings.playerArtworkStyleLabel(playerArtworkStyle),
-                onTap: spotifyCanvasEnabled
-                    ? null
-                    : () => _choosePlayerArtworkStyle(context),
-              ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('apple-animated-artwork-toggle'),
-                icon: Icons.live_tv_rounded,
-                title: strings.appleAnimatedArtwork,
-                subtitle: !AppPlatform.supportsRemoteArtworkVideo
-                    ? strings.spotifyCanvasUnavailable
-                    : strings.appleAnimatedArtworkDescription,
-                onTap: !AppPlatform.supportsRemoteArtworkVideo
-                    ? null
-                    : () => onAppleAnimatedArtworkEnabledChanged(
-                        !appleAnimatedArtworkEnabled,
-                      ),
-                trailing: Switch.adaptive(
-                  key: const ValueKey('apple-animated-artwork-switch'),
-                  value:
-                      AppPlatform.supportsRemoteArtworkVideo &&
-                      appleAnimatedArtworkEnabled,
-                  onChanged: !AppPlatform.supportsRemoteArtworkVideo
-                      ? null
-                      : onAppleAnimatedArtworkEnabledChanged,
-                ),
-              ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('spotify-canvas-toggle'),
-                icon: Icons.movie_filter_rounded,
-                title: strings.spotifyCanvas,
-                subtitle: !AppPlatform.supportsRemoteArtworkVideo
-                    ? strings.spotifyCanvasUnavailable
-                    : strings.spotifyCanvasDescription,
-                onTap: !AppPlatform.supportsRemoteArtworkVideo
-                    ? null
-                    : () =>
-                          onSpotifyCanvasEnabledChanged(!spotifyCanvasEnabled),
-                trailing: Switch.adaptive(
-                  key: const ValueKey('spotify-canvas-switch'),
-                  value:
-                      AppPlatform.supportsRemoteArtworkVideo &&
-                      spotifyCanvasEnabled,
-                  onChanged: !AppPlatform.supportsRemoteArtworkVideo
-                      ? null
-                      : onSpotifyCanvasEnabledChanged,
-                ),
-              ),
-            ],
-          ),
-          const SizedBox(height: appSectionGap),
-          _SettingsSectionPanel(
-            title: strings.miniPlayer,
-            children: [
-              _SettingsEntryCard(
-                key: const ValueKey('mini-player-mode-selector'),
-                leading: _MiniPlayerStyleIcon(
-                  key: const ValueKey('mini-player-mode-selector-icon'),
-                  mode: miniPlayerMode,
-                ),
-                title: strings.miniPlayerStyle,
-                subtitle: strings.miniPlayerModeLabel(miniPlayerMode),
-                onTap: () => _chooseMiniPlayerMode(context),
-              ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('mini-player-background-selector'),
-                icon: switch (miniPlayerBackgroundMode) {
-                  MiniPlayerBackgroundMode.accent =>
-                    Icons.format_color_fill_rounded,
-                  MiniPlayerBackgroundMode.artwork => Icons.image_rounded,
-                  MiniPlayerBackgroundMode.transparent => Icons.blur_on_rounded,
-                  MiniPlayerBackgroundMode.liquidGlass =>
-                    Icons.water_drop_rounded,
-                },
-                title: strings.miniPlayerBackground,
-                subtitle: strings.miniPlayerBackgroundModeLabel(
-                  miniPlayerBackgroundMode,
-                ),
-                onTap: () => _chooseMiniPlayerBackgroundMode(context),
-              ),
             ],
           ),
           const SizedBox(height: appSectionGap),
@@ -3312,95 +3163,6 @@ class _AppearanceSettings extends StatelessWidget {
         ],
       ),
     );
-  }
-}
-
-class _MiniPlayerStyleIcon extends StatelessWidget {
-  const _MiniPlayerStyleIcon({required this.mode, super.key});
-
-  final MiniPlayerMode mode;
-
-  @override
-  Widget build(BuildContext context) {
-    return SizedBox.square(
-      dimension: 24,
-      child: CustomPaint(
-        painter: _MiniPlayerStyleIconPainter(
-          mode: mode,
-          color:
-              IconTheme.of(context).color ??
-              Theme.of(context).colorScheme.primary,
-        ),
-      ),
-    );
-  }
-}
-
-class _MiniPlayerStyleIconPainter extends CustomPainter {
-  const _MiniPlayerStyleIconPainter({required this.mode, required this.color});
-
-  final MiniPlayerMode mode;
-  final Color color;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final paint = Paint()
-      ..color = color
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.5
-      ..strokeCap = StrokeCap.round
-      ..strokeJoin = StrokeJoin.round
-      ..isAntiAlias = true;
-    final rect = mode == MiniPlayerMode.capsule
-        ? Rect.fromLTRB(1.5, 5.5, size.width - 1.5, size.height - 5.5)
-        : Rect.fromLTRB(1.5, 4.5, size.width - 1.5, size.height - 3.5);
-
-    if (mode == MiniPlayerMode.capsule) {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(rect, Radius.circular(rect.height / 2)),
-        paint,
-      );
-    } else {
-      final radius = 3.5;
-      final path = Path()
-        ..moveTo(rect.left, rect.bottom)
-        ..lineTo(rect.left, rect.top + radius)
-        ..quadraticBezierTo(rect.left, rect.top, rect.left + radius, rect.top)
-        ..lineTo(rect.right - radius, rect.top)
-        ..quadraticBezierTo(rect.right, rect.top, rect.right, rect.top + radius)
-        ..lineTo(rect.right, rect.bottom)
-        ..close();
-      canvas.drawPath(path, paint);
-    }
-
-    final artworkCenter = Offset(rect.left + 4.5, rect.center.dy);
-    if (mode == MiniPlayerMode.capsule) {
-      canvas.drawCircle(artworkCenter, 2.2, paint);
-    } else {
-      canvas.drawRRect(
-        RRect.fromRectAndRadius(
-          Rect.fromCenter(center: artworkCenter, width: 4.4, height: 4.4),
-          const Radius.circular(0.8),
-        ),
-        paint,
-      );
-    }
-    canvas
-      ..drawLine(
-        Offset(rect.left + 8.5, rect.center.dy - 1.8),
-        Offset(rect.right - 3, rect.center.dy - 1.8),
-        paint,
-      )
-      ..drawLine(
-        Offset(rect.left + 8.5, rect.center.dy + 2),
-        Offset(rect.right - 7, rect.center.dy + 2),
-        paint,
-      );
-  }
-
-  @override
-  bool shouldRepaint(covariant _MiniPlayerStyleIconPainter oldDelegate) {
-    return mode != oldDelegate.mode || color != oldDelegate.color;
   }
 }
 
@@ -6051,81 +5813,6 @@ class _InutilAccountSettingsCard extends ConsumerWidget {
                   ),
                 ),
               ],
-            ),
-          ],
-        ),
-      ),
-    );
-  }
-}
-
-class _SpotifyImportSettingsHeroCard extends ConsumerWidget {
-  const _SpotifyImportSettingsHeroCard();
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final theme = Theme.of(context);
-    final colors = theme.colorScheme;
-
-    return Card(
-      key: const ValueKey('settings-spotify-import-hero-card'),
-      margin: EdgeInsets.zero,
-      elevation: 0,
-      color: colors.surfaceContainerLow.withValues(alpha: 0.88),
-      shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(22),
-        side: BorderSide(color: colors.outlineVariant.withValues(alpha: 0.5)),
-      ),
-      child: Padding(
-        padding: const EdgeInsets.fromLTRB(20, 22, 20, 20),
-        child: Column(
-          children: [
-            Container(
-              width: 88,
-              height: 88,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: colors.primary.withValues(alpha: 0.12),
-                border: Border.all(
-                  color: colors.outlineVariant.withValues(alpha: 0.4),
-                ),
-              ),
-              child: Center(
-                child: InutilIcon(
-                  InutilGlyph.library,
-                  size: 40,
-                  color: colors.primary,
-                  filled: true,
-                ),
-              ),
-            ),
-            const SizedBox(height: 12),
-            Text(
-              'Listas de Spotify',
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: theme.textTheme.titleLarge?.copyWith(
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 4),
-            Text(
-              'Importa tus playlists públicas de Spotify directo a tu biblioteca',
-              textAlign: TextAlign.center,
-              style: theme.textTheme.bodyMedium?.copyWith(
-                color: colors.onSurfaceVariant,
-              ),
-            ),
-            const SizedBox(height: 18),
-            SizedBox(
-              width: double.infinity,
-              child: FilledButton.icon(
-                key: const ValueKey('settings-spotify-import-hero-button'),
-                onPressed: () => showInutilSpotifyImportDialog(context, ref),
-                icon: const Icon(Icons.playlist_add_rounded, size: 20),
-                label: const Text('Importar desde Spotify'),
-              ),
             ),
           ],
         ),

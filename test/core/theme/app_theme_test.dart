@@ -186,12 +186,18 @@ void main() {
           inheritedSurface.a,
           closeTo(mode.isLiquidGlass ? 0.68 : 0.4896, 0.0001),
         );
-        expect(inheritedHomeSurface.a, inheritedSurface.a);
         if (mode.isLiquidGlass) {
+          expect(inheritedHomeSurface.a, inheritedSurface.a);
           expect(inheritedBorder.a, lessThan(1));
           expect(solidBorder.a, 1);
           expect(inheritedHomeSurface, inheritedSurface);
         } else {
+          // Dark Home cards use the opaque editorial visual surfaceDark;
+          // light Home cards keep the shared translucent card alpha.
+          expect(
+            inheritedHomeSurface.a,
+            brightness == Brightness.dark ? 1.0 : inheritedSurface.a,
+          );
           expect(solidBorder, inheritedBorder);
         }
       }

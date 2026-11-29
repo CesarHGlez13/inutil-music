@@ -21,6 +21,18 @@ typedef JustAudioRemoteDiagnosticProbe =
 
 enum _SkipSilenceWriteResult { applied, failed, timedOut }
 
+final class _JustAudioDeckEffects {
+  _JustAudioDeckEffects({
+    required this.equalizer,
+    required this.loudnessEnhancer,
+  });
+
+  final AndroidEqualizer equalizer;
+  final AndroidLoudnessEnhancer loudnessEnhancer;
+  AndroidEqualizerParameters? parameters;
+  bool listeningParameters = false;
+}
+
 class JustAudioPlayerService
     with WidgetsBindingObserver
     implements
@@ -28,6 +40,8 @@ class JustAudioPlayerService
         NativeRemoteQueuePlayer,
         CrossfadeCapablePlayer,
         SkipSilenceCapablePlayer,
+        PlaybackSpeedCapablePlayer,
+        AudioEffectsCapablePlayer,
         AudioSourceUpgradePlayer {
   static const _crossfadeShutdownGrace = Duration(seconds: 2);
   static const _crossfadeRetirementGrace = Duration(milliseconds: 250);
@@ -59,16 +73,25 @@ class JustAudioPlayerService
     AudioPlayer? crossfadeAudioPlayer,
     JustAudioPlayerFactory? crossfadePlayerFactory,
     bool? supportsSkipSilence,
+    bool? supportsAudioEffects,
     Duration skipSilenceWriteTimeout = const Duration(seconds: 2),
     Duration operationTimeout = const Duration(seconds: 45),
     JustAudioOperationDeadline? operationDeadline,
     JustAudioRemoteDiagnosticProbe? remoteDiagnosticProbe,
   }) : _notificationArtworkService =
            notificationArtworkService ?? NotificationArtworkService.instance,
-       _player = audioPlayer ?? _createAudioPlayer(),
+       _supportsAudioEffects = supportsAudioEffects ?? Platform.isAndroid,
+       _player =
+           audioPlayer ??
+           _createManagedAudioPlayer(
+             attachEffects: supportsAudioEffects ?? Platform.isAndroid,
+           ),
        _injectedCrossfadePlayer = crossfadeAudioPlayer,
        _crossfadePlayerFactory =
-           crossfadePlayerFactory ?? _createCrossfadeAudioPlayer,
+           crossfadePlayerFactory ??
+           (() => _createManagedAudioPlayer(
+             attachEffects: supportsAudioEffects ?? Platform.isAndroid,
+           )),
        _supportsSkipSilence = supportsSkipSilence ?? Platform.isAndroid,
        _skipSilenceWriteTimeout = skipSilenceWriteTimeout,
        _operationTimeout = operationTimeout,
@@ -84,6 +107,7 @@ class JustAudioPlayerService
     // directly; image generation itself is deferred to the system request.
     unawaited(_initializeNotificationArtworkSafely());
     WidgetsBinding.instance.addObserver(this);
+    _ensureDeckEffectsAttached(_player);
     _attachPrimaryPlayer(_player);
   }
 
@@ -399,29 +423,40 @@ class JustAudioPlayerService
     );
   }
 
-  static AudioPlayer _createAudioPlayer() => AudioPlayer(
-    // Preserve the resolver's per-stream User-Agent. A player-wide value
-    // overrides that header in just_audio and can invalidate signed YouTube
-    // media URLs on Android.
-    useProxyForRequestHeaders: false,
-    androidApplyAudioAttributes: true,
-    androidOffloadSchedulingEnabled: false,
-    audioLoadConfiguration: _androidAudioLoadConfiguration,
-  );
+  static final Expando<_JustAudioDeckEffects> _deckAudioEffects =
+      Expando<_JustAudioDeckEffects>();
 
-  static AudioPlayer _createCrossfadeAudioPlayer() => AudioPlayer(
-    // Either deck can become authoritative after a crossfade. Keep audio
-    // session activation and interruption handling enabled on both roles.
-    useProxyForRequestHeaders: false,
-    androidApplyAudioAttributes: true,
-    androidOffloadSchedulingEnabled: false,
-    audioLoadConfiguration: _androidAudioLoadConfiguration,
-  );
+  static AudioPlayer _createManagedAudioPlayer({required bool attachEffects}) {
+    final equalizer = attachEffects ? AndroidEqualizer() : null;
+    final loudnessEnhancer = attachEffects ? AndroidLoudnessEnhancer() : null;
+    final player = AudioPlayer(
+      // Preserve the resolver's per-stream User-Agent. A player-wide value
+      // overrides that header in just_audio and can invalidate signed YouTube
+      // media URLs on Android.
+      useProxyForRequestHeaders: false,
+      androidApplyAudioAttributes: true,
+      androidOffloadSchedulingEnabled: false,
+      audioLoadConfiguration: _androidAudioLoadConfiguration,
+      audioPipeline: attachEffects
+          ? AudioPipeline(
+              androidAudioEffects: [loudnessEnhancer!, equalizer!],
+            )
+          : null,
+    );
+    if (attachEffects && equalizer != null && loudnessEnhancer != null) {
+      _deckAudioEffects[player] = _JustAudioDeckEffects(
+        equalizer: equalizer,
+        loudnessEnhancer: loudnessEnhancer,
+      );
+    }
+    return player;
+  }
 
   late AudioPlayer _player;
   final AudioPlayer? _injectedCrossfadePlayer;
   final JustAudioPlayerFactory _crossfadePlayerFactory;
   final bool _supportsSkipSilence;
+  final bool _supportsAudioEffects;
   final Duration _skipSilenceWriteTimeout;
   AudioPlayer? _crossfadePlayer;
   bool _injectedCrossfadePlayerUsed = false;
@@ -510,6 +545,12 @@ class JustAudioPlayerService
       <AudioPlayer, Object>{};
   int _skipSilenceRevision = 0;
   Future<void> _skipSilenceWriteTail = Future<void>.value();
+  double _playbackSpeed = defaultPlaybackSpeed;
+  bool _playbackSpeedConfigured = false;
+  EqualizerSettings _audioEffects = EqualizerSettings.defaults;
+  bool _audioEffectsConfigured = false;
+  int _audioEffectsRevision = 0;
+  Future<void> _audioEffectsWriteTail = Future<void>.value();
   final Map<AudioPlayer, int> _crossfadePlayLeases = <AudioPlayer, int>{};
   int _nextCrossfadePlayLease = 0;
   double _crossfadePrimaryGain = 1;
@@ -563,6 +604,145 @@ class JustAudioPlayerService
 
   @override
   bool get skipSilenceEnabled => _skipSilenceEnabled;
+
+  @override
+  double get playbackSpeed => _playbackSpeed;
+
+  @override
+  bool get supportsAudioEffects => _supportsAudioEffects;
+
+  @override
+  EqualizerSettings get audioEffects => _audioEffects;
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    final normalized = clampPlaybackSpeed(speed);
+    if ((_playbackSpeed - normalized).abs() < 0.001 && _playbackSpeedConfigured) {
+      return;
+    }
+    _playbackSpeed = normalized;
+    _playbackSpeedConfigured = true;
+    if (_disposed) return;
+    final active = _player;
+    final standby = _crossfadePlayer;
+    await Future.wait<void>([
+      _applyPlaybackSpeedToPlayer(active, normalized),
+      if (standby != null) _applyPlaybackSpeedToPlayer(standby, normalized),
+    ]);
+  }
+
+  Future<void> _applyPlaybackSpeedToPlayer(
+    AudioPlayer player,
+    double speed,
+  ) async {
+    if ((player.speed - speed).abs() <= 0.001) {
+      return;
+    }
+    try {
+      await player.setSpeed(speed).timeout(_operationTimeout);
+    } catch (error, stackTrace) {
+      developer.log(
+        'Failed to apply playback speed on just_audio deck',
+        name: 'InutilPlayback',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
+
+  @override
+  Future<void> configureAudioEffects(EqualizerSettings settings) {
+    _audioEffects = settings;
+    _audioEffectsConfigured = true;
+    final revision = ++_audioEffectsRevision;
+    if (_disposed || !_supportsAudioEffects) {
+      return Future<void>.value();
+    }
+    final previous = _audioEffectsWriteTail;
+    final write = previous.catchError((_) {}).then<void>((_) async {
+      if (_disposed || revision != _audioEffectsRevision) {
+        return;
+      }
+      final targets = <AudioPlayer>{_player, ?_crossfadePlayer}.toList();
+      await Future.wait<void>([
+        for (final player in targets)
+          _applyAudioEffectsToPlayer(player, settings, revision),
+      ]);
+    });
+    _audioEffectsWriteTail = write.catchError((_) {});
+    return write;
+  }
+
+  void _ensureDeckEffectsAttached(AudioPlayer player) {
+    final effects = _deckAudioEffects[player];
+    if (effects == null || effects.listeningParameters) {
+      return;
+    }
+    effects.listeningParameters = true;
+    effects.equalizer.parameters
+        .then((params) async {
+          effects.parameters = params;
+          if (_disposed ||
+              (!identical(player, _player) &&
+                  !identical(player, _crossfadePlayer))) {
+            return;
+          }
+          await _applyEqualizerBandsToParameters(params, _audioEffects);
+        })
+        .catchError((Object error, StackTrace stackTrace) {
+          developer.log(
+            'Could not resolve Android equalizer parameters',
+            name: 'InutilPlayback',
+            error: error,
+            stackTrace: stackTrace,
+          );
+        });
+  }
+
+  Future<void> _applyEqualizerBandsToParameters(
+    AndroidEqualizerParameters params,
+    EqualizerSettings settings,
+  ) async {
+    final count = params.bands.length;
+    for (var i = 0; i < count && i < settings.bandGainsDb.length; i++) {
+      final target = settings.bandGainsDb[i]
+          .clamp(params.minDecibels, params.maxDecibels)
+          .toDouble();
+      if ((params.bands[i].gain - target).abs() > 0.01) {
+        await params.bands[i].setGain(target);
+      }
+    }
+  }
+
+  Future<void> _applyAudioEffectsToPlayer(
+    AudioPlayer player,
+    EqualizerSettings settings,
+    int revision,
+  ) async {
+    final effects = _deckAudioEffects[player];
+    if (effects == null) {
+      return;
+    }
+    try {
+      await effects.loudnessEnhancer.setTargetGain(settings.loudnessGainDb);
+      if (_disposed || revision != _audioEffectsRevision) return;
+      await effects.loudnessEnhancer.setEnabled(settings.loudnessEnabled);
+      if (_disposed || revision != _audioEffectsRevision) return;
+      await effects.equalizer.setEnabled(settings.enabled);
+      if (_disposed || revision != _audioEffectsRevision) return;
+      final params = effects.parameters;
+      if (params != null) {
+        await _applyEqualizerBandsToParameters(params, settings);
+      }
+    } catch (error, stackTrace) {
+      developer.log(
+        'Failed to apply Android audio effects on deck',
+        name: 'InutilPlayback',
+        error: error,
+        stackTrace: stackTrace,
+      );
+    }
+  }
 
   @override
   Future<void> configureSkipSilence({required bool enabled}) async {
@@ -1221,11 +1401,24 @@ class JustAudioPlayerService
 
   AudioPlayer _newCrossfadePlayer() {
     final injected = _injectedCrossfadePlayer;
+    late final AudioPlayer player;
     if (injected != null && !_injectedCrossfadePlayerUsed) {
       _injectedCrossfadePlayerUsed = true;
-      return injected;
+      player = injected;
+    } else {
+      player = _crossfadePlayerFactory();
     }
-    return _crossfadePlayerFactory();
+    _ensureDeckEffectsAttached(player);
+    if (_audioEffectsConfigured && _deckAudioEffects[player] != null) {
+      unawaited(
+        _applyAudioEffectsToPlayer(
+          player,
+          _audioEffects,
+          _audioEffectsRevision,
+        ),
+      );
+    }
+    return player;
   }
 
   _JustAudioCrossfadeLoadPlan _crossfadeLoadPlan(
@@ -3054,6 +3247,10 @@ class JustAudioPlayerService
                 : LoopMode.off)
           : _loopMode,
     );
+    if (_playbackSpeedConfigured ||
+        (_playbackSpeed - defaultPlaybackSpeed).abs() > 0.001) {
+      await _applyPlaybackSpeedToPlayer(player, _playbackSpeed);
+    }
   }
 
   void _startPlayback(int generation) {

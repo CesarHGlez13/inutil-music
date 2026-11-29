@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_ui.dart';
+import '../../../../core/utils/duration_formatter.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
 import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
 import '../../../../core/widgets/marquee_text.dart';
@@ -1329,7 +1330,19 @@ class _SearchBrowseCategoryCardState
     }
     final showPlaceholderIcon =
         _artwork == null && MediaQuery.textScalerOf(context).scale(20) <= 30;
-    const radius = BorderRadius.all(Radius.circular(12));
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visualTheme = appVisualThemeFor(context);
+    final baseSurface = isDark
+        ? visualTheme.surfaceDark
+        : colors.surfaceContainerLow;
+    final borderColor = colors.outlineVariant.withValues(
+      alpha: isDark ? 0.24 : 0.42,
+    );
+    final titleColor = isDark ? Colors.white : colors.onSurface;
+    const radius = BorderRadius.all(Radius.circular(18));
+
     return Semantics(
       button: true,
       label: category.title,
@@ -1341,11 +1354,16 @@ class _SearchBrowseCategoryCardState
         child: Ink(
           key: ValueKey('search-browse-surface-${category.id}'),
           decoration: BoxDecoration(
+            color: baseSurface,
             borderRadius: radius,
-            gradient: LinearGradient(
-              begin: AlignmentDirectional.topStart,
-              end: AlignmentDirectional.bottomEnd,
-              colors: [visual.startColor, visual.endColor],
+            border: Border.all(color: borderColor, width: 1),
+            gradient: RadialGradient(
+              center: const Alignment(0.95, 0.95),
+              radius: 1.35,
+              colors: [
+                visual.startColor.withValues(alpha: isDark ? 0.26 : 0.16),
+                baseSurface,
+              ],
             ),
           ),
           child: InkWell(
@@ -1361,7 +1379,7 @@ class _SearchBrowseCategoryCardState
                       child: SourceImage(
                         key: ValueKey('search-browse-cover-${category.id}'),
                         source: _artwork,
-                        opacity: 0.72,
+                        opacity: isDark ? 0.56 : 0.42,
                         cacheWidth: 384,
                         fallback: const SizedBox.shrink(),
                       ),
@@ -1375,9 +1393,11 @@ class _SearchBrowseCategoryCardState
                             begin: AlignmentDirectional.centerStart,
                             end: AlignmentDirectional.centerEnd,
                             colors: [
-                              visual.startColor.withValues(alpha: 0.8),
-                              visual.endColor.withValues(alpha: 0.32),
+                              baseSurface.withValues(alpha: 0.92),
+                              baseSurface.withValues(alpha: 0.52),
+                              baseSurface.withValues(alpha: 0.18),
                             ],
+                            stops: const [0.0, 0.55, 1.0],
                           ),
                         ),
                       ),
@@ -1386,58 +1406,45 @@ class _SearchBrowseCategoryCardState
                 ],
                 Positioned.fill(
                   child: IgnorePointer(
-                    // SliverGrid already isolates the complete card. The
-                    // pattern is static, so a second nested retained layer
-                    // would not avoid any animation or scroll repaint work.
                     child: CustomPaint(
                       key: ValueKey('search-browse-pattern-${category.id}'),
                       painter: _SearchBrowsePatternPainter(
                         pattern: visual.pattern,
-                        color: visual.highlightColor,
+                        color: isDark
+                            ? Colors.white.withValues(alpha: 0.35)
+                            : visual.startColor.withValues(alpha: 0.45),
                       ),
                     ),
                   ),
                 ),
                 if (showPlaceholderIcon)
                   PositionedDirectional(
-                    end: -7,
-                    bottom: -9,
+                    end: 10,
+                    bottom: 10,
                     child: Transform.rotate(
-                      angle: -0.13,
+                      angle: -0.10,
                       child: Container(
                         key: ValueKey('search-browse-art-${category.id}'),
-                        width: 64,
-                        height: 64,
+                        width: 46,
+                        height: 46,
                         decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(18),
+                          borderRadius: BorderRadius.circular(14),
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : colors.surfaceContainerHighest,
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.24),
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.14)
+                                : borderColor,
                           ),
-                          gradient: LinearGradient(
-                            begin: Alignment.topLeft,
-                            end: Alignment.bottomRight,
-                            colors: [
-                              Colors.white.withValues(alpha: 0.28),
-                              visual.highlightColor.withValues(alpha: 0.20),
-                              Colors.black.withValues(alpha: 0.08),
-                            ],
-                          ),
-                          boxShadow: const [
-                            BoxShadow(
-                              color: Color(0x32000000),
-                              blurRadius: 12,
-                              offset: Offset(-2, 4),
-                            ),
-                          ],
                         ),
                         child: Icon(
                           visual.icon,
                           key: ValueKey('search-browse-icon-${category.id}'),
-                          size: 34,
-                          color: Colors.white.withValues(alpha: 0.94),
-                          shadows: const [
-                            Shadow(color: Color(0x3D000000), blurRadius: 4),
-                          ],
+                          size: 24,
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.88)
+                              : colors.onSurface.withValues(alpha: 0.84),
                         ),
                       ),
                     ),
@@ -1445,11 +1452,11 @@ class _SearchBrowseCategoryCardState
                 Positioned.fill(
                   child: Padding(
                     key: ValueKey('search-browse-title-padding-${category.id}'),
-                    padding: const EdgeInsetsDirectional.fromSTEB(
+                    padding: EdgeInsetsDirectional.fromSTEB(
                       14,
-                      13,
                       14,
-                      13,
+                      showPlaceholderIcon ? 58 : 14,
+                      14,
                     ),
                     child: Align(
                       alignment: AlignmentDirectional.topStart,
@@ -1458,15 +1465,12 @@ class _SearchBrowseCategoryCardState
                         category.title,
                         maxLines: 2,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.titleMedium
-                            ?.copyWith(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w900,
-                              height: 1.08,
-                              shadows: const [
-                                Shadow(color: Color(0x52000000), blurRadius: 3),
-                              ],
-                            ),
+                        style: theme.textTheme.titleMedium?.copyWith(
+                          color: titleColor,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
+                          height: 1.12,
+                        ),
                       ),
                     ),
                   ),
@@ -1774,11 +1778,43 @@ class _SearchCategoryResultsBody extends ConsumerWidget {
     }
 
     final tracks = page.tracks;
+    final showTopResultHero =
+        state.selectedCategory == SearchCategory.songs && tracks.isNotEmpty;
+    final listStartIndex = showTopResultHero ? 1 : 0;
+
     // Search pages are deliberately bounded, so keeping their rows mounted
     // makes the cross-fade stable and avoids decoding thumbnails repeatedly.
     return Column(
+      crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        for (var index = 0; index < tracks.length; index++) ...[
+        if (showTopResultHero) ...[
+          _SearchTopResultHeroCard(
+            key: ValueKey(
+              'search-result-${tracks[0].id.isNotEmpty ? tracks[0].id : tracks[0].url}',
+            ),
+            track: tracks[0],
+            strings: strings,
+            onPlay: () {
+              unawaited(_playSearchResult(ref, tracks[0]));
+              onOpenPlayer();
+            },
+          ),
+          if (tracks.length > 1) ...[
+            const SizedBox(height: 18),
+            Padding(
+              padding: const EdgeInsets.only(left: 4, bottom: 8),
+              child: Text(
+                strings.choose('Más canciones', 'More songs'),
+                style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                  color: Theme.of(context).colorScheme.onSurfaceVariant,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                ),
+              ),
+            ),
+          ],
+        ],
+        for (var index = listStartIndex; index < tracks.length; index++) ...[
           TrackResultTile(
             key: ValueKey(
               'search-result-${tracks[index].id.isNotEmpty ? tracks[index].id : tracks[index].url}',
@@ -1822,6 +1858,145 @@ class _SearchCategoryResultsBody extends ConsumerWidget {
       (MediaQuery.sizeOf(context).height * 0.48).clamp(220.0, 480.0);
 }
 
+class _SearchTopResultHeroCard extends ConsumerWidget {
+  const _SearchTopResultHeroCard({
+    super.key,
+    required this.track,
+    required this.strings,
+    required this.onPlay,
+  });
+
+  final TrackInfo track;
+  final AppStrings strings;
+  final VoidCallback onPlay;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final activeTrackId = ref.watch(
+      playerControllerProvider.select((p) => p.value?.trackId),
+    );
+    final isCurrent =
+        activeTrackId != null &&
+        activeTrackId.isNotEmpty &&
+        (activeTrackId == track.id || activeTrackId == track.url);
+    final surfaceColor = isDark
+        ? visual.surfaceDark
+        : colors.surfaceContainerLow;
+    final borderColor = isCurrent
+        ? visual.primaryAccent.withValues(alpha: 0.65)
+        : colors.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.45);
+    final playBg = visual.primaryAccent;
+    final playFg = playBg.computeLuminance() > 0.36
+        ? const Color(0xFF0A0A0A)
+        : Colors.white;
+    final durationText = track.duration != null
+        ? formatDuration(track.duration!)
+        : null;
+    final subtitle = [
+      track.artist.trim(),
+      if (durationText != null && durationText.isNotEmpty) durationText,
+    ].where((s) => s.isNotEmpty).join(' · ');
+
+    return Material(
+      key: const ValueKey('search-top-result-card'),
+      color: surfaceColor,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onPlay,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(color: borderColor, width: 1),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: SizedBox.square(
+                  dimension: 74,
+                  child: SourceImage(
+                    source: track.catalogThumbnailUrl ?? track.thumbnailUrl,
+                    fallbackSource: track.thumbnailUrl,
+                    fit: BoxFit.cover,
+                    cacheWidth: 256,
+                    fallback: Container(
+                      color: isDark
+                          ? Colors.white.withValues(alpha: 0.08)
+                          : colors.surfaceContainerHighest,
+                      child: const Icon(Icons.music_note_rounded, size: 30),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      strings.choose('MEJOR RESULTADO', 'TOP RESULT'),
+                      style: theme.textTheme.labelSmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: 0.8,
+                      ),
+                    ),
+                    const SizedBox(height: 4),
+                    Text(
+                      track.title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.titleMedium?.copyWith(
+                        fontWeight: FontWeight.w900,
+                        color: AppColors.contentTitleFor(context),
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      subtitle,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: colors.onSurfaceVariant,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 12),
+              Material(
+                color: playBg,
+                shape: const CircleBorder(),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  onTap: onPlay,
+                  child: SizedBox.square(
+                    dimension: 46,
+                    child: Icon(
+                      Icons.play_arrow_rounded,
+                      color: playFg,
+                      size: 28,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _SearchCategoryTabs extends StatelessWidget {
   const _SearchCategoryTabs({
     required this.categories,
@@ -1837,53 +2012,26 @@ class _SearchCategoryTabs extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final textScaler = MediaQuery.textScalerOf(context);
-    final scaledLabelHeight = textScaler.scale(13);
-    final cardHeight = (scaledLabelHeight + 46).clamp(60.0, 84.0).toDouble();
-
-    return LayoutBuilder(
-      builder: (context, constraints) {
-        const spacing = 7.0;
-        // The horizontal rail keeps every label readable at phone widths;
-        // extra-long text scales can still scroll without squeezing the cards.
-        const minimumCardWidth = 126.0;
-        const maximumCardWidth = 168.0;
-        final availableCardWidth = categories.isEmpty
-            ? maximumCardWidth
-            : (constraints.maxWidth - spacing * (categories.length - 1)) /
-                  categories.length;
-        final cardWidth = availableCardWidth
-            .clamp(minimumCardWidth, maximumCardWidth)
-            .toDouble();
-
-        return HorizontalShelfScroll(
-          child: SingleChildScrollView(
-            key: const ValueKey('search-category-horizontal-scroll'),
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (var index = 0; index < categories.length; index++) ...[
-                  if (index > 0) const SizedBox(width: spacing),
-                  SizedBox(
-                    width: cardWidth,
-                    height: cardHeight,
-                    child: _SearchCategoryTab(
-                      category: categories[index],
-                      icon: _categoryIcon(categories[index]),
-                      label: _categoryLabel(strings, categories[index]),
-                      selected: categories[index] == selectedCategory,
-                      selectedColor: colors.primaryContainer,
-                      onSelected: onSelected,
-                    ),
-                  ),
-                ],
-              ],
-            ),
-          ),
-        );
-      },
+    return HorizontalShelfScroll(
+      child: SingleChildScrollView(
+        key: const ValueKey('search-category-horizontal-scroll'),
+        scrollDirection: Axis.horizontal,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            for (var index = 0; index < categories.length; index++) ...[
+              if (index > 0) const SizedBox(width: 8),
+              _SearchCategoryTab(
+                category: categories[index],
+                icon: _categoryIcon(categories[index]),
+                label: _categoryLabel(strings, categories[index]),
+                selected: categories[index] == selectedCategory,
+                onSelected: onSelected,
+              ),
+            ],
+          ],
+        ),
+      ),
     );
   }
 }
@@ -1894,7 +2042,6 @@ class _SearchCategoryTab extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.selected,
-    required this.selectedColor,
     required this.onSelected,
   });
 
@@ -1902,113 +2049,80 @@ class _SearchCategoryTab extends StatelessWidget {
   final IconData icon;
   final String label;
   final bool selected;
-  final Color selectedColor;
   final ValueChanged<SearchCategory> onSelected;
 
   @override
   Widget build(BuildContext context) {
-    final colors = Theme.of(context).colorScheme;
-    final radius = BorderRadius.circular(15);
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final radius = BorderRadius.circular(999);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final motionDuration = disableAnimations
         ? Duration.zero
-        : const Duration(milliseconds: 200);
-    final contentColor = selected
-        ? colors.onPrimaryContainer
-        : AppColors.contentTitleFor(context);
-    final surfaceColor = AppColors.cardSurfaceFor(context);
-    final borderColor = AppColors.cardBorderFor(context);
-    final selectedGradient = LinearGradient(
-      begin: Alignment.topLeft,
-      end: Alignment.bottomRight,
-      colors: [
-        Color.lerp(surfaceColor, selectedColor, 0.40)!,
-        Color.lerp(surfaceColor, selectedColor, 0.58)!,
-      ],
-    );
-    final selectedBorderColor = Color.lerp(borderColor, colors.primary, 0.52)!;
+        : const Duration(milliseconds: 180);
+
+    final activeBg = visual.primaryAccent;
+    final activeFg = activeBg.computeLuminance() > 0.36
+        ? const Color(0xFF0A0A0A)
+        : Colors.white;
+    final inactiveBg = isDark
+        ? visual.chipDark
+        : colors.surfaceContainerHighest;
+    final inactiveFg = isDark ? const Color(0xFFF2F2F5) : colors.onSurface;
+    final fg = selected ? activeFg : inactiveFg;
 
     return Semantics(
       selected: selected,
       button: true,
-      child: SizedBox(
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            Center(
-              child: AnimatedContainer(
-                key: ValueKey('search-category-surface-${category.name}'),
-                width: double.infinity,
-                height: double.infinity,
-                duration: motionDuration,
-                curve: Curves.easeOutCubic,
-                decoration: BoxDecoration(
-                  color: selected ? null : surfaceColor,
-                  gradient: selected ? selectedGradient : null,
-                  borderRadius: radius,
-                  border: Border.all(
-                    color: selected ? selectedBorderColor : borderColor,
-                  ),
-                ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: radius,
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          key: ValueKey('search-category-${category.name}'),
+          borderRadius: radius,
+          onTap: selected ? null : () => onSelected(category),
+          child: AnimatedContainer(
+            key: ValueKey('search-category-surface-${category.name}'),
+            height: 36,
+            padding: const EdgeInsets.symmetric(horizontal: 14),
+            duration: motionDuration,
+            curve: Curves.easeOutCubic,
+            decoration: BoxDecoration(
+              color: selected ? activeBg : inactiveBg,
+              borderRadius: radius,
+              border: Border.all(
+                color: selected
+                    ? activeBg
+                    : colors.outlineVariant.withValues(
+                        alpha: isDark ? 0.26 : 0.42,
+                      ),
               ),
             ),
-            Material(
-              color: Colors.transparent,
-              child: InkWell(
-                key: ValueKey('search-category-${category.name}'),
-                borderRadius: radius,
-                onTap: selected ? null : () => onSelected(category),
-                child: Center(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 1,
-                      vertical: 3,
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        TweenAnimationBuilder<Color?>(
-                          duration: motionDuration,
-                          curve: Curves.easeOutCubic,
-                          tween: ColorTween(end: contentColor),
-                          builder: (context, color, _) => Icon(
-                            icon,
-                            key: ValueKey(
-                              'search-category-icon-${category.name}',
-                            ),
-                            size: 20,
-                            color: color ?? contentColor,
-                          ),
-                        ),
-                        const SizedBox(height: 3),
-                        AnimatedDefaultTextStyle(
-                          duration: motionDuration,
-                          curve: Curves.easeOutCubic,
-                          style:
-                              (Theme.of(context).textTheme.labelMedium ??
-                                      const TextStyle())
-                                  .copyWith(
-                                    color: contentColor,
-                                    fontSize: 13,
-                                    fontWeight: selected
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                  ),
-                          child: Text(
-                            label,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            textAlign: TextAlign.center,
-                          ),
-                        ),
-                      ],
-                    ),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  key: ValueKey('search-category-icon-${category.name}'),
+                  size: 16,
+                  color: fg,
+                ),
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: theme.textTheme.labelLarge?.copyWith(
+                    color: fg,
+                    fontSize: 13,
+                    fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                   ),
                 ),
-              ),
+              ],
             ),
-          ],
+          ),
         ),
       ),
     );

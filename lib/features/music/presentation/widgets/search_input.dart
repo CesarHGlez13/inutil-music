@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 
-import '../../../../core/widgets/app_shared_widgets.dart';
+import '../../../../core/theme/app_ui.dart';
+import 'animated_voice_search_button.dart';
 
 class SearchInput extends StatefulWidget {
   const SearchInput({
@@ -117,10 +118,27 @@ class _SearchInputState extends State<SearchInput> {
     }
 
     final hasText = _controller.text.isNotEmpty;
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final surfaceColor = isDark
+        ? visual.surfaceElevatedDark
+        : colors.surfaceContainerHighest.withValues(alpha: 0.72);
+    final borderColor = _focusNode.hasFocus
+        ? visual.primaryAccent.withValues(alpha: isDark ? 0.55 : 0.45)
+        : colors.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.45);
+    final radius = BorderRadius.circular(widget.compact ? 999 : 18);
 
-    return AppSurfaceInput(
+    return AnimatedContainer(
       key: const ValueKey('search-input-surface'),
-      blur: !widget.compact,
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: surfaceColor,
+        borderRadius: radius,
+        border: Border.all(color: borderColor, width: 1),
+      ),
       child: SizedBox(
         width: double.infinity,
         child: TextField(
@@ -128,37 +146,61 @@ class _SearchInputState extends State<SearchInput> {
           focusNode: _focusNode,
           autofocus: widget.autofocus,
           textInputAction: TextInputAction.search,
+          style: theme.textTheme.bodyLarge?.copyWith(
+            fontWeight: FontWeight.w600,
+          ),
           onChanged: widget.onChanged,
           onSubmitted: (_) => submit(),
           decoration: InputDecoration(
             hintText: widget.hintText,
+            hintStyle: theme.textTheme.bodyLarge?.copyWith(
+              color: colors.onSurfaceVariant.withValues(alpha: 0.72),
+              fontWeight: FontWeight.w500,
+            ),
+            filled: false,
+            border: InputBorder.none,
+            enabledBorder: InputBorder.none,
+            focusedBorder: InputBorder.none,
             isDense: widget.compact,
             contentPadding: widget.compact
-                ? const EdgeInsets.symmetric(horizontal: 12, vertical: 10)
-                : null,
-            prefixIcon: const Icon(Icons.search_rounded),
+                ? const EdgeInsets.symmetric(horizontal: 14, vertical: 11)
+                : const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 21,
+              color: _focusNode.hasFocus
+                  ? colors.onSurface
+                  : colors.onSurfaceVariant,
+            ),
             suffixIcon: Row(
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (widget.onHumSearch != null)
-                  IconButton(
-                    key: const ValueKey('search-hum-button'),
-                    tooltip: widget.humSearchTooltip ?? 'Di, canta o tararea',
-                    icon: const Icon(Icons.graphic_eq_rounded, color: Color(0xFF00E5FF)),
-                    onPressed: widget.onHumSearch,
+                  Padding(
+                    padding: const EdgeInsets.symmetric(horizontal: 2),
+                    child: AnimatedVoiceSearchButton(
+                      key: const ValueKey('search-hum-button'),
+                      tooltip: widget.humSearchTooltip ?? 'Di, canta o tararea',
+                      compact: true,
+                      onPressed: widget.onHumSearch,
+                    ),
                   ),
                 if (hasText)
                   IconButton(
                     key: const ValueKey('search-clear-button'),
                     tooltip: widget.clearTooltip,
-                    icon: const Icon(Icons.close_rounded),
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.close_rounded, size: 20),
                     onPressed: clear,
                   ),
-                IconButton(
-                  tooltip: widget.tooltip,
-                  icon: const Icon(Icons.arrow_forward_rounded),
-                  onPressed: submit,
-                ),
+                if (hasText)
+                  IconButton(
+                    tooltip: widget.tooltip,
+                    visualDensity: VisualDensity.compact,
+                    icon: const Icon(Icons.arrow_forward_rounded, size: 20),
+                    onPressed: submit,
+                  ),
+                const SizedBox(width: 4),
               ],
             ),
           ),

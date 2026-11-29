@@ -6,9 +6,11 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/app_ui.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../services/memories/echo_memory.dart';
 import '../../../../services/player/player_service.dart';
+import '../../../../services/sharing/inutil_track_link.dart';
 import '../../../../services/sharing/moment_clip_export_service.dart';
 import '../../../../services/sharing/moment_clip_models.dart';
 import '../../domain/entities/lyrics.dart';
@@ -459,7 +461,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
         _frozenAccentColor ??
         widget.accentColor ??
         ref.read(playbackArtworkColorProvider) ??
-        const Color(0xFF6C8CFF);
+        Theme.of(context).colorScheme.primary;
 
     final signature = _currentExportSignature(
       snapshot,
@@ -566,10 +568,30 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     try {
       if (share) {
         final origin = _shareOriginRect();
+        const linkCodec = InutilTrackLinkCodec();
+        final startSec = _window.start.inSeconds;
+        final momentLink =
+            linkCodec.tryShareUriFromCandidate(
+              snapshot.sourceUrl ?? '',
+              startSeconds: startSec,
+            ) ??
+            linkCodec.tryShareUriFromCandidate(
+              snapshot.trackId ?? '',
+              startSeconds: startSec,
+            );
+        final isSpanish = strings.language != 'en';
+        final shareCaption = momentLink != null
+            ? (isSpanish
+                  ? '🎧 $title — $baseArtist\nEscucha este momento en Inutix Music:\n$momentLink'
+                  : '🎧 $title — $baseArtist\nListen to this moment on Inutix Music:\n$momentLink')
+            : (isSpanish
+                  ? '🎧 $title — $baseArtist · Por Inutix Music'
+                  : '🎧 $title — $baseArtist · By Inutix Music');
         await service.shareClip(
           filePath: result.outputPath,
           title: '$title - $artist',
           sharePositionOrigin: origin,
+          text: shareCaption,
         );
       } else {
         final saved = await service.saveClip(
@@ -631,7 +653,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
         _frozenAccentColor ??
         widget.accentColor ??
         ref.watch(playbackArtworkColorProvider) ??
-        const Color(0xFF6C8CFF);
+        Theme.of(context).colorScheme.primary;
     final title = (snapshot.title ?? '').trim().isNotEmpty
         ? snapshot.title!.trim()
         : 'Inutix Music';
@@ -649,7 +671,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
-        backgroundColor: const Color(0xFF07090D),
+        backgroundColor: appVisualThemeFor(context).scaffoldDark,
         body: SafeArea(
           child: Column(
             children: [

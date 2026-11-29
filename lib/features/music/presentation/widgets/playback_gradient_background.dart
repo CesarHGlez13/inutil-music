@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_ui.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_artwork_provider.dart';
 import 'app_background_photo.dart';
@@ -30,27 +31,29 @@ class BrowsingTabBackground extends ConsumerWidget {
           )
         : null;
     final colors = Theme.of(context).colorScheme;
+    final isDark = colors.brightness == Brightness.dark;
+    final visualTheme = appVisualThemeFor(context);
     if (photoPath != null) {
       return Stack(
         key: const ValueKey('browsing-tab-background-photo'),
         fit: StackFit.expand,
         children: [
-          DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: [colors.surface, colors.surfaceContainerLowest],
-              ),
-            ),
+          ColoredBox(
+            color: isDark ? visualTheme.scaffoldDark : colors.surface,
           ),
           AppBackgroundPhoto(
             path: photoPath,
-            scrim: colors.brightness == Brightness.dark
+            scrim: isDark
                 ? const Color(0x7A000000)
                 : const Color(0xA6FFFFFF),
           ),
         ],
+      );
+    }
+    if (isDark) {
+      return ColoredBox(
+        key: const ValueKey('browsing-tab-background-surface'),
+        color: visualTheme.scaffoldDark,
       );
     }
     return DecoratedBox(

@@ -9,15 +9,20 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/utils/image_source.dart';
 import '../../core/utils/cached_artwork_image_provider.dart';
+import '../smart_cache/smart_cache_models.dart';
+import '../smart_cache/smart_cache_service.dart';
 import 'fragmented_artwork_mp4.dart';
 import 'visual_load_diagnostics.dart';
 
 /// A session-only cache for the player, bounded to the current song and the
 /// two songs played immediately before it. Only complete downloads are used.
+/// When [smartCache] is attached, consults persistent Inutix Smart Cache first
+/// and persists completed covers/Canvas for instant offline replay.
 class PlaybackVisualCache extends ChangeNotifier {
   PlaybackVisualCache({
     Future<Directory> Function()? directory,
     Future<File?> Function(String)? sharedArtworkLookup,
+    this.smartCache,
   }) : _directory = directory ?? _defaultDirectory,
        _sharedArtworkLookup =
            sharedArtworkLookup ?? _defaultSharedArtworkLookup;
@@ -29,6 +34,7 @@ class PlaybackVisualCache extends ChangeNotifier {
 
   final Future<Directory> Function() _directory;
   final Future<File?> Function(String) _sharedArtworkLookup;
+  final InutixSmartCacheService? smartCache;
   final LinkedHashMap<String, _VisualEntry> _entries = LinkedHashMap();
   final Set<Timer> _cleanupTimers = {};
   Future<Directory>? _readyDirectory;
@@ -97,9 +103,10 @@ class PlaybackVisualCache extends ChangeNotifier {
     if (entry.videoUrl != videoUrl) {
       entry.videoTransfer?.cancel();
       entry.videoTransfer = null;
-      _retireFile(entry.videoFile);
+      _retireFile(entry.videoFile, owned: !entry.videoFromSharedCache);
       entry.videoUrl = videoUrl;
       entry.videoFile = null;
+      entry.videoFromSharedCache = false;
       entry.videoFailedAt = null;
       revision++;
     }
@@ -144,9 +151,41 @@ class PlaybackVisualCache extends ChangeNotifier {
   Uri? videoFileFor(String trackKey, Uri? url) {
     if (url == null) return null;
     final entry = _entries[trackKey];
-    if (entry?.videoUrl != url) return null;
-    final file = entry?.videoFile;
-    return file == null ? null : Uri.file(file.path);
+    if (entry?.videoUrl == url && entry?.videoFile != null) {
+      return Uri.file(entry!.videoFile!.path);
+    }
+    // Consecutive tracks from the same album share the exact same animated
+    // artwork URL; reuse the already-repaired local file immediately so the
+    // animated cover continues seamlessly without blinking or re-downloading.
+    for (final retained in _entries.values) {
+      if (retained.videoUrl == url && retained.videoFile != null) {
+        return Uri.file(retained.videoFile!.path);
+      }
+    }
+    return null;
+  }
+
+  /// True while a video download for [trackKey]/[url] is actively in flight
+  /// and no local file is ready yet.
+  bool isDownloadingVideo(String trackKey, Uri? url) {
+    if (url == null) return false;
+    if (videoFileFor(trackKey, url) != null) return false;
+    final entry = _entries[trackKey];
+    return entry != null &&
+        entry.videoUrl == url &&
+        entry.videoTransfer != null;
+  }
+
+  /// True while the high-resolution cover for [source] is still downloading
+  /// (including upgrading from a smaller shared-cache thumbnail to the best
+  /// HD rendition).
+  bool isDownloadingCover(String? source) {
+    final normalized = source?.trim();
+    if (normalized == null || normalized.isEmpty) return false;
+    return _entries.values.any(
+      (entry) =>
+          entry.coverSource == normalized && entry.coverTransfer != null,
+    );
   }
 
   void deactivate() {
@@ -164,6 +203,29 @@ class PlaybackVisualCache extends ChangeNotifier {
     var fromSharedCache = false;
     var completedBestRendition = false;
     try {
+      // Stage 5 (Inutix Smart Cache): check persistent Smart Cache first.
+      final smartCache = this.smartCache;
+      if (smartCache != null && smartCache.config.enabled) {
+        try {
+          final smartHit = await smartCache.lookupCachedCover(source);
+          if (smartHit != null &&
+              await smartHit.exists() &&
+              await smartHit.length() > 0) {
+            file = smartHit;
+            fromSharedCache = true;
+            completedBestRendition = true;
+            _publishCover(
+              entry,
+              source,
+              transfer,
+              smartHit,
+              fromSharedCache: true,
+            );
+            return;
+          }
+        } catch (_) {}
+      }
+
       final candidates = <String>{
         ...youtubeThumbnailUpgradeCandidates(source),
         ...artworkDownloadSourceCandidates(source),
@@ -233,6 +295,7 @@ class PlaybackVisualCache extends ChangeNotifier {
             entry.coverSource == source) {
           entry.coverComplete = completedBestRendition;
           entry.coverFailedAt = completedBestRendition ? null : DateTime.now();
+          final revisionBefore = revision;
           _publishCover(
             entry,
             source,
@@ -241,6 +304,28 @@ class PlaybackVisualCache extends ChangeNotifier {
             fromSharedCache: fromSharedCache,
             requirePendingTransfer: false,
           );
+          if (revision == revisionBefore) {
+            _changed();
+          }
+          final smartCache = this.smartCache;
+          if (!fromSharedCache &&
+              smartCache != null &&
+              smartCache.config.enabled) {
+            final downloadedFile = file;
+            unawaited(() async {
+              try {
+                final bytes = await downloadedFile.readAsBytes();
+                await smartCache.persistPlaybackAsset(
+                  trackKey: entry.key,
+                  trackLabel: entry.key,
+                  kind: SmartCacheAssetKind.trackCover,
+                  sourceUrl: source,
+                  bytes: bytes,
+                  extension: 'img',
+                );
+              } catch (_) {}
+            }());
+          }
           assert(() {
             debugPrint(
               'Inutil visual cover ${entry.key}: ${file!.lengthSync()} bytes',
@@ -249,6 +334,7 @@ class PlaybackVisualCache extends ChangeNotifier {
           }());
         } else if (!transfer.cancelled && file == null) {
           entry.coverFailedAt = DateTime.now();
+          _changed();
         }
       }
     }
@@ -287,8 +373,43 @@ class PlaybackVisualCache extends ChangeNotifier {
   ) async {
     final timer = Stopwatch()..start();
     File? file;
+    var fromSmartCache = false;
     try {
-      file = await _download(entry.key, url, 'video', _maxVideoBytes, transfer);
+      final smartCache = this.smartCache;
+      if (smartCache != null && smartCache.config.enabled) {
+        try {
+          final hit = await smartCache.lookupCachedCanvas(
+            trackKey: entry.key,
+            sourceUrl: url,
+          );
+          if (hit != null && await hit.exists() && await hit.length() > 0) {
+            if (url.host == 'mvod.itunes.apple.com') {
+              await repairFragmentedArtworkMp4(hit);
+            }
+            file = hit;
+            fromSmartCache = true;
+            transfer.diskCacheHit = true;
+          }
+        } catch (_) {}
+      }
+      if (file == null) {
+        var allowVideoDownload = true;
+        if (smartCache != null && smartCache.config.enabled) {
+          try {
+            allowVideoDownload = await smartCache
+                .shouldDownloadPlaybackVideoOnCurrentNetwork();
+          } catch (_) {}
+        }
+        if (allowVideoDownload) {
+          file = await _download(
+            entry.key,
+            url,
+            'video',
+            _maxVideoBytes,
+            transfer,
+          );
+        }
+      }
     } catch (_) {
       // The cover remains visible when a video request fails.
     } finally {
@@ -299,6 +420,7 @@ class PlaybackVisualCache extends ChangeNotifier {
             _entries[entry.key] == entry &&
             entry.videoUrl == url) {
           entry.videoFile = file;
+          entry.videoFromSharedCache = fromSmartCache;
           logVisualLoad(
             transfer.diskCacheHit
                 ? 'video disk-cache hit'
@@ -307,6 +429,26 @@ class PlaybackVisualCache extends ChangeNotifier {
             elapsedMs: timer.elapsedMilliseconds,
             bytes: visualLoadTimingsEnabled ? file.lengthSync() : null,
           );
+          final smartCache = this.smartCache;
+          if (!fromSmartCache &&
+              smartCache != null &&
+              smartCache.config.enabled) {
+            final downloadedFile = file;
+            unawaited(() async {
+              try {
+                final bytes = await downloadedFile.readAsBytes();
+                await smartCache.persistPlaybackAsset(
+                  trackKey: entry.key,
+                  trackLabel: entry.key,
+                  kind: SmartCacheAssetKind.trackCanvas,
+                  sourceUrl: url.toString(),
+                  bytes: bytes,
+                  extension: 'mp4',
+                  priority: SmartCachePriority.high,
+                );
+              } catch (_) {}
+            }());
+          }
           assert(() {
             debugPrint(
               'Inutil visual video ${entry.key}: ${file!.lengthSync()} bytes',
@@ -321,6 +463,7 @@ class PlaybackVisualCache extends ChangeNotifier {
             elapsedMs: timer.elapsedMilliseconds,
           );
           entry.videoFailedAt = DateTime.now();
+          _changed();
         }
       }
     }
@@ -385,16 +528,15 @@ class PlaybackVisualCache extends ChangeNotifier {
       await output.close();
       output = null;
       if (transfer.cancelled || received == 0) return null;
-      if (Platform.isWindows &&
-          kind == 'video' &&
-          url.host == 'mvod.itunes.apple.com') {
-        // Apple HLS MP4s can omit their global duration. Media Foundation
-        // otherwise treats them as completed before a frame is displayed.
-        // Prepare only this private, complete .part file, off the UI isolate.
+      if (kind == 'video' && url.host == 'mvod.itunes.apple.com') {
+        // Apple HLS fMP4s omit their global duration and start tfdt at 10s.
+        // Without rebasing tfdt to 0s, Media Foundation treats them as empty
+        // and Android ExoPlayer stalls on frame 0 for 10s on start and loop.
+        // Patch only this private, complete .part file off the UI isolate.
         final preparationTimer = Stopwatch()..start();
         if (await repairFragmentedArtworkMp4(partial)) {
           logVisualLoad(
-            'video Windows timeline repaired',
+            'video Apple fMP4 timeline repaired',
             track: trackKey,
             elapsedMs: preparationTimer.elapsedMilliseconds,
           );
@@ -439,7 +581,7 @@ class PlaybackVisualCache extends ChangeNotifier {
   Future<void> _deleteEntry(_VisualEntry entry) async {
     for (final file in [
       if (!entry.coverFromSharedCache) entry.coverFile,
-      entry.videoFile,
+      if (!entry.videoFromSharedCache) entry.videoFile,
     ]) {
       if (file == null) continue;
       try {
@@ -504,6 +646,7 @@ class _VisualEntry {
   DateTime? coverFailedAt;
   Uri? videoUrl;
   File? videoFile;
+  bool videoFromSharedCache = false;
   DateTime? videoFailedAt;
   _Transfer? coverTransfer;
   _Transfer? videoTransfer;

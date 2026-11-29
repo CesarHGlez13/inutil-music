@@ -37,12 +37,19 @@ class _FakeTransport {
 /// plano con las claves de esta app (`musicMinutes`, `musicPlays`, `musicOpens`,
 /// `musicPlaylists`, `musicFavorites`, `source: "music"`) y `day` en `YYYYMMDD`,
 /// y es el TOTAL ACUMULADO del día calendario UTC, no un delta, porque el relay
-/// hace merge por columna (el último valor del día gana). Máximo 1 escritura por
-/// día por app.
+/// hace merge por columna (el último valor del día gana).
 ///
-/// Las tres cosas que se exigen: (a) la forma exacta del cuerpo, (b) que sea
-/// máximo 1 escritura por día y que reenviar el mismo total sea idempotente, (c)
-/// que los totales diarios se calculen correctos a partir de los contadores.
+/// Cambió el umbral de cuántas veces se escribe: antes era «una sola escritura
+/// por día» y todo lo escuchado después del primer cierre del día se perdía para
+/// siempre (medido en producción el 2026-11-28: Leilany 179 s contados vs 0.2 min
+/// en el nodo; Sergio 52 839 s vs 51.5 min). Ahora se reescribe el día cuando el
+/// total CRECIÓ y ya pasó el mínimo entre reportes (15 min), y nunca se manda un
+/// total menor que el último enviado — porque el relay REPLAZA lo que le mandan.
+///
+/// Lo que se exige: (a) la forma exacta del cuerpo, (b) que reenviar el mismo
+/// total sea idempotente y que sólo se reescriba si el total crece, (c) que los
+/// totales diarios se calculen correctos a partir de los contadores, y (d) que el
+/// marker del formato viejo `<uid>|YYYYMMDD` se tolere sin romper la cuenta.
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
 
@@ -238,8 +245,8 @@ void main() {
     });
   });
 
-  group('una escritura al día, idempotente', () {
-    test('el segundo cierre del mismo día ya no escribe', () async {
+  group('reescritura sólo si el total crece, idempotente', () {
+    test('el segundo cierre con el MISMO total no escribe', () async {
       tick('t1', 0);
       tick('t1', 10000);
       wrapped.recordAppOpen();
@@ -247,9 +254,92 @@ void main() {
       expect(await service.reportNow(), true);
       expect(await service.reportNow(), false);
       expect(await service.reportNow(), false);
-      expect(transport.requests.length, 1, reason: 'máximo 1 por día');
+      expect(
+        transport.requests.length,
+        1,
+        reason: 'total igual o menor = nada nuevo que mandar',
+      );
       expect(await service.isDayReported('20261124'), true);
     });
+
+    test(
+      'el total crecido reescribe el día: nada de lo escuchado se pierde',
+      () async {
+        tick('t1', 0);
+        tick('t1', 10000); // 10 s = 0.2 min
+        wrapped.recordAppOpen();
+        expect(await service.reportNow(), true);
+        expect(transport.requests.last.body['musicMinutes'], 0.2);
+
+        // El usuario siguió escuchando. Con el marker viejo (una escritura por
+        // día) estos 20 s nunca habrían llegado al nodo: es la Falla 4 medida el
+        // 2026-11-28 en la consola (`admin.inutix.com`). Cada `tick` suma 10 s
+        // (el primero siembra la posición, no suma).
+        clockNow = clockNow.add(const Duration(minutes: 16));
+        tick('t1', 20000); // +10 s
+        tick('t1', 30000); // +10 s → 30 s acumulados
+        expect(await service.reportNow(), true);
+        expect(transport.requests.length, 2);
+        expect(
+          transport.requests.last.body['musicMinutes'],
+          0.5,
+          reason: 'manda el acumulado completo, no un delta',
+        );
+
+        // Y un cierre sin actividad nueva, por más tiempo que pase, no escribe.
+        clockNow = clockNow.add(const Duration(minutes: 16));
+        expect(await service.reportNow(), false);
+        expect(transport.requests.length, 2);
+      },
+    );
+
+    test(
+      'el tope de cadencia: creció pero todavía no cumplen los 15 min',
+      () async {
+        tick('t1', 0);
+        tick('t1', 10000);
+        wrapped.recordAppOpen();
+        expect(await service.reportNow(), true);
+
+        // Cuatro minutos después, con más escucha: todavía no toca, pero el
+        // siguiente cierre sí manda el acumulado completo.
+        clockNow = clockNow.add(const Duration(minutes: 4));
+        tick('t1', 20000); // +10 s → 20 s
+        expect(await service.reportNow(), false);
+        expect(transport.requests.length, 1);
+
+        clockNow = clockNow.add(const Duration(minutes: 11));
+        expect(await service.reportNow(), true);
+        expect(transport.requests.length, 2);
+        expect(transport.requests.last.body['musicMinutes'], 0.3);
+      },
+    );
+
+    test(
+      'el marker del formato viejo permite UNA reescritura (corrige el día)',
+      () async {
+        // Así lo dejó la versión anterior de la app: `<uid>|YYYYMMDD`, sin
+        // guardar el total. El upgrade tiene que reescribir ese día UNA vez, que
+        // es la que le devuelve al usuario lo que ya había escuchado.
+        final prefs = await SharedPreferences.getInstance();
+        await prefs.setString(
+          DailyUsageReportService.reportedDayPrefKey,
+          'uid_test|20261124',
+        );
+
+        tick('t1', 0);
+        tick('t1', 10000);
+        expect(await service.reportNow(), true);
+        expect(transport.requests.length, 1);
+
+        // Ya reescrito con el total: la segunda vez manda el mismo total, o sea
+        // no escribe otra vez.
+        clockNow = clockNow.add(const Duration(minutes: 16));
+        expect(await service.reportNow(), false);
+        expect(transport.requests.length, 1);
+        expect(await service.isDayReported('20261124'), true);
+      },
+    );
 
     test('el marker sobrevive a un reinicio de la app', () async {
       tick('t1', 0);
@@ -312,6 +402,24 @@ void main() {
         // El día 25 no arrastra lo del 24: cada día reporta lo suyo.
         expect(transport.requests.last.body['musicMinutes'], 0.2);
         expect(transport.requests.last.body['musicOpens'], 0);
+      },
+    );
+
+    test(
+      'reescribe el día si crecen opens aunque minutes siga en 0.0',
+      () async {
+        wrapped.recordAppOpen();
+        expect(await service.reportNow(), true);
+        expect(transport.requests.length, 1);
+        expect(transport.requests.last.body['musicOpens'], 1);
+
+        // 16 min después vuelve a abrir la app sin reproducir música.
+        clockNow = clockNow.add(const Duration(minutes: 16));
+        wrapped.noteAppBackgrounded();
+        wrapped.recordAppOpen();
+        expect(await service.reportNow(), true);
+        expect(transport.requests.length, 2);
+        expect(transport.requests.last.body['musicOpens'], 2);
       },
     );
   });

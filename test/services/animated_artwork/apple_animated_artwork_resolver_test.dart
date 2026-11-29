@@ -445,4 +445,127 @@ void main() {
       }
     },
   );
+
+  test(
+    'falls back to album-less boidu lookup when a single album name resolves static-only',
+    () async {
+      final boiduQueries = <Map<String, String>>[];
+      final resolver = AppleAnimatedArtworkResolver(
+        fetchJson: (uri) async {
+          if (uri.host == 'artwork.m8tec.top') return null;
+          if (uri.host == 'itunes.apple.com') return {'results': []};
+          boiduQueries.add(uri.queryParameters);
+          return {
+            'name': 'abcdefu',
+            'artist': 'GAYLE',
+            if (!uri.queryParameters.containsKey('al'))
+              'videoUrlVertical':
+                  'https://mvod.itunes.apple.com/abcdefu_830x1106-.mp4',
+          };
+        },
+        fetchText: (_) async => null,
+      );
+      expect(
+        await resolver.resolve(
+          const AppleAnimatedArtworkTrack(
+            title: 'abcdefu',
+            artist: 'GAYLE',
+            album: 'abcdefu',
+            duration: Duration(seconds: 169),
+            preferVertical: true,
+          ),
+        ),
+        Uri.parse('https://mvod.itunes.apple.com/abcdefu_830x1106-.mp4'),
+      );
+      expect(boiduQueries.last.containsKey('al'), isFalse);
+    },
+  );
+
+  test(
+    'uses m8tec title search, /api/v1/artwork/url from iTunes, and album cache across tracks',
+    () async {
+      final calls = <Uri>[];
+      final resolver = AppleAnimatedArtworkResolver(
+        fetchJson: (uri) async {
+          calls.add(uri);
+          if (uri.host == 'artwork.m8tec.top' &&
+              uri.path == '/api/v1/artwork/search') {
+            return null;
+          }
+          if (uri.host == 'artwork.boidu.dev') {
+            return {'name': 'PRC', 'artist': 'Peso Pluma & Natanael Cano'};
+          }
+          if (uri.host == 'itunes.apple.com') {
+            return {
+              'results': [
+                {
+                  'trackName': 'PRC',
+                  'artistName': 'Peso Pluma & Natanael Cano',
+                  'collectionName': 'GÉNESIS',
+                  'collectionViewUrl':
+                      'https://music.apple.com/us/album/genesis/1694412585',
+                  'trackTimeMillis': 185000,
+                },
+              ],
+            };
+          }
+          if (uri.host == 'artwork.m8tec.top' &&
+              uri.path == '/api/v1/artwork/url') {
+            return {
+              'artist': 'Peso Pluma',
+              'album': 'GÉNESIS',
+              'url_tall': 'https://mvod.itunes.apple.com/genesis_tall.m3u8',
+            };
+          }
+          return null;
+        },
+        fetchText: (uri) async {
+          if (uri.path == '/genesis_tall.m3u8') {
+            return '#EXTM3U\n'
+                '#EXT-X-STREAM-INF:BANDWIDTH=2900000,CODECS="avc1.640020",RESOLUTION=830x1106\n'
+                'media_830x1106.m3u8\n';
+          }
+          return '#EXTM3U\n'
+              '#EXT-X-MAP:URI="genesis_830x1106-.mp4",BYTERANGE="898@0"\n';
+        },
+      );
+
+      final track1 = const AppleAnimatedArtworkTrack(
+        title: 'PRC',
+        artist: 'Peso Pluma & Natanael Cano',
+        album: 'GENESIS',
+        duration: Duration(seconds: 185),
+        preferVertical: true,
+      );
+      final track2 = const AppleAnimatedArtworkTrack(
+        title: 'LAS MORRAS',
+        artist: 'Peso Pluma & Blessd',
+        album: 'GENESIS',
+        duration: Duration(seconds: 156),
+        preferVertical: true,
+      );
+
+      expect(
+        await resolver.resolve(track1),
+        Uri.parse('https://mvod.itunes.apple.com/genesis_830x1106-.mp4'),
+      );
+      final searchCall = calls.firstWhere(
+        (u) => u.path == '/api/v1/artwork/search',
+      );
+      expect(searchCall.queryParameters['title'], 'PRC');
+      expect(
+        calls.any((u) => u.path == '/api/v1/artwork/url'),
+        isTrue,
+      );
+
+      // Second track on the same album must hit the in-memory album cache
+      // immediately with zero extra network calls!
+      final callCountAfterTrack1 = calls.length;
+      expect(
+        await resolver.resolve(track2),
+        Uri.parse('https://mvod.itunes.apple.com/genesis_830x1106-.mp4'),
+      );
+      expect(calls.length, callCountAfterTrack1);
+    },
+  );
 }

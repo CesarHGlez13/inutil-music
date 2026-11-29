@@ -12,6 +12,9 @@ import 'package:uuid/uuid.dart';
 import '../constants/app_constants.dart';
 import 'firebase_config.dart';
 import 'firebase_firestore_service.dart';
+import 'inutil_license_ticket_service.dart';
+import 'inutil_wrapped_service.dart';
+import 'legacy_data_cleanup.dart';
 
 /// Modelo de usuario autenticado en INUTIX MUSIC.
 ///
@@ -139,6 +142,7 @@ class InutilUser {
     String? idToken,
     String? refreshToken,
     DateTime? accountExpiresAt,
+    bool clearAccountExpiresAt = false,
     bool? isActive,
     String? role,
     int? accountDurationDays,
@@ -155,7 +159,9 @@ class InutilUser {
       displayName: displayName ?? this.displayName,
       idToken: idToken ?? this.idToken,
       refreshToken: refreshToken ?? this.refreshToken,
-      accountExpiresAt: accountExpiresAt ?? this.accountExpiresAt,
+      accountExpiresAt: clearAccountExpiresAt
+          ? null
+          : (accountExpiresAt ?? this.accountExpiresAt),
       isActive: isActive ?? this.isActive,
       role: role ?? this.role,
       accountDurationDays: accountDurationDays ?? this.accountDurationDays,
@@ -320,22 +326,40 @@ class InutilAuthService extends ChangeNotifier {
   String get kickedOutReason => _kickedOutReason;
 
   /// Control estricto de acceso (Gatekeeper):
-  /// sesión válida + (admin O licencia vigente) + sesión de teléfono propia.
+  /// sesión válida + (admin O licencia vigente con status == 'active').
   bool get isAccessAllowed =>
       _currentUser != null &&
       _kickedOutReason.isEmpty &&
       !_inactivityPaused &&
-      (_currentUser!.isAdmin ||
-          (_currentUser!.isActive && !_currentUser!.isExpired));
+      _currentUser!.licenseValid;
+
+  /// Acceso al servicio de pases de licencia firmados por el servidor (Nivel 2).
+  InutixLicenseTicketService get licenseTicket =>
+      InutixLicenseTicketService.instance;
 
   /// true solo si ADEMÁS la validación remota está fresca (dentro de la
-  /// ventana de gracia). Es el interruptor real de la reproducción.
+  /// ventana de gracia). Es el interruptor real de la reproducción offline/local.
   bool get canPlay => _currentUser != null && _licenseFresh();
+
+  /// true solo si la cuenta y el pase criptográfico firmado por el servidor
+  /// autorizan streaming en línea (ventana de 24h en modo estricto).
+  bool get canStreamOnline {
+    final user = _currentUser;
+    if (user == null || !_licenseFresh()) return false;
+    if (testSkipOnlineValidation) return true;
+    return InutixLicenseTicketService.instance.isOnlineStreamingAuthorized(
+      uid: user.uid,
+      deviceId: deviceId,
+    );
+  }
 
   /// Explicación legible del bloqueo actual para banners y diálogos.
   String get blockedReason {
     final user = _currentUser;
     if (user == null) return 'Inicia sesión para reproducir.';
+    if (InutixLicenseTicketService.instance.hasServerRejection) {
+      return InutixLicenseTicketService.instance.lastServerRejectionMessage;
+    }
     if (_kickedOutReason.isNotEmpty) return _kickedOutReason;
     if (!user.isAdmin && user.status == 'pending') {
       return 'Tu cuenta está registrada pero sin vigencia. El administrador debe aprobarla.';
@@ -354,6 +378,14 @@ class InutilAuthService extends ChangeNotifier {
       return 'Otro teléfono tomó el control de esta cuenta. En este teléfono '
           'no se puede reproducir hasta que liberes el dispositivo desde tu '
           'otra sesión o desde el panel del administrador.';
+    }
+    if (!testSkipOnlineValidation &&
+        InutixLicenseTicketService.instance.isStrictEnforcementActive &&
+        !InutixLicenseTicketService.instance.isOfflinePlaybackAuthorized(
+          uid: user.uid,
+          deviceId: deviceId,
+        )) {
+      return 'Necesitas conectarte a internet para renovar el pase firmado de tu licencia.';
     }
     if (!_licenseFresh()) {
       return 'Necesitas conectarte a internet para validar tu licencia '
@@ -420,7 +452,18 @@ class InutilAuthService extends ChangeNotifier {
     // 1. Identificación única de dispositivo
     _deviceId = prefs.getString(_storageDeviceIdKey);
     if (_deviceId == null) {
-      _deviceId = const Uuid().v4();
+      // Migración (2026-11-28): las versiones anteriores guardaban el id bajo
+      // `inutil_music_device_id` sin sufijo. Si no se rescata, una instalación
+      // nueva —o un restore parcial— estrena `Uuid().v4()`, y ese id nuevo choca
+      // con la ranura `currentPhoneDeviceId` que ya quedó apuntada al id viejo:
+      // eso produce `403 PHONE_CONFLICT` en el ticket de licencia y la UI
+      // bloqueada. Medido con `bhermosillogutierrez@gmail.com`
+      // (uid `aJhIjY9RSIhrcPxwM5HUC9vOzOi2`) tras el OTA obligatorio a 2.6.2:
+      // 18 tickets 403 en `relay.log` entre las 09:47 y las 09:54 CST.
+      final legacy = prefs.getString('inutil_music_device_id');
+      _deviceId = (legacy != null && legacy.trim().isNotEmpty)
+          ? legacy.trim()
+          : const Uuid().v4();
       await prefs.setString(_storageDeviceIdKey, _deviceId!);
     }
 
@@ -449,6 +492,9 @@ class InutilAuthService extends ChangeNotifier {
       hostname: localHostname,
       savedCustomName: prefs.getString('inutil_custom_device_name'),
     );
+
+    // 1b. Cargar pase criptográfico de licencia (Nivel 2) si existe en almacenamiento seguro
+    await InutixLicenseTicketService.instance.initialize();
 
     // 2. Restaurar sesión desde el almacenamiento seguro (o fallback prefs)
     final sessionJson = await _readSecure(prefs, _storageSessionKey);
@@ -559,6 +605,28 @@ class InutilAuthService extends ChangeNotifier {
     notifyListeners();
   }
 
+  /// Último uid del que se hizo cargo el Wrapped (para avisar solo si la cuenta
+  /// realmente cambió; `_saveSession` se llama también en refresheres de la misma
+  /// cuenta).
+  String? _lastWrappedUid;
+
+  /// Avisar al motor del Wrapped cuando cambia la cuenta que atiende este
+  /// dispositivo, después de la limpieza de datos de la versión anterior.
+  ///
+  /// El cubo anual y la clave de `SharedPreferences` son POR CUENTA (ver
+  /// `InutilWrappedService._prefsKey`): si no se avisa, el próximo empuje a nube
+  /// —un REPLACE sobre `users/<uid>/data/wrapped_<año>`— le escribe encima de la
+  /// cuenta nueva lo que escuchó la anterior. El orden importa: primero se
+  /// reparte lo que quedó bajo la clave vieja (`InutilLegacyDataCleanup`) y sólo
+  /// después la cuenta carga lo que sí es suyo.
+  Future<void> _notifyWrappedAccountSwitch() async {
+    final uid = _currentUser?.uid ?? '';
+    if (uid == (_lastWrappedUid ?? '')) return;
+    _lastWrappedUid = uid;
+    await InutilLegacyDataCleanup.instance.runOnce(uid: uid);
+    await InutilWrappedService.instance.onAccountSwitch();
+  }
+
   Future<void> _saveSession() async {
     final user = _currentUser;
     if (user == null) return;
@@ -576,6 +644,7 @@ class InutilAuthService extends ChangeNotifier {
       }),
     );
     await prefs.setString(_storageUserKey, jsonEncode(user.toJson()));
+    await _notifyWrappedAccountSwitch();
   }
 
   // ---------------------------------------------------------------------------
@@ -731,10 +800,12 @@ class InutilAuthService extends ChangeNotifier {
           : trimmedEmail.split('@').first,
       idToken: data['idToken'] as String? ?? '',
       refreshToken: data['refreshToken'] as String? ?? '',
-      // La vigencia real la fija el administrador; localmente se refleja lo
-      // que devuelva `_bootstrapSession()` desde Firestore.
+      // La vigencia real la fija el administrador; toda cuenta nueva arranca
+      // estrictamente pendiente e inactiva hasta validación remota.
+      status: 'pending',
+      isActive: false,
       accountExpiresAt: null,
-      accountDurationDays: initialDays,
+      accountDurationDays: 0,
       createdAt: DateTime.now(),
       lastLoginAt: DateTime.now(),
     );
@@ -767,6 +838,9 @@ class InutilAuthService extends ChangeNotifier {
           data['displayName'] as String? ?? trimmedEmail.split('@').first,
       idToken: data['idToken'] as String? ?? '',
       refreshToken: data['refreshToken'] as String? ?? '',
+      status: 'pending',
+      isActive: false,
+      accountExpiresAt: null,
       createdAt: DateTime.now(),
       lastLoginAt: DateTime.now(),
     );
@@ -879,16 +953,21 @@ class InutilAuthService extends ChangeNotifier {
     final status = (data['status'] as String?) ??
         (data['fields']?['status'] as String?) ??
         (isBootstrapAdminEmail(email) ? 'active' : 'pending');
-    final isActive = (data['isActive'] as bool?) ??
+    final rawIsActive = (data['isActive'] as bool?) ??
         (data['fields']?['isActive'] as bool?) ??
-        true;
+        false;
+    final isAdminRole = role == 'admin' || isBootstrapAdminEmail(email);
+    final isActive = isAdminRole || (status == 'active' && rawIsActive);
     final expiresAtRaw = data['accountExpiresAt'] ??
         data['fields']?['accountExpiresAt'];
-    final expiresAt = expiresAtRaw != null
+    final parsedExpiresAt = expiresAtRaw != null
         ? (expiresAtRaw is DateTime
             ? expiresAtRaw
             : DateTime.tryParse(expiresAtRaw.toString()))
         : (isBootstrapAdminEmail(email) ? DateTime(2099, 12, 31) : null);
+    final expiresAt = isAdminRole
+        ? (parsedExpiresAt ?? DateTime(2099, 12, 31))
+        : (status == 'active' ? parsedExpiresAt : null);
 
     final user = InutilUser(
       uid: (data['localId'] ?? data['uid']) as String,
@@ -997,6 +1076,9 @@ class InutilAuthService extends ChangeNotifier {
             : (email.contains('@') ? email.split('@').first : 'Usuario'),
         idToken: idToken,
         refreshToken: newRefresh,
+        status: 'pending',
+        isActive: false,
+        accountExpiresAt: null,
         createdAt: DateTime.now(),
         lastLoginAt: DateTime.now(),
       );
@@ -1038,6 +1120,7 @@ class InutilAuthService extends ChangeNotifier {
     _inactiveDays = 0;
     _lastHeartbeatAt = null;
     _currentUser = null;
+    await InutixLicenseTicketService.instance.clear();
     if (!testSkipOnlineValidation) {
       try {
         await GoogleSignIn().signOut();
@@ -1046,6 +1129,7 @@ class InutilAuthService extends ChangeNotifier {
       }
     }
     await _clearSession(prefs);
+    await _notifyWrappedAccountSwitch();
   }
 
   @override
@@ -1149,9 +1233,112 @@ class InutilAuthService extends ChangeNotifier {
       if (_currentUser?.licenseValid == true) {
         await _enforceInactivityPolicy(remote);
       }
+      await _syncServerLicenseTicket(force: true);
     } catch (e) {
       debugPrint('Bootstrap de sesión sin respuesta remota: $e');
       // Sin red: se conserva el snapshot local y su fecha de validación.
+    }
+  }
+
+  /// Solicita/renueva el pase criptográfico de licencia (Nivel 2) desde
+  /// `api.inutix.com/v1/music/license-ticket` y aplica inmediatamente cualquier
+  /// revocación explícita (`403`) del servidor.
+  Future<void> _syncServerLicenseTicket({bool force = false}) async {
+    final user = _currentUser;
+    if (user == null || user.uid.isEmpty || user.idToken.isEmpty) return;
+    if (testSkipOnlineValidation) return;
+    final res = await InutixLicenseTicketService.instance.refreshFromServer(
+      idToken: user.idToken,
+      uid: user.uid,
+      deviceId: deviceId,
+      appVersion: AppConstants.appVersion,
+      force: force,
+    );
+    if (res.status == LicenseTicketRefreshStatus.rejectedByServer) {
+      switch (res.rejectionCode) {
+        case 'LICENSE_PENDING':
+          _currentUser = user.copyWith(
+            status: 'pending',
+            isActive: false,
+            clearAccountExpiresAt: true,
+          );
+          await _saveSession();
+          notifyListeners();
+          return;
+        case 'LICENSE_EXPIRED':
+          _currentUser = user.copyWith(
+            isActive: false,
+            accountExpiresAt: DateTime.fromMillisecondsSinceEpoch(0),
+          );
+          await _saveSession();
+          notifyListeners();
+          return;
+        case 'LICENSE_BLOCKED':
+          _currentUser = user.copyWith(
+            status: 'blocked',
+            isActive: false,
+          );
+          _kickedOutReason = res.rejectionMessage;
+          await _saveSession();
+          notifyListeners();
+          return;
+        case 'PHONE_CONFLICT':
+          // La ranura la tiene otro teléfono, pero el ticket llega ANTES de que
+          // este dispositivo intente su cambio mensual: el 403 ponía
+          // `_kickedOutReason` y `inutil_auth_gate.dart` bloqueaba la UI entera,
+          // así que el cliente nunca llegaba a ejecutar `_claimPhoneDevice()` y
+          // el cambio de teléfono quedaba sin salida (medido con
+          // `bhermosillogutierrez@gmail.com`, uid `aJhIjY9RSIhrcPxwM5HUC9vOzOi2`,
+          // 28 nov 2026). Se intenta el reclamo del lado cliente, que ya respeta
+          // `maxMonthlyPhoneSwitches`; si deja la ranura en este dispositivo, se
+          // re-solicita el pase firmado para limpiar `hasServerRejection` y
+          // restaurar `canPlay`/`canStreamOnline`.
+          if (_isPhoneDevice) {
+            await _claimPhoneDevice();
+            final claimedUser = _currentUser ?? user;
+            if (_phoneSessionOk(claimedUser)) {
+              final retry = await InutixLicenseTicketService.instance
+                  .refreshFromServer(
+                    idToken: claimedUser.idToken,
+                    uid: claimedUser.uid,
+                    deviceId: deviceId,
+                    appVersion: AppConstants.appVersion,
+                    force: true,
+                  );
+              if (retry.status == LicenseTicketRefreshStatus.ok) {
+                _kickedOutReason = '';
+                notifyListeners();
+                return;
+              }
+              if (retry.status ==
+                  LicenseTicketRefreshStatus.rejectedByServer) {
+                _kickedOutReason = retry.rejectionMessage;
+                notifyListeners();
+                return;
+              }
+              // Reclamo exitoso pero red caída en el reintento: limpiar el
+              // rechazo obsoleto `PHONE_CONFLICT` para no dejar la UI atascada.
+              await InutixLicenseTicketService.instance.clear();
+              _kickedOutReason = '';
+              notifyListeners();
+              return;
+            }
+          }
+          _kickedOutReason = res.rejectionMessage;
+          notifyListeners();
+          return;
+        default:
+          _kickedOutReason = res.rejectionMessage;
+          notifyListeners();
+          return;
+      }
+    }
+    if (res.status == LicenseTicketRefreshStatus.ok) {
+      if (_kickedOutReason.isNotEmpty &&
+          (!_isPhoneDevice || _phoneSessionOk(user))) {
+        _kickedOutReason = '';
+      }
+      notifyListeners();
     }
   }
 
@@ -1164,6 +1351,15 @@ class InutilAuthService extends ChangeNotifier {
     if (!user.licenseValid) return false;
     if (_inactivityPaused) return false;
     if (!_phoneSessionOk(user)) return false;
+    if (InutixLicenseTicketService.instance.hasServerRejection) return false;
+    if (!testSkipOnlineValidation &&
+        InutixLicenseTicketService.instance.isStrictEnforcementActive &&
+        !InutixLicenseTicketService.instance.isOfflinePlaybackAuthorized(
+          uid: user.uid,
+          deviceId: deviceId,
+        )) {
+      return false;
+    }
     final validated = _lastValidatedAt;
     if (validated == null) return false;
     return DateTime.now().difference(validated) <= offlineGrace;
@@ -1188,9 +1384,15 @@ class InutilAuthService extends ChangeNotifier {
     final status =
         remote['status'] as String? ??
         ((remote['isActive'] as bool?) == false ? 'blocked' : user.status);
+    final remoteActive = (remote['isActive'] as bool?) ?? user.isActive;
+    final effectiveIsActive = role == 'admin' || (status == 'active' && remoteActive);
+    final clearExpiry =
+        (role != 'admin' && status != 'active') ||
+        (remote.containsKey('accountExpiresAt') && remote['accountExpiresAt'] == null);
     _currentUser = user.copyWith(
-      accountExpiresAt: expiresAt,
-      isActive: (remote['isActive'] as bool?) ?? user.isActive,
+      accountExpiresAt: clearExpiry ? null : expiresAt,
+      clearAccountExpiresAt: clearExpiry,
+      isActive: effectiveIsActive,
       role: role,
       status: status,
       displayName: (remote['displayName'] as String?)?.isNotEmpty == true
@@ -1351,6 +1553,9 @@ class InutilAuthService extends ChangeNotifier {
         return;
       }
       await _reconcileRemoteProfile(remote);
+      await _syncServerLicenseTicket(
+        force: reason == 'arranque' || reason == 'reanudada',
+      );
     } catch (e) {
       debugPrint('Validación de sesión ($reason) sin conexión: $e');
       // Sin red: la ventana de gracia decide (ver canPlay).
@@ -1368,6 +1573,7 @@ class InutilAuthService extends ChangeNotifier {
       final remoteDoc = await _fetchVerifiedUserProfile(_currentUser!.uid);
       if (remoteDoc != null && remoteDoc.isNotEmpty) {
         await _reconcileRemoteProfile(remoteDoc);
+        await _syncServerLicenseTicket(force: true);
       } else if (remoteDoc == null) {
         if (_kickedOutReason.isEmpty) {
           _kickedOutReason = _accountDeletedReason;

@@ -39,27 +39,61 @@ void main() {
   });
 
   group('InutilTrackLinkCodec.shareUriForTrack', () {
-    test('uses standard YouTube for a generic YouTube track', () {
+    test('returns an encrypted go.inutix.com link without exposing the raw videoId', () {
       final uri = codec.shareUriForTrack(
         track(id: videoId, url: 'https://www.youtube.com/watch?v=$videoId'),
       );
 
-      expect(uri.toString(), 'https://www.youtube.com/watch?v=$videoId');
+      expect(uri.scheme, 'https');
+      expect(uri.host, 'go.inutix.com');
+      expect(uri.pathSegments, hasLength(2));
+      expect(uri.pathSegments.first, 't');
+      expect(uri.toString(), isNot(contains(videoId)));
+
+      final decoded = codec.decode(uri);
+      expect(decoded.videoId, videoId);
+      expect(decoded.startSeconds, isNull);
     });
 
-    test('uses YouTube Music when the metadata source is YouTube Music', () {
+    test('embeds and round-trips moment startSeconds in encrypted track links', () {
       final uri = codec.shareUriForTrack(
         track(
           id: videoId,
-          url: 'https://www.youtube.com/watch?v=$videoId',
+          url: 'https://music.youtube.com/watch?v=$videoId',
           metadataSource: TrackMetadataSource.youtubeMusic,
         ),
+        startSeconds: 47,
       );
 
-      expect(uri.toString(), 'https://music.youtube.com/watch?v=$videoId');
+      expect(uri.host, 'go.inutix.com');
+      expect(uri.pathSegments.first, 't');
+      expect(uri.toString(), isNot(contains(videoId)));
+
+      final decoded = codec.decode(uri);
+      expect(decoded.videoId, videoId);
+      expect(decoded.startSeconds, 47);
+
+      // Also decodes when redirected by the server to inutilmusic://t/<TOKEN>
+      final appRedirect = Uri.parse('inutilmusic://t/${uri.pathSegments[1]}');
+      final decodedRedirect = codec.decode(appRedirect);
+      expect(decodedRedirect.videoId, videoId);
+      expect(decodedRedirect.startSeconds, 47);
     });
 
-    test('uses YouTube Music when the catalog URL has its host', () {
+    test('rejects tampered encrypted tokens (GCM authentication tag)', () {
+      final uri = codec.shareUriForTrack(
+        track(id: videoId, url: 'https://music.youtube.com/watch?v=$videoId'),
+      );
+      final token = uri.pathSegments[1];
+      final tamperedChar = token.endsWith('A') ? 'B' : 'A';
+      final tampered = Uri.https(
+        'go.inutix.com',
+        '/t/${token.substring(0, token.length - 1)}$tamperedChar',
+      );
+      expect(codec.tryDecode(tampered), isNull);
+    });
+
+    test('extracts canonical videoId from a noisy YouTube Music URL before sealing', () {
       const urlVideoId = 'M7lc1UVf-VE';
       final uri = codec.shareUriForTrack(
         track(
@@ -70,8 +104,8 @@ void main() {
         ),
       );
 
-      expect(uri.toString(), 'https://music.youtube.com/watch?v=$urlVideoId');
-      expect(uri.queryParameters, <String, String>{'v': urlVideoId});
+      expect(uri.host, 'go.inutix.com');
+      expect(codec.decode(uri).videoId, urlVideoId);
     });
 
     test('throws when the track has no shareable YouTube identity', () {

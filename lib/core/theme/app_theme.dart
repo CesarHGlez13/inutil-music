@@ -188,3 +188,202 @@ class AppSurfaceTheme extends ThemeExtension<AppSurfaceTheme> {
     return t < 0.5 ? this : other;
   }
 }
+
+/// Curated, neutral-first editorial themes with zero garish AI neon colors.
+/// Defaults to Carbon Neutral (#121212) with solid floating navigation dock,
+/// plus the restored Original Inutix palette, true #000000 OLED Neutral,
+/// and Spotify Pure Black + Green.
+enum AppVisualTheme {
+  carbonNeutral,
+  inutixOriginal,
+  pureBlackNeutral,
+  spotifyOled;
+
+  String get code => name;
+
+  bool get isPureBlack =>
+      this == AppVisualTheme.pureBlackNeutral ||
+      this == AppVisualTheme.spotifyOled;
+
+  bool get isNeutral => this != AppVisualTheme.spotifyOled;
+
+  String get displayName => switch (this) {
+    AppVisualTheme.carbonNeutral => 'Carbón',
+    AppVisualTheme.inutixOriginal => 'Original',
+    AppVisualTheme.pureBlackNeutral => 'Negro Puro',
+    AppVisualTheme.spotifyOled => 'Spotify',
+  };
+
+  String get subtitle => switch (this) {
+    AppVisualTheme.carbonNeutral => 'Gris neutro',
+    AppVisualTheme.inutixOriginal => 'Inutix clásico',
+    AppVisualTheme.pureBlackNeutral => 'OLED neutro',
+    AppVisualTheme.spotifyOled => 'Negro + verde',
+  };
+
+  Color get scaffoldDark => switch (this) {
+    AppVisualTheme.carbonNeutral => const Color(0xFF121212),
+    AppVisualTheme.inutixOriginal => const Color(0xFF070709),
+    AppVisualTheme.pureBlackNeutral => const Color(0xFF000000),
+    AppVisualTheme.spotifyOled => const Color(0xFF000000),
+  };
+
+  Color get surfaceDark => switch (this) {
+    AppVisualTheme.carbonNeutral => const Color(0xFF181818),
+    AppVisualTheme.inutixOriginal => const Color(0xFF0C0C0F),
+    AppVisualTheme.pureBlackNeutral => const Color(0xFF0B0B0B),
+    AppVisualTheme.spotifyOled => const Color(0xFF0A0A0A),
+  };
+
+  Color get surfaceElevatedDark => switch (this) {
+    AppVisualTheme.carbonNeutral => const Color(0xFF232323),
+    AppVisualTheme.inutixOriginal => const Color(0xFF15151C),
+    AppVisualTheme.pureBlackNeutral => const Color(0xFF161616),
+    AppVisualTheme.spotifyOled => const Color(0xFF161616),
+  };
+
+  /// Fully opaque solid surface color for the floating navigation dock and
+  /// detached search button when Solid surface mode is active.
+  Color get dockSolidDark => switch (this) {
+    AppVisualTheme.carbonNeutral => const Color(0xFF242424),
+    AppVisualTheme.inutixOriginal => const Color(0xFF181820),
+    AppVisualTheme.pureBlackNeutral => const Color(0xFF171717),
+    AppVisualTheme.spotifyOled => const Color(0xFF171717),
+  };
+
+  Color get chipDark => switch (this) {
+    AppVisualTheme.carbonNeutral => const Color(0xFF2A2A2A),
+    AppVisualTheme.inutixOriginal => const Color(0xFF1C1C22),
+    AppVisualTheme.pureBlackNeutral => const Color(0xFF1E1E1E),
+    AppVisualTheme.spotifyOled => const Color(0xFF1E1E1E),
+  };
+
+  Color get primaryAccent => switch (this) {
+    AppVisualTheme.carbonNeutral => const Color(0xFFF2F2F2),
+    AppVisualTheme.inutixOriginal => const Color(0xFFF5F7F5),
+    AppVisualTheme.pureBlackNeutral => const Color(0xFFFFFFFF),
+    AppVisualTheme.spotifyOled => const Color(0xFF1ED760),
+  };
+
+  Color get avatarFill => switch (this) {
+    AppVisualTheme.carbonNeutral => const Color(0xFF2C2C2E),
+    AppVisualTheme.inutixOriginal => const Color(0xFF24242B),
+    AppVisualTheme.pureBlackNeutral => const Color(0xFF222222),
+    AppVisualTheme.spotifyOled => const Color(0xFF242424),
+  };
+
+  AppAccent get matchingAccent => switch (this) {
+    AppVisualTheme.carbonNeutral => AppAccent.white,
+    AppVisualTheme.inutixOriginal => AppAccent.white,
+    AppVisualTheme.pureBlackNeutral => AppAccent.white,
+    AppVisualTheme.spotifyOled => AppAccent.green,
+  };
+
+  static AppVisualTheme fromCode(String? code) => switch (code) {
+    'carbonNeutral' => AppVisualTheme.carbonNeutral,
+    'spotifyCarbon' => AppVisualTheme.carbonNeutral,
+    'inutixOriginal' => AppVisualTheme.inutixOriginal,
+    'pureBlackNeutral' => AppVisualTheme.pureBlackNeutral,
+    'appleNoir' => AppVisualTheme.pureBlackNeutral,
+    'spotifyOled' => AppVisualTheme.spotifyOled,
+    _ => AppVisualTheme.carbonNeutral,
+  };
+}
+
+/// Global geometry preset applied consistently across cards, covers, chips,
+/// hero banners, and containers throughout the app.
+enum AppShapeStyle {
+  editorial,
+  organic,
+  studio;
+
+  String get code => name;
+
+  String get displayName => switch (this) {
+    AppShapeStyle.editorial => 'Editorial',
+    AppShapeStyle.organic => 'Orgánico',
+    AppShapeStyle.studio => 'Estudio',
+  };
+
+  String get subtitle => switch (this) {
+    AppShapeStyle.editorial => 'Bordes limpios estilo Spotify',
+    AppShapeStyle.organic => 'Curvas amplias estilo Inutix',
+    AppShapeStyle.studio => 'Recto y preciso estilo Hi-Fi',
+  };
+
+  double get cardRadius => switch (this) {
+    AppShapeStyle.editorial => 12.0,
+    AppShapeStyle.organic => 18.0,
+    AppShapeStyle.studio => 6.0,
+  };
+
+  double get artworkRadius => switch (this) {
+    AppShapeStyle.editorial => 8.0,
+    AppShapeStyle.organic => 13.0,
+    AppShapeStyle.studio => 4.0,
+  };
+
+  double get chipRadius => switch (this) {
+    AppShapeStyle.editorial => 999.0,
+    AppShapeStyle.organic => 999.0,
+    AppShapeStyle.studio => 8.0,
+  };
+
+  double get heroRadius => switch (this) {
+    AppShapeStyle.editorial => 14.0,
+    AppShapeStyle.organic => 22.0,
+    AppShapeStyle.studio => 8.0,
+  };
+
+  static AppShapeStyle fromCode(String? code) => switch (code) {
+    'organic' => AppShapeStyle.organic,
+    'studio' => AppShapeStyle.studio,
+    _ => AppShapeStyle.editorial,
+  };
+}
+
+@immutable
+class AppVisualThemeData extends ThemeExtension<AppVisualThemeData> {
+  const AppVisualThemeData({required this.theme});
+
+  final AppVisualTheme theme;
+
+  Color get scaffoldDark => theme.scaffoldDark;
+  Color get surfaceDark => theme.surfaceDark;
+  Color get surfaceElevatedDark => theme.surfaceElevatedDark;
+  Color get chipDark => theme.chipDark;
+  Color get primaryAccent => theme.primaryAccent;
+  Color get avatarFill => theme.avatarFill;
+
+  @override
+  AppVisualThemeData copyWith({AppVisualTheme? theme}) =>
+      AppVisualThemeData(theme: theme ?? this.theme);
+
+  @override
+  AppVisualThemeData lerp(ThemeExtension<AppVisualThemeData>? other, double t) {
+    if (other is! AppVisualThemeData) return this;
+    return t < 0.5 ? this : other;
+  }
+}
+
+@immutable
+class AppShapeTheme extends ThemeExtension<AppShapeTheme> {
+  const AppShapeTheme({required this.style});
+
+  final AppShapeStyle style;
+
+  double get cardRadius => style.cardRadius;
+  double get artworkRadius => style.artworkRadius;
+  double get chipRadius => style.chipRadius;
+  double get heroRadius => style.heroRadius;
+
+  @override
+  AppShapeTheme copyWith({AppShapeStyle? style}) =>
+      AppShapeTheme(style: style ?? this.style);
+
+  @override
+  AppShapeTheme lerp(ThemeExtension<AppShapeTheme>? other, double t) {
+    if (other is! AppShapeTheme) return this;
+    return t < 0.5 ? this : other;
+  }
+}

@@ -3,6 +3,7 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/theme/app_ui.dart';
 import '../../../../services/recommendations/time_machine_service.dart';
 import '../providers/music_providers.dart';
 import 'source_image.dart';
@@ -126,6 +127,8 @@ class _TimeMachineSheetState extends ConsumerState<TimeMachineSheet>
     final spanish = ref.watch(appStringsProvider).language != 'en';
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
 
     return DraggableScrollableSheet(
       initialChildSize: 0.90,
@@ -135,7 +138,7 @@ class _TimeMachineSheetState extends ConsumerState<TimeMachineSheet>
       builder: (context, _) {
         return Container(
           decoration: BoxDecoration(
-            color: colors.surface,
+            color: isDark ? visual.surfaceDark : colors.surface,
             borderRadius: const BorderRadius.vertical(top: Radius.circular(28)),
             border: Border.all(
               color: colors.outlineVariant.withValues(alpha: 0.35),
@@ -201,10 +204,29 @@ class _TimeMachineSheetState extends ConsumerState<TimeMachineSheet>
               ),
               TabBar(
                 controller: _tabController,
+                labelPadding: const EdgeInsets.symmetric(horizontal: 6),
                 tabs: [
-                  Tab(text: spanish ? 'Nostalgia' : 'Nostalgia'),
-                  Tab(text: spanish ? 'En esta época' : 'On this date'),
-                  Tab(text: spanish ? 'Por mes' : 'By month'),
+                  Tab(
+                    child: Text(
+                      spanish ? 'Nostalgia' : 'Nostalgia',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Tab(
+                    child: Text(
+                      spanish ? 'Esta época' : 'On this date',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
+                  Tab(
+                    child: Text(
+                      spanish ? 'Por mes' : 'By month',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                  ),
                 ],
               ),
               Expanded(
@@ -378,6 +400,8 @@ class _TrackCapsuleTab extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
     final now = DateTime.now();
 
     return ListView(
@@ -386,8 +410,8 @@ class _TrackCapsuleTab extends StatelessWidget {
         Container(
           padding: const EdgeInsets.all(16),
           decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(20),
+            color: isDark ? visual.surfaceElevatedDark : colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(appCardRadiusFor(context)),
             border: Border.all(
               color: colors.outlineVariant.withValues(alpha: 0.35),
             ),
@@ -519,8 +543,10 @@ class _MonthlyExplorerTab extends StatelessWidget {
               Container(
                 padding: const EdgeInsets.all(16),
                 decoration: BoxDecoration(
-                  color: colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(20),
+                  color: theme.brightness == Brightness.dark
+                      ? appVisualThemeFor(context).surfaceElevatedDark
+                      : colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(appCardRadiusFor(context)),
                   border: Border.all(
                     color: colors.outlineVariant.withValues(alpha: 0.35),
                   ),
@@ -647,9 +673,11 @@ class _TimeMachineTrackTile extends StatelessWidget {
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
     return Material(
-      color: colors.surfaceContainerLow,
-      borderRadius: BorderRadius.circular(14),
+      color: isDark ? visual.surfaceElevatedDark : colors.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(appCardRadiusFor(context)),
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
@@ -670,7 +698,7 @@ class _TimeMachineTrackTile extends StatelessWidget {
               ),
               const SizedBox(width: 6),
               ClipRRect(
-                borderRadius: BorderRadius.circular(8),
+                borderRadius: BorderRadius.circular(appArtworkRadiusFor(context)),
                 child: SizedBox(
                   width: 44,
                   height: 44,

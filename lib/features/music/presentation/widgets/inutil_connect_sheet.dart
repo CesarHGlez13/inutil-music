@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/firebase/firebase_playback_sync_service.dart';
 import '../../../../core/firebase/firebase_sync_providers.dart';
+import '../../../../core/theme/app_ui.dart';
 import '../../../../services/player/player_service.dart';
 import '../../domain/entities/track_info.dart';
 import '../providers/listening_room_providers.dart';
@@ -16,8 +17,6 @@ import 'listening_room_sheet.dart';
 /// transferencia instantánea entre cualquier equipo con la misma cuenta.
 class InutilConnectSheet extends ConsumerWidget {
   const InutilConnectSheet({super.key});
-
-  static const _spotifyGreen = Color(0xFF1DB954);
 
   static Future<void> show(BuildContext context) {
     return showModalBottomSheet<void>(
@@ -70,8 +69,14 @@ class InutilConnectSheet extends ConsumerWidget {
 
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final cardSurface = colors.surfaceContainerLow.withValues(alpha: 0.92);
-    final cardBorder = colors.outlineVariant.withValues(alpha: 0.45);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final sheetBg = isDark ? visual.surfaceDark : colors.surface;
+    final cardSurface = isDark
+        ? visual.surfaceElevatedDark
+        : colors.surfaceContainerLow;
+    final cardBorder = colors.outlineVariant.withValues(alpha: 0.35);
+    final cardRadius = appCardRadiusFor(context);
 
     final isMobilePlatform =
         defaultTargetPlatform == TargetPlatform.android ||
@@ -113,7 +118,7 @@ class InutilConnectSheet extends ConsumerWidget {
         : (activeRemotePeer?.platform ??
               remoteSession?.activeDevicePlatform ??
               'desktop');
-    final activeAccent = isLocalActive ? colors.primary : _spotifyGreen;
+    final activeAccent = colors.primary;
     final remoteVolume = (remoteSession?.volume ?? playerMeta.volume).clamp(
       0.0,
       1.0,
@@ -292,7 +297,7 @@ class InutilConnectSheet extends ConsumerWidget {
       margin: const EdgeInsets.fromLTRB(10, 0, 10, 10),
       padding: const EdgeInsets.fromLTRB(20, 14, 20, 18),
       decoration: BoxDecoration(
-        color: colors.surfaceContainerHigh,
+        color: sheetBg,
         borderRadius: BorderRadius.circular(26),
         border: Border.all(color: cardBorder),
       ),
@@ -356,10 +361,10 @@ class InutilConnectSheet extends ConsumerWidget {
                   padding: const EdgeInsets.all(16),
                   decoration: BoxDecoration(
                     color: cardSurface,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(cardRadius),
                     border: Border.all(
-                      color: activeAccent.withValues(alpha: 0.55),
-                      width: 1.3,
+                      color: activeAccent.withValues(alpha: 0.45),
+                      width: 1.2,
                     ),
                   ),
                   child: Column(
@@ -386,7 +391,7 @@ class InutilConnectSheet extends ConsumerWidget {
                                             ?.copyWith(
                                               color: isLocalActive
                                                   ? colors.onSurface
-                                                  : _spotifyGreen,
+                                                  : activeAccent,
                                               fontWeight: FontWeight.w800,
                                               letterSpacing: -0.3,
                                             ),
@@ -443,8 +448,8 @@ class InutilConnectSheet extends ConsumerWidget {
                                         height: 7,
                                         decoration: BoxDecoration(
                                           color: activeRemotePeer.isCloudOnly
-                                              ? colors.primary
-                                              : _spotifyGreen,
+                                              ? colors.onSurfaceVariant
+                                              : activeAccent,
                                           shape: BoxShape.circle,
                                         ),
                                       ),
@@ -477,7 +482,7 @@ class InutilConnectSheet extends ConsumerWidget {
                         const SizedBox(height: 12),
                         _RemoteVolumeSlider(
                           volume: remoteVolume,
-                          accent: _spotifyGreen,
+                          accent: activeAccent,
                           onChanged: (val) {
                             unawaited(
                               ref
@@ -531,8 +536,8 @@ class InutilConnectSheet extends ConsumerWidget {
                           ? 'En línea · a distancia (nube)'
                           : 'Red local · instantáneo (${peer.ip})',
                       dotColor: peer.isCloudOnly
-                          ? colors.primary
-                          : _spotifyGreen,
+                          ? colors.onSurfaceVariant
+                          : colors.primary,
                       trailingLabel: hasSession ? 'Reproducir' : 'Conectar',
                       cardSurface: cardSurface,
                       cardBorder: cardBorder,
@@ -544,7 +549,7 @@ class InutilConnectSheet extends ConsumerWidget {
                   padding: const EdgeInsets.all(14),
                   decoration: BoxDecoration(
                     color: cardSurface,
-                    borderRadius: BorderRadius.circular(18),
+                    borderRadius: BorderRadius.circular(cardRadius),
                     border: Border.all(color: cardBorder),
                   ),
                   child: Row(
@@ -617,14 +622,14 @@ class InutilConnectSheet extends ConsumerWidget {
                     return _DeviceTargetTile(
                       icon: Icons.groups_rounded,
                       title: room != null
-                          ? 'Sala en vivo · ${room.name}'
-                          : 'Listening Rooms (Salas con amigos)',
+                          ? 'Sala · ${room.name}'
+                          : 'Salas en vivo',
                       subtitle: room != null
                           ? 'Código ${room.code} · ${room.activeMembersAt(DateTime.now()).length} escuchando'
                           : 'Crea o únete a una sala sincronizada con cola y reacciones',
                       dotColor: room != null
-                          ? _spotifyGreen
-                          : colors.primary,
+                          ? colors.primary
+                          : colors.onSurfaceVariant,
                       trailingLabel: room != null ? 'Abrir' : 'Entrar',
                       cardSurface: cardSurface,
                       cardBorder: cardBorder,
@@ -715,7 +720,7 @@ class _DeviceTargetTile extends StatelessWidget {
     return Material(
       color: cardSurface,
       shape: RoundedRectangleBorder(
-        borderRadius: BorderRadius.circular(16),
+        borderRadius: BorderRadius.circular(appCardRadiusFor(context)),
         side: BorderSide(color: cardBorder),
       ),
       clipBehavior: Clip.antiAlias,

@@ -47,6 +47,7 @@ class SourceImage extends StatefulWidget {
     this.filterQuality = FilterQuality.medium,
     this.opacity = 1,
     this.imageBuilder,
+    this.onImageDecoded,
     super.key,
   }) : assert(opacity >= 0 && opacity <= 1);
 
@@ -65,6 +66,10 @@ class SourceImage extends StatefulWidget {
   /// Browser images without a RawImage keep their normal rendering.
   final Widget Function(BuildContext context, RawImage image)? imageBuilder;
 
+  /// Invoked once per [source] after the full-resolution image frame has
+  /// actually decoded into GPU memory (never for intermediate 256px previews).
+  final ValueChanged<String>? onImageDecoded;
+
   // Artwork is displayed in bounded cards and player surfaces. Keep the
   // decoder bounded for long listening sessions, while matching YouTube's
   // hq720 width so the large player surface does not upscale a soft image.
@@ -81,6 +86,19 @@ class _SourceImageState extends State<SourceImage> {
   Future<bool>? _localExists;
   Animation<double>? _imageOpacity;
   String? _decodedPlaybackSource;
+  String? _notifiedDecodedSource;
+
+  void _notifyDecoded(String source) {
+    if (widget.onImageDecoded == null || _notifiedDecodedSource == source) {
+      return;
+    }
+    _notifiedDecodedSource = source;
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (mounted && _notifiedDecodedSource == source) {
+        widget.onImageDecoded?.call(source);
+      }
+    });
+  }
 
   @override
   void initState() {
@@ -95,6 +113,7 @@ class _SourceImageState extends State<SourceImage> {
     if (oldWidget.opacity != widget.opacity) _updateImageOpacity();
     if (oldWidget.source != widget.source) {
       _decodedPlaybackSource = null;
+      _notifiedDecodedSource = null;
       _prepareLocalSource();
     }
   }
@@ -113,10 +132,18 @@ class _SourceImageState extends State<SourceImage> {
     return builder(context, child);
   }
 
-  ImageFrameBuilder? get _customFrameBuilder => widget.imageBuilder == null
-      ? null
-      : (context, child, frame, synchronouslyLoaded) =>
-            _paintImage(context, child);
+  ImageFrameBuilder? _frameBuilderFor(String? notifySource) {
+    if (widget.imageBuilder == null &&
+        (notifySource == null || widget.onImageDecoded == null)) {
+      return null;
+    }
+    return (context, child, frame, synchronouslyLoaded) {
+      if (notifySource != null && (synchronouslyLoaded || frame != null)) {
+        _notifyDecoded(notifySource);
+      }
+      return _paintImage(context, child);
+    };
+  }
 
   void _prepareLocalSource() {
     final normalized = widget.source?.trim();
@@ -177,6 +204,7 @@ class _SourceImageState extends State<SourceImage> {
             final paintedImage = _paintImage(context, child);
             if (wasSynchronouslyLoaded || frame != null) {
               _decodedPlaybackSource = normalized;
+              _notifyDecoded(normalized);
               return paintedImage;
             }
             // A better rendition changes the file-provider key, but gapless
@@ -201,6 +229,7 @@ class _SourceImageState extends State<SourceImage> {
         fallbackSource: widget.fallbackSource,
         fit: widget.fit,
         fallback: fallback,
+        notifySource: normalized,
       );
     }
 
@@ -234,10 +263,13 @@ class _SourceImageState extends State<SourceImage> {
           filterQuality: widget.filterQuality,
           opacity: _imageOpacity,
           gaplessPlayback: true,
-          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-              wasSynchronouslyLoaded || frame != null
-              ? _paintImage(context, child)
-              : preview,
+          frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+            if (wasSynchronouslyLoaded || frame != null) {
+              _notifyDecoded(normalized);
+              return _paintImage(context, child);
+            }
+            return preview;
+          },
           errorBuilder: (_, _, _) => preview,
         );
       }
@@ -251,7 +283,7 @@ class _SourceImageState extends State<SourceImage> {
         filterQuality: widget.filterQuality,
         opacity: _imageOpacity,
         gaplessPlayback: true,
-        frameBuilder: _customFrameBuilder,
+        frameBuilder: _frameBuilderFor(normalized),
         errorBuilder: (_, _, _) => fallback,
       );
     }
@@ -285,10 +317,13 @@ class _SourceImageState extends State<SourceImage> {
         opacity: _imageOpacity,
         gaplessPlayback: true,
         cacheWidth: widget.cacheWidth,
-        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) =>
-            wasSynchronouslyLoaded || frame != null
-            ? _paintImage(context, child)
-            : preview,
+        frameBuilder: (context, child, frame, wasSynchronouslyLoaded) {
+          if (wasSynchronouslyLoaded || frame != null) {
+            _notifyDecoded(normalized);
+            return _paintImage(context, child);
+          }
+          return preview;
+        },
         errorBuilder: (_, _, _) => preview,
       );
     }
@@ -313,7 +348,7 @@ class _SourceImageState extends State<SourceImage> {
           opacity: _imageOpacity,
           gaplessPlayback: true,
           cacheWidth: widget.cacheWidth,
-          frameBuilder: _customFrameBuilder,
+          frameBuilder: _frameBuilderFor(normalized),
           errorBuilder: (_, _, _) => fallback,
         );
       },
@@ -352,6 +387,7 @@ class _SourceImageState extends State<SourceImage> {
     required Widget fallback,
     int? cacheWidth,
     bool fadeIn = false,
+    String? notifySource,
   }) {
     Widget buildCandidate(int index) {
       if (index >= candidates.length) {
@@ -369,6 +405,10 @@ class _SourceImageState extends State<SourceImage> {
         gaplessPlayback: true,
         frameBuilder: fadeIn
             ? (context, child, frame, wasSynchronouslyLoaded) {
+                if (notifySource != null &&
+                    (wasSynchronouslyLoaded || frame != null)) {
+                  _notifyDecoded(notifySource);
+                }
                 return AnimatedOpacity(
                   opacity: wasSynchronouslyLoaded || frame != null ? 1 : 0,
                   duration: wasSynchronouslyLoaded
@@ -378,7 +418,7 @@ class _SourceImageState extends State<SourceImage> {
                   child: _paintImage(context, child),
                 );
               }
-            : _customFrameBuilder,
+            : _frameBuilderFor(notifySource),
         errorBuilder: (_, _, _) => buildCandidate(index + 1),
       );
     }
@@ -392,6 +432,7 @@ class _SourceImageState extends State<SourceImage> {
     required BoxFit fit,
     required Widget fallback,
     int? cacheWidth,
+    String? notifySource,
   }) {
     final decodeWidth = cacheWidth ?? widget.cacheWidth;
     final youtubeVideoId = youtubeVideoIdFromThumbnailSource(source);
@@ -402,6 +443,7 @@ class _SourceImageState extends State<SourceImage> {
         fit: fit,
         fallback: eagerLocalFallback ? const SizedBox.shrink() : fallback,
         cacheWidth: decodeWidth,
+        notifySource: notifySource,
       );
       return eagerLocalFallback
           ? _layerArtwork(base: fallback, overlay: network)
@@ -419,6 +461,9 @@ class _SourceImageState extends State<SourceImage> {
       fit: fit,
       fallback: eagerLocalFallback ? const SizedBox.shrink() : fallback,
       cacheWidth: decodeWidth,
+      notifySource: decodeWidth < _youtubeUpgradeMinimumDecodeWidth
+          ? notifySource
+          : null,
     );
     final visiblePreview = eagerLocalFallback
         ? _layerArtwork(base: fallback, overlay: preview)
@@ -440,6 +485,7 @@ class _SourceImageState extends State<SourceImage> {
       fallback: const SizedBox.shrink(),
       cacheWidth: decodeWidth,
       fadeIn: true,
+      notifySource: notifySource,
     );
     return _layerArtwork(base: visiblePreview, overlay: upgrade);
   }

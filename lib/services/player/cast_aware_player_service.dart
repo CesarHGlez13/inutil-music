@@ -15,6 +15,8 @@ class CastAwarePlayerService
         NativeRemoteQueuePlayer,
         CrossfadeCapablePlayer,
         SkipSilenceCapablePlayer,
+        PlaybackSpeedCapablePlayer,
+        AudioEffectsCapablePlayer,
         AudioSourceUpgradePlayer {
   CastAwarePlayerService({required PlayerService local, required this.cast})
     // Preserve a named injection point for the local backend.
@@ -538,6 +540,35 @@ class CastAwarePlayerService
   Future<void> configureSkipSilence({required bool enabled}) async {
     if (_local case final SkipSilenceCapablePlayer player) {
       await player.configureSkipSilence(enabled: enabled);
+    }
+  }
+
+  @override
+  double get playbackSpeed => _local is PlaybackSpeedCapablePlayer
+      ? (_local as PlaybackSpeedCapablePlayer).playbackSpeed
+      : defaultPlaybackSpeed;
+
+  @override
+  Future<void> setPlaybackSpeed(double speed) async {
+    if (_local case final PlaybackSpeedCapablePlayer player) {
+      await player.setPlaybackSpeed(speed);
+    }
+  }
+
+  @override
+  bool get supportsAudioEffects =>
+      _local is AudioEffectsCapablePlayer &&
+      (_local as AudioEffectsCapablePlayer).supportsAudioEffects;
+
+  @override
+  EqualizerSettings get audioEffects => _local is AudioEffectsCapablePlayer
+      ? (_local as AudioEffectsCapablePlayer).audioEffects
+      : EqualizerSettings.defaults;
+
+  @override
+  Future<void> configureAudioEffects(EqualizerSettings settings) async {
+    if (_local case final AudioEffectsCapablePlayer player) {
+      await player.configureAudioEffects(settings);
     }
   }
 

@@ -68,6 +68,7 @@ class SpotifyCanvasVideo extends StatefulWidget {
     this.startOffset = Duration.zero,
     this.durationHint = Duration.zero,
     this.autoFitInsetArtwork = false,
+    this.portraitFitWidth = false,
     this.coverPath,
     this.revealDuration = const Duration(milliseconds: 250),
     this.revealCurve = Curves.easeInOutCubic,
@@ -81,6 +82,12 @@ class SpotifyCanvasVideo extends StatefulWidget {
   final Duration startOffset;
   final Duration durationHint;
   final bool autoFitInsetArtwork;
+
+  /// On tall portrait phones (`height > width`), fits portrait/square Canvas
+  /// and Apple animated covers to the exact screen width without excessive
+  /// vertical-cover zoom cropping, blending the bottom edge softly into the
+  /// ambient backdrop behind the controls.
+  final bool portraitFitWidth;
   final String? coverPath;
   final Duration revealDuration;
   final Curve revealCurve;
@@ -1033,35 +1040,147 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
             final visibleOpacity = (size.width > 0 && size.height > 0)
                 ? v
                 : 0.0;
-            final bloomScale = _loopFrame == null
-                ? (1.045 - (0.045 * Curves.easeOutCubic.transform(v)))
-                : 1.0;
-            return Opacity(
-              opacity: visibleOpacity,
-              child: Transform.scale(scale: bloomScale, child: child),
-            );
+            return Opacity(opacity: visibleOpacity, child: child);
           },
           child: !hasSurface || size.isEmpty
               ? const SizedBox.shrink()
               : RepaintBoundary(
                   key: _videoFrameBoundaryKey,
-                  child: ClipRect(
-                    child: SizedBox.expand(
-                      child: FittedBox(
-                        fit: BoxFit.cover,
-                        child: SizedBox(
-                          width: size.width,
-                          height: size.height,
-                          child: canvas != null
-                              ? InutilCanvasTextureView(controller: canvas)
-                              : linuxCanvas != null
-                              ? InutilLinuxCanvasTextureView(
-                                  controller: linuxCanvas,
-                                )
-                              : VideoPlayer(controller!),
-                        ),
-                      ),
-                    ),
+                  child: LayoutBuilder(
+                    builder: (context, constraints) {
+                      final rawTexture = SizedBox(
+                        width: size.width,
+                        height: size.height,
+                        child: canvas != null
+                            ? InutilCanvasTextureView(controller: canvas)
+                            : linuxCanvas != null
+                            ? InutilLinuxCanvasTextureView(
+                                controller: linuxCanvas,
+                              )
+                            : VideoPlayer(controller!),
+                      );
+
+                      final vpW = constraints.maxWidth;
+                      final vpH = constraints.maxHeight;
+                      final usePortraitFit =
+                          widget.portraitFitWidth &&
+                          vpW.isFinite &&
+                          vpH.isFinite &&
+                          vpW > 0 &&
+                          vpH > vpW * 1.15;
+
+                      if (!usePortraitFit) {
+                        return ClipRect(
+                          child: SizedBox.expand(
+                            child: FittedBox(
+                              fit: BoxFit.cover,
+                              child: rawTexture,
+                            ),
+                          ),
+                        );
+                      }
+
+                      final videoAspect = size.width / size.height;
+                      // Portrait Canvas (9:16) or Apple vertical artwork (3:4)
+                      // or square animated cover (1:1): fit exact screen width
+                      // so zero horizontal artwork is cropped off.
+                      if (videoAspect <= 1.08) {
+                        final isSquareLike = videoAspect >= 0.90;
+                        final fittedHeight = (vpW / videoAspect).clamp(
+                          0.0,
+                          vpH,
+                        );
+                        final topOffset = isSquareLike ? vpH * 0.075 : 0.0;
+                        final needsBottomFade =
+                            topOffset + fittedHeight < vpH * 0.98;
+                        final needsTopFade = topOffset > 1.0;
+
+                        Widget videoSurface = SizedBox(
+                          width: vpW,
+                          height: fittedHeight,
+                          child: FittedBox(
+                            fit: BoxFit.fill,
+                            child: rawTexture,
+                          ),
+                        );
+
+                        if (needsBottomFade || needsTopFade) {
+                          videoSurface = ShaderMask(
+                            blendMode: BlendMode.dstIn,
+                            shaderCallback: (bounds) => LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                needsTopFade
+                                    ? Colors.transparent
+                                    : Colors.white,
+                                Colors.white,
+                                Colors.white,
+                                needsBottomFade
+                                    ? Colors.transparent
+                                    : Colors.white,
+                              ],
+                              stops: [
+                                0.0,
+                                needsTopFade ? 0.07 : 0.0,
+                                needsBottomFade ? 0.84 : 1.0,
+                                1.0,
+                              ],
+                            ).createShader(bounds),
+                            child: videoSurface,
+                          );
+                        }
+
+                        return Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            Positioned(
+                              top: topOffset,
+                              left: 0,
+                              right: 0,
+                              height: fittedHeight,
+                              child: ClipRect(child: videoSurface),
+                            ),
+                          ],
+                        );
+                      }
+
+                      // Landscape music-video preview (e.g. 16:9) on portrait
+                      // phone: cap height to the upper 62% visual window so it
+                      // avoids extreme 4x cover over-zoom while still feeling
+                      // full-bleed and blending seamlessly into the controls.
+                      final stageHeight = vpH * 0.62;
+                      return Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          Positioned(
+                            top: 0,
+                            left: 0,
+                            right: 0,
+                            height: stageHeight,
+                            child: ShaderMask(
+                              blendMode: BlendMode.dstIn,
+                              shaderCallback: (bounds) => const LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.white,
+                                  Colors.white,
+                                  Colors.transparent,
+                                ],
+                                stops: [0.0, 0.80, 1.0],
+                              ).createShader(bounds),
+                              child: ClipRect(
+                                child: FittedBox(
+                                  fit: BoxFit.cover,
+                                  child: rawTexture,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      );
+                    },
                   ),
                 ),
         ),

@@ -10,6 +10,7 @@ import 'package:share_plus/share_plus.dart';
 
 import '../../../../core/firebase/listening_room_service.dart';
 import '../../../../core/platform/app_platform.dart';
+import '../../../../core/theme/app_ui.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../../services/sharing/inutil_track_link.dart';
 import '../providers/listening_room_providers.dart';
@@ -34,14 +35,13 @@ class ListeningRoomSheet extends ConsumerStatefulWidget {
     String? initialRoomCode,
     bool autoJoin = false,
   }) {
-    return showModalBottomSheet<void>(
-      context: context,
-      isScrollControlled: true,
-      useSafeArea: true,
-      backgroundColor: Colors.transparent,
-      builder: (_) => ListeningRoomSheet(
-        initialRoomCode: initialRoomCode,
-        autoJoin: autoJoin,
+    return Navigator.of(context, rootNavigator: true).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => ListeningRoomSheet(
+          initialRoomCode: initialRoomCode,
+          autoJoin: autoJoin,
+        ),
       ),
     );
   }
@@ -56,10 +56,15 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
   final _roomNameController = TextEditingController();
   final _joinCodeController = TextEditingController();
   final _chatController = TextEditingController();
+  final _chatFocusNode = FocusNode();
+  final _chatScrollController = ScrollController();
   final _queueSearchController = TextEditingController();
   final _reactionsController = LiveFloatingReactionsController();
   bool _allowGuestQueue = true;
   bool _searchingQueue = false;
+  bool _sendingMessage = false;
+  int _activeTabIndex = 0;
+  int _lastSeenMessageCount = 0;
   List<ListeningRoomTrack> _searchResults = const <ListeningRoomTrack>[];
 
   static const _quickEmojis = <String>[
@@ -77,6 +82,15 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
   void initState() {
     super.initState();
     _tabController = TabController(length: 2, vsync: this);
+    _tabController.addListener(() {
+      if (!mounted) return;
+      if (_tabController.index != _activeTabIndex) {
+        setState(() => _activeTabIndex = _tabController.index);
+        if (_activeTabIndex == 1) {
+          _scrollChatToBottom();
+        }
+      }
+    });
     if (widget.initialRoomCode != null &&
         widget.initialRoomCode!.trim().isNotEmpty) {
       _joinCodeController.text = widget.initialRoomCode!.trim();
@@ -98,8 +112,47 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
     _roomNameController.dispose();
     _joinCodeController.dispose();
     _chatController.dispose();
+    _chatFocusNode.dispose();
+    _chatScrollController.dispose();
     _queueSearchController.dispose();
     super.dispose();
+  }
+
+  void _scrollChatToBottom() {
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted || !_chatScrollController.hasClients) return;
+      _chatScrollController.animateTo(
+        _chatScrollController.position.maxScrollExtent,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+      );
+    });
+  }
+
+  Future<void> _sendChatMessage(
+    ListeningRoomService service, [
+    String? overrideText,
+  ]) async {
+    final text = (overrideText ?? _chatController.text).trim();
+    if (text.isEmpty || _sendingMessage) return;
+    // Drop keyboard immediately for snappy chat UX
+    _chatFocusNode.unfocus();
+    FocusManager.instance.primaryFocus?.unfocus();
+    unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
+    if (overrideText == null) {
+      _chatController.clear();
+    }
+    setState(() => _sendingMessage = true);
+    try {
+      final ok = await service.sendMessage(text);
+      if (ok) {
+        _scrollChatToBottom();
+      } else if (mounted && overrideText == null) {
+        _chatController.text = text;
+      }
+    } finally {
+      if (mounted) setState(() => _sendingMessage = false);
+    }
   }
 
   ListeningRoomTrack? _currentPlayerTrack() {
@@ -275,7 +328,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                   borderRadius: BorderRadius.circular(20),
                 ),
                 child: QrImageView(
-                  data: room.shareUri,
+                  data: room.webShareUrl,
                   size: 210,
                   backgroundColor: Colors.white,
                 ),
@@ -318,178 +371,343 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
     final spanish = ref.watch(appStringsProvider).language != 'en';
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
-    final bottomInset = MediaQuery.viewInsetsOf(context).bottom;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final bgColor = isDark ? visual.surfaceDark : colors.surface;
 
-    return Padding(
-      padding: EdgeInsets.only(bottom: bottomInset),
-      child: DraggableScrollableSheet(
-        initialChildSize: room == null ? 0.72 : 0.90,
-        minChildSize: 0.50,
-        maxChildSize: 0.96,
-        expand: false,
-        builder: (context, scrollController) {
-          return Container(
-            decoration: BoxDecoration(
-              color: colors.surface,
-              borderRadius: const BorderRadius.vertical(
-                top: Radius.circular(28),
-              ),
-              border: Border.all(
-                color: colors.outlineVariant.withValues(alpha: 0.35),
+    return Scaffold(
+      backgroundColor: bgColor,
+      resizeToAvoidBottomInset: true,
+      appBar: AppBar(
+        backgroundColor: bgColor,
+        surfaceTintColor: Colors.transparent,
+        elevation: 0,
+        toolbarHeight: 68,
+        leading: IconButton(
+          tooltip: spanish ? 'Cerrar' : 'Close',
+          onPressed: () => Navigator.of(context).pop(),
+          icon: const Icon(Icons.arrow_back_rounded, size: 26),
+        ),
+        titleSpacing: 4,
+        title: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Text(
+              room?.name ?? (spanish ? 'Salas en vivo' : 'Listening Rooms'),
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: theme.textTheme.titleLarge?.copyWith(
+                fontWeight: FontWeight.w800,
               ),
             ),
-            child: Column(
-              children: [
-                const SizedBox(height: 10),
-                Container(
-                  width: 40,
-                  height: 4,
-                  decoration: BoxDecoration(
-                    color: colors.onSurfaceVariant.withValues(alpha: 0.35),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(20, 14, 12, 8),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 40,
-                        height: 40,
-                        decoration: BoxDecoration(
-                          color: const Color(0xFF1ED760).withValues(alpha: 0.16),
-                          borderRadius: BorderRadius.circular(12),
-                        ),
-                        child: const Icon(
-                          Icons.groups_rounded,
-                          color: Color(0xFF1ED760),
-                        ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              room?.name ?? 'Listening Rooms',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: theme.textTheme.titleMedium?.copyWith(
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            Text(
-                              room == null
-                                  ? (spanish
-                                        ? 'Escucha música sincronizada con amigos en vivo'
-                                        : 'Listen to music in sync with friends live')
-                                  : (spanish
-                                        ? 'Código ${room.code} · ${room.activeMembersAt(DateTime.now()).length} en sala'
-                                        : 'Code ${room.code} · ${room.activeMembersAt(DateTime.now()).length} listening'),
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(Icons.close_rounded),
-                      ),
-                    ],
-                  ),
-                ),
-                const Divider(height: 1),
-                Expanded(
-                  child: room == null
-                      ? _buildLobby(
-                          context,
-                          scrollController: scrollController,
-                          service: service,
-                          spanish: spanish,
-                        )
-                      : _buildActiveRoom(
-                          context,
-                          room: room,
-                          service: service,
-                          spanish: spanish,
-                        ),
-                ),
-              ],
+            Text(
+              room == null
+                  ? (spanish
+                        ? 'Escucha música sincronizada con amigos'
+                        : 'Listen in sync with friends')
+                  : (spanish
+                        ? 'Código ${room.code} · ${room.activeMembersAt(DateTime.now()).length} en sala'
+                        : 'Code ${room.code} · ${room.activeMembersAt(DateTime.now()).length} listening'),
+              style: theme.textTheme.bodySmall?.copyWith(
+                color: colors.onSurfaceVariant,
+                fontSize: 13,
+              ),
             ),
-          );
-        },
+          ],
+        ),
+        actions: [
+          if (room != null)
+            Padding(
+              padding: const EdgeInsets.only(right: 12),
+              child: TextButton.icon(
+                style: TextButton.styleFrom(
+                  foregroundColor: colors.error,
+                  padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 8),
+                ),
+                onPressed: () async {
+                  await service.leaveRoom();
+                },
+                icon: const Icon(Icons.exit_to_app_rounded, size: 20),
+                label: Text(
+                  service.isHost
+                      ? (spanish ? 'Cerrar' : 'End')
+                      : (spanish ? 'Salir' : 'Leave'),
+                  style: const TextStyle(fontWeight: FontWeight.w700),
+                ),
+              ),
+            ),
+        ],
+        bottom: PreferredSize(
+          preferredSize: const Size.fromHeight(1),
+          child: Divider(
+            height: 1,
+            color: colors.outlineVariant.withValues(alpha: 0.28),
+          ),
+        ),
+      ),
+      body: SafeArea(
+        top: false,
+        child: room == null
+            ? _buildLobby(
+                context,
+                service: service,
+                spanish: spanish,
+              )
+            : _buildActiveRoom(
+                context,
+                room: room,
+                service: service,
+                spanish: spanish,
+              ),
+      ),
+    );
+  }
+
+  Widget _buildErrorBanner(
+    BuildContext context,
+    String errorText,
+  ) {
+    final colors = Theme.of(context).colorScheme;
+    return Container(
+      margin: const EdgeInsets.only(bottom: 16),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        color: colors.errorContainer.withValues(alpha: 0.35),
+        borderRadius: BorderRadius.circular(14),
+        border: Border.all(color: colors.error.withValues(alpha: 0.65)),
+      ),
+      child: Row(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Icon(Icons.error_outline_rounded, color: colors.error, size: 22),
+          const SizedBox(width: 10),
+          Expanded(
+            child: Text(
+              errorText,
+              style: Theme.of(context).textTheme.bodyMedium?.copyWith(
+                color: colors.onSurface,
+                fontWeight: FontWeight.w600,
+              ),
+            ),
+          ),
+        ],
       ),
     );
   }
 
   Widget _buildLobby(
     BuildContext context, {
-    required ScrollController scrollController,
     required ListeningRoomService service,
     required bool spanish,
   }) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final cardRadius = appCardRadiusFor(context);
+    final fieldBorder = OutlineInputBorder(
+      borderRadius: BorderRadius.circular(14),
+      borderSide: BorderSide(
+        color: colors.outlineVariant.withValues(alpha: 0.55),
+        width: 1.2,
+      ),
+    );
 
     return ListView(
-      controller: scrollController,
-      padding: const EdgeInsets.fromLTRB(16, 16, 16, 28),
+      padding: const EdgeInsets.fromLTRB(18, 18, 18, 36),
+      keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
       children: [
-        // Create Room card
+        if (service.lastError != null && service.lastError!.trim().isNotEmpty)
+          _buildErrorBanner(context, service.lastError!),
+
+        // Join Room card FIRST for instant access when invited
         Container(
-          padding: const EdgeInsets.all(16),
+          padding: const EdgeInsets.all(20),
           decoration: BoxDecoration(
             color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: BorderRadius.circular(cardRadius),
             border: Border.all(
-              color: colors.outlineVariant.withValues(alpha: 0.35),
+              color: colors.outlineVariant.withValues(alpha: 0.42),
             ),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
             children: [
-              Text(
-                spanish ? 'Crear una sala' : 'Create a room',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
+              Row(
+                children: [
+                  Icon(Icons.login_rounded, color: colors.primary, size: 24),
+                  const SizedBox(width: 10),
+                  Text(
+                    spanish ? 'Unirse a una sala' : 'Join a room',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
               ),
-              const SizedBox(height: 4),
+              const SizedBox(height: 6),
               Text(
                 spanish
-                    ? 'Tú eres el anfitrión: lo que reproduzcas sonará sincronizado en el dispositivo de tus amigos.'
-                    : 'You host playback: whatever you play syncs live on your friends’ devices.',
-                style: theme.textTheme.bodySmall?.copyWith(
+                    ? 'Escribe el código de 6 letras o pega la invitación completa de WhatsApp.'
+                    : 'Enter the 6-letter code or paste the full invite message.',
+                style: theme.textTheme.bodyMedium?.copyWith(
                   color: colors.onSurfaceVariant,
                 ),
               ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 14),
+              TextField(
+                key: const ValueKey('listening-room-code-field'),
+                controller: _joinCodeController,
+                textCapitalization: TextCapitalization.characters,
+                textInputAction: TextInputAction.go,
+                onSubmitted: (_) => _joinRoom(),
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 2.2,
+                ),
+                decoration: InputDecoration(
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
+                  ),
+                  labelText: spanish
+                      ? 'Código de sala o enlace'
+                      : 'Room code or invite link',
+                  hintText: '3F6B45',
+                  filled: true,
+                  fillColor: colors.surface,
+                  border: fieldBorder,
+                  enabledBorder: fieldBorder,
+                  focusedBorder: OutlineInputBorder(
+                    borderRadius: BorderRadius.circular(14),
+                    borderSide: BorderSide(color: colors.primary, width: 1.6),
+                  ),
+                  suffixIcon: TextButton(
+                    onPressed: () async {
+                      final data = await Clipboard.getData(Clipboard.kTextPlain);
+                      final pasted = data?.text?.trim() ?? '';
+                      if (pasted.isEmpty || !mounted) return;
+                      final parsed =
+                          ListeningRoomService.parseRoomCode(pasted) ?? pasted;
+                      setState(() => _joinCodeController.text = parsed);
+                    },
+                    child: Text(spanish ? 'Pegar' : 'Paste'),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 14),
+              Row(
+                children: [
+                  Expanded(
+                    child: SizedBox(
+                      height: 52,
+                      child: FilledButton.icon(
+                        key: const ValueKey('listening-room-join-btn'),
+                        onPressed: service.isBusy ? null : () => _joinRoom(),
+                        icon: service.isBusy
+                            ? const SizedBox.square(
+                                dimension: 20,
+                                child: CircularProgressIndicator(strokeWidth: 2.2),
+                              )
+                            : const Icon(Icons.login_rounded, size: 22),
+                        label: Text(
+                          spanish ? 'Entrar a la sala' : 'Join room',
+                          style: const TextStyle(
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  if (AppPlatform.isMobile) ...[
+                    const SizedBox(width: 10),
+                    SizedBox(
+                      height: 52,
+                      child: OutlinedButton.icon(
+                        onPressed: service.isBusy ? null : _scanQrAndJoin,
+                        icon: const Icon(Icons.qr_code_scanner_rounded, size: 22),
+                        label: const Text(
+                          'QR',
+                          style: TextStyle(
+                            fontSize: 15,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ],
+          ),
+        ),
+
+        const SizedBox(height: 18),
+
+        // Create Room card
+        Container(
+          padding: const EdgeInsets.all(20),
+          decoration: BoxDecoration(
+            color: colors.surfaceContainerLow,
+            borderRadius: BorderRadius.circular(cardRadius),
+            border: Border.all(
+              color: colors.outlineVariant.withValues(alpha: 0.42),
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              Row(
+                children: [
+                  Icon(Icons.podcasts_rounded, color: colors.primary, size: 24),
+                  const SizedBox(width: 10),
+                  Text(
+                    spanish ? 'Crear una sala' : 'Create a room',
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 6),
+              Text(
+                spanish
+                    ? 'Tú eres el anfitrión: lo que reproduzcas sonará sincronizado en el teléfono de tus amigos.'
+                    : 'You host playback: whatever you play syncs live on your friends’ devices.',
+                style: theme.textTheme.bodyMedium?.copyWith(
+                  color: colors.onSurfaceVariant,
+                ),
+              ),
+              const SizedBox(height: 14),
               TextField(
                 key: const ValueKey('listening-room-name-field'),
                 controller: _roomNameController,
                 decoration: InputDecoration(
-                  isDense: true,
-                  labelText: spanish ? 'Nombre de la sala' : 'Room name',
+                  contentPadding: const EdgeInsets.symmetric(
+                    horizontal: 16,
+                    vertical: 16,
+                  ),
+                  labelText: spanish ? 'Nombre de la sala (opcional)' : 'Room name (optional)',
                   hintText: spanish
                       ? 'Ej. Noche de clásicos, Viaje en carretera...'
                       : 'E.g. Late night classics, Road trip...',
                   filled: true,
                   fillColor: colors.surface,
-                  border: OutlineInputBorder(
+                  border: fieldBorder,
+                  enabledBorder: fieldBorder,
+                  focusedBorder: OutlineInputBorder(
                     borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
+                    borderSide: BorderSide(color: colors.primary, width: 1.6),
                   ),
                 ),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 10),
               SwitchListTile.adaptive(
                 contentPadding: EdgeInsets.zero,
                 title: Text(
                   spanish ? 'Cola colaborativa' : 'Collaborative queue',
-                  style: theme.textTheme.bodyMedium?.copyWith(
-                    fontWeight: FontWeight.w600,
+                  style: theme.textTheme.bodyLarge?.copyWith(
+                    fontWeight: FontWeight.w700,
                   ),
                 ),
                 subtitle: Text(
@@ -498,89 +716,32 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                       : 'Allow guests to add and upvote songs.',
                   style: theme.textTheme.bodySmall?.copyWith(
                     color: colors.onSurfaceVariant,
+                    fontSize: 13,
                   ),
                 ),
                 value: _allowGuestQueue,
                 onChanged: (value) => setState(() => _allowGuestQueue = value),
               ),
-              const SizedBox(height: 8),
-              FilledButton.icon(
-                key: const ValueKey('listening-room-create-btn'),
-                onPressed: service.isBusy ? null : _createRoom,
-                icon: service.isBusy
-                    ? const SizedBox.square(
-                        dimension: 18,
-                        child: CircularProgressIndicator(strokeWidth: 2),
-                      )
-                    : const Icon(Icons.podcasts_rounded),
-                label: Text(
-                  spanish ? 'Crear sala en vivo' : 'Start live room',
-                ),
-              ),
-            ],
-          ),
-        ),
-
-        const SizedBox(height: 14),
-
-        // Join Room card
-        Container(
-          padding: const EdgeInsets.all(16),
-          decoration: BoxDecoration(
-            color: colors.surfaceContainerLow,
-            borderRadius: BorderRadius.circular(20),
-            border: Border.all(
-              color: colors.outlineVariant.withValues(alpha: 0.35),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              Text(
-                spanish ? 'Unirse a una sala' : 'Join a room',
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
-              const SizedBox(height: 10),
-              TextField(
-                key: const ValueKey('listening-room-code-field'),
-                controller: _joinCodeController,
-                textCapitalization: TextCapitalization.characters,
-                decoration: InputDecoration(
-                  isDense: true,
-                  labelText: spanish
-                      ? 'Código de 6 letras o enlace'
-                      : '6-letter code or invite link',
-                  hintText: 'K7M9P2',
-                  filled: true,
-                  fillColor: colors.surface,
-                  border: OutlineInputBorder(
-                    borderRadius: BorderRadius.circular(14),
-                    borderSide: BorderSide.none,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 10),
-              Row(
-                children: [
-                  Expanded(
-                    child: FilledButton.tonalIcon(
-                      key: const ValueKey('listening-room-join-btn'),
-                      onPressed: service.isBusy ? null : () => _joinRoom(),
-                      icon: const Icon(Icons.login_rounded),
-                      label: Text(spanish ? 'Unirse' : 'Join'),
+              const SizedBox(height: 12),
+              SizedBox(
+                height: 52,
+                child: FilledButton.tonalIcon(
+                  key: const ValueKey('listening-room-create-btn'),
+                  onPressed: service.isBusy ? null : _createRoom,
+                  icon: service.isBusy
+                      ? const SizedBox.square(
+                          dimension: 20,
+                          child: CircularProgressIndicator(strokeWidth: 2.2),
+                        )
+                      : const Icon(Icons.podcasts_rounded, size: 22),
+                  label: Text(
+                    spanish ? 'Crear sala en vivo' : 'Start live room',
+                    style: const TextStyle(
+                      fontSize: 15.5,
+                      fontWeight: FontWeight.w700,
                     ),
                   ),
-                  if (AppPlatform.isMobile) ...[
-                    const SizedBox(width: 8),
-                    OutlinedButton.icon(
-                      onPressed: service.isBusy ? null : _scanQrAndJoin,
-                      icon: const Icon(Icons.qr_code_scanner_rounded),
-                      label: const Text('QR'),
-                    ),
-                  ],
-                ],
+                ),
               ),
             ],
           ),
@@ -601,135 +762,163 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
     final sortedQueue = room.sortedQueue;
     final myUid = service.myUid ?? '';
     final burstReactions = service.recentBurstReactions;
+    final keyboardOpen = MediaQuery.viewInsetsOf(context).bottom > 80;
+    final compactHeader = _activeTabIndex == 1 || keyboardOpen;
+    if (room.messages.length != _lastSeenMessageCount) {
+      _lastSeenMessageCount = room.messages.length;
+      if (_activeTabIndex == 1) {
+        _scrollChatToBottom();
+      }
+    }
 
     return LiveFloatingReactionsOverlay(
       controller: _reactionsController,
-      bottomOffset: 70,
-      maxTravelHeight: 460,
+      bottomOffset: 76,
+      maxTravelHeight: 480,
       autoListenRoom: true,
       child: Column(
         children: [
-          // Invite & quick actions bar
+          if (compactHeader && room.currentTrack != null)
+            // Compact 1-line live bar on Chat tab / keyboard open so Chat stays huge
+            Container(
+              padding: const EdgeInsets.fromLTRB(16, 8, 16, 8),
+              decoration: BoxDecoration(
+                color: theme.brightness == Brightness.dark
+                    ? appVisualThemeFor(context).surfaceElevatedDark
+                    : colors.surfaceContainerLow,
+                border: Border(
+                  bottom: BorderSide(
+                    color: colors.outlineVariant.withValues(alpha: 0.22),
+                  ),
+                ),
+              ),
+              child: Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(8),
+                    child: SizedBox(
+                      width: 38,
+                      height: 38,
+                      child: SourceImage(
+                        source: room.currentTrack!.thumbnailUrl,
+                        fit: BoxFit.cover,
+                        fallback: ColoredBox(
+                          color: colors.surfaceContainerHighest,
+                          child: const Icon(Icons.music_note_rounded, size: 18),
+                        ),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          room.currentTrack!.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          '${room.currentTrack!.artist} · DJ ${room.hostName}',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(width: 8),
+                  _LiveEqualizerBars(
+                    isPlaying: room.isPlaying,
+                    color: colors.primary,
+                  ),
+                ],
+              ),
+            ),
+          if (!compactHeader) ...[
+          // Invite & quick actions bar (large comfortable touch targets)
           Padding(
-            padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
-            child: Row(
-              children: [
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 10,
-                    vertical: 5,
-                  ),
-                  decoration: BoxDecoration(
-                    color: const Color(0xFF1ED760).withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      const Icon(
-                        Icons.circle,
-                        size: 8,
-                        color: Color(0xFF1ED760),
-                      ),
-                      const SizedBox(width: 6),
-                      Text(
-                        room.code,
-                        style: theme.textTheme.labelMedium?.copyWith(
-                          fontWeight: FontWeight.w900,
-                          letterSpacing: 1.5,
-                          color: const Color(0xFF1ED760),
+            padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
+            child: SingleChildScrollView(
+              scrollDirection: Axis.horizontal,
+              child: Row(
+                children: [
+                  FilledButton.tonalIcon(
+                    onPressed: () {
+                      Clipboard.setData(ClipboardData(text: room.code));
+                      ScaffoldMessenger.of(context).showSnackBar(
+                        SnackBar(
+                          content: Text(
+                            spanish
+                                ? 'Código ${room.code} copiado'
+                                : 'Code ${room.code} copied',
+                          ),
                         ),
+                      );
+                    },
+                    icon: const Icon(Icons.copy_rounded, size: 18),
+                    label: Text(
+                      room.code,
+                      style: const TextStyle(
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 1.8,
                       ),
-                    ],
+                    ),
                   ),
-                ),
-                const SizedBox(width: 8),
-                IconButton.filledTonal(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: spanish ? 'Copiar código' : 'Copy code',
-                  onPressed: () {
-                    Clipboard.setData(ClipboardData(text: room.code));
-                    ScaffoldMessenger.of(context).showSnackBar(
-                      SnackBar(
-                        content: Text(
-                          spanish
-                              ? 'Código ${room.code} copiado'
-                              : 'Code ${room.code} copied',
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () {
+                      SharePlus.instance.share(
+                        ShareParams(
+                          text: spanish
+                              ? 'Únete a mi sala «${room.name}» en Inutix Music 🎧\nEntra directo aquí: ${room.webShareUrl}\nCódigo: ${room.code}'
+                              : 'Join my Listening Room «${room.name}» on Inutix Music 🎧\nJoin here: ${room.webShareUrl}\nCode: ${room.code}',
                         ),
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.copy_rounded, size: 18),
-                ),
-                IconButton.filledTonal(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: spanish ? 'Compartir invitación' : 'Share invite',
-                  onPressed: () {
-                    SharePlus.instance.share(
-                      ShareParams(
-                        text: spanish
-                            ? 'Únete a mi sala «${room.name}» en Inutix Music 🎧\nCódigo: ${room.code}\n${room.shareUri}'
-                            : 'Join my Listening Room «${room.name}» on Inutix Music 🎧\nCode: ${room.code}\n${room.shareUri}',
-                      ),
-                    );
-                  },
-                  icon: const Icon(Icons.share_rounded, size: 18),
-                ),
-                IconButton.filledTonal(
-                  visualDensity: VisualDensity.compact,
-                  tooltip: 'QR',
-                  onPressed: () => _showQrDialog(room, spanish),
-                  icon: const Icon(Icons.qr_code_rounded, size: 18),
-                ),
-                const Spacer(),
-                TextButton.icon(
-                  style: TextButton.styleFrom(foregroundColor: colors.error),
-                  onPressed: () async {
-                    await service.leaveRoom();
-                  },
-                  icon: const Icon(Icons.exit_to_app_rounded, size: 18),
-                  label: Text(
-                    service.isHost
-                        ? (spanish ? 'Cerrar' : 'End')
-                        : (spanish ? 'Salir' : 'Leave'),
+                      );
+                    },
+                    icon: const Icon(Icons.share_rounded, size: 18),
+                    label: Text(spanish ? 'Invitar' : 'Share'),
                   ),
-                ),
-              ],
+                  const SizedBox(width: 8),
+                  OutlinedButton.icon(
+                    onPressed: () => _showQrDialog(room, spanish),
+                    icon: const Icon(Icons.qr_code_rounded, size: 18),
+                    label: const Text('QR'),
+                  ),
+                ],
+              ),
             ),
           ),
 
-          // Hero card: Now Playing con Live DJ, Equalizer dinámico y glow
+          // Hero card: Now Playing con Live DJ y Equalizer dinámico
           if (room.currentTrack != null)
             Padding(
               padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
               child: Container(
                 padding: const EdgeInsets.all(12),
                 decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    colors: [
-                      colors.surfaceContainerHigh,
-                      colors.surfaceContainerLow,
-                    ],
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                  ),
-                  borderRadius: BorderRadius.circular(18),
+                  color: theme.brightness == Brightness.dark
+                      ? appVisualThemeFor(context).surfaceElevatedDark
+                      : colors.surfaceContainerLow,
+                  borderRadius: BorderRadius.circular(appCardRadiusFor(context)),
                   border: Border.all(
-                    color: const Color(0xFF1ED760).withValues(alpha: 0.35),
-                    width: 1.2,
+                    color: colors.primary.withValues(alpha: 0.35),
+                    width: 1.1,
                   ),
-                  boxShadow: [
-                    BoxShadow(
-                      color: const Color(0xFF1ED760).withValues(alpha: 0.12),
-                      blurRadius: 16,
-                      offset: const Offset(0, 4),
-                    ),
-                  ],
                 ),
                 child: Row(
                   children: [
                     ClipRRect(
-                      borderRadius: BorderRadius.circular(12),
+                      borderRadius: BorderRadius.circular(
+                        appArtworkRadiusFor(context),
+                      ),
                       child: SizedBox(
                         width: 50,
                         height: 50,
@@ -756,8 +945,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                                   vertical: 2,
                                 ),
                                 decoration: BoxDecoration(
-                                  color: const Color(0xFF1ED760)
-                                      .withValues(alpha: 0.2),
+                                  color: colors.primary.withValues(alpha: 0.16),
                                   borderRadius: BorderRadius.circular(4),
                                 ),
                                 child: Text(
@@ -765,7 +953,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                                   style: TextStyle(
                                     fontSize: 9,
                                     fontWeight: FontWeight.w900,
-                                    color: const Color(0xFF1ED760),
+                                    color: colors.primary,
                                     letterSpacing: 0.8,
                                   ),
                                 ),
@@ -807,7 +995,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                     const SizedBox(width: 8),
                     _LiveEqualizerBars(
                       isPlaying: room.isPlaying,
-                      color: const Color(0xFF1ED760),
+                      color: colors.primary,
                     ),
                   ],
                 ),
@@ -889,6 +1077,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
               ),
             ),
           ),
+          ],
 
         TabBar(
           controller: _tabController,
@@ -923,10 +1112,13 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                               controller: _queueSearchController,
                               onSubmitted: _searchSongsForQueue,
                               decoration: InputDecoration(
-                                isDense: true,
+                                contentPadding: const EdgeInsets.symmetric(
+                                  horizontal: 14,
+                                  vertical: 14,
+                                ),
                                 prefixIcon: const Icon(
                                   Icons.search_rounded,
-                                  size: 18,
+                                  size: 22,
                                 ),
                                 hintText: spanish
                                     ? 'Buscar canción para la cola...'
@@ -935,7 +1127,15 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                                 fillColor: colors.surfaceContainerLow,
                                 border: OutlineInputBorder(
                                   borderRadius: BorderRadius.circular(14),
-                                  borderSide: BorderSide.none,
+                                  borderSide: BorderSide(
+                                    color: colors.outlineVariant.withValues(alpha: 0.45),
+                                  ),
+                                ),
+                                enabledBorder: OutlineInputBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                  borderSide: BorderSide(
+                                    color: colors.outlineVariant.withValues(alpha: 0.45),
+                                  ),
                                 ),
                                 suffixIcon: _searchingQueue
                                     ? const Padding(
@@ -967,7 +1167,9 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                                 if (next != null) {
                                   await ref
                                       .read(playerControllerProvider.notifier)
-                                      .playRemote(next.track.toTrackInfo());
+                                      .playInsertedNextRemote(
+                                        next.track.toTrackInfo(),
+                                      );
                                 }
                               },
                               child: Text(
@@ -980,20 +1182,19 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                     ),
                   if (_searchResults.isNotEmpty)
                     SizedBox(
-                      height: 150,
+                      height: 220,
                       child: ListView.builder(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         itemCount: _searchResults.length,
                         itemBuilder: (context, index) {
                           final track = _searchResults[index];
                           return ListTile(
-                            dense: true,
-                            contentPadding: EdgeInsets.zero,
+                            contentPadding: const EdgeInsets.symmetric(vertical: 4),
                             leading: ClipRRect(
-                              borderRadius: BorderRadius.circular(6),
+                              borderRadius: BorderRadius.circular(8),
                               child: SizedBox(
-                                width: 38,
-                                height: 38,
+                                width: 48,
+                                height: 48,
                                 child: SourceImage(
                                   source: track.thumbnailUrl,
                                   fit: BoxFit.cover,
@@ -1030,12 +1231,17 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                   Expanded(
                     child: sortedQueue.isEmpty
                         ? Center(
-                            child: Text(
-                              spanish
-                                  ? 'La cola colaborativa está vacía. ¡Busca una canción arriba!'
-                                  : 'Collaborative queue is empty. Search a song above!',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 24),
+                              child: Text(
+                                spanish
+                                    ? 'La cola colaborativa está vacía.\nBusca una canción arriba o minimiza con ← para añadir canciones desde Buscar o tus playlists (deslizando o en ⋮).'
+                                    : 'Collaborative queue is empty.\nSearch above or minimize with ← to add songs from Search or your playlists (swipe or ⋮).',
+                                textAlign: TextAlign.center,
+                                style: theme.textTheme.bodyMedium?.copyWith(
+                                  color: colors.onSurfaceVariant,
+                                  height: 1.4,
+                                ),
                               ),
                             ),
                           )
@@ -1116,126 +1322,408 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                 ],
               ),
 
-              // Tab 2: Live Chat
+              // Tab 2: Spacious Live Chat
               Column(
                 children: [
                   Expanded(
                     child: room.messages.isEmpty
                         ? Center(
-                            child: Text(
-                              spanish
-                                  ? 'Saluda a la sala o comenta la canción actual.'
-                                  : 'Say hi to the room or comment on the track.',
-                              style: theme.textTheme.bodySmall?.copyWith(
-                                color: colors.onSurfaceVariant,
+                            child: SingleChildScrollView(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 24,
+                                vertical: 20,
+                              ),
+                              child: Column(
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Container(
+                                    width: 58,
+                                    height: 58,
+                                    decoration: BoxDecoration(
+                                      color: colors.primary.withValues(alpha: 0.14),
+                                      shape: BoxShape.circle,
+                                    ),
+                                    child: Icon(
+                                      Icons.chat_bubble_outline_rounded,
+                                      size: 28,
+                                      color: colors.primary,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 14),
+                                  Text(
+                                    spanish
+                                        ? 'Chat de la sala'
+                                        : 'Room chat',
+                                    style: theme.textTheme.titleMedium?.copyWith(
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    spanish
+                                        ? 'Saluda a todos, comenta la canción actual o pide la siguiente.'
+                                        : 'Say hi, react to the current track, or request the next song.',
+                                    textAlign: TextAlign.center,
+                                    style: theme.textTheme.bodyMedium?.copyWith(
+                                      color: colors.onSurfaceVariant,
+                                      height: 1.35,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 18),
+                                  Wrap(
+                                    spacing: 8,
+                                    runSpacing: 8,
+                                    alignment: WrapAlignment.center,
+                                    children: [
+                                      for (final starter in (spanish
+                                          ? const [
+                                              '¡Hola a todos! 👋',
+                                              '¡Temazo! 🔥',
+                                              '¿Qué sigue? 🎵',
+                                            ]
+                                          : const [
+                                              'Hey everyone! 👋',
+                                              'Banger! 🔥',
+                                              'What’s next? 🎵',
+                                            ]))
+                                        ActionChip(
+                                          label: Text(
+                                            starter,
+                                            style: const TextStyle(
+                                              fontWeight: FontWeight.w600,
+                                            ),
+                                          ),
+                                          onPressed: () => unawaited(
+                                            _sendChatMessage(service, starter),
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ],
                               ),
                             ),
                           )
-                        : ListView.builder(
-                            padding: const EdgeInsets.fromLTRB(16, 10, 16, 10),
-                            itemCount: room.messages.length,
-                            itemBuilder: (context, index) {
-                              final msg = room.messages[index];
-                              final mine = msg.senderUid == myUid;
-                              final isDj = msg.senderUid == room.hostUid;
-                              return Align(
-                                alignment: mine
-                                    ? Alignment.centerRight
-                                    : Alignment.centerLeft,
-                                child: Container(
-                                  margin: const EdgeInsets.only(bottom: 8),
-                                  padding: const EdgeInsets.symmetric(
-                                    horizontal: 12,
-                                    vertical: 8,
+                        : GestureDetector(
+                            onTap: () => FocusManager.instance.primaryFocus?.unfocus(),
+                            behavior: HitTestBehavior.translucent,
+                            child: ListView.builder(
+                              controller: _chatScrollController,
+                              keyboardDismissBehavior:
+                                  ScrollViewKeyboardDismissBehavior.onDrag,
+                              padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                              itemCount: room.messages.length,
+                              itemBuilder: (context, index) {
+                                final msg = room.messages[index];
+                                final mine = msg.senderUid == myUid;
+                                final isDj = msg.senderUid == room.hostUid;
+                                final prevSameSender =
+                                    index > 0 &&
+                                    room.messages[index - 1].senderUid ==
+                                        msg.senderUid;
+                                final ts = DateTime.fromMillisecondsSinceEpoch(
+                                  msg.createdAtMs,
+                                ).toLocal();
+                                final timeLabel =
+                                    '${ts.hour.toString().padLeft(2, '0')}:${ts.minute.toString().padLeft(2, '0')}';
+                                final initial = msg.senderName.trim().isNotEmpty
+                                    ? msg.senderName.trim().substring(0, 1).toUpperCase()
+                                    : '?';
+                                final maxBubbleWidth =
+                                    MediaQuery.sizeOf(context).width * 0.78;
+
+                                return Padding(
+                                  padding: EdgeInsets.only(
+                                    top: prevSameSender ? 3 : 10,
+                                    bottom: 2,
                                   ),
-                                  decoration: BoxDecoration(
-                                    color: mine
-                                        ? colors.primary.withValues(alpha: 0.18)
-                                        : colors.surfaceContainerLow,
-                                    borderRadius: BorderRadius.circular(14),
-                                    border: isDj
-                                        ? Border.all(
-                                            color: const Color(0xFFFFD700)
-                                                .withValues(alpha: 0.35),
-                                            width: 1,
-                                          )
-                                        : null,
-                                  ),
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
+                                  child: Row(
+                                    mainAxisAlignment: mine
+                                        ? MainAxisAlignment.end
+                                        : MainAxisAlignment.start,
+                                    crossAxisAlignment: CrossAxisAlignment.end,
                                     children: [
-                                      Row(
-                                        mainAxisSize: MainAxisSize.min,
-                                        children: [
-                                          if (isDj) ...[
-                                            const Text(
-                                              '👑 DJ ',
+                                      if (!mine) ...[
+                                        if (!prevSameSender)
+                                          CircleAvatar(
+                                            radius: 15,
+                                            backgroundColor: isDj
+                                                ? const Color(0xFFFFD700)
+                                                    .withValues(alpha: 0.22)
+                                                : colors.primary
+                                                    .withValues(alpha: 0.16),
+                                            child: Text(
+                                              initial,
                                               style: TextStyle(
-                                                fontSize: 10,
-                                                fontWeight: FontWeight.w900,
-                                                color: Color(0xFFFFD700),
+                                                fontSize: 12,
+                                                fontWeight: FontWeight.w800,
+                                                color: isDj
+                                                    ? const Color(0xFFFFD700)
+                                                    : colors.primary,
                                               ),
                                             ),
-                                          ],
-                                          Text(
-                                            msg.senderName,
-                                            style: theme.textTheme.labelSmall
-                                                ?.copyWith(
-                                                  fontWeight: FontWeight.w800,
-                                                  color: mine
-                                                      ? colors.primary
-                                                      : (isDj
-                                                          ? const Color(0xFFFFD700)
-                                                          : colors.onSurfaceVariant),
-                                                ),
+                                          )
+                                        else
+                                          const SizedBox(width: 30),
+                                        const SizedBox(width: 8),
+                                      ],
+                                      ConstrainedBox(
+                                        constraints: BoxConstraints(
+                                          maxWidth: maxBubbleWidth,
+                                          minWidth: 72,
+                                        ),
+                                        child: Container(
+                                          padding: const EdgeInsets.fromLTRB(
+                                            14,
+                                            10,
+                                            14,
+                                            8,
                                           ),
-                                        ],
+                                          decoration: BoxDecoration(
+                                            color: mine
+                                                ? colors.primary
+                                                    .withValues(alpha: 0.20)
+                                                : (theme.brightness ==
+                                                          Brightness.dark
+                                                      ? appVisualThemeFor(context)
+                                                          .surfaceElevatedDark
+                                                      : colors
+                                                          .surfaceContainerLow),
+                                            borderRadius: BorderRadius.only(
+                                              topLeft: const Radius.circular(18),
+                                              topRight: const Radius.circular(18),
+                                              bottomLeft: Radius.circular(
+                                                mine ? 18 : 5,
+                                              ),
+                                              bottomRight: Radius.circular(
+                                                mine ? 5 : 18,
+                                              ),
+                                            ),
+                                            border: Border.all(
+                                              color: isDj
+                                                  ? const Color(0xFFFFD700)
+                                                      .withValues(alpha: 0.40)
+                                                  : (mine
+                                                        ? colors.primary
+                                                            .withValues(alpha: 0.30)
+                                                        : colors.outlineVariant
+                                                            .withValues(
+                                                              alpha: 0.28,
+                                                            )),
+                                              width: 1,
+                                            ),
+                                          ),
+                                          child: IntrinsicWidth(
+                                            child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            mainAxisSize: MainAxisSize.min,
+                                            children: [
+                                              if (!prevSameSender && !mine)
+                                                Padding(
+                                                  padding: const EdgeInsets.only(
+                                                    bottom: 4,
+                                                  ),
+                                                  child: Row(
+                                                    mainAxisSize: MainAxisSize.min,
+                                                    children: [
+                                                      if (isDj)
+                                                        Container(
+                                                          margin:
+                                                              const EdgeInsets.only(
+                                                                right: 6,
+                                                              ),
+                                                          padding:
+                                                              const EdgeInsets.symmetric(
+                                                                horizontal: 6,
+                                                                vertical: 1.5,
+                                                              ),
+                                                          decoration: BoxDecoration(
+                                                            color: const Color(
+                                                              0xFFFFD700,
+                                                            ).withValues(alpha: 0.20),
+                                                            borderRadius:
+                                                                BorderRadius.circular(
+                                                                  5,
+                                                                ),
+                                                          ),
+                                                          child: const Text(
+                                                            'DJ',
+                                                            style: TextStyle(
+                                                              fontSize: 9.5,
+                                                              fontWeight:
+                                                                  FontWeight.w900,
+                                                              color: Color(
+                                                                0xFFFFD700,
+                                                              ),
+                                                              letterSpacing: 0.6,
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      Flexible(
+                                                        child: Text(
+                                                          msg.senderName,
+                                                          maxLines: 1,
+                                                          overflow:
+                                                              TextOverflow.ellipsis,
+                                                          style: theme
+                                                              .textTheme
+                                                              .labelMedium
+                                                              ?.copyWith(
+                                                                fontWeight:
+                                                                    FontWeight.w800,
+                                                                color: isDj
+                                                                    ? const Color(
+                                                                        0xFFFFD700,
+                                                                      )
+                                                                    : colors.primary,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              Text(
+                                                msg.text,
+                                                style: theme.textTheme.bodyLarge
+                                                    ?.copyWith(
+                                                      fontSize: 15,
+                                                      height: 1.32,
+                                                    ),
+                                              ),
+                                              const SizedBox(height: 4),
+                                              Align(
+                                                alignment: Alignment.bottomRight,
+                                                child: Text(
+                                                  timeLabel,
+                                                  style: theme.textTheme.labelSmall
+                                                      ?.copyWith(
+                                                        fontSize: 10.5,
+                                                        color: colors
+                                                            .onSurfaceVariant
+                                                            .withValues(
+                                                              alpha: 0.72,
+                                                            ),
+                                                      ),
+                                                ),
+                                              ),
+                                            ],
+                                          ),
+                                          ),
+                                        ),
                                       ),
-                                      const SizedBox(height: 2),
-                                      Text(msg.text),
                                     ],
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
                   ),
-                  Padding(
-                    padding: const EdgeInsets.fromLTRB(16, 4, 16, 16),
+                  if (!keyboardOpen)
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 4, 16, 6),
+                      child: SingleChildScrollView(
+                        scrollDirection: Axis.horizontal,
+                        child: Row(
+                          children: [
+                            for (final emoji in _quickEmojis)
+                              Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: _ReactionBurstButton(
+                                  emoji: emoji,
+                                  onTap: () {
+                                    HapticFeedback.lightImpact();
+                                    _reactionsController.spawnBurst(
+                                      emoji,
+                                      senderName: 'Tú',
+                                      count: 6,
+                                    );
+                                    unawaited(service.sendReaction(emoji));
+                                  },
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(14, 8, 14, 14),
+                    decoration: BoxDecoration(
+                      color: theme.brightness == Brightness.dark
+                          ? appVisualThemeFor(context).surfaceDark
+                          : colors.surface,
+                      border: Border(
+                        top: BorderSide(
+                          color: colors.outlineVariant.withValues(alpha: 0.25),
+                        ),
+                      ),
+                    ),
                     child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
                         Expanded(
                           child: TextField(
                             controller: _chatController,
-                            onSubmitted: (value) async {
-                              if (await service.sendMessage(value)) {
-                                _chatController.clear();
-                              }
-                            },
+                            focusNode: _chatFocusNode,
+                            textCapitalization: TextCapitalization.sentences,
+                            textInputAction: TextInputAction.send,
+                            minLines: 1,
+                            maxLines: 4,
+                            onSubmitted: (_) => unawaited(_sendChatMessage(service)),
+                            style: const TextStyle(fontSize: 15.5),
                             decoration: InputDecoration(
-                              isDense: true,
+                              contentPadding: const EdgeInsets.symmetric(
+                                horizontal: 18,
+                                vertical: 13,
+                              ),
                               hintText: spanish
                                   ? 'Escribe un mensaje...'
                                   : 'Write a message...',
                               filled: true,
                               fillColor: colors.surfaceContainerLow,
                               border: OutlineInputBorder(
-                                borderRadius: BorderRadius.circular(999),
-                                borderSide: BorderSide.none,
+                                borderRadius: BorderRadius.circular(26),
+                                borderSide: BorderSide(
+                                  color: colors.outlineVariant.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                ),
+                              ),
+                              enabledBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(26),
+                                borderSide: BorderSide(
+                                  color: colors.outlineVariant.withValues(
+                                    alpha: 0.45,
+                                  ),
+                                ),
+                              ),
+                              focusedBorder: OutlineInputBorder(
+                                borderRadius: BorderRadius.circular(26),
+                                borderSide: BorderSide(
+                                  color: colors.primary,
+                                  width: 1.5,
+                                ),
                               ),
                             ),
                           ),
                         ),
-                        const SizedBox(width: 8),
-                        IconButton.filled(
-                          onPressed: () async {
-                            final text = _chatController.text;
-                            if (await service.sendMessage(text)) {
-                              _chatController.clear();
-                            }
-                          },
-                          icon: const Icon(Icons.send_rounded, size: 18),
+                        const SizedBox(width: 10),
+                        SizedBox(
+                          width: 48,
+                          height: 48,
+                          child: IconButton.filled(
+                            tooltip: spanish ? 'Enviar' : 'Send',
+                            onPressed: _sendingMessage
+                                ? null
+                                : () => unawaited(_sendChatMessage(service)),
+                            icon: _sendingMessage
+                                ? const SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                    ),
+                                  )
+                                : const Icon(Icons.send_rounded, size: 21),
+                          ),
                         ),
                       ],
                     ),
@@ -1294,7 +1782,7 @@ Widget _buildRankBadge(int rank) {
 class _LiveEqualizerBars extends StatefulWidget {
   const _LiveEqualizerBars({
     this.isPlaying = true,
-    this.color = const Color(0xFF1ED760),
+    this.color = Colors.white,
   });
 
   final bool isPlaying;

@@ -11,16 +11,27 @@ String cleanVisualTrackTitle(String title) => title
     )
     .trim();
 
-String primaryVisualArtist(String artist) => artist
-    .replaceFirst(RegExp(r'\s*-\s*Topic$', caseSensitive: false), '')
-    .split(
-      RegExp(
-        r'(?:\s*[,;&]\s*|\s+(?:featuring|feat\.?|ft\.?|x)\s+)',
-        caseSensitive: false,
-      ),
-    )
-    .first
-    .trim();
+final _visualArtistSeparator = RegExp(
+  r'(?:\s*[,;&]\s*|\s+(?:featuring|feat\.?|ft\.?|x)\s+)',
+  caseSensitive: false,
+);
+
+List<String> visualArtists(String artist) {
+  final cleaned = artist.replaceFirst(
+    RegExp(r'\s*-\s*Topic$', caseSensitive: false),
+    '',
+  );
+  return cleaned
+      .split(_visualArtistSeparator)
+      .map((part) => part.trim())
+      .where((part) => part.isNotEmpty)
+      .toList(growable: false);
+}
+
+String primaryVisualArtist(String artist) {
+  final parts = visualArtists(artist);
+  return parts.isEmpty ? '' : parts.first;
+}
 
 String normalVisualText(String value) => value
     .toLowerCase()
@@ -55,7 +66,15 @@ bool sameVisualTitle(String requested, String found) {
 }
 
 bool sameVisualArtist(String requested, String found) {
-  final a = normalVisualText(primaryVisualArtist(requested));
-  final b = normalVisualText(primaryVisualArtist(found));
-  return a.isNotEmpty && a == b;
+  final requestedArtists = visualArtists(
+    requested,
+  ).map(normalVisualText).where((name) => name.isNotEmpty).toSet();
+  if (requestedArtists.isEmpty) return false;
+  for (final candidate in visualArtists(found)) {
+    final normalized = normalVisualText(candidate);
+    if (normalized.isNotEmpty && requestedArtists.contains(normalized)) {
+      return true;
+    }
+  }
+  return false;
 }

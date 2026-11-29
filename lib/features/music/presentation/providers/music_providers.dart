@@ -28,6 +28,7 @@ import '../../../../services/player/playback_preload_coordinator.dart';
 import 'android_auto_media_browser.dart';
 import 'audio_route_providers.dart';
 import 'audio_source_providers.dart';
+import 'listening_room_providers.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/utils/bounded_byte_stream.dart';
 import '../../../../core/utils/cached_artwork_image_provider.dart';
@@ -388,6 +389,18 @@ final skipSilenceSupportedProvider = Provider<bool>(
   (ref) => AppPlatform.supportsSkipSilence,
 );
 
+final playbackSpeedSupportedProvider = Provider<bool>(
+  (ref) => ref.watch(playerServiceProvider) is PlaybackSpeedCapablePlayer,
+);
+
+final audioEffectsSupportedProvider = Provider<bool>(
+  (ref) {
+    final service = ref.watch(playerServiceProvider);
+    return service is AudioEffectsCapablePlayer &&
+        (service as AudioEffectsCapablePlayer).supportsAudioEffects;
+  },
+);
+
 final trackShareServiceProvider = Provider<TrackShareService>((ref) {
   return const SharePlusTrackShareService();
 });
@@ -436,7 +449,7 @@ final incomingTrackLinkProvider = StreamProvider<InutilTrackLink>((ref) async* {
       continue;
     }
     final now = DateTime.now();
-    final identity = link.videoId;
+    final identity = '${link.videoId}:${link.startSeconds ?? 0}';
     if (identity == previousIdentity &&
         previousAt != null &&
         now.difference(previousAt) <= const Duration(seconds: 2)) {
@@ -494,9 +507,13 @@ final incomingListeningRoomLinkProvider = StreamProvider<String>((ref) async* {
     if (scheme != 'inutilmusic' && scheme != 'http' && scheme != 'https') {
       continue;
     }
-    final isRoomHost = uri.host.toLowerCase() == 'room';
+    final host = uri.host.toLowerCase();
+    final isRoomHost = host == 'room' || host == 'r';
     final hasRoomSegment = uri.pathSegments.any(
-      (s) => s.toLowerCase() == 'room',
+      (s) {
+        final lower = s.toLowerCase();
+        return lower == 'room' || lower == 'r';
+      },
     );
     final hasRoomQuery = uri.queryParameters.containsKey('room');
     if (!isRoomHost && !hasRoomSegment && !hasRoomQuery) continue;
@@ -2198,6 +2215,25 @@ final homeArtistRecommendationSourceProvider =
       );
     });
 
+class _HomeRecommendationsRetainedCache {
+  Object? authIdentity;
+  List<HomeRecommendationSection> youtubeMusic = const [];
+  HomeRecommendationSection? historyArtistSection;
+  bool hasQualifiedArtistHistory = false;
+
+  void reset(Object? nextAuthIdentity) {
+    authIdentity = nextAuthIdentity;
+    youtubeMusic = const [];
+    historyArtistSection = null;
+    hasQualifiedArtistHistory = false;
+  }
+}
+
+final _homeRecommendationsRetainedCacheProvider =
+    Provider<_HomeRecommendationsRetainedCache>(
+      (ref) => _HomeRecommendationsRetainedCache(),
+    );
+
 final homeRecommendationsProvider =
     AsyncNotifierProvider<
       HomeRecommendationsController,
@@ -2227,11 +2263,12 @@ class HomeRecommendationsController
     // Home FutureProvider so it can retain its last usable combined value.
     // Observe the account identity explicitly so login, logout, restoration,
     // and channel-generation changes still rebuild and reject older results.
-    ref.watch(
+    final authIdentity = ref.watch(
       youtubeMusicAuthControllerProvider.select(
         (auth) => (auth.phase, auth.generation, auth.profile?.channelId),
       ),
     );
+    final retained = ref.read(_homeRecommendationsRetainedCacheProvider);
     final epoch = ++_buildEpoch;
     _deferredAutomaticRefresh = false;
     ref.listen(homeFeedActivityProvider, (_, visible) {
@@ -2257,19 +2294,34 @@ class HomeRecommendationsController
             state.asData?.value.algorithmControl.algorithmDisabled ?? false,
       ),
     );
+    if (algorithmDisabled || retained.authIdentity != authIdentity) {
+      retained.reset(authIdentity);
+    }
     _personalizedSource = ref.watch(personalizedHomeFeedSourceProvider);
     _artistSource = algorithmDisabled
         ? null
         : ref.watch(homeArtistRecommendationSourceProvider);
-    _historyArtistSection = null;
-    _hasQualifiedArtistHistory = false;
+    _historyArtistSection = algorithmDisabled
+        ? null
+        : retained.historyArtistSection;
+    _hasQualifiedArtistHistory = algorithmDisabled
+        ? false
+        : retained.hasQualifiedArtistHistory;
 
-    // An invisible feed must not create a cold generic network provider.
-    if (!algorithmDisabled && ref.read(homeFeedActivityProvider)) {
+    // An invisible feed must not create a cold generic network provider, but
+    // when Home was already loaded and invalidated by a background listen it
+    // must keep the existing YouTube and recommended-artist shelves intact so
+    // returning to Home does not flash empty or jump.
+    if (!algorithmDisabled &&
+        (ref.read(homeFeedActivityProvider) ||
+            ref.exists(youtubeMusicHomeRecommendationsProvider))) {
       final youtubeState = ref.read(youtubeMusicHomeRecommendationsProvider);
-      _youtubeMusic = youtubeState.value ?? const [];
-    } else {
+      _youtubeMusic = youtubeState.value ?? retained.youtubeMusic;
+      retained.youtubeMusic = _youtubeMusic;
+    } else if (algorithmDisabled) {
       _youtubeMusic = const [];
+    } else {
+      _youtubeMusic = retained.youtubeMusic;
     }
 
     final source = _personalizedSource;
@@ -2297,6 +2349,8 @@ class HomeRecommendationsController
           strings,
         );
         _hasQualifiedArtistHistory = result.hasQualifiedHistory;
+        retained.historyArtistSection = _historyArtistSection;
+        retained.hasQualifiedArtistHistory = _hasQualifiedArtistHistory;
       } on Object {
         // Artist recommendations are optional; generic Home remains usable.
       }
@@ -2510,9 +2564,13 @@ class HomeRecommendationsController
 
     _personalized = refreshedPersonalized ?? _personalized;
     _youtubeMusic = refreshedYouTubeMusic ?? _youtubeMusic;
+    final retained = ref.read(_homeRecommendationsRetainedCacheProvider);
+    retained.youtubeMusic = _youtubeMusic;
     if (historyArtistRefreshSucceeded) {
       _historyArtistSection = refreshedHistoryArtistSection;
       _hasQualifiedArtistHistory = refreshedHasQualifiedArtistHistory;
+      retained.historyArtistSection = _historyArtistSection;
+      retained.hasQualifiedArtistHistory = _hasQualifiedArtistHistory;
     }
 
     final combined = _combineHomeRecommendationSections(

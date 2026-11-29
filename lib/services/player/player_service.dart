@@ -1,3 +1,5 @@
+import 'dart:convert';
+
 import '../../features/music/domain/entities/local_track.dart';
 import '../../features/music/domain/entities/track_info.dart';
 
@@ -180,6 +182,249 @@ abstract interface class SkipSilenceCapablePlayer {
   bool get skipSilenceEnabled;
 
   Future<void> configureSkipSilence({required bool enabled});
+}
+
+const double minPlaybackSpeed = 0.5;
+const double maxPlaybackSpeed = 2.0;
+const double defaultPlaybackSpeed = 1.0;
+
+const List<double> supportedPlaybackSpeeds = <double>[
+  0.5,
+  0.75,
+  1.0,
+  1.25,
+  1.5,
+  1.75,
+  2.0,
+];
+
+/// Clamps [speed] into the supported playback range (`0.5×` – `2.0×`).
+double clampPlaybackSpeed(double speed) =>
+    speed.isFinite
+        ? speed.clamp(minPlaybackSpeed, maxPlaybackSpeed).toDouble()
+        : defaultPlaybackSpeed;
+
+/// Formats a playback multiplier compactly (e.g. `1×`, `1.25×`, `1.5×`).
+String formatPlaybackSpeedLabel(double speed) {
+  final normalized = clampPlaybackSpeed(speed);
+  if ((normalized - normalized.roundToDouble()).abs() < 0.005) {
+    return '${normalized.round()}×';
+  }
+  final twoDecimals = normalized.toStringAsFixed(2);
+  if (twoDecimals.endsWith('0')) {
+    return '${twoDecimals.substring(0, twoDecimals.length - 1)}×';
+  }
+  return '$twoDecimals×';
+}
+
+/// Optional capability for backends that support variable playback speed.
+///
+/// Dual-deck backends must synchronize both physical decks so crossfades
+/// never reset playback speed back to `1.0×`.
+abstract interface class PlaybackSpeedCapablePlayer {
+  double get playbackSpeed;
+
+  Future<void> setPlaybackSpeed(double speed);
+}
+
+class AudioEqualizerBandSpec {
+  const AudioEqualizerBandSpec({
+    required this.index,
+    required this.frequencyHz,
+    required this.label,
+  });
+
+  final int index;
+  final int frequencyHz;
+  final String label;
+}
+
+class AudioEqualizerPreset {
+  const AudioEqualizerPreset({required this.id, required this.gainsDb});
+
+  final String id;
+  final List<double> gainsDb;
+}
+
+const List<AudioEqualizerBandSpec> audioEqualizerBands =
+    <AudioEqualizerBandSpec>[
+      AudioEqualizerBandSpec(index: 0, frequencyHz: 60, label: '60 Hz'),
+      AudioEqualizerBandSpec(index: 1, frequencyHz: 230, label: '230 Hz'),
+      AudioEqualizerBandSpec(index: 2, frequencyHz: 910, label: '910 Hz'),
+      AudioEqualizerBandSpec(index: 3, frequencyHz: 3600, label: '3.6 kHz'),
+      AudioEqualizerBandSpec(index: 4, frequencyHz: 12000, label: '12 kHz'),
+    ];
+
+const String flatAudioEqualizerPresetId = 'flat';
+const String customAudioEqualizerPresetId = 'custom';
+
+const List<AudioEqualizerPreset> audioEqualizerPresets = <AudioEqualizerPreset>[
+  AudioEqualizerPreset(id: flatAudioEqualizerPresetId, gainsDb: [0, 0, 0, 0, 0]),
+  AudioEqualizerPreset(id: 'bass_boost', gainsDb: [6, 4, 0, -1, 1]),
+  AudioEqualizerPreset(id: 'pop', gainsDb: [1, 3, 4, 3, 1]),
+  AudioEqualizerPreset(id: 'rock', gainsDb: [4, 2, -1, 2, 4]),
+  AudioEqualizerPreset(id: 'regional', gainsDb: [3, 1, 0, 2, 4]),
+  AudioEqualizerPreset(id: 'electronic', gainsDb: [5, 3, 0, 2, 4]),
+  AudioEqualizerPreset(id: 'vocal', gainsDb: [-2, 0, 3, 3, 1]),
+];
+
+const double audioEqualizerMinGainDb = -12.0;
+const double audioEqualizerMaxGainDb = 12.0;
+const double defaultLoudnessEnhancerGainDb = 4.0;
+
+/// Immutable 5-band graphic equalizer and loudness normalization state.
+class EqualizerSettings {
+  EqualizerSettings({
+    this.enabled = false,
+    String presetId = flatAudioEqualizerPresetId,
+    List<double> bandGainsDb = const [0, 0, 0, 0, 0],
+    this.loudnessEnabled = false,
+    double loudnessGainDb = defaultLoudnessEnhancerGainDb,
+  }) : presetId = normalizePresetId(presetId),
+       bandGainsDb = List<double>.unmodifiable(normalizeGains(bandGainsDb)),
+       loudnessGainDb = loudnessGainDb.isFinite
+           ? loudnessGainDb.clamp(0.0, 12.0).toDouble()
+           : defaultLoudnessEnhancerGainDb;
+
+  const EqualizerSettings._default()
+    : enabled = false,
+      presetId = flatAudioEqualizerPresetId,
+      bandGainsDb = const [0, 0, 0, 0, 0],
+      loudnessEnabled = false,
+      loudnessGainDb = defaultLoudnessEnhancerGainDb;
+
+  static const EqualizerSettings defaults = EqualizerSettings._default();
+
+  final bool enabled;
+  final String presetId;
+  final List<double> bandGainsDb;
+  final bool loudnessEnabled;
+  final double loudnessGainDb;
+
+  bool get hasActiveProcessing =>
+      (enabled && bandGainsDb.any((g) => g.abs() >= 0.05)) || loudnessEnabled;
+
+  static String normalizePresetId(String? candidate) {
+    final normalized = candidate?.trim();
+    if (normalized == customAudioEqualizerPresetId) {
+      return customAudioEqualizerPresetId;
+    }
+    for (final preset in audioEqualizerPresets) {
+      if (preset.id == normalized) {
+        return preset.id;
+      }
+    }
+    return flatAudioEqualizerPresetId;
+  }
+
+  static List<double> normalizeGains(List<double> raw) {
+    final result = List<double>.filled(audioEqualizerBands.length, 0.0);
+    for (var i = 0; i < result.length && i < raw.length; i++) {
+      final value = raw[i];
+      if (value.isFinite) {
+        result[i] = value
+            .clamp(audioEqualizerMinGainDb, audioEqualizerMaxGainDb)
+            .toDouble();
+      }
+    }
+    return result;
+  }
+
+  static AudioEqualizerPreset? presetById(String id) {
+    for (final preset in audioEqualizerPresets) {
+      if (preset.id == id) return preset;
+    }
+    return null;
+  }
+
+  EqualizerSettings copyWith({
+    bool? enabled,
+    String? presetId,
+    List<double>? bandGainsDb,
+    bool? loudnessEnabled,
+    double? loudnessGainDb,
+  }) {
+    return EqualizerSettings(
+      enabled: enabled ?? this.enabled,
+      presetId: presetId ?? this.presetId,
+      bandGainsDb: bandGainsDb ?? this.bandGainsDb,
+      loudnessEnabled: loudnessEnabled ?? this.loudnessEnabled,
+      loudnessGainDb: loudnessGainDb ?? this.loudnessGainDb,
+    );
+  }
+
+  Map<String, Object?> toJson() => <String, Object?>{
+    'enabled': enabled,
+    'presetId': presetId,
+    'bandGainsDb': bandGainsDb,
+    'loudnessEnabled': loudnessEnabled,
+    'loudnessGainDb': loudnessGainDb,
+  };
+
+  String toJsonString() => jsonEncode(toJson());
+
+  static EqualizerSettings fromJsonString(String? raw) {
+    if (raw == null || raw.trim().isEmpty) {
+      return defaults;
+    }
+    try {
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map<String, dynamic>) {
+        return defaults;
+      }
+      final rawGains = decoded['bandGainsDb'];
+      final gains = <double>[
+        if (rawGains is List)
+          for (final item in rawGains)
+            if (item is num) item.toDouble() else 0.0,
+      ];
+      return EqualizerSettings(
+        enabled: decoded['enabled'] == true,
+        presetId: decoded['presetId']?.toString() ?? flatAudioEqualizerPresetId,
+        bandGainsDb: gains,
+        loudnessEnabled: decoded['loudnessEnabled'] == true,
+        loudnessGainDb: (decoded['loudnessGainDb'] as num?)?.toDouble() ??
+            defaultLoudnessEnhancerGainDb,
+      );
+    } catch (_) {
+      return defaults;
+    }
+  }
+
+  @override
+  bool operator ==(Object other) {
+    if (identical(this, other)) return true;
+    if (other is! EqualizerSettings ||
+        other.enabled != enabled ||
+        other.presetId != presetId ||
+        other.loudnessEnabled != loudnessEnabled ||
+        other.loudnessGainDb != loudnessGainDb ||
+        other.bandGainsDb.length != bandGainsDb.length) {
+      return false;
+    }
+    for (var i = 0; i < bandGainsDb.length; i++) {
+      if (other.bandGainsDb[i] != bandGainsDb[i]) return false;
+    }
+    return true;
+  }
+
+  @override
+  int get hashCode => Object.hash(
+    enabled,
+    presetId,
+    Object.hashAll(bandGainsDb),
+    loudnessEnabled,
+    loudnessGainDb,
+  );
+}
+
+/// Optional capability for backends supporting a 5-band graphic equalizer and
+/// loudness normalization across all active playback decks.
+abstract interface class AudioEffectsCapablePlayer {
+  bool get supportsAudioEffects;
+  EqualizerSettings get audioEffects;
+
+  Future<void> configureAudioEffects(EqualizerSettings settings);
 }
 
 /// Optional capability implemented by Android's native player. It keeps

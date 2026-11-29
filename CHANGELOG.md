@@ -1,5 +1,26 @@
 # Changelog
 
+## 2.6.3+8403 — 2026-11-28
+- La sección de inicio ahora es «En tu sintonía»: tarjetas más limpias, sin etiquetas.
+- Tu Wrapped es solo tuyo: al iniciar sesión o cambiar de cuenta se limpian automáticamente los datos compartidos heredados.
+- Tu tiempo escuchado, reproducciones y aperturas se actualizan durante el día, sin esperar al cierre de la jornada.
+- Respaldo en la nube más ligero y verificación de licencia más confiable.
+
+## 2.6.2+6402 — 2026-11-27
+- Salas en vivo rediseñadas con chat más amplio, burbujas renovadas y cola colaborativa desde cualquier pantalla.
+- Nuevos enlaces directos de Inutix Music para compartir canciones, momentos y salas al instante.
+- Mejoras de estabilidad y correcciones generales en el inicio de sesión y reproducción.
+
+## 2.6.1+6401 — 2026-11-26
+- Mejoras en el ahorro de datos móviles y conteo de consumo diario.
+- Ajustes de calidad predeterminada entre Wi-Fi y datos móviles.
+- Correcciones menores de estabilidad y rendimiento.
+
+## 2.6.0+6400 — 2026-11-26
+- Nueva sección «Estrenos para ti» con lanzamientos recientes según tus artistas.
+- Diseño más limpio y uniforme en guías, menús y pantallas principales.
+- Mejoras de estabilidad, rendimiento y seguridad general.
+
 ## 2.5.36+4294 — 2026-11-26
 - Busca canciones tarareando, cantando o diciendo un fragmento.
 - Nuevos gestos en el reproductor: desliza para cambiar de canción o ver la letra, y toca dos veces para adelantar o retroceder.

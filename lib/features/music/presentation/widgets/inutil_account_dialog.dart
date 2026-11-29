@@ -1,24 +1,62 @@
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/firebase/firebase_auth_service.dart';
 import '../../../../core/firebase/firebase_sync_providers.dart';
 import '../../../../core/firebase/music_qr_scanner_screen.dart';
-import '../../../../core/theme/app_colors.dart';
-import '../../../../core/theme/app_dialog.dart';
+import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../providers/music_providers.dart';
 
-/// Diálogo de cuenta de usuario de Inutix Music, integrado con el tema nativo
-/// de la app. Sin controles administrativos (la administración vive en el
-/// portal web).
+/// Menú moderno de cuenta de usuario de Inutix Music, integrado con el tema
+/// activo (Carbón, Original, Negro Puro, Spotify) y las formas globales.
 class InutilAccountDialog extends ConsumerStatefulWidget {
   const InutilAccountDialog({super.key});
 
   static Future<void> show(BuildContext context) {
-    return showAppDialog<void>(
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final isCompactMobile =
+        AppPlatform.isMobileTargetPlatform(theme.platform) &&
+        MediaQuery.sizeOf(context).width < 700;
+
+    if (isCompactMobile) {
+      return showModalBottomSheet<void>(
+        context: context,
+        isScrollControlled: true,
+        useSafeArea: true,
+        backgroundColor: isDark
+            ? visual.surfaceDark
+            : theme.colorScheme.surface,
+        shape: const RoundedRectangleBorder(
+          borderRadius: BorderRadius.vertical(top: Radius.circular(26)),
+        ),
+        builder: (context) => const InutilAccountDialog(),
+      );
+    }
+
+    return showDialog<void>(
       context: context,
-      builder: (context) => const InutilAccountDialog(),
+      builder: (context) => Dialog(
+        backgroundColor: isDark
+            ? visual.surfaceDark
+            : theme.colorScheme.surface,
+        surfaceTintColor: Colors.transparent,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(24),
+          side: BorderSide(
+            color: (isDark ? Colors.white : Colors.black).withValues(
+              alpha: 0.08,
+            ),
+          ),
+        ),
+        child: ConstrainedBox(
+          constraints: const BoxConstraints(maxWidth: 430),
+          child: const InutilAccountDialog(),
+        ),
+      ),
     );
   }
 
@@ -108,9 +146,6 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
     if (_signingOut) return;
     setState(() => _signingOut = true);
     try {
-      // Detener inmediatamente la reproducción y vaciar la cola nativa antes
-      // de cerrar sesión para que la música no continúe sonando ni se pueda
-      // controlar desde la notificación o pantalla de bloqueo.
       try {
         await ref.read(playerControllerProvider.notifier).stop();
       } catch (_) {}
@@ -125,14 +160,23 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
   Widget build(BuildContext context) {
     final auth = ref.watch(inutilAuthProvider);
     final user = auth.currentUser;
+    final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
 
-    return AppAlertDialog(
-      scrollable: true,
-      content: ConstrainedBox(
-        constraints: const BoxConstraints(maxWidth: 400),
-        child: user != null
-            ? _buildUserProfile(context, user)
-            : _buildAuthForm(context),
+    return ConstrainedBox(
+      constraints: BoxConstraints(maxHeight: maxHeight),
+      child: SafeArea(
+        top: false,
+        child: SingleChildScrollView(
+          padding: EdgeInsets.fromLTRB(
+            20,
+            10,
+            20,
+            24 + MediaQuery.viewInsetsOf(context).bottom,
+          ),
+          child: user != null
+              ? _buildUserProfile(context, user)
+              : _buildAuthForm(context),
+        ),
       ),
     );
   }
@@ -140,21 +184,41 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
   Widget _buildUserProfile(BuildContext context, InutilUser user) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final cardRadius = appCardRadiusFor(context);
+    final chipRadius = appChipRadiusFor(context);
+
     final days = user.daysRemaining;
     final isExpired = !user.isAdmin && user.isExpired;
     final isPermanent = user.isAdmin || user.isPermanent;
 
-    final statusColor = isExpired ? colors.error : colors.primary;
-    final statusLabel = isExpired
+    final fg = isDark ? Colors.white : colors.onSurface;
+    final mutedFg = isDark
+        ? Colors.white.withValues(alpha: 0.58)
+        : colors.onSurfaceVariant;
+    final groupSurface = isDark
+        ? visual.surfaceElevatedDark
+        : colors.surfaceContainerLow;
+    final hairline = (isDark ? Colors.white : Colors.black).withValues(
+      alpha: 0.07,
+    );
+
+    final statusAccent = isExpired
+        ? const Color(0xFFFF5C5C)
+        : (visual.isNeutral
+              ? const Color(0xFF34C759)
+              : visual.primaryAccent);
+    final statusBadge = isExpired
         ? 'Vencida'
         : isPermanent
-        ? 'Activa'
+        ? 'Acceso completo'
         : 'Activa · $days d';
-    final statusMessage = isExpired
+    final statusDetail = isExpired
         ? 'Tu acceso ha vencido. Solicita una renovación para continuar.'
         : isPermanent
-        ? 'Acceso completo activo sin límite de fecha.'
-        : 'Vigencia restante: $days días de acceso completo.';
+        ? 'Sin límite de fecha en todos tus dispositivos.'
+        : 'Te quedan $days días de acceso completo.';
 
     final displayName = user.displayName.trim().isNotEmpty
         ? user.displayName.trim()
@@ -165,15 +229,39 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
+        Center(
+          child: Container(
+            width: 38,
+            height: 4,
+            decoration: BoxDecoration(
+              color: fg.withValues(alpha: 0.20),
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+        ),
+        const SizedBox(height: 16),
+
+        // Encabezado de perfil
         Row(
+          crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            CircleAvatar(
-              radius: 24,
-              backgroundColor: colors.primaryContainer,
-              foregroundColor: colors.onPrimaryContainer,
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: visual.avatarFill,
+                border: Border.all(
+                  color: fg.withValues(alpha: 0.12),
+                  width: 1,
+                ),
+              ),
+              alignment: Alignment.center,
               child: Text(
                 initial,
-                style: theme.textTheme.titleMedium?.copyWith(
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 21,
                   fontWeight: FontWeight.w800,
                 ),
               ),
@@ -187,8 +275,11 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
                     displayName,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w700,
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: 18,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
                     ),
                   ),
                   const SizedBox(height: 2),
@@ -196,208 +287,212 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
                     user.email,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.bodySmall?.copyWith(
-                      color: colors.onSurfaceVariant,
-                    ),
+                    style: TextStyle(color: mutedFg, fontSize: 13),
                   ),
                 ],
               ),
+            ),
+            IconButton(
+              onPressed: _signingOut ? null : () => Navigator.of(context).pop(),
+              icon: Icon(Icons.close_rounded, color: mutedFg, size: 22),
+              tooltip: 'Cerrar',
             ),
           ],
-        ),
-        const SizedBox(height: 18),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppColors.cardSurfaceFor(context),
-            borderRadius: BorderRadius.circular(appCardRadius),
-            border: Border.all(
-              color: colors.outlineVariant.withValues(alpha: 0.45),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                children: [
-                  Text(
-                    'Estado de la cuenta',
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w600,
-                    ),
-                  ),
-                  Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 9,
-                      vertical: 3,
-                    ),
-                    decoration: BoxDecoration(
-                      color: statusColor.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(999),
-                    ),
-                    child: Text(
-                      statusLabel,
-                      style: theme.textTheme.labelSmall?.copyWith(
-                        color: statusColor,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 8),
-              Text(
-                statusMessage,
-                style: theme.textTheme.bodyMedium?.copyWith(
-                  color: isExpired ? colors.error : colors.onSurface,
-                ),
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppColors.cardSurfaceFor(context),
-            borderRadius: BorderRadius.circular(appCardRadius),
-            border: Border.all(
-              color: colors.outlineVariant.withValues(alpha: 0.45),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Respaldo en la nube',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                _cloudMessage ??
-                    'Tus playlists y biblioteca se sincronizan automáticamente con tu cuenta.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  OutlinedButton.icon(
-                    key: const ValueKey('account-restore-backup'),
-                    onPressed: _cloudBusy || _signingOut
-                        ? null
-                        : _restoreCloudBackup,
-                    icon: const Icon(Icons.cloud_download_rounded, size: 18),
-                    label: const Text('Restaurar listas'),
-                  ),
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('account-push-backup'),
-                    onPressed: _cloudBusy || _signingOut
-                        ? null
-                        : _pushCloudBackup,
-                    icon: const Icon(Icons.cloud_upload_rounded, size: 18),
-                    label: const Text('Respaldar ahora'),
-                  ),
-                ],
-              ),
-            ],
-          ),
-        ),
-        const SizedBox(height: 12),
-        Container(
-          padding: const EdgeInsets.all(14),
-          decoration: BoxDecoration(
-            color: AppColors.cardSurfaceFor(context),
-            borderRadius: BorderRadius.circular(appCardRadius),
-            border: Border.all(
-              color: colors.outlineVariant.withValues(alpha: 0.45),
-            ),
-          ),
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Text(
-                'Iniciar sesión en PC',
-                style: theme.textTheme.labelMedium?.copyWith(
-                  color: colors.onSurfaceVariant,
-                  fontWeight: FontWeight.w600,
-                ),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                'Abre Inutix Music en tu computadora y escanea el QR (o escribe su código) para entrar sin contraseña.',
-                style: theme.textTheme.bodySmall?.copyWith(
-                  color: colors.onSurfaceVariant,
-                ),
-              ),
-              const SizedBox(height: 10),
-              Wrap(
-                spacing: 8,
-                runSpacing: 8,
-                children: [
-                  FilledButton.tonalIcon(
-                    key: const ValueKey('account-pc-login-qr'),
-                    onPressed: _signingOut
-                        ? null
-                        : () => openPcLoginFlow(context),
-                    icon: const Icon(Icons.qr_code_scanner_rounded, size: 18),
-                    label: const Text('Escanear QR de la PC'),
-                  ),
-                  OutlinedButton.icon(
-                    key: const ValueKey('account-pc-login-code'),
-                    onPressed: _signingOut
-                        ? null
-                        : () => showPcLoginCodeDialog(context),
-                    icon: const Icon(Icons.keyboard_rounded, size: 18),
-                    label: const Text('Escribir código'),
-                  ),
-                ],
-              ),
-            ],
-          ),
         ),
         const SizedBox(height: 16),
-        Row(
-          mainAxisAlignment: MainAxisAlignment.end,
-          children: [
-            TextButton(
-              onPressed: _signingOut ? null : () => Navigator.of(context).pop(),
-              child: const Text('Cerrar'),
-            ),
-            const SizedBox(width: 8),
-            FilledButton.tonalIcon(
-              key: const ValueKey('account-sign-out'),
-              onPressed: _signingOut ? null : _signOut,
-              style: FilledButton.styleFrom(
-                backgroundColor: colors.errorContainer,
-                foregroundColor: colors.onErrorContainer,
+
+        // Tarjeta compacta de estado / vigencia
+        Container(
+          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+          decoration: BoxDecoration(
+            color: groupSurface,
+            borderRadius: BorderRadius.circular(cardRadius),
+            border: Border.all(color: hairline),
+          ),
+          child: Row(
+            children: [
+              Container(
+                width: 36,
+                height: 36,
+                decoration: BoxDecoration(
+                  color: statusAccent.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(10),
+                ),
+                child: Icon(
+                  isExpired
+                      ? Icons.error_outline_rounded
+                      : Icons.verified_outlined,
+                  color: statusAccent,
+                  size: 19,
+                ),
               ),
-              icon: _signingOut
-                  ? SizedBox.square(
-                      dimension: 16,
-                      child: CircularProgressIndicator(
-                        strokeWidth: 2,
-                        color: colors.onErrorContainer,
-                      ),
-                    )
-                  : const Icon(Icons.logout_rounded, size: 18),
-              label: const Text('Cerrar sesión'),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Text(
+                          'Membresía',
+                          style: TextStyle(
+                            color: fg,
+                            fontSize: 13.8,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: statusAccent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Text(
+                            statusBadge,
+                            style: TextStyle(
+                              color: statusAccent,
+                              fontSize: 11,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      statusDetail,
+                      style: TextStyle(color: mutedFg, fontSize: 12),
+                    ),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        const SizedBox(height: 20),
+
+        // Grupo: Respaldo en la nube
+        _AccountSectionLabel('RESPALDO EN LA NUBE', color: mutedFg),
+        const SizedBox(height: 8),
+        _AccountActionGroup(
+          surfaceColor: groupSurface,
+          borderColor: hairline,
+          borderRadius: cardRadius,
+          children: [
+            _AccountActionRow(
+              key: const ValueKey('account-push-backup'),
+              icon: Icons.cloud_upload_outlined,
+              title: 'Respaldar ahora',
+              subtitle: 'Sube tus playlists y biblioteca a la nube',
+              busy: _cloudBusy,
+              enabled: !_cloudBusy && !_signingOut,
+              fg: fg,
+              mutedFg: mutedFg,
+              onTap: _pushCloudBackup,
+            ),
+            _AccountActionRow(
+              key: const ValueKey('account-restore-backup'),
+              icon: Icons.cloud_download_outlined,
+              title: 'Restaurar listas',
+              subtitle: 'Recupera tus playlists desde tu cuenta',
+              enabled: !_cloudBusy && !_signingOut,
+              fg: fg,
+              mutedFg: mutedFg,
+              onTap: _restoreCloudBackup,
             ),
           ],
+        ),
+        if (_cloudMessage != null) ...[
+          const SizedBox(height: 8),
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 4),
+            child: Text(
+              _cloudMessage!,
+              style: TextStyle(
+                color: fg.withValues(alpha: 0.78),
+                fontSize: 12,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+          ),
+        ],
+        const SizedBox(height: 20),
+
+        // Grupo: Iniciar sesión en PC
+        _AccountSectionLabel('INICIAR SESIÓN EN PC', color: mutedFg),
+        const SizedBox(height: 8),
+        _AccountActionGroup(
+          surfaceColor: groupSurface,
+          borderColor: hairline,
+          borderRadius: cardRadius,
+          children: [
+            _AccountActionRow(
+              key: const ValueKey('account-pc-login-qr'),
+              icon: Icons.qr_code_scanner_rounded,
+              title: 'Escanear QR de la PC',
+              subtitle: 'Entra en tu computadora sin contraseña',
+              enabled: !_signingOut,
+              fg: fg,
+              mutedFg: mutedFg,
+              onTap: () => openPcLoginFlow(context),
+            ),
+            _AccountActionRow(
+              key: const ValueKey('account-pc-login-code'),
+              icon: Icons.keyboard_outlined,
+              title: 'Escribir código',
+              subtitle: 'Vincula tu PC con el código en pantalla',
+              enabled: !_signingOut,
+              fg: fg,
+              mutedFg: mutedFg,
+              onTap: () => showPcLoginCodeDialog(context),
+            ),
+          ],
+        ),
+        const SizedBox(height: 22),
+
+        // Botón limpio de Cerrar sesión
+        SizedBox(
+          height: 48,
+          child: TextButton.icon(
+            key: const ValueKey('account-sign-out'),
+            onPressed: _signingOut ? null : _signOut,
+            style: TextButton.styleFrom(
+              backgroundColor: const Color(0xFFFF453A).withValues(alpha: 0.12),
+              foregroundColor: const Color(0xFFFF6961),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(
+                  chipRadius > 24 ? 14 : chipRadius,
+                ),
+                side: BorderSide(
+                  color: const Color(0xFFFF453A).withValues(alpha: 0.22),
+                ),
+              ),
+            ),
+            icon: _signingOut
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: Color(0xFFFF6961),
+                    ),
+                  )
+                : const Icon(Icons.logout_rounded, size: 18),
+            label: const Text(
+              'Cerrar sesión',
+              style: TextStyle(fontSize: 14, fontWeight: FontWeight.w700),
+            ),
+          ),
         ),
       ],
     );
   }
 
   Future<void> _restoreCloudBackup() async {
+    HapticFeedback.selectionClick();
     setState(() {
       _cloudBusy = true;
       _cloudMessage = 'Buscando respaldo en la nube…';
@@ -429,6 +524,7 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
   }
 
   Future<void> _pushCloudBackup() async {
+    HapticFeedback.selectionClick();
     setState(() {
       _cloudBusy = true;
       _cloudMessage = 'Respaldando playlists en la nube…';
@@ -457,27 +553,65 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
   Widget _buildAuthForm(BuildContext context) {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
+    final isDark = theme.brightness == Brightness.dark;
+    final fg = isDark ? Colors.white : colors.onSurface;
+    final mutedFg = isDark
+        ? Colors.white.withValues(alpha: 0.60)
+        : colors.onSurfaceVariant;
+    final accent = colors.primary;
+    final onAccent = accent.computeLuminance() > 0.36
+        ? const Color(0xFF0A0A0A)
+        : Colors.white;
+    final chipRadius = appChipRadiusFor(context);
+    final btnRadius = chipRadius > 24 ? 14.0 : chipRadius;
 
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
       children: [
-        Text(
-          _isRegister ? 'Crear cuenta' : 'Iniciar sesión',
-          style: theme.textTheme.titleLarge?.copyWith(
-            fontWeight: FontWeight.w800,
+        Center(
+          child: Container(
+            width: 38,
+            height: 4,
+            decoration: BoxDecoration(
+              color: fg.withValues(alpha: 0.20),
+              borderRadius: BorderRadius.circular(99),
+            ),
           ),
         ),
-        const SizedBox(height: 4),
-        Text(
-          _isRegister
-              ? 'Sincroniza tus playlists y dispositivos en la nube.'
-              : 'Accede a tu biblioteca y configuración en la nube.',
-          style: theme.textTheme.bodySmall?.copyWith(
-            color: colors.onSurfaceVariant,
-          ),
+        const SizedBox(height: 16),
+        Row(
+          children: [
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    _isRegister ? 'Crear cuenta' : 'Iniciar sesión',
+                    style: TextStyle(
+                      color: fg,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                  const SizedBox(height: 3),
+                  Text(
+                    _isRegister
+                        ? 'Sincroniza tus playlists y dispositivos en la nube.'
+                        : 'Accede a tu biblioteca y configuración en la nube.',
+                    style: TextStyle(color: mutedFg, fontSize: 13),
+                  ),
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: () => Navigator.of(context).pop(),
+              icon: Icon(Icons.close_rounded, color: mutedFg),
+            ),
+          ],
         ),
-        const SizedBox(height: 18),
+        const SizedBox(height: 20),
         if (_isRegister) ...[
           TextField(
             controller: _displayNameController,
@@ -510,29 +644,55 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
           const SizedBox(height: 12),
           Text(
             _errorMessage!,
-            style: theme.textTheme.bodySmall?.copyWith(color: colors.error),
+            style: TextStyle(color: colors.error, fontSize: 12.5),
           ),
         ],
-        const SizedBox(height: 18),
-        FilledButton(
-          onPressed: (_isLoading || _isGoogleLoading) ? null : _submit,
-          child: _isLoading
-              ? const SizedBox.square(
-                  dimension: 18,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : Text(_isRegister ? 'Registrarse' : 'Entrar'),
+        const SizedBox(height: 20),
+        SizedBox(
+          height: 48,
+          child: FilledButton(
+            onPressed: (_isLoading || _isGoogleLoading) ? null : _submit,
+            style: FilledButton.styleFrom(
+              backgroundColor: accent,
+              foregroundColor: onAccent,
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(btnRadius),
+              ),
+            ),
+            child: _isLoading
+                ? SizedBox.square(
+                    dimension: 18,
+                    child: CircularProgressIndicator(
+                      strokeWidth: 2,
+                      color: onAccent,
+                    ),
+                  )
+                : Text(
+                    _isRegister ? 'Registrarse' : 'Entrar',
+                    style: const TextStyle(fontWeight: FontWeight.w800),
+                  ),
+          ),
         ),
         const SizedBox(height: 10),
-        OutlinedButton.icon(
-          onPressed: (_isLoading || _isGoogleLoading) ? null : _submitGoogle,
-          icon: _isGoogleLoading
-              ? const SizedBox.square(
-                  dimension: 16,
-                  child: CircularProgressIndicator(strokeWidth: 2),
-                )
-              : const Icon(Icons.g_mobiledata_rounded, size: 22),
-          label: const Text('Continuar con Google'),
+        SizedBox(
+          height: 48,
+          child: OutlinedButton.icon(
+            onPressed: (_isLoading || _isGoogleLoading) ? null : _submitGoogle,
+            style: OutlinedButton.styleFrom(
+              foregroundColor: fg,
+              side: BorderSide(color: fg.withValues(alpha: 0.16)),
+              shape: RoundedRectangleBorder(
+                borderRadius: BorderRadius.circular(btnRadius),
+              ),
+            ),
+            icon: _isGoogleLoading
+                ? const SizedBox.square(
+                    dimension: 16,
+                    child: CircularProgressIndicator(strokeWidth: 2),
+                  )
+                : const Icon(Icons.g_mobiledata_rounded, size: 22),
+            label: const Text('Continuar con Google'),
+          ),
         ),
         const SizedBox(height: 8),
         TextButton(
@@ -544,9 +704,155 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
             _isRegister
                 ? '¿Ya tienes cuenta? Inicia sesión'
                 : '¿No tienes cuenta? Regístrate',
+            style: TextStyle(color: mutedFg),
           ),
         ),
       ],
+    );
+  }
+}
+
+class _AccountSectionLabel extends StatelessWidget {
+  const _AccountSectionLabel(this.text, {required this.color});
+
+  final String text;
+  final Color color;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(left: 4),
+      child: Text(
+        text,
+        style: TextStyle(
+          color: color,
+          fontSize: 11,
+          fontWeight: FontWeight.w700,
+          letterSpacing: 0.8,
+        ),
+      ),
+    );
+  }
+}
+
+class _AccountActionGroup extends StatelessWidget {
+  const _AccountActionGroup({
+    required this.surfaceColor,
+    required this.borderColor,
+    required this.borderRadius,
+    required this.children,
+  });
+
+  final Color surfaceColor;
+  final Color borderColor;
+  final double borderRadius;
+  final List<Widget> children;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: surfaceColor,
+      clipBehavior: Clip.antiAlias,
+      shape: RoundedRectangleBorder(
+        borderRadius: BorderRadius.circular(borderRadius),
+        side: BorderSide(color: borderColor),
+      ),
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          for (var i = 0; i < children.length; i++) ...[
+            if (i > 0)
+              Divider(
+                height: 1,
+                thickness: 0.8,
+                indent: 58,
+                color: borderColor,
+              ),
+            children[i],
+          ],
+        ],
+      ),
+    );
+  }
+}
+
+class _AccountActionRow extends StatelessWidget {
+  const _AccountActionRow({
+    required this.icon,
+    required this.title,
+    required this.subtitle,
+    required this.enabled,
+    required this.fg,
+    required this.mutedFg,
+    required this.onTap,
+    this.busy = false,
+    super.key,
+  });
+
+  final IconData icon;
+  final String title;
+  final String subtitle;
+  final bool enabled;
+  final bool busy;
+  final Color fg;
+  final Color mutedFg;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: enabled ? onTap : null,
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 13),
+        child: Row(
+          children: [
+            Container(
+              width: 34,
+              height: 34,
+              decoration: BoxDecoration(
+                color: fg.withValues(alpha: 0.08),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              alignment: Alignment.center,
+              child: busy
+                  ? SizedBox.square(
+                      dimension: 16,
+                      child: CircularProgressIndicator(
+                        strokeWidth: 2,
+                        color: fg,
+                      ),
+                    )
+                  : Icon(icon, color: fg.withValues(alpha: 0.90), size: 18),
+            ),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    style: TextStyle(
+                      color: enabled ? fg : fg.withValues(alpha: 0.45),
+                      fontSize: 14,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  const SizedBox(height: 1),
+                  Text(
+                    subtitle,
+                    style: TextStyle(color: mutedFg, fontSize: 12),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              Icons.chevron_right_rounded,
+              color: mutedFg.withValues(alpha: 0.70),
+              size: 20,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }
