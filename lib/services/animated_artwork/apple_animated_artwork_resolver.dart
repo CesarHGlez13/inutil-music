@@ -44,8 +44,13 @@ class AppleAnimatedArtworkTrack {
 /// Resolves Apple Music animated artwork without interrupting the still cover.
 /// m8tec is tried first; boidu.dev is used when it cannot serve a playable MP4.
 class AppleAnimatedArtworkResolver {
+  // Spotify-grade lightweight Canvas budget: prefer 720p H.264 (<= 3.2 Mbps,
+  // ~2-4 MB per loop) so animated artwork downloads 3-4x faster and never
+  // starves audio buffering; keep maxVideoDimension at 1440 so tall 3:4
+  // Apple vertical covers (e.g. 830x1106) are still accepted as fallback.
   static const _maxVideoDimension = 1440;
-  static const _targetVideoDimension = 1080;
+  static const _targetVideoDimension = 720;
+  static const _preferredVideoBandwidth = 3200000;
   static const _maxVideoBandwidth = 6000000;
   static const _maxArtworkCacheEntries = 500;
   static const _maxAlbumCacheEntries = 250;
@@ -770,7 +775,7 @@ class AppleAnimatedArtworkResolver {
       }
       return resolved;
     }
-    final variants = <(int, Uri)>[];
+    final variants = <(int, int, Uri)>[];
     for (var i = 0; i < lines.length - 1; i++) {
       final line = lines[i];
       if (!line.startsWith('#EXT-X-STREAM-INF:') ||
@@ -794,20 +799,27 @@ class AppleAnimatedArtworkResolver {
           longestSide <= _maxVideoDimension &&
           bandwidth > 0 &&
           bandwidth <= _maxVideoBandwidth) {
-        variants.add((longestSide, uri));
+        variants.add((longestSide, bandwidth, uri));
       }
     }
     if (variants.isEmpty) return null;
-    // Prefer a 720-ish H.264 stream without loading oversized artwork.
-    variants.sort(
-      (a, b) => (a.$1 - _targetVideoDimension).abs().compareTo(
+    // Prefer lightweight 720p H.264 streams (<= 3.2 Mbps) so Canvas never
+    // starves audio; fall back to higher-bitrate variants only if none exist.
+    final lightweight = variants
+        .where((v) => v.$2 <= _preferredVideoBandwidth)
+        .toList();
+    final pool = lightweight.isNotEmpty ? lightweight : variants;
+    pool.sort((a, b) {
+      final dimCmp = (a.$1 - _targetVideoDimension).abs().compareTo(
         (b.$1 - _targetVideoDimension).abs(),
-      ),
-    );
+      );
+      if (dimCmp != 0) return dimCmp;
+      return a.$2.compareTo(b.$2);
+    });
     final resolved = await _playlistMp4(
-      variants.first.$2,
+      pool.first.$3,
       depth + 1,
-      variants.first.$1,
+      pool.first.$1,
     );
     if (resolved != null) {
       _playlistCache[masterKey] = resolved;

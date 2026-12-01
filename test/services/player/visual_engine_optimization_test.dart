@@ -4,11 +4,14 @@ import 'dart:io';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inutil_music/features/music/domain/entities/track_info.dart';
 import 'package:inutil_music/features/music/presentation/providers/music_providers.dart';
 import 'package:inutil_music/features/music/presentation/widgets/inutil_canvas_engine.dart';
 import 'package:inutil_music/features/music/presentation/widgets/player_visual_backdrop_engines.dart';
 import 'package:inutil_music/services/animated_artwork/apple_animated_artwork_resolver.dart';
+import 'package:inutil_music/services/player/playback_network_pressure.dart';
 import 'package:inutil_music/services/player/playback_visual_cache.dart';
+import 'package:inutil_music/services/player/player_service.dart';
 import 'package:inutil_music/services/smart_cache/smart_cache_models.dart';
 import 'package:inutil_music/services/smart_cache/smart_cache_store.dart';
 import 'package:inutil_music/services/spotify_canvas/spotify_canvas_resolver.dart';
@@ -472,6 +475,85 @@ void main() {
         );
         expect(spotifyPeek.known, isTrue);
         expect(spotifyPeek.uri, isNull);
+      },
+    );
+
+    test(
+      'Audio-first bandwidth protection: audioBufferLow defers heavy visuals and Apple resolver picks lightweight 720p',
+      () async {
+        final pressure = PlaybackNetworkPressure.instance;
+        pressure.resetForTesting();
+        expect(pressure.shouldDeferHeavyVisuals, isFalse);
+
+        pressure.setAudioBufferLow(true);
+        expect(pressure.shouldDeferHeavyVisuals, isTrue);
+
+        pressure.setAudioBufferLow(false);
+        expect(pressure.shouldDeferHeavyVisuals, isFalse);
+
+        final resolver = AppleAnimatedArtworkResolver(
+          fetchJson: (uri) async {
+            if (uri.host == 'artwork.m8tec.top') {
+              return {
+                'artist': 'José Madero',
+                'album': 'Giallo',
+                'url_tall': 'https://mvod.itunes.apple.com/master_bw.m3u8',
+              };
+            }
+            return null;
+          },
+          fetchText: (uri) async {
+            if (uri.path.endsWith('master_bw.m3u8')) {
+              return '#EXTM3U\n'
+                  '#EXT-X-STREAM-INF:BANDWIDTH=5600000,RESOLUTION=1080x1080,CODECS="avc1.640028"\n'
+                  'heavy_1080.m3u8\n'
+                  '#EXT-X-STREAM-INF:BANDWIDTH=2100000,RESOLUTION=720x720,CODECS="avc1.64001f"\n'
+                  'light_720.m3u8\n';
+            }
+            if (uri.path.endsWith('light_720.m3u8')) {
+              return '#EXTM3U\n#EXT-X-MAP:URI="light_720_init.mp4"\nlight_720_seg.mp4\n';
+            }
+            return '#EXTM3U\n#EXT-X-MAP:URI="heavy_1080_init.mp4"\nheavy_1080_seg.mp4\n';
+          },
+        );
+
+        final resolved = await resolver.resolve(
+          const AppleAnimatedArtworkTrack(
+            title: "Gardenias '87",
+            artist: 'José Madero',
+            album: 'Giallo',
+            duration: Duration(minutes: 4),
+            preferVertical: true,
+          ),
+        );
+        expect(resolved?.path, contains('light_720'));
+
+        // RemotePrefetchPlanner retains recentPreviousTracks for instant back-skip.
+        final tracks = List<TrackInfo>.generate(
+          6,
+          (i) => TrackInfo(
+            id: 't$i',
+            title: 'Track $i',
+            artist: 'Artist $i',
+            url: 'https://music.youtube.com/watch?v=trackid000$i',
+          ),
+        );
+        final plan = RemotePrefetchPlanner.build(
+          queue: tracks,
+          currentIndex: 4,
+          queueGeneration: 1,
+          shuffleEnabled: true,
+          shufflePlan: const [5],
+          repeatMode: PlaybackRepeatMode.off,
+          actualPreviousTrack: tracks[2],
+          recentPreviousTracks: [tracks[2], tracks[0], tracks[1]],
+          depth: 2,
+        );
+        expect(plan, isNotNull);
+        expect(
+          plan!.cacheWindow.map((t) => t.id),
+          containsAll(<String>['t4', 't5', 't2', 't0', 't1']),
+        );
       },
     );
   });

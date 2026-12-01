@@ -275,7 +275,12 @@ void main() {
 
       final expired = File('${cacheDirectory.path}/expired.m4a');
       await expired.writeAsBytes(const [1, 2, 3]);
-      await expired.setLastModified(now.subtract(const Duration(minutes: 31)));
+      await expired.setLastModified(
+        now.subtract(
+          RemotePlaybackCachePolicy.android.maximumAge +
+              const Duration(minutes: 1),
+        ),
+      );
       final recent = File('${cacheDirectory.path}/recent.m4a');
       await recent.writeAsBytes(const [4, 5, 6]);
       await recent.setLastModified(now.subtract(const Duration(minutes: 20)));

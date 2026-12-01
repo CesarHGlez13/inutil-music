@@ -52,6 +52,7 @@ abstract final class RemotePrefetchPlanner {
     required List<int> shufflePlan,
     required PlaybackRepeatMode repeatMode,
     required TrackInfo? actualPreviousTrack,
+    Iterable<TrackInfo> recentPreviousTracks = const <TrackInfo>[],
     int depth = 3,
   }) {
     if (currentIndex < 0 ||
@@ -142,6 +143,9 @@ abstract final class RemotePrefetchPlanner {
       retain(entry.track);
     }
     retain(previous);
+    for (final recent in recentPreviousTracks) {
+      retain(recent);
+    }
     return RemotePrefetchPlan(
       currentQueueEntryId: currentEntryId,
       currentIdentity: PlaybackIdentity.remoteTrack(current),

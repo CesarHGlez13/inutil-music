@@ -3506,6 +3506,17 @@ class JustAudioPlayerService
     PlaybackNetworkPressure.instance.setAudioLoading(
       snapshot.status == PlayerStatus.loading,
     );
+    final isPlayingRemote =
+        snapshot.status == PlayerStatus.playing && snapshot.isRemote;
+    final dur = snapshot.duration;
+    final nearEnd =
+        dur != null &&
+        dur > Duration.zero &&
+        (dur - snapshot.position) <= const Duration(seconds: 6);
+    final headroom = _player.bufferedPosition - snapshot.position;
+    final bufferLow =
+        isPlayingRemote && !nearEnd && headroom < const Duration(seconds: 5);
+    PlaybackNetworkPressure.instance.setAudioBufferLow(bufferLow);
     if (!_snapshotController.isClosed) {
       _snapshotController.add(snapshot);
     }

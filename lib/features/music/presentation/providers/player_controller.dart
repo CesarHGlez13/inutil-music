@@ -5132,6 +5132,34 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     if (_shuffleEnabled) {
       _ensureShufflePlan();
     }
+    // Retain up to the last 3 previously played tracks in local audio cache so
+    // stepping backwards multiple times (including in Shuffle) plays from disk
+    // with 0 ms latency and zero network usage.
+    final recentPrevious = <TrackInfo>[];
+    if (_shuffleEnabled) {
+      final history = _queueNavigation.shuffleHistory;
+      final cursor = _queueNavigation.shuffleHistoryCursor;
+      for (
+        var i = cursor - 1;
+        i >= 0 && recentPrevious.length < 3;
+        i--
+      ) {
+        final idx = history[i];
+        if (idx >= 0 && idx < _queue.length) {
+          final remote = _queue[idx].remote;
+          if (remote != null) recentPrevious.add(remote);
+        }
+      }
+    } else if (_queueIndex > 0) {
+      for (
+        var offset = 1;
+        offset <= 3 && _queueIndex - offset >= 0;
+        offset++
+      ) {
+        final remote = _queue[_queueIndex - offset].remote;
+        if (remote != null) recentPrevious.add(remote);
+      }
+    }
     return RemotePrefetchPlanner.build(
       queue: _queue.map((item) => item.remote).toList(growable: false),
       currentIndex: _queueIndex,
@@ -5143,6 +5171,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       shufflePlan: _shufflePlan,
       repeatMode: _repeatMode,
       actualPreviousTrack: _previousRemoteTrackForCache,
+      recentPreviousTracks: recentPrevious,
       depth: _remotePrefetchDepth,
     );
   }

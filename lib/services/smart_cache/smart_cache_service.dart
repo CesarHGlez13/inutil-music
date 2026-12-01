@@ -7,6 +7,7 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../player/fragmented_artwork_mp4.dart';
+import '../player/playback_network_pressure.dart';
 import 'smart_cache_device_state.dart';
 import 'smart_cache_models.dart';
 import 'smart_cache_predictive_engine.dart';
@@ -587,15 +588,17 @@ class InutixSmartCacheService extends ChangeNotifier {
     return runPredictivePrefetch();
   }
 
-  /// Queue lookahead: prefetches cover (and Canvas on unmetered Wi-Fi when
-  /// available) for the next 1–2 upcoming songs in the active playback queue
-  /// without blocking UI.
+  /// Queue lookahead: prefetches covers first (Priority Medium-High), then
+  /// Canvas sequentially one track at a time (Priority Low) on unmetered Wi-Fi.
+  /// Always yields immediately whenever audio is loading, low on buffer
+  /// headroom, or the network is slow so playback never stutters.
   Future<void> prefetchQueueLookahead(
     List<PredictivePrefetchCandidate> upcoming, {
     String? anchorTrackKey,
     int maxTracks = 2,
   }) async {
     if (!_config.enabled || upcoming.isEmpty) return;
+    if (PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) return;
     if (anchorTrackKey != null &&
         anchorTrackKey.isNotEmpty &&
         anchorTrackKey == _lastLookaheadAnchorKey) {
@@ -603,9 +606,21 @@ class InutixSmartCacheService extends ChangeNotifier {
     }
     _lastLookaheadAnchorKey = anchorTrackKey;
     await initialize();
+    if (PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) {
+      _lastLookaheadAnchorKey = null;
+      return;
+    }
     final device = await _deviceReader.read();
     _device = device;
-    for (final item in upcoming.take(maxTracks)) {
+    final batch = upcoming.take(maxTracks).toList(growable: false);
+
+    // Phase 1 (Priority Medium-High): lightweight HD covers first, one by one.
+    for (final item in batch) {
+      if (PlaybackNetworkPressure.instance.isAudioLoading ||
+          PlaybackNetworkPressure.instance.isSlowNetwork) {
+        _lastLookaheadAnchorKey = null;
+        return;
+      }
       final url = item.thumbnailUrl;
       if (url != null && url.startsWith('http')) {
         final coverDecision = evaluatePrefetchPermission(
@@ -613,49 +628,57 @@ class InutixSmartCacheService extends ChangeNotifier {
           device: device,
         );
         if (coverDecision.allowed) {
-          unawaited(
-            _prefetchSingle(
-              trackKey: item.trackKey,
-              trackLabel: item.displayLabel,
-              kind: SmartCacheAssetKind.trackCover,
-              priority: SmartCachePriority.veryHigh,
-              uri: Uri.tryParse(url),
-              affinityScore: 0.9,
-              device: device,
-              maxBytes: _maxCoverDownloadBytes,
-            ),
+          await _prefetchSingle(
+            trackKey: item.trackKey,
+            trackLabel: item.displayLabel,
+            kind: SmartCacheAssetKind.trackCover,
+            priority: SmartCachePriority.veryHigh,
+            uri: Uri.tryParse(url),
+            affinityScore: 0.9,
+            device: device,
+            maxBytes: _maxCoverDownloadBytes,
           );
         }
       }
+    }
 
-      final canvasLookup = _canvasUrlLookup;
-      if (canvasLookup != null &&
-          device.networkKind == SmartCacheNetworkKind.wifiUnmetered) {
-        final canvasDecision = evaluatePrefetchPermission(
-          kind: SmartCacheAssetKind.trackCanvas,
-          device: device,
-        );
-        if (canvasDecision.allowed) {
-          unawaited(() async {
-            try {
-              final uri = await canvasLookup(item);
-              if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
-                return;
-              }
-              await _prefetchSingle(
-                trackKey: item.trackKey,
-                trackLabel: item.displayLabel,
-                kind: SmartCacheAssetKind.trackCanvas,
-                priority: SmartCachePriority.high,
-                uri: uri,
-                affinityScore: 0.9,
-                device: device,
-                maxBytes: _maxCanvasDownloadBytes,
-              );
-            } catch (_) {}
-          }());
-        }
+    // Phase 2 (Priority Low): Canvas video loops strictly sequentially, only
+    // while audio has healthy buffer headroom and link is unmetered Wi-Fi.
+    final canvasLookup = _canvasUrlLookup;
+    if (canvasLookup == null ||
+        device.networkKind != SmartCacheNetworkKind.wifiUnmetered) {
+      return;
+    }
+    for (final item in batch) {
+      if (PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) {
+        _lastLookaheadAnchorKey = null;
+        return;
       }
+      final canvasDecision = evaluatePrefetchPermission(
+        kind: SmartCacheAssetKind.trackCanvas,
+        device: device,
+      );
+      if (!canvasDecision.allowed) continue;
+      try {
+        final uri = await canvasLookup(item);
+        if (uri == null || (uri.scheme != 'https' && uri.scheme != 'http')) {
+          continue;
+        }
+        if (PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) {
+          _lastLookaheadAnchorKey = null;
+          return;
+        }
+        await _prefetchSingle(
+          trackKey: item.trackKey,
+          trackLabel: item.displayLabel,
+          kind: SmartCacheAssetKind.trackCanvas,
+          priority: SmartCachePriority.high,
+          uri: uri,
+          affinityScore: 0.9,
+          device: device,
+          maxBytes: _maxCanvasDownloadBytes,
+        );
+      } catch (_) {}
     }
   }
 

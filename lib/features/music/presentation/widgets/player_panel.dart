@@ -481,6 +481,20 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     WidgetsBinding.instance.addObserver(this);
     final lifecycle = WidgetsBinding.instance.lifecycleState;
     _appResumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+    if (!AppPlatform.isFlutterTest) {
+      PlaybackNetworkPressure.instance.audioBufferLow.addListener(
+        _onNetworkPressureChanged,
+      );
+      PlaybackNetworkPressure.instance.slowNetwork.addListener(
+        _onNetworkPressureChanged,
+      );
+    }
+  }
+
+  void _onNetworkPressureChanged() {
+    if (mounted) {
+      setState(() {});
+    }
   }
 
   @override
@@ -504,17 +518,16 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     if (_lastPrefetchedNextVisualKey == key) return;
     _lastPrefetchedNextVisualKey = key;
 
-    // Spotify-style ahead-of-time preparation: as soon as active playback is
-    // running (not loading), pre-resolve and cache the upcoming window
-    // [N+1, N+2, N+3, N-1] so track skips land directly on the final visual
-    // (Canvas first, else official animated cover) on Frame 0 with zero swaps.
+    // Spotify-style audio-first lookahead: wait 2.5s after playback starts and
+    // verify audio has healthy buffer headroom before pre-fetching visuals for
+    // [N+1, N+2, N+3, N-1] so the current audio stream never competes for I/O.
     _nextVisualLookaheadTimer?.cancel();
     _nextVisualLookaheadTimer = Timer(
-      const Duration(milliseconds: 350),
+      const Duration(milliseconds: 2500),
       () {
         if (!mounted) return;
         final pressure = PlaybackNetworkPressure.instance;
-        if (pressure.isAudioLoading) {
+        if (pressure.shouldDeferHeavyVisuals) {
           _lastPrefetchedNextVisualKey = null;
           return;
         }
@@ -593,7 +606,9 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     // rapid skips or back-skips resolve synchronously on Frame 0.
     final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
     for (final extra in entries.skip(1)) {
-      if (!mounted || PlaybackNetworkPressure.instance.isAudioLoading) return;
+      if (!mounted || PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) {
+        return;
+      }
       try {
         final rawThumb = extra.thumbnailUrl?.trim();
         String? targetCover =
@@ -725,6 +740,14 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
   void dispose() {
     _nextVisualLookaheadTimer?.cancel();
     _nextVisualLookaheadTimer = null;
+    if (!AppPlatform.isFlutterTest) {
+      PlaybackNetworkPressure.instance.audioBufferLow.removeListener(
+        _onNetworkPressureChanged,
+      );
+      PlaybackNetworkPressure.instance.slowNetwork.removeListener(
+        _onNetworkPressureChanged,
+      );
+    }
     WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
@@ -871,6 +894,11 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         snapshot.status != PlayerStatus.idle &&
         snapshot.status != PlayerStatus.failed &&
         AppPlatform.supportsRemoteArtworkVideo;
+    // Audio-first: while audio is still resolving/loading on production, keep
+    // all synchronous disk/RAM cache hits instant on Frame 0, but defer
+    // uncached remote Canvas/video URL network lookups until audio starts.
+    final allowUncachedVisualNetworkLookup =
+        AppPlatform.isFlutterTest || snapshot.status != PlayerStatus.loading;
     // Priority 1a (Canvas mode): Official Spotify Canvas (synchronous peek in
     // production so local trackCanvas hits OR unconfigured Vault misses resolve
     // on Frame 0 with zero 400ms wait).
@@ -883,7 +911,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     final spotifyCanvasAsync =
         widget.spotifyCanvasEnabled &&
             remoteArtworkAllowed &&
-            !spotifyCanvasPeek.known
+            !spotifyCanvasPeek.known &&
+            allowUncachedVisualNetworkLookup
         ? ref.watch(spotifyCanvasUrlProvider(canvasTrack))
         : null;
     final spotifyCanvasUrl =
@@ -927,7 +956,9 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
               )
         : (known: false, clip: null);
     final fallbackVideoPreviewAsync =
-        needsVideoPreviewCanvas && !videoPreviewPeek.known
+        needsVideoPreviewCanvas &&
+            !videoPreviewPeek.known &&
+            allowUncachedVisualNetworkLookup
         ? ref.watch(
             trackVideoPreviewProvider((
               title: snapshot.title ?? '',
@@ -968,7 +999,9 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         ? appleResolver.peekCached(appleArtworkTrack)
         : (known: false, url: null);
     final appleArtworkAsync =
-        wantsAppleAnimatedArtwork && !appleArtworkPeek.known
+        wantsAppleAnimatedArtwork &&
+            !appleArtworkPeek.known &&
+            allowUncachedVisualNetworkLookup
         ? ref.watch(appleAnimatedArtworkUrlProvider(appleArtworkQuery))
         : null;
     final appleArtworkUrl =
@@ -1133,11 +1166,16 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
       final slowNetwork =
           !AppPlatform.isFlutterTest &&
           PlaybackNetworkPressure.instance.isSlowNetwork;
-      // Audio-first: while a song is still buffering/loading or on a detected
-      // slow link, never start a multi-MB uncached video download that would
-      // starve audio. Already-cached videos still play instantly (0 bytes).
+      final audioBufferLow =
+          !AppPlatform.isFlutterTest &&
+          PlaybackNetworkPressure.instance.isAudioBufferLow;
+      // Audio-first: while a song is still buffering/loading, building its
+      // initial 5s audio buffer, or on a detected slow link, never start a
+      // multi-MB uncached video download that would starve audio.
+      // Already-cached videos still play instantly (0 bytes).
       final videoUrlForCache =
-          (alreadyCachedVideo != null || (!audioStillLoading && !slowNetwork))
+          (alreadyCachedVideo != null ||
+              (!audioStillLoading && !audioBufferLow && !slowNetwork))
           ? effectiveVideoSourceUrl
           : null;
       visualCache.activate(
@@ -1149,7 +1187,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         videoUrl: videoUrlForCache,
         canonicalTrackKey: canonicalTrackKey,
         preserveExistingCover: appleCoverStillResolving,
-        preserveExistingVideo: videoLookupPending || audioStillLoading,
+        preserveExistingVideo:
+            videoLookupPending || audioStillLoading || audioBufferLow,
       );
     } else if (!keepWarmWhileCollapsed) {
       // Genuine inactivity (app backgrounded, track changed while collapsed,
@@ -1179,17 +1218,27 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         PlaybackNetworkPressure.instance.isSlowNetwork;
     final audioLoadingNow =
         !AppPlatform.isFlutterTest && snapshot.status == PlayerStatus.loading;
+    final audioBufferLowNow =
+        !AppPlatform.isFlutterTest &&
+        PlaybackNetworkPressure.instance.isAudioBufferLow;
     final networkAllowsVideo =
         visualCache.smartCache?.allowsUncachedPlaybackVideoOnCurrentNetwork ??
         true;
     final allowsUncachedVideoStream =
-        !slowNetworkActive && !audioLoadingNow && networkAllowsVideo;
-    // Look-ahead prefetch is deliberately MORE aggressive than the live
-    // first-start: it keeps running on a detected slow link so the next
-    // tracks' Canvas / animated artwork are already cached on disk before they
-    // are reached (Spotify-like fluidity on slow Wi-Fi / mobile data).
-    final prefetchAllowsUncachedVideo = !audioLoadingNow && networkAllowsVideo;
-    if (visualActive && snapshot.status == PlayerStatus.playing) {
+        !slowNetworkActive &&
+        !audioLoadingNow &&
+        !audioBufferLowNow &&
+        networkAllowsVideo;
+    // Look-ahead prefetch runs only once the active audio stream has built a
+    // safe buffer (>=5s headroom) and is not loading/slow.
+    final prefetchAllowsUncachedVideo =
+        !audioLoadingNow &&
+        !audioBufferLowNow &&
+        !slowNetworkActive &&
+        networkAllowsVideo;
+    if (visualActive &&
+        snapshot.status == PlayerStatus.playing &&
+        !audioBufferLowNow) {
       _scheduleNextTrackVisualLookahead(
         lookaheadEntries: queueLookahead.window,
         engineKind: visualEngineKind,
@@ -1230,11 +1279,11 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     // the real Canvas moments later.
     final waitingForAudioToStartCanvas =
         visualActive &&
-        audioLoadingNow &&
+        (audioLoadingNow || audioBufferLowNow) &&
         !slowNetworkActive &&
         networkAllowsVideo &&
-        effectiveVideoSourceUrl != null &&
-        cachedCanvasUrl == null;
+        cachedCanvasUrl == null &&
+        (effectiveVideoSourceUrl != null || !allowUncachedVisualNetworkLookup);
     final isResolvingCanvas =
         !keepWarmWhileCollapsed &&
         visualEngineKind != PlayerVisualEngineKind.hdCover &&
