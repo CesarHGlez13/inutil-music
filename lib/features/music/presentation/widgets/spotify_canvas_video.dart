@@ -1109,6 +1109,42 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
     final hasSurface =
         canvas != null || linuxCanvas != null || controller != null;
     final zoom = effectivePortraitArtworkZoom(size, _insetZoom);
+    final bool useNativeTextureDirectly =
+        canvas != null || linuxCanvas != null;
+    final Widget surfaceChild = !hasSurface || size.isEmpty
+        ? const SizedBox.shrink()
+        : LayoutBuilder(
+            builder: (context, constraints) {
+              final rawTexture = SizedBox(
+                width: size.width,
+                height: size.height,
+                child: canvas != null
+                    ? InutilCanvasTextureView(controller: canvas)
+                    : linuxCanvas != null
+                    ? InutilLinuxCanvasTextureView(controller: linuxCanvas)
+                    : VideoPlayer(controller!),
+              );
+
+              // Full-screen edge-to-edge cover framing (zero ShaderMask
+              // saveLayer FBO copies on live hardware OES textures!).
+              final fullBleed = ClipRect(
+                child: SizedBox.expand(
+                  child: FittedBox(
+                    fit: BoxFit.cover,
+                    alignment: Alignment.center,
+                    child: rawTexture,
+                  ),
+                ),
+              );
+              return useNativeTextureDirectly
+                  ? fullBleed
+                  : RepaintBoundary(
+                      key: _videoFrameBoundaryKey,
+                      child: fullBleed,
+                    );
+            },
+          );
+
     final frames = Stack(
       fit: StackFit.expand,
       children: [
@@ -1119,159 +1155,11 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
             final visibleOpacity = (size.width > 0 && size.height > 0)
                 ? v
                 : 0.0;
+            // Keep constant Opacity wrapper so revealing 0 -> 1 never remounts
+            // the Texture widget; RenderOpacity(1.0) fast-paths with 0 saveLayer.
             return Opacity(opacity: visibleOpacity, child: child);
           },
-          child: !hasSurface || size.isEmpty
-              ? const SizedBox.shrink()
-              : RepaintBoundary(
-                  key: _videoFrameBoundaryKey,
-                  child: LayoutBuilder(
-                    builder: (context, constraints) {
-                      final rawTexture = SizedBox(
-                        width: size.width,
-                        height: size.height,
-                        child: canvas != null
-                            ? InutilCanvasTextureView(controller: canvas)
-                            : linuxCanvas != null
-                            ? InutilLinuxCanvasTextureView(
-                                controller: linuxCanvas,
-                              )
-                            : VideoPlayer(controller!),
-                      );
-
-                      final vpW = constraints.maxWidth;
-                      final vpH = constraints.maxHeight;
-                      final usePortraitFit =
-                          widget.portraitFitWidth &&
-                          vpW.isFinite &&
-                          vpH.isFinite &&
-                          vpW > 0 &&
-                          vpH > vpW * 1.15;
-
-                      if (!usePortraitFit) {
-                        return ClipRect(
-                          child: SizedBox.expand(
-                            child: FittedBox(
-                              fit: BoxFit.cover,
-                              child: rawTexture,
-                            ),
-                          ),
-                        );
-                      }
-
-                      final videoAspect = size.width / size.height;
-                      final topInset = MediaQuery.paddingOf(context).top;
-                      // Portrait Canvas (9:16), Apple vertical artwork (3:4),
-                      // or square animated cover (1:1): fit exact screen width
-                      // so zero horizontal artwork is cropped off, and offset
-                      // below the top status bar + player header so subjects
-                      // never collide with "Reproduciendo desde...".
-                      if (videoAspect <= 1.08) {
-                        final framing = computePortraitVisualFraming(
-                          viewportWidth: vpW,
-                          viewportHeight: vpH,
-                          topInset: topInset,
-                          videoAspect: videoAspect,
-                        );
-                        final fittedHeight = framing.height;
-                        final topOffset = framing.topOffset;
-                        final needsBottomFade =
-                            topOffset + fittedHeight < vpH * 0.98;
-                        final needsTopFade = topOffset > 1.0;
-
-                        Widget videoSurface = SizedBox(
-                          width: vpW,
-                          height: fittedHeight,
-                          child: FittedBox(
-                            fit: BoxFit.fill,
-                            child: rawTexture,
-                          ),
-                        );
-
-                        if (needsBottomFade || needsTopFade) {
-                          videoSurface = ShaderMask(
-                            blendMode: BlendMode.dstIn,
-                            shaderCallback: (bounds) => LinearGradient(
-                              begin: Alignment.topCenter,
-                              end: Alignment.bottomCenter,
-                              colors: [
-                                needsTopFade
-                                    ? Colors.transparent
-                                    : Colors.white,
-                                Colors.white,
-                                Colors.white,
-                                needsBottomFade
-                                    ? Colors.transparent
-                                    : Colors.white,
-                              ],
-                              stops: [
-                                0.0,
-                                needsTopFade ? 0.075 : 0.0,
-                                needsBottomFade ? 0.82 : 1.0,
-                                1.0,
-                              ],
-                            ).createShader(bounds),
-                            child: videoSurface,
-                          );
-                        }
-
-                        return Stack(
-                          fit: StackFit.expand,
-                          children: [
-                            Positioned(
-                              top: topOffset,
-                              left: 0,
-                              right: 0,
-                              height: fittedHeight,
-                              child: ClipRect(child: videoSurface),
-                            ),
-                          ],
-                        );
-                      }
-
-                      // Landscape music-video preview (e.g. 16:9) on portrait
-                      // phone: lower below the top header and cap height to a
-                      // balanced stage window with soft top & bottom feathers.
-                      final landscapeFraming = computePortraitVisualFraming(
-                        viewportWidth: vpW,
-                        viewportHeight: vpH,
-                        topInset: topInset,
-                        videoAspect: videoAspect,
-                      );
-                      return Stack(
-                        fit: StackFit.expand,
-                        children: [
-                          Positioned(
-                            top: landscapeFraming.topOffset,
-                            left: 0,
-                            right: 0,
-                            height: landscapeFraming.height,
-                            child: ShaderMask(
-                              blendMode: BlendMode.dstIn,
-                              shaderCallback: (bounds) => const LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.transparent,
-                                  Colors.white,
-                                  Colors.white,
-                                  Colors.transparent,
-                                ],
-                                stops: [0.0, 0.08, 0.80, 1.0],
-                              ).createShader(bounds),
-                              child: ClipRect(
-                                child: FittedBox(
-                                  fit: BoxFit.cover,
-                                  child: rawTexture,
-                                ),
-                              ),
-                            ),
-                          ),
-                        ],
-                      );
-                    },
-                  ),
-                ),
+          child: surfaceChild,
         ),
         if (_loopFrame case final frame?)
           AnimatedOpacity(

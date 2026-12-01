@@ -326,41 +326,44 @@ class _SpotifyFullscreenCanvasPlayerState
     final canvasOffset = gestureScope?.horizontalOffset ?? 0.0;
     final canvasDragFraction = gestureScope?.dragFraction ?? 1.0;
 
+    final backdropStage = PlayerVisualBackdropStage(
+      request: PlayerVisualBackdropRequest(
+        engineKind: widget.visualEngineKind,
+        trackIdentity: visualIdentity,
+        artworkSource: artworkSource,
+        artworkFallbackSource: artworkFallbackSource,
+        isResolvingArtwork: isResolvingArtwork,
+        videoUrl: activeCanvasUrl,
+        videoCanonicalKey: widget.canvasCanonicalKey,
+        isResolvingVideo: isResolvingCanvas,
+        videoStartOffset: videoStartOffset,
+        videoDurationHint: videoDurationHint,
+        isPlaying: isPlaying && !widget.transitioning,
+        isLoadingAudio: snapshot.status == PlayerStatus.loading,
+        motionAllowed: motionAllowed,
+        accentColor: artworkAccentColor ?? effectiveAccent,
+        secondaryAccentColor: effectiveAccent,
+        transitionStyle: widget.visualTransitionStyle,
+        trackTransitionsEnabled: trackTransitionsEnabled,
+        disableAnimations: disableAnimations,
+        transitionDirection: widget.trackTransitionDirection,
+      ),
+    );
     return Stack(
       key: const ValueKey('spotify-fullscreen-canvas-player'),
       fit: StackFit.expand,
       children: [
         // 1 & 2. Dedicated Visual Backdrop Engine (Canvas / Animated Cover /
         // HD Cover) running inside a double-buffered Hold-Previous-Until-Ready
-        // transition stage (zero black veil, user-selectable Dissolve or Slide).
+        // transition stage. Constant Transform + Opacity tree depth ensures
+        // horizontal swipe gestures never remount the active video decoder,
+        // while RenderOpacity(1.0) fast-paths with zero saveLayer when idle.
         Positioned.fill(
           child: Transform.translate(
             offset: Offset(canvasOffset, 0),
             child: Opacity(
-              opacity: canvasDragFraction,
-              child: PlayerVisualBackdropStage(
-                request: PlayerVisualBackdropRequest(
-                  engineKind: widget.visualEngineKind,
-                  trackIdentity: visualIdentity,
-                  artworkSource: artworkSource,
-                  artworkFallbackSource: artworkFallbackSource,
-                  isResolvingArtwork: isResolvingArtwork,
-                  videoUrl: activeCanvasUrl,
-                  videoCanonicalKey: widget.canvasCanonicalKey,
-                  isResolvingVideo: isResolvingCanvas,
-                  videoStartOffset: videoStartOffset,
-                  videoDurationHint: videoDurationHint,
-                  isPlaying: isPlaying && !widget.transitioning,
-                  isLoadingAudio: snapshot.status == PlayerStatus.loading,
-                  motionAllowed: motionAllowed,
-                  accentColor: artworkAccentColor ?? effectiveAccent,
-                  secondaryAccentColor: effectiveAccent,
-                  transitionStyle: widget.visualTransitionStyle,
-                  trackTransitionsEnabled: trackTransitionsEnabled,
-                  disableAnimations: disableAnimations,
-                  transitionDirection: widget.trackTransitionDirection,
-                ),
-              ),
+              opacity: canvasDragFraction.clamp(0.0, 1.0),
+              child: backdropStage,
             ),
           ),
         ),

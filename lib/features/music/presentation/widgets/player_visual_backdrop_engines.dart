@@ -612,6 +612,14 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
 
     // 4. New target scene! Stage it offscreen at Opacity(0.0) so it decodes
     //    its exact frame 1 / HD pixels before replacing `_activeSlot`.
+    //    Release any still-fading outgoing decoder first so Android never runs
+    //    3 concurrent hardware MediaCodec video decoders during rapid skips.
+    if (_outgoingSlot != null &&
+        !identical(_outgoingSlot, _activeSlot) &&
+        !identical(_outgoingSlot, _stagingSlot)) {
+      _outgoingSlot = null;
+      _transitionController.value = 1.0;
+    }
     final hasArtwork = (plan.artworkSource?.trim().isNotEmpty ?? false);
     final immediatelyReady = !plan.requiresVideoReady && !hasArtwork;
     final slot = _VisualBackdropSlot(
@@ -728,132 +736,34 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       );
     }
 
+    // Full-screen edge-to-edge cover art (zero full-screen ImageFiltered blur,
+    // zero ShaderMask dstIn offscreen saveLayer FBO copies!). On Android,
+    // AnimatedArtworkMotion stays pure 2D transform with zero depth saveLayers.
     final Widget artworkLayer = hasArtwork
-        ? LayoutBuilder(
-            builder: (context, constraints) {
-              final vpW = constraints.maxWidth;
-              final vpH = constraints.maxHeight;
-              final isPortraitPhone =
-                  vpW.isFinite && vpH.isFinite && vpW > 0 && vpH > vpW * 1.15;
-
-              if (!isPortraitPhone) {
-                return RepaintBoundary(
+        ? (animateStill
+              ? RepaintBoundary(
                   child: AnimatedArtworkMotion(
-                    enabled: animateStill,
+                    enabled: true,
                     isPlaying: req.isPlaying && !isOutgoing,
                     identity: req.trackIdentity,
                     borderRadius: BorderRadius.zero,
-                    depthEnabled: animateStill && plan.depthEnabled,
-                    cinematicBackdrop: animateStill,
+                    depthEnabled: !AppPlatform.isAndroid && plan.depthEnabled,
+                    cinematicBackdrop: true,
                     motionScale: plan.motionScale,
                     zoomDuration: plan.zoomDuration,
                     panDuration: plan.panDuration,
                     depthDuration: plan.depthDuration,
                     child: buildArtworkSource(fit: BoxFit.cover, notify: true),
                   ),
-                );
-              }
-
-              // Portrait phone framing (Apple Music style):
-              // 1) Soft blurred ambient cover fills 100% of the screen so the
-              //    top bar and bottom controls inherit the real album colors.
-              // 2) The sharp 1280px cover fits the exact screen width (square
-              //    1:1 = vpW x vpW, zero horizontal over-zoom cropping!), sits
-              //    comfortably below the status bar + player header, and
-              //    feathers softly at its top and bottom edges into the ambient
-              //    backdrop. Matches 1:1 animated video framing pixel-for-pixel
-              //    so crossfades have zero vertical jump.
-              final topInset = MediaQuery.paddingOf(context).top;
-              final framing = computePortraitVisualFraming(
-                viewportWidth: vpW,
-                viewportHeight: vpH,
-                topInset: topInset,
-                videoAspect: 1.0,
-              );
-              final coverBoxHeight = framing.height;
-              final topOffset = framing.topOffset;
-              return Stack(
-                fit: StackFit.expand,
-                children: [
-                  Positioned.fill(
-                    child: RepaintBoundary(
-                      child: ImageFiltered(
-                        imageFilter: ImageFilter.blur(
-                          sigmaX: 18,
-                          sigmaY: 18,
-                          tileMode: TileMode.mirror,
-                        ),
-                        child: ColorFiltered(
-                          colorFilter: ColorFilter.mode(
-                            Colors.black.withValues(alpha: 0.30),
-                            BlendMode.darken,
-                          ),
-                          child: SourceImage(
-                            source: plan.artworkSource,
-                            fallbackSource: plan.artworkFallbackSource,
-                            fit: BoxFit.cover,
-                            cacheWidth: 160,
-                            filterQuality: FilterQuality.low,
-                            fallback: const SizedBox.shrink(),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                  Positioned(
-                    top: topOffset,
-                    left: 0,
-                    right: 0,
-                    height: coverBoxHeight,
-                    child: ShaderMask(
-                      blendMode: BlendMode.dstIn,
-                      shaderCallback: (bounds) => const LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        colors: [
-                          Colors.transparent,
-                          Colors.white,
-                          Colors.white,
-                          Colors.transparent,
-                        ],
-                        stops: [0.0, 0.075, 0.82, 1.0],
-                      ).createShader(bounds),
-                      child: ClipRect(
-                        child: RepaintBoundary(
-                          child: AnimatedArtworkMotion(
-                            enabled: animateStill,
-                            isPlaying: req.isPlaying && !isOutgoing,
-                            identity: req.trackIdentity,
-                            borderRadius: BorderRadius.zero,
-                            depthEnabled:
-                                !AppPlatform.isAndroid &&
-                                animateStill &&
-                                plan.depthEnabled,
-                            cinematicBackdrop: animateStill,
-                            motionScale: plan.motionScale,
-                            zoomDuration: plan.zoomDuration,
-                            panDuration: plan.panDuration,
-                            depthDuration: plan.depthDuration,
-                            child: buildArtworkSource(
-                              fit: BoxFit.cover,
-                              notify: true,
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ],
-              );
-            },
-          )
+                )
+              : buildArtworkSource(fit: BoxFit.cover, notify: true))
         : const SizedBox.expand();
 
     return Stack(
       fit: StackFit.expand,
       children: [
         Positioned.fill(child: artworkLayer),
-        if (plan.showAmbientAura && hasArtwork)
+        if (plan.showAmbientAura && hasArtwork && !hasVideo)
           Positioned.fill(
             child: IgnorePointer(
               child: RepaintBoundary(
@@ -878,7 +788,7 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                 identity: req.trackIdentity,
                 startOffset: req.videoStartOffset,
                 durationHint: req.videoDurationHint,
-                portraitFitWidth: true,
+                portraitFitWidth: false,
                 // Reveal instantaneously inside the slot because the Stage
                 // handles the single unified A -> B transition once ready.
                 revealDuration: Duration.zero,
@@ -906,6 +816,30 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
   @override
   Widget build(BuildContext context) {
     final req = widget.request;
+    final outgoing = _outgoingSlot;
+    final active = _activeSlot;
+    final staging = _stagingSlot;
+
+    // Build slot subtrees ONCE outside AnimatedBuilder so transition ticks
+    // never rebuild SpotifyCanvasVideo / SourceImage 60x per second.
+    final outgoingScene = outgoing != null
+        ? _buildSlotScene(outgoing, isStaging: false, isOutgoing: true)
+        : null;
+    final activeScene = active != null
+        ? _buildSlotScene(active, isStaging: false, isOutgoing: false)
+        : null;
+    final stagingScene = staging != null
+        ? _buildSlotScene(staging, isStaging: true, isOutgoing: false)
+        : null;
+
+    // Pause hidden 60fps GenerativeMeshCanvas shader overdraw once an opaque
+    // full-screen cover or video completely covers the viewport.
+    final hasOpaqueActiveBackdrop =
+        active != null &&
+        active.isReady &&
+        (active.plan.videoUrl != null ||
+            (active.plan.artworkSource?.trim().isNotEmpty ?? false));
+
     return LayoutBuilder(
       builder: (context, constraints) {
         final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
@@ -916,14 +850,16 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
           key: const ValueKey('player-visual-backdrop-stage'),
           fit: StackFit.expand,
           children: [
-            // Persistent ambient GPU color mesh base: never pure harsh black
-            // even on the very first cold frame before the first track loads.
+            // Persistent ambient GPU color mesh base: active only when no
+            // opaque full-screen cover/video covers it (0% hidden shader waste).
             Positioned.fill(
-              child: GenerativeMeshCanvas(
-                primaryColor: req.accentColor,
-                secondaryColor: req.secondaryAccentColor,
-                isPlaying: req.isPlaying && !req.disableAnimations,
-              ),
+              child: hasOpaqueActiveBackdrop
+                  ? const ColoredBox(color: Colors.black)
+                  : GenerativeMeshCanvas(
+                      primaryColor: req.accentColor,
+                      secondaryColor: req.secondaryAccentColor,
+                      isPlaying: req.isPlaying && !req.disableAnimations,
+                    ),
             ),
 
             // Unified double-buffered stage: outgoing, active, and staging
@@ -944,20 +880,23 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                   final t = isSlide
                       ? Curves.easeOutCubic.transform(rawT)
                       : Curves.easeInOutCubic.transform(rawT);
-                  final waitBlurSigma =
-                      _waitBlurController.value.clamp(0.0, 1.0) * 9.0;
+                  final waitDim = _waitBlurController.value.clamp(0.0, 1.0);
                   final dir = _activeTransitionDirection.toDouble();
 
                   Widget wrapSlot(
-                    _VisualBackdropSlot slot, {
+                    _VisualBackdropSlot slot,
+                    Widget scene, {
                     required bool isStaging,
                     required bool isOutgoing,
                     required double opacity,
                     required double dx,
                     required double scale,
-                    required double blurSigma,
                   }) {
-                    final blurActive = blurSigma > 0.15;
+                    // Keep constant widget-tree depth across staging -> active ->
+                    // outgoing so promoting a staging slot NEVER unmounts its
+                    // hardware video decoder. Flutter's RenderOpacity(1.0) and
+                    // Transform(identity) fast-path directly to paintChild with
+                    // zero offscreen saveLayer cost when idle.
                     return Positioned.fill(
                       key: ValueKey('backdrop-slot-${slot.id}'),
                       child: IgnorePointer(
@@ -968,19 +907,7 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                             scale: scale,
                             child: Opacity(
                               opacity: opacity.clamp(0.0, 1.0),
-                              child: ImageFiltered(
-                                enabled: blurActive,
-                                imageFilter: ImageFilter.blur(
-                                  sigmaX: blurActive ? blurSigma : 0.0,
-                                  sigmaY: blurActive ? blurSigma : 0.0,
-                                  tileMode: TileMode.mirror,
-                                ),
-                                child: _buildSlotScene(
-                                  slot,
-                                  isStaging: isStaging,
-                                  isOutgoing: isOutgoing,
-                                ),
-                              ),
+                              child: scene,
                             ),
                           ),
                         ),
@@ -991,28 +918,27 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                   final slots = <Widget>[];
 
                   // 1. Outgoing slot (fading / sliding out smoothly A -> B).
-                  final outgoing = _outgoingSlot;
-                  if (outgoing != null && rawT < 1.0) {
+                  if (outgoing != null && outgoingScene != null && rawT < 1.0) {
                     slots.add(
                       wrapSlot(
                         outgoing,
+                        outgoingScene,
                         isStaging: false,
                         isOutgoing: true,
                         opacity: 1.0 - t,
                         dx: isSlide ? -width * 0.14 * dir * t : 0.0,
                         scale: isSlide ? 1.0 : lerpDouble(1.0, 1.03, t)!,
-                        blurSigma: 0.0,
                       ),
                     );
                   }
 
-                  // 2. Active committed slot (visible at 1.0, or animating in).
-                  final active = _activeSlot;
-                  if (active != null) {
-                    final animatingIn = outgoing != null && rawT < 1.0;
+                  // 2. Active committed slot.
+                  final animatingIn = outgoing != null && rawT < 1.0;
+                  if (active != null && activeScene != null) {
                     slots.add(
                       wrapSlot(
                         active,
+                        activeScene,
                         isStaging: false,
                         isOutgoing: false,
                         opacity: animatingIn ? t : 1.0,
@@ -1022,7 +948,23 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                         scale: (animatingIn && !isSlide)
                             ? lerpDouble(1.025, 1.0, t)!
                             : 1.0,
-                        blurSigma: animatingIn ? 0.0 : waitBlurSigma,
+                      ),
+                    );
+                  }
+
+                  // Lightweight dim veil during slow resolution (zero blur
+                  // saveLayer on live hardware video textures!).
+                  if (!animatingIn && waitDim > 0.02) {
+                    slots.add(
+                      Positioned.fill(
+                        key: const ValueKey('backdrop-wait-dim'),
+                        child: IgnorePointer(
+                          child: ColoredBox(
+                            color: Colors.black.withValues(
+                              alpha: waitDim * 0.28,
+                            ),
+                          ),
+                        ),
                       ),
                     );
                   }
@@ -1030,17 +972,16 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                   // 3. Offscreen staging slot (decoding frame 1 / HD pixels at
                   //    opacity 0.0 with identical widget tree depth so
                   //    promoting it NEVER unmounts or restarts its decoder).
-                  final staging = _stagingSlot;
-                  if (staging != null) {
+                  if (staging != null && stagingScene != null) {
                     slots.add(
                       wrapSlot(
                         staging,
+                        stagingScene,
                         isStaging: true,
                         isOutgoing: false,
                         opacity: 0.0,
                         dx: 0.0,
                         scale: 1.0,
-                        blurSigma: 0.0,
                       ),
                     );
                   }

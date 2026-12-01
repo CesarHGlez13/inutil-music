@@ -117,7 +117,7 @@ class InutilCanvasEnginePlugin :
         }
         val created = HandlerThread(
             "InutilCanvasPlayback",
-            Process.THREAD_PRIORITY_LESS_FAVORABLE,
+            Process.THREAD_PRIORITY_DEFAULT,
         ).apply { start() }
         playbackThread = created
         return created.looper
@@ -329,15 +329,15 @@ private class CanvasPlayerInstance(
 
     init {
         val loadControl = if (isLocalFile) {
-            // Local cached MP4: minimal startup thresholds so frame 1 renders
-            // almost immediately without buffering overhead.
+            // Local cached MP4: enough buffer headroom for smooth 30/60 fps
+            // MediaCodec pacing across loop boundaries without micro-stutters.
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(500, 2_000, 50, 100)
+                .setBufferDurationsMs(2_000, 4_000, 120, 250)
                 .setPrioritizeTimeOverSizeThresholds(true)
                 .build()
         } else {
             DefaultLoadControl.Builder()
-                .setBufferDurationsMs(1_500, 5_000, 300, 600)
+                .setBufferDurationsMs(2_500, 6_000, 400, 800)
                 .setPrioritizeTimeOverSizeThresholds(false)
                 .build()
         }
