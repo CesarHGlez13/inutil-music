@@ -619,4 +619,89 @@ void main() {
       isTrue,
     );
   });
+
+  test(
+    'Proxy corporativo que devuelve HTML 403 no revoca el pase local ni bloquea reproducción',
+    () async {
+      final clockNow = DateTime.utc(2026, 12, 1, 12, 0);
+      final ticket = _signTicket({
+        'v': 1,
+        'kid': 'k1',
+        'uid': 'u_proxy',
+        'role': 'admin',
+        'status': 'active',
+        'deviceId': 'dev_proxy',
+        'platform': 'android',
+        'apkCertSha256': officialCert,
+        'iatMs': clockNow.millisecondsSinceEpoch,
+        'expMs': clockNow.add(const Duration(hours: 24)).millisecondsSinceEpoch,
+        'offlineExpMs': clockNow
+            .add(const Duration(hours: 72))
+            .millisecondsSinceEpoch,
+        'allowStreaming': true,
+        'allowDownloads': true,
+      }, keys.priv);
+
+      var proxyBlocked = false;
+      final service = InutixLicenseTicketService(
+        httpClient: MockClient((req) async {
+          if (proxyBlocked) {
+            return http.Response(
+              '<!DOCTYPE html><html><body>Access Denied by Corporate Firewall</body></html>',
+              403,
+              headers: {'content-type': 'text/html'},
+            );
+          }
+          return http.Response(
+            jsonEncode({
+              'ok': true,
+              'keyId': 'k1',
+              'serverNowMs': clockNow.millisecondsSinceEpoch,
+              'ticket': ticket,
+            }),
+            200,
+          );
+        }),
+        integrityLoader: () async => const InutixAppIntegrityInfo(
+          packageName: 'com.inutilmusic.app',
+          apkCertSha256: officialCert,
+        ),
+        clock: () => clockNow,
+        pinnedPublicKeysHex: {'k1': keys.pubHex},
+      );
+
+      final first = await service.refreshFromServer(
+        idToken: 'inutix_ses_ok',
+        uid: 'u_proxy',
+        deviceId: 'dev_proxy',
+        appVersion: '2.6.4-beta.2',
+      );
+      expect(first.status, LicenseTicketRefreshStatus.ok);
+
+      proxyBlocked = true;
+      final blocked = await service.refreshFromServer(
+        idToken: 'inutix_ses_ok',
+        uid: 'u_proxy',
+        deviceId: 'dev_proxy',
+        appVersion: '2.6.4-beta.2',
+        force: true,
+      );
+      expect(blocked.status, LicenseTicketRefreshStatus.networkError);
+      expect(service.hasServerRejection, isFalse);
+      expect(
+        service.isOfflinePlaybackAuthorized(
+          uid: 'u_proxy',
+          deviceId: 'dev_proxy',
+        ),
+        isTrue,
+      );
+      expect(
+        service.isOnlineStreamingAuthorized(
+          uid: 'u_proxy',
+          deviceId: 'dev_proxy',
+        ),
+        isTrue,
+      );
+    },
+  );
 }

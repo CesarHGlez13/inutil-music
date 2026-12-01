@@ -43,6 +43,7 @@ class RelayTierInputs {
     this.backupHost = '',
     this.backupScheme = 'https',
     this.backupPort = '',
+    this.backupReachable = true,
   });
 
   /// Host del relay LAN (el S7). Vacío = build sin relay horneado.
@@ -82,6 +83,7 @@ class RelayTierInputs {
 
   final String backupScheme;
   final String backupPort;
+  final bool backupReachable;
 }
 
 /// Constructor de URLs de tier, puro.
@@ -117,7 +119,7 @@ class RelayTierSelector {
     if (i.cloudHost.trim().isNotEmpty && i.cloudReachable) {
       return RelayTier.cloudRelay;
     }
-    if (i.backupHost.trim().isNotEmpty) {
+    if (i.backupHost.trim().isNotEmpty && i.backupReachable) {
       return RelayTier.backupRelay;
     }
     return RelayTier.google;

@@ -517,15 +517,41 @@ class InutixLicenseTicketService extends ChangeNotifier {
           .timeout(const Duration(seconds: 10));
 
       Map<String, dynamic> body = const <String, dynamic>{};
+      var parsedJsonBody = false;
       try {
         final decoded = jsonDecode(res.body);
-        if (decoded is Map<String, dynamic>) body = decoded;
+        if (decoded is Map<String, dynamic>) {
+          body = decoded;
+          parsedJsonBody = true;
+        }
       } catch (_) {}
 
       if (res.statusCode == 404 || res.statusCode == 501) {
         await _setEndpointLive(false);
         return const LicenseTicketRefreshResult(
           status: LicenseTicketRefreshStatus.endpointUnavailable,
+        );
+      }
+
+      // Proxy corporativo / portal cautivo (Fortinet, Zscaler, Squid, etc.):
+      // un 407/451 o un 401/403 con cuerpo HTML (no JSON de Inutix) indica
+      // bloqueo de red, NO una revocación real del servidor. Nunca revocar el
+      // pase local ni marcar el endpoint como vivo ante páginas de bloqueo.
+      final isServerJsonRejection =
+          parsedJsonBody &&
+          (body.containsKey('code') ||
+              body.containsKey('ok') ||
+              body.containsKey('error'));
+      if (res.statusCode == 407 ||
+          res.statusCode == 451 ||
+          ((res.statusCode == 401 || res.statusCode == 403) &&
+              !isServerJsonRejection)) {
+        debugPrint(
+          'InutixLicenseTicket: respuesta HTTP ${res.statusCode} no-JSON '
+          '(posible proxy corporativo/portal cautivo); conservando estado local.',
+        );
+        return const LicenseTicketRefreshResult(
+          status: LicenseTicketRefreshStatus.networkError,
         );
       }
 

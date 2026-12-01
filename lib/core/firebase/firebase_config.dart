@@ -139,6 +139,8 @@ class FirebaseConfig {
 
   static DateTime? _cloudRelayFailedAt;
   static const Duration _cloudRelayCooldown = Duration(seconds: 90);
+  static DateTime? _backupRelayFailedAt;
+  static const Duration _backupRelayCooldown = Duration(seconds: 90);
 
   static bool get _cloudRelayCurrentlyReachable {
     final failedAt = _cloudRelayFailedAt;
@@ -150,15 +152,33 @@ class FirebaseConfig {
     return false;
   }
 
+  static bool get _backupRelayCurrentlyReachable {
+    final failedAt = _backupRelayFailedAt;
+    if (failedAt == null) return true;
+    if (DateTime.now().difference(failedAt) >= _backupRelayCooldown) {
+      _backupRelayFailedAt = null;
+      return true;
+    }
+    return false;
+  }
+
   /// Marca el nodo HTTPS principal (`api.inutix.com`) como temporalmente
   /// caído durante 90 s para enrutar tráfico al respaldo (`backup.inutix.com`).
   static void markCloudRelayUnreachable() {
     _cloudRelayFailedAt = DateTime.now();
   }
 
+  /// Marca el nodo de respaldo (`backup.inutix.com`) como temporalmente
+  /// inalcanzable durante 90 s (p. ej. red corporativa que bloquea `*.inutix.com`)
+  /// para que sesiones JWT de Firebase puedan validar directo contra Google.
+  static void markBackupRelayUnreachable() {
+    _backupRelayFailedAt = DateTime.now();
+  }
+
   @visibleForTesting
   static void resetCloudRelayReachability() {
     _cloudRelayFailedAt = null;
+    _backupRelayFailedAt = null;
   }
 
   /// Proveedor desacoplado del token de sesión activo (evita acoplamiento circular).
@@ -199,8 +219,8 @@ class FirebaseConfig {
 
   static bool get backupRelayUsable {
     if (useEmulator) return false;
-    if (backupRelayHost.trim().isNotEmpty) return true;
-    if (_hasInutixSession) return true;
+    if (backupRelayHost.trim().isNotEmpty) return _backupRelayCurrentlyReachable;
+    if (_hasInutixSession) return _backupRelayCurrentlyReachable;
     return false;
   }
 
@@ -391,6 +411,7 @@ class FirebaseConfig {
       backupHost: effectiveBackupHost,
       backupScheme: backupRelayScheme,
       backupPort: backupRelayPort,
+      backupReachable: _backupRelayCurrentlyReachable,
     );
   }
 

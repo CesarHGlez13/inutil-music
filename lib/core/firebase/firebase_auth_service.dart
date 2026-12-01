@@ -513,6 +513,32 @@ class InutilAuthService extends ChangeNotifier {
           refreshToken: map['refreshToken'] as String? ?? user.refreshToken,
         );
         _currentUser = user;
+        // Restaurar la última validación remota persistida para no perder la
+        // ventana offline de 72 h al reiniciar en redes corporativas o sin red.
+        // Migración suave: sesiones guardadas por builds previos (`savedAt`)
+        // sin `lastValidatedAt` heredan `savedAt` si la licencia local era válida.
+        DateTime? restoredValidatedAt = DateTime.tryParse(
+          map['lastValidatedAt']?.toString() ?? '',
+        );
+        if (restoredValidatedAt == null && user.licenseValid) {
+          restoredValidatedAt = DateTime.tryParse(
+            map['savedAt']?.toString() ?? '',
+          );
+        }
+        final ticketPayload =
+            InutixLicenseTicketService.instance.verifiedPayload;
+        if (ticketPayload != null &&
+            ticketPayload.uid == user.uid &&
+            ticketPayload.iatMs > 0) {
+          final ticketIssuedAt = DateTime.fromMillisecondsSinceEpoch(
+            ticketPayload.iatMs,
+          );
+          if (restoredValidatedAt == null ||
+              ticketIssuedAt.isAfter(restoredValidatedAt)) {
+            restoredValidatedAt = ticketIssuedAt;
+          }
+        }
+        _lastValidatedAt = restoredValidatedAt;
         notifyListeners();
       } catch (e) {
         debugPrint('Error decodificando sesión guardada: $e');
@@ -602,6 +628,7 @@ class InutilAuthService extends ChangeNotifier {
     await _deleteSecure(prefs, _storageSessionKey);
     await prefs.remove(_storageUserKey);
     _currentUser = null;
+    _lastValidatedAt = null;
     notifyListeners();
   }
 
@@ -641,6 +668,8 @@ class InutilAuthService extends ChangeNotifier {
         'idToken': user.idToken,
         'refreshToken': user.refreshToken,
         'savedAt': DateTime.now().toIso8601String(),
+        if (_lastValidatedAt != null)
+          'lastValidatedAt': _lastValidatedAt!.toIso8601String(),
       }),
     );
     await prefs.setString(_storageUserKey, jsonEncode(user.toJson()));
@@ -1307,6 +1336,8 @@ class InutilAuthService extends ChangeNotifier {
                   );
               if (retry.status == LicenseTicketRefreshStatus.ok) {
                 _kickedOutReason = '';
+                _lastValidatedAt = DateTime.now();
+                await _saveSession();
                 notifyListeners();
                 return;
               }
@@ -1338,6 +1369,10 @@ class InutilAuthService extends ChangeNotifier {
           (!_isPhoneDevice || _phoneSessionOk(user))) {
         _kickedOutReason = '';
       }
+      // Un pase ES256 recién emitido y verificado por el servidor también
+      // renueva la ventana de validación local (Nivel 1).
+      _lastValidatedAt = DateTime.now();
+      await _saveSession();
       notifyListeners();
     }
   }
@@ -1542,19 +1577,26 @@ class InutilAuthService extends ChangeNotifier {
     _validating = true;
     try {
       await _ensureFreshIdToken();
-      final remote = await _fetchVerifiedUserProfile(user.uid);
-      if (remote == null) {
-        // Confirmado 404 (incluyendo verificación directa contra Firestore si
-        // se usaba relay): documento eliminado por el administrador.
-        if (_kickedOutReason.isEmpty) {
-          _kickedOutReason = _accountDeletedReason;
+      var profileValidated = false;
+      try {
+        final remote = await _fetchVerifiedUserProfile(user.uid);
+        if (remote == null) {
+          // Confirmado 404 (incluyendo verificación directa contra Firestore si
+          // se usaba relay): documento eliminado por el administrador.
+          if (_kickedOutReason.isEmpty) {
+            _kickedOutReason = _accountDeletedReason;
+          }
+          notifyListeners();
+          return;
         }
-        notifyListeners();
-        return;
+        await _reconcileRemoteProfile(remote);
+        profileValidated = true;
+      } catch (e) {
+        debugPrint('Validación de perfil ($reason) sin conexión: $e');
       }
-      await _reconcileRemoteProfile(remote);
       await _syncServerLicenseTicket(
-        force: reason == 'arranque' || reason == 'reanudada',
+        force:
+            !profileValidated || reason == 'arranque' || reason == 'reanudada',
       );
     } catch (e) {
       debugPrint('Validación de sesión ($reason) sin conexión: $e');

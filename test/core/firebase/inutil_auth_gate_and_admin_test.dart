@@ -301,6 +301,78 @@ void main() {
       expect(auth.canPlay, isFalse);
       expect(auth.blockedReason, contains('internet'));
     });
+
+    test(
+      'Al reiniciar en red corporativa sin acceso al relay conserva la validación persistida (72 h)',
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        final validatedAt = DateTime.now().subtract(const Duration(hours: 2));
+        final user = <String, dynamic>{
+          'uid': 'uid_corp_restart',
+          'email': 'corp@inutil.com',
+          'displayName': 'Corp',
+          'role': 'admin',
+          'status': 'active',
+          'isActive': true,
+          'accountExpiresAt': DateTime(2099, 12, 31).toIso8601String(),
+          'currentPhoneDeviceId': '',
+        };
+        await prefs.setString('inutil_music_auth_user_v3', jsonEncode(user));
+        await prefs.setString(
+          'inutil_music_auth_session_v3',
+          jsonEncode({
+            'uid': 'uid_corp_restart',
+            'email': 'corp@inutil.com',
+            'idToken': 'inutix_ses_test',
+            'refreshToken': 'inutix_ref_test',
+            'savedAt': validatedAt.toIso8601String(),
+            'lastValidatedAt': validatedAt.toIso8601String(),
+          }),
+        );
+
+        await InutilAuthService.instance.initialize();
+
+        final auth = InutilAuthService.instance;
+        expect(auth.lastValidatedAt, isNotNull);
+        expect(auth.canPlay, isTrue);
+        expect(auth.blockedReason, isEmpty);
+      },
+    );
+
+    test(
+      'Migración desde build previo (solo savedAt): no bloquea al instante en arranque sin red',
+      () async {
+        final prefs = await SharedPreferences.getInstance();
+        final savedAt = DateTime.now().subtract(const Duration(hours: 1));
+        final user = <String, dynamic>{
+          'uid': 'uid_corp_mig',
+          'email': 'mig@inutil.com',
+          'displayName': 'Mig',
+          'role': 'user',
+          'status': 'active',
+          'isActive': true,
+          'accountExpiresAt': vigenciaFutura.toIso8601String(),
+          'currentPhoneDeviceId': '',
+        };
+        await prefs.setString('inutil_music_auth_user_v3', jsonEncode(user));
+        await prefs.setString(
+          'inutil_music_auth_session_v3',
+          jsonEncode({
+            'uid': 'uid_corp_mig',
+            'email': 'mig@inutil.com',
+            'idToken': 'inutix_ses_test',
+            'refreshToken': 'inutix_ref_test',
+            'savedAt': savedAt.toIso8601String(),
+          }),
+        );
+
+        await InutilAuthService.instance.initialize();
+
+        final auth = InutilAuthService.instance;
+        expect(auth.canPlay, isTrue);
+        expect(auth.blockedReason, isEmpty);
+      },
+    );
   });
 
   group('InutilAuthGate Widget Tests', () {

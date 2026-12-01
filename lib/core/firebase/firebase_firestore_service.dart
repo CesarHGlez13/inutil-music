@@ -61,6 +61,8 @@ class InutilFirestoreService {
   static bool isConnectionFailure(Object error) {
     if (error is TimeoutException) return true;
     if (error is SocketException) return true;
+    if (error is HandshakeException) return true;
+    if (error is TlsException) return true;
     if (error is http.ClientException) return true;
     final text = error.toString().toLowerCase();
     return text.contains('connection refused') ||
@@ -68,7 +70,9 @@ class InutilFirestoreService {
         text.contains('failed host lookup') ||
         text.contains('network is unreachable') ||
         text.contains('broken pipe') ||
-        text.contains('network unreachable');
+        text.contains('network unreachable') ||
+        text.contains('handshake') ||
+        text.contains('certificate_verify_failed');
   }
 
   /// Manda una petición de Firestore con red de seguridad del relay del S7.
@@ -88,6 +92,8 @@ class InutilFirestoreService {
   /// path, y un error de conexión significa que la petición nunca recibió
   /// respuesta. Un error con código HTTP se propaga tal cual.
   static bool _isTunnelUnavailableStatus(int statusCode) =>
+      statusCode == 407 ||
+      statusCode == 451 ||
       statusCode == 502 ||
       statusCode == 503 ||
       statusCode == 521 ||
@@ -95,23 +101,48 @@ class InutilFirestoreService {
       statusCode == 524 ||
       statusCode == 530;
 
+  /// Detecta una página de bloqueo HTML inyectada por un proxy corporativo
+  /// (Fortinet, Zscaler, Palo Alto, portal cautivo) cuando intercepta `*.inutix.com`
+  /// con HTTP 403/401 en lugar de devolver JSON real del servidor.
+  static bool _isCorporateProxyHtmlBlock(http.Response resp) {
+    if (resp.statusCode != 403 && resp.statusCode != 401) return false;
+    final trimmed = resp.body.trimLeft();
+    return trimmed.startsWith('<!') ||
+        trimmed.startsWith('<html') ||
+        trimmed.startsWith('<HTML');
+  }
+
   Future<http.Response> _sendWithRelayFallback({
     required String label,
     required Uri Function() urlBuilder,
     required Future<http.Response> Function(Uri url) send,
   }) async {
-    for (var attempt = 0; attempt < 3; attempt++) {
+    final isNativeInutixToken = _idToken?.startsWith('inutix_') ?? false;
+    for (var attempt = 0; attempt < 4; attempt++) {
       final lanWasUsable = FirebaseConfig.relayUsable;
       final cloudWasUsable = !lanWasUsable && FirebaseConfig.cloudRelayUsable;
+      final backupWasUsable =
+          !lanWasUsable && !cloudWasUsable && FirebaseConfig.backupRelayUsable;
       try {
         final resp = await send(urlBuilder());
+        final blockedOrDown =
+            _isTunnelUnavailableStatus(resp.statusCode) ||
+            _isCorporateProxyHtmlBlock(resp);
         if (cloudWasUsable &&
             FirebaseConfig.backupRelayUsable &&
-            _isTunnelUnavailableStatus(resp.statusCode)) {
+            blockedOrDown) {
           FirebaseConfig.markCloudRelayUnreachable();
           debugPrint(
             'Nodo principal inutix.com respondió HTTP ${resp.statusCode} en '
             '$label: conmutando a respaldo ${FirebaseConfig.backupRelayHost}.',
+          );
+          continue;
+        }
+        if (backupWasUsable && !isNativeInutixToken && blockedOrDown) {
+          FirebaseConfig.markBackupRelayUnreachable();
+          debugPrint(
+            'Respaldo inutix.com bloqueado/caído (HTTP ${resp.statusCode}) en '
+            '$label: conmutando a Google Firestore directo.',
           );
           continue;
         }
@@ -131,6 +162,14 @@ class InutilFirestoreService {
           debugPrint(
             'Nodo principal inutix.com sin respuesta en $label: '
             'conmutando a respaldo ${FirebaseConfig.backupRelayHost}.',
+          );
+          continue;
+        }
+        if (backupWasUsable && !isNativeInutixToken) {
+          FirebaseConfig.markBackupRelayUnreachable();
+          debugPrint(
+            'Respaldo inutix.com sin respuesta en $label: '
+            'conmutando a Google Firestore directo.',
           );
           continue;
         }
@@ -262,7 +301,8 @@ class InutilFirestoreService {
     final response = await _sendWithRelayFallback(
       label: path,
       urlBuilder: () => Uri.parse('${_baseUrlForPath(path)}/$path'),
-      send: (url) => http.get(url, headers: _headers()),
+      send: (url) =>
+          http.get(url, headers: _headers()).timeout(const Duration(seconds: 8)),
     );
     if (response.statusCode == 404) return null;
     if (response.statusCode != 200) {
@@ -329,7 +369,9 @@ class InutilFirestoreService {
     final response = await _sendWithRelayFallback(
       label: 'PATCH $path',
       urlBuilder: () => buildPatchUri(path, data.keys, merge: merge),
-      send: (url) => http.patch(url, headers: _headers(), body: body),
+      send: (url) => http
+          .patch(url, headers: _headers(), body: body)
+          .timeout(const Duration(seconds: 8)),
     );
     if (response.statusCode >= 200 && response.statusCode < 300) {
       return true;
@@ -345,7 +387,9 @@ class InutilFirestoreService {
     final response = await _sendWithRelayFallback(
       label: 'DELETE $path',
       urlBuilder: () => Uri.parse('${_baseUrlForPath(path)}/$path'),
-      send: (url) => http.delete(url, headers: _headers()),
+      send: (url) => http
+          .delete(url, headers: _headers())
+          .timeout(const Duration(seconds: 8)),
     );
     return response.statusCode >= 200 && response.statusCode < 300;
   }
@@ -365,7 +409,9 @@ class InutilFirestoreService {
     return _sendWithRelayFallback(
       label: 'POST $path',
       urlBuilder: () => Uri.parse('${_baseUrlForPath(path)}/$path'),
-      send: (url) => http.post(url, headers: _headers(), body: jsonBody),
+      send: (url) => http
+          .post(url, headers: _headers(), body: jsonBody)
+          .timeout(const Duration(seconds: 8)),
     );
   }
 
