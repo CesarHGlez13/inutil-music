@@ -546,6 +546,9 @@ class _CompletedCanvasCache extends PlaybackVisualCache {
     required String? coverSource,
     String? coverFallbackSource,
     required Uri? videoUrl,
+    String? canonicalTrackKey,
+    bool preserveExistingCover = false,
+    bool preserveExistingVideo = false,
   }) {}
 
   @override

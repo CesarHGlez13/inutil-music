@@ -12,6 +12,21 @@ enum MomentClipMode {
   };
 }
 
+/// Visual backdrop style selected by the user in the full-screen player
+/// (`Canvas`, `Animación`, or `Portada`) so "Compartir momento" mirrors the
+/// exact look active on screen.
+enum MomentVisualStyle {
+  canvas,
+  animatedCover,
+  hdCover;
+
+  String get wireValue => switch (this) {
+    MomentVisualStyle.canvas => 'canvas',
+    MomentVisualStyle.animatedCover => 'animatedCover',
+    MomentVisualStyle.hdCover => 'hdCover',
+  };
+}
+
 enum MomentExportStage {
   preparing,
   audio,
@@ -187,6 +202,7 @@ class MomentClipExportRequest {
     this.videoUri,
     this.videoStartOffset = Duration.zero,
     this.artworkSource,
+    this.visualStyle = MomentVisualStyle.canvas,
     this.lyricsOffset = Duration.zero,
     this.lyricsCentered = false,
     this.lyricsProviderLabel,
@@ -202,6 +218,7 @@ class MomentClipExportRequest {
   final Uri? videoUri;
   final Duration videoStartOffset;
   final String? artworkSource;
+  final MomentVisualStyle visualStyle;
   final int accentColorArgb;
   final Duration start;
   final Duration end;
@@ -215,6 +232,7 @@ class MomentClipExportRequest {
     return <String, Object?>{
       'jobId': jobId,
       'mode': mode.wireValue,
+      'visualStyle': visualStyle.wireValue,
       'title': title,
       'artist': artist,
       'album': album,

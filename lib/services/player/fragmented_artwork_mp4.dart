@@ -6,18 +6,40 @@ import '../../core/utils/background_work.dart';
 const maxFragmentedArtworkMp4Bytes = 16 * 1024 * 1024;
 const _maxArtworkSeconds = 600;
 const _maxArtworkSamples = 100000;
+final Set<String> _verifiedCleanArtworkFiles = <String>{};
 
 /// Supplies missing global duration metadata for completed Apple artwork.
 /// Windows Media Foundation can otherwise treat its fragmented MP4 as empty.
 /// Simple self-contained streams also lose the HLS-only initial time offset.
 /// The caller scopes this to Windows artwork, before publishing the cache file.
 /// I/O errors after writing begins propagate so the caller discards that file.
-Future<bool> repairFragmentedArtworkMp4(File file) {
+Future<bool> repairFragmentedArtworkMp4(File file) async {
   final path = file.path;
-  return runBackgroundWork(
+  String? stamp;
+  try {
+    final stat = await file.stat();
+    if (stat.type != FileSystemEntityType.file) return false;
+    stamp = '$path|${stat.size}|${stat.modified.millisecondsSinceEpoch}';
+    if (_verifiedCleanArtworkFiles.contains(stamp)) {
+      return false;
+    }
+  } catch (_) {}
+  final repaired = await runBackgroundWork(
     () => _repairFile(path),
     debugName: 'Repair artwork MP4 duration',
   );
+  try {
+    final afterStat = await file.stat();
+    if (afterStat.type == FileSystemEntityType.file) {
+      final cleanStamp =
+          '$path|${afterStat.size}|${afterStat.modified.millisecondsSinceEpoch}';
+      _verifiedCleanArtworkFiles.add(cleanStamp);
+      if (_verifiedCleanArtworkFiles.length > 256) {
+        _verifiedCleanArtworkFiles.remove(_verifiedCleanArtworkFiles.first);
+      }
+    }
+  } catch (_) {}
+  return repaired;
 }
 
 bool _repairFile(String path) {

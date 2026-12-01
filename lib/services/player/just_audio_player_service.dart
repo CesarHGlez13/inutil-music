@@ -12,6 +12,7 @@ import '../../features/music/domain/entities/local_track.dart';
 import '../../features/music/domain/entities/track_info.dart';
 import 'crossfade_transition.dart';
 import 'notification_artwork_service.dart';
+import 'playback_network_pressure.dart';
 import 'player_service.dart';
 
 typedef JustAudioOperationDeadline = Future<void> Function(Duration duration);
@@ -52,12 +53,13 @@ class JustAudioPlayerService
   static const _interruptedLoadErrorCode = 10000000;
   static const _androidAudioLoadConfiguration = AudioLoadConfiguration(
     androidLoadControl: AndroidLoadControl(
-      // Cushion generous enough to ride out 3G dips, congested towers, and
-      // brief signal drops without entering micro-rebuffer stutter loops.
-      minBufferDuration: Duration(seconds: 25),
+      // Fast initial start (600 ms) + fast dip recovery (1.5 s) paired with a
+      // deep 30 s–90 s steady buffer so slow Wi-Fi / 3G / congested cellular
+      // links start quickly and ride out signal drops without long pauses.
+      minBufferDuration: Duration(seconds: 30),
       maxBufferDuration: Duration(seconds: 90),
-      bufferForPlaybackDuration: Duration(milliseconds: 1200),
-      bufferForPlaybackAfterRebufferDuration: Duration(seconds: 4),
+      bufferForPlaybackDuration: Duration(milliseconds: 600),
+      bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 1500),
       prioritizeTimeOverSizeThresholds: true,
       backBufferDuration: Duration(seconds: 15),
     ),
@@ -3501,6 +3503,9 @@ class JustAudioPlayerService
     }
     snapshot = snapshot.copyWith(playWhenReady: _playWhenReady);
     _snapshot = snapshot;
+    PlaybackNetworkPressure.instance.setAudioLoading(
+      snapshot.status == PlayerStatus.loading,
+    );
     if (!_snapshotController.isClosed) {
       _snapshotController.add(snapshot);
     }

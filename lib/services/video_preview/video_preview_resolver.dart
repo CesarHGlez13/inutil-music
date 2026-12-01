@@ -2,6 +2,9 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
+import '../../core/platform/app_platform.dart';
 import '../visual_track_identity.dart';
 import '../youtube_music/innertube_search_service.dart';
 import '../youtube_music/playback/innertube_playback_service.dart';
@@ -60,21 +63,162 @@ class VideoPreviewResolver {
     DateTime Function()? clock,
     this.innerTubePlayback,
     this.catalog,
+    bool? persistToDisk,
+    Future<Directory> Function()? cacheDirectoryProvider,
   }) : _fetchJson = fetchJson ?? _requestJson,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? DateTime.now,
+       _persistToDisk =
+           persistToDisk ?? (!AppPlatform.isFlutterTest && fetchJson == null),
+       _cacheDirectoryProvider =
+           cacheDirectoryProvider ?? getApplicationSupportDirectory;
 
   static const _cacheTtl = Duration(minutes: 20);
+  static const _diskHitTtl = Duration(days: 7);
   static const _missTtl = Duration(minutes: 3);
-  static const _maxCacheEntries = 100;
+  static const _maxCacheEntries = 200;
+  static const _diskCacheFileName = 'video_preview_url_cache_v1.json';
+
+  static HttpClient? _sharedHttpClient;
+
+  static HttpClient _httpClient() {
+    return _sharedHttpClient ??= (HttpClient()
+      ..connectionTimeout = const Duration(seconds: 4)
+      ..idleTimeout = const Duration(seconds: 30)
+      ..maxConnectionsPerHost = 4);
+  }
 
   final VideoPreviewJsonFetcher _fetchJson;
   final DateTime Function() _clock;
   final InnerTubePlaybackService? innerTubePlayback;
   final InnerTubeSearchService? catalog;
+  final bool _persistToDisk;
+  final Future<Directory> Function() _cacheDirectoryProvider;
   final Map<String, _CachedResult<VideoPreviewClip?>> _trackCache = {};
   final Map<String, _CachedResult<List<VideoPreviewClip>>> _clipsCache = {};
   final Map<String, Future<VideoPreviewClip?>> _trackInFlight = {};
   final Map<String, Future<List<VideoPreviewClip>>> _clipsInFlight = {};
+
+  Future<void>? _diskLoadFuture;
+  bool _diskLoaded = false;
+  Timer? _diskFlushTimer;
+
+  Future<void> _ensureDiskLoaded() {
+    if (!_persistToDisk || _diskLoaded) return Future.value();
+    return _diskLoadFuture ??= _loadFromDisk();
+  }
+
+  /// Eagerly loads persisted iTunes preview URLs into memory at startup so
+  /// Frame-0 Canvas resolution hits synchronously in < 0.1 ms.
+  void warmupDiskCache() {
+    if (_persistToDisk && !_diskLoaded) {
+      unawaited(_ensureDiskLoaded());
+    }
+  }
+
+  /// Synchronous Frame-0 peek into the loaded track preview cache.
+  ({bool known, VideoPreviewClip? clip}) peekCachedForTrack({
+    required String title,
+    required String artist,
+  }) {
+    final cleanTitle = cleanVisualTrackTitle(title);
+    final cleanArtist = primaryVisualArtist(artist);
+    if (cleanTitle.isEmpty || cleanArtist.isEmpty) {
+      return (known: true, clip: null);
+    }
+    final key =
+        '${normalVisualText(cleanArtist)}|${normalVisualText(cleanTitle)}';
+    final cached = _trackCache[key];
+    if (cached != null && cached.expiresAt.isAfter(_clock())) {
+      return (known: true, clip: cached.value);
+    }
+    return (known: false, clip: null);
+  }
+
+  Future<void> _loadFromDisk() async {
+    try {
+      final dir = await _cacheDirectoryProvider();
+      final file = File('${dir.path}${Platform.pathSeparator}$_diskCacheFileName');
+      if (!await file.exists()) return;
+      final raw = await file.readAsString();
+      if (raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final now = _clock();
+      for (final entry in decoded.entries) {
+        final key = entry.key;
+        final val = entry.value;
+        if (key is! String || val is! Map) continue;
+        final expMs = (val['e'] as num?)?.toInt();
+        final urlStr = val['u'] as String?;
+        final title = val['t'] as String?;
+        final artist = val['a'] as String?;
+        if (expMs == null || urlStr == null || title == null || artist == null) {
+          continue;
+        }
+        final expires = DateTime.fromMillisecondsSinceEpoch(expMs);
+        if (!expires.isAfter(now)) continue;
+        final uri = Uri.tryParse(urlStr);
+        if (uri == null || uri.scheme != 'https') continue;
+        _trackCache.putIfAbsent(
+          key,
+          () => _CachedResult<VideoPreviewClip?>(
+            VideoPreviewClip(
+              videoUrl: uri,
+              title: title,
+              artist: artist,
+              artworkUrl: val['art'] as String?,
+              genre: val['g'] as String?,
+            ),
+            expires,
+          ),
+        );
+      }
+    } catch (_) {
+    } finally {
+      _diskLoaded = true;
+    }
+  }
+
+  void _scheduleDiskFlush() {
+    if (!_persistToDisk) return;
+    _diskFlushTimer?.cancel();
+    _diskFlushTimer = Timer(const Duration(milliseconds: 1500), () {
+      _diskFlushTimer = null;
+      unawaited(_flushToDisk());
+    });
+  }
+
+  Future<void> _flushToDisk() async {
+    if (!_persistToDisk) return;
+    try {
+      final dir = await _cacheDirectoryProvider();
+      await dir.create(recursive: true);
+      final now = _clock();
+      final payload = <String, Object>{};
+      for (final e in _trackCache.entries) {
+        final clip = e.value.value;
+        if (clip == null || !e.value.expiresAt.isAfter(now)) continue;
+        // Only persist stable CDN URLs (iTunes/Apple). Never persist short-lived
+        // signed YouTube googlevideo.com URLs across sessions.
+        final host = clip.videoUrl.host.toLowerCase();
+        if (!host.endsWith('apple.com')) continue;
+        payload[e.key] = <String, Object?>{
+          'u': clip.videoUrl.toString(),
+          't': clip.title,
+          'a': clip.artist,
+          if (clip.artworkUrl != null) 'art': clip.artworkUrl,
+          if (clip.genre != null) 'g': clip.genre,
+          'e': e.value.expiresAt.millisecondsSinceEpoch,
+        };
+      }
+      final target = File(
+        '${dir.path}${Platform.pathSeparator}$_diskCacheFileName',
+      );
+      final tmp = File('${target.path}.tmp');
+      await tmp.writeAsString(jsonEncode(payload), flush: true);
+      await tmp.rename(target.path);
+    } catch (_) {}
+  }
 
   /// Resolves the official music-video preview clip for a single song.
   ///
@@ -85,18 +229,19 @@ class VideoPreviewResolver {
     required String title,
     required String artist,
     String? videoId,
-  }) {
+  }) async {
     final cleanTitle = cleanVisualTrackTitle(title);
     final cleanArtist = primaryVisualArtist(artist);
     if (cleanTitle.isEmpty || cleanArtist.isEmpty) {
-      return Future.value(null);
+      return null;
     }
+    await _ensureDiskLoaded();
     final key =
         '${normalVisualText(cleanArtist)}|${normalVisualText(cleanTitle)}';
     final now = _clock();
     final cached = _trackCache[key];
     if (cached != null && cached.expiresAt.isAfter(now)) {
-      return Future.value(cached.value);
+      return cached.value;
     }
     return _trackInFlight.putIfAbsent(key, () async {
       VideoPreviewClip? resolved;
@@ -116,9 +261,7 @@ class VideoPreviewResolver {
           }
         }
 
-        // Widen the search net with title-only and artist-only queries so that
-        // tracks whose iTunes entry uses a different spelling than the combined
-        // "Artist Title" query are still found.
+        // Widen the search net with title-only query if combined search missed.
         if (resolved == null) {
           final byTitle = await _searchMusicVideos(cleanTitle, limit: 6);
           for (final clip in byTitle) {
@@ -129,25 +272,20 @@ class VideoPreviewResolver {
             }
           }
         }
+
+        // Single cached artist search covers both exact-title match AND
+        // same-artist official video preview fallback (avoids duplicating the
+        // exact same iTunes artist query twice in a row).
         if (resolved == null) {
-          final byArtist = await _searchMusicVideos(cleanArtist, limit: 8);
-          for (final clip in byArtist) {
+          final artistClips = await resolveClipsForArtist(artistName: artist);
+          for (final clip in artistClips) {
             if (sameVisualTitle(cleanTitle, clip.title) &&
                 sameVisualArtist(artist, clip.artist)) {
               resolved = clip;
               break;
             }
           }
-        }
-
-        // Same artist official video preview fallback (restores v2.5.15 Canvas
-        // behavior when the specific track has no individual music video on
-        // iTunes, e.g. "Cabrón yo puedo" by Mario Bautista).
-        // Strictly validates sameVisualArtist so unrelated artists can never
-        // pass through.
-        if (resolved == null) {
-          final artistClips = await resolveClipsForArtist(artistName: artist);
-          if (artistClips.isNotEmpty) {
+          if (resolved == null && artistClips.isNotEmpty) {
             resolved = artistClips.first;
           }
         }
@@ -202,12 +340,17 @@ class VideoPreviewResolver {
       } finally {
         _trackInFlight.remove(key);
       }
-      _putCache(
-        _trackCache,
-        key,
-        resolved,
-        resolved == null ? _missTtl : _cacheTtl,
-      );
+      final ttl = resolved == null
+          ? _missTtl
+          : (_persistToDisk &&
+                    resolved.videoUrl.host.toLowerCase().endsWith('apple.com')
+                ? _diskHitTtl
+                : _cacheTtl);
+      _putCache(_trackCache, key, resolved, ttl);
+      if (resolved != null &&
+          resolved.videoUrl.host.toLowerCase().endsWith('apple.com')) {
+        _scheduleDiskFlush();
+      }
       return resolved;
     });
   }
@@ -401,9 +544,10 @@ class VideoPreviewResolver {
   }
 
   static Future<Map<String, dynamic>?> _requestJson(Uri uri) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    final client = _httpClient();
+    HttpClientRequest? request;
     try {
-      final request = await client
+      request = await client
           .getUrl(uri)
           .timeout(const Duration(seconds: 5));
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
@@ -421,9 +565,10 @@ class VideoPreviewResolver {
       final decoded = jsonDecode(body);
       return decoded is Map<String, dynamic> ? decoded : null;
     } catch (_) {
+      try {
+        request?.abort();
+      } catch (_) {}
       return null;
-    } finally {
-      client.close(force: true);
     }
   }
 }

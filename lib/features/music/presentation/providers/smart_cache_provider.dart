@@ -14,14 +14,16 @@ import '../../../../services/smart_cache/smart_cache_predictive_engine.dart';
 import '../../../../services/smart_cache/smart_cache_service.dart';
 import '../../../../services/smart_cache/smart_cache_store.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import 'apple_animated_artwork_provider.dart';
 import 'music_providers.dart';
+import 'video_preview_provider.dart';
 
 final inutixSmartCacheProvider =
     ChangeNotifierProvider<InutixSmartCacheService>((ref) {
       final db = ref.read(databaseServiceProvider);
       final networkMonitor = AudioNetworkMonitor();
       final store = SmartCacheStore();
-      final appleResolver = AppleAnimatedArtworkResolver();
+      final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
       late final InutixSmartCacheService service;
       service = InutixSmartCacheService(
         store: store,
@@ -51,11 +53,36 @@ final inutixSmartCacheProvider =
               );
             case PlayerVisualBackdropMode.videoCanvas:
               final resolver = SpotifyCanvasResolver(smartCache: service);
-              return resolver.resolve(
+              final spotifyUri = await resolver.resolve(
                 SpotifyCanvasTrack(
                   candidate.title,
                   candidate.artist,
                   Duration(milliseconds: candidate.durationMs),
+                ),
+              );
+              if (spotifyUri != null) return spotifyUri;
+              final preview = await ref
+                  .read(videoPreviewResolverProvider)
+                  .resolveForTrack(
+                    title: candidate.title,
+                    artist: candidate.artist,
+                    videoId: candidate.videoId,
+                  );
+              // Persist stable official iTunes preview videos into Smart Cache;
+              // skip short-lived signed YouTube streams for background cache.
+              if (preview != null &&
+                  preview.videoUrl.host.toLowerCase().endsWith('apple.com')) {
+                return preview.videoUrl;
+              }
+              // Priority 2 (only if no official Canvas / video preview exists):
+              // pre-cache official Apple animated artwork so fallback is instant.
+              return appleResolver.resolve(
+                AppleAnimatedArtworkTrack(
+                  title: candidate.title,
+                  artist: candidate.artist,
+                  album: candidate.album,
+                  duration: Duration(milliseconds: candidate.durationMs),
+                  preferVertical: true,
                 ),
               );
           }
@@ -63,16 +90,18 @@ final inutixSmartCacheProvider =
       );
       unawaited(service.initialize());
 
-      // Silent startup auto-prefetch on unmetered Wi-Fi (delayed 5s so app cold
-      // start stays instant; skipped in widget/unit test harnesses).
+      // Silent startup auto-prefetch on unmetered Wi-Fi (delayed 15s so cold
+      // start, Home mini-canvas shelf, and initial playback get 100% network
+      // priority; skipped in widget/unit test harnesses).
       Timer? startupTimer;
       if (!AppPlatform.isFlutterTest) {
-        startupTimer = Timer(const Duration(seconds: 5), () {
+        startupTimer = Timer(const Duration(seconds: 15), () {
           unawaited(service.maybeRunBackgroundAutoPrefetch());
         });
 
         // Queue lookahead: whenever the active track changes, silently prefetch
-        // the next 2 tracks in the queue (covers + Canvas on unmetered Wi-Fi).
+        // the next 3 tracks in the queue (covers + Canvas/animated artwork) so
+        // skips feel Spotify-instant with zero intermediate swaps.
         ref.listen<AsyncValue<PlayerSnapshot>>(playerControllerProvider, (
           prev,
           next,
@@ -90,7 +119,7 @@ final inutixSmartCacheProvider =
           if (items.isEmpty || idx < 0 || idx + 1 >= items.length) return;
 
           final upcoming = <PredictivePrefetchCandidate>[];
-          for (var i = idx + 1; i < items.length && upcoming.length < 2; i++) {
+          for (var i = idx + 1; i < items.length && upcoming.length < 3; i++) {
             final raw = items[i];
             final id = (raw['id'] ?? raw['trackId'] ?? '').toString().trim();
             final title = (raw['title'] ?? '').toString().trim();
@@ -124,6 +153,7 @@ final inutixSmartCacheProvider =
               service.prefetchQueueLookahead(
                 upcoming,
                 anchorTrackKey: currentId,
+                maxTracks: 3,
               ),
             );
           }

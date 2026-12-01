@@ -107,6 +107,14 @@ class _PlaybackPageVisibilityTransitionState
     extends State<PlaybackPageVisibilityTransition>
     with SingleTickerProviderStateMixin {
   late final AnimationController _controller;
+  bool _dismissed = false;
+
+  void _handleAnimationStatus(AnimationStatus status) {
+    final nowDismissed = status == AnimationStatus.dismissed;
+    if (nowDismissed != _dismissed && mounted) {
+      setState(() => _dismissed = nowDismissed);
+    }
+  }
 
   @override
   void initState() {
@@ -121,6 +129,8 @@ class _PlaybackPageVisibilityTransitionState
           ? AnimationBehavior.normal
           : AnimationBehavior.preserve,
     );
+    _dismissed = _controller.status == AnimationStatus.dismissed;
+    _controller.addStatusListener(_handleAnimationStatus);
     if (widget.visible && !startsVisible) {
       _show();
     }
@@ -158,12 +168,14 @@ class _PlaybackPageVisibilityTransitionState
 
   @override
   void dispose() {
+    _controller.removeStatusListener(_handleAnimationStatus);
     _controller.dispose();
     super.dispose();
   }
 
   @override
   Widget build(BuildContext context) {
+    final offstageChild = !AppPlatform.isFlutterTest && !widget.visible && _dismissed;
     return PlaybackPageTransition(
       animation: _controller,
       fadeKey: widget.fadeKey,
@@ -174,7 +186,7 @@ class _PlaybackPageVisibilityTransitionState
       morphOriginBottomOffset: widget.morphOriginBottomOffset,
       morphOriginHorizontalInset: widget.morphOriginHorizontalInset,
       morphOriginBorderRadius: widget.morphOriginBorderRadius,
-      child: widget.child,
+      child: Offstage(offstage: offstageChild, child: widget.child),
     );
   }
 }

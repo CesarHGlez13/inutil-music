@@ -1,5 +1,6 @@
 import 'dart:async';
 import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,17 +14,21 @@ import '../../../../core/widgets/app_shared_widgets.dart';
 import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
 import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
 import '../../../../services/player/fragmented_artwork_mp4.dart';
+import '../../../../services/player/playback_network_pressure.dart';
 import '../../../../services/smart_cache/smart_cache_models.dart';
 import '../../../../services/smart_cache/smart_cache_service.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import '../../../../services/visual_track_identity.dart';
 import '../../domain/entities/local_track.dart';
 import '../../domain/entities/track_info.dart';
+import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/music_providers.dart';
+import '../providers/playback_visual_cache_provider.dart';
 import '../providers/smart_cache_provider.dart';
 import '../providers/spotify_canvas_provider.dart';
 import 'source_image.dart';
 import 'spotify_canvas_video.dart';
+import 'track_change_transition.dart';
 
 enum _OfficialMiniCanvasKind { spotifyCanvas, appleAnimated }
 
@@ -105,21 +110,30 @@ class HomeMiniCanvasShelf extends ConsumerStatefulWidget {
 }
 
 class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
-  static const int _maxCandidatesToProbe = 18;
-  static const int _maxShelfItems = 8;
-  static const int _probeBatchSize = 3;
+  static const int _maxCandidatesToProbe = 10;
+  static const int _maxShelfItems = 6;
+  static const int _probeBatchSize = 2;
   static const int _maxVideoBytes = 14 * 1024 * 1024;
+  static const Duration _startupProbeDelay = Duration(milliseconds: 1200);
   static const double _cardWidth = 152.0;
   static const double _cardHeight = 242.0;
   static const double _cardGap = 12.0;
   static const double _horizontalPadding = 6.0;
 
   // Session-level caches so navigating tabs or rebuilding Home is instant.
-  static final AppleAnimatedArtworkResolver _appleResolver =
-      AppleAnimatedArtworkResolver();
+  // The AppleAnimatedArtworkResolver itself is shared via Riverpod
+  // (`appleAnimatedArtworkResolverProvider`) with PlayerPanel and Smart Cache.
   static final Map<String, _CachedMiniCanvasLookup> _lookupCache = {};
   static final Map<String, Uri> _localFileCache = {};
   static final Set<String> _failedVideoDownloads = {};
+  static HttpClient? _sharedDownloadClient;
+
+  static HttpClient _downloadClient() {
+    return _sharedDownloadClient ??= (HttpClient()
+      ..connectionTimeout = const Duration(seconds: 6)
+      ..idleTimeout = const Duration(seconds: 30)
+      ..maxConnectionsPerHost = 4);
+  }
 
   final ScrollController _scrollController = ScrollController();
   final List<_ResolvedMiniCanvas> _items = [];
@@ -127,6 +141,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
   int _probeGeneration = 0;
   int _focusedIndex = 0;
   String? _preparingUrl;
+  Timer? _probeDelayTimer;
 
   @override
   void initState() {
@@ -146,6 +161,8 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
   @override
   void dispose() {
     _probeGeneration++;
+    _probeDelayTimer?.cancel();
+    _probeDelayTimer = null;
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
@@ -254,7 +271,13 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     if (signature == _candidateSignature) return;
     _candidateSignature = signature;
     final gen = ++_probeGeneration;
-    unawaited(_probeOfficialCanvas(candidates, gen));
+    _probeDelayTimer?.cancel();
+    // Defer network probing slightly after Home mounts so initial frame render,
+    // scroll responsiveness, and any starting audio stream keep 100% priority.
+    _probeDelayTimer = Timer(_startupProbeDelay, () {
+      if (!mounted || gen != _probeGeneration) return;
+      unawaited(_probeOfficialCanvas(candidates, gen));
+    });
   }
 
   Future<void> _probeOfficialCanvas(
@@ -263,8 +286,12 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
   ) async {
     final smartCache = ref.read(inutixSmartCacheProvider);
     final spotifyResolver = ref.read(spotifyCanvasResolverProvider);
-    var allowRemoteLookup = true;
-    if (smartCache.config.enabled) {
+    final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
+    // Keep the shelf alive on a detected slow link: only genuine audio
+    // first-start loading defers the remote canvas probe. Smart Cache still
+    // enforces the data / Wi-Fi policy before any actual download.
+    var allowRemoteLookup = !PlaybackNetworkPressure.instance.isAudioLoading;
+    if (allowRemoteLookup && smartCache.config.enabled) {
       try {
         allowRemoteLookup = await smartCache
             .shouldDownloadPlaybackVideoOnCurrentNetwork();
@@ -288,6 +315,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
           (candidate) => _resolveSingleOfficial(
             candidate,
             spotifyResolver: spotifyResolver,
+            appleResolver: appleResolver,
             smartCache: smartCache,
             allowRemoteLookup: allowRemoteLookup,
           ),
@@ -322,6 +350,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
   Future<_ResolvedMiniCanvas?> _resolveSingleOfficial(
     _MiniCanvasCandidate candidate, {
     required SpotifyCanvasResolver spotifyResolver,
+    required AppleAnimatedArtworkResolver appleResolver,
     required InutixSmartCacheService smartCache,
     required bool allowRemoteLookup,
   }) async {
@@ -402,7 +431,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     // Only queried when current network allows playback video downloads.
     if (!allowRemoteLookup) return null;
     try {
-      final appleUri = await _appleResolver.resolve(
+      final appleUri = await appleResolver.resolve(
         AppleAnimatedArtworkTrack(
           title: candidate.title,
           artist: candidate.artist,
@@ -496,6 +525,9 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
         _attachLocalFile(urlKey, existing);
         return;
       }
+      if (PlaybackNetworkPressure.instance.isAudioLoading) {
+        return;
+      }
       if (smartCache.config.enabled) {
         final allowed = await smartCache
             .shouldDownloadPlaybackVideoOnCurrentNetwork();
@@ -569,9 +601,10 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
   }
 
   static Future<List<int>?> _downloadVideoBytes(Uri uri) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 6);
+    final client = _downloadClient();
+    HttpClientRequest? request;
     try {
-      final request = await client
+      request = await client
           .getUrl(uri)
           .timeout(const Duration(seconds: 6));
       final response = await request.close().timeout(
@@ -586,24 +619,47 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
         await response.drain<void>();
         return null;
       }
-      final buffer = <int>[];
+      final builder = BytesBuilder(copy: false);
+      var received = 0;
       await for (final chunk in response.timeout(const Duration(seconds: 15))) {
-        if (buffer.length + chunk.length > _maxVideoBytes) {
+        received += chunk.length;
+        if (received > _maxVideoBytes) {
+          request.abort();
           return null;
         }
-        buffer.addAll(chunk);
+        builder.add(chunk);
       }
-      return buffer;
+      return builder.takeBytes();
     } catch (_) {
+      try {
+        request?.abort();
+      } catch (_) {}
       return null;
-    } finally {
-      client.close(force: true);
     }
   }
 
   void _playItem(_ResolvedMiniCanvas item) {
     HapticFeedback.selectionClick();
     final candidate = item.candidate;
+    final localUri = item.localFileUri;
+    if (localUri != null && localUri.scheme == 'file') {
+      final file = File.fromUri(localUri);
+      final trackId = candidate.localTrack?.id ?? candidate.remoteTrack?.id;
+      final visualId = playbackVisualIdentity(
+        trackId: trackId,
+        sourceUrl: candidate.localTrack?.filePath,
+        title: candidate.title,
+        artist: candidate.artist,
+        thumbnailUrl: candidate.coverSource,
+      );
+      ref
+          .read(playbackVisualCacheProvider)
+          .seedLocalVideo(
+            trackKey: visualId,
+            sourceUrl: item.remoteUrl,
+            file: file,
+          );
+    }
     final notifier = ref.read(playerControllerProvider.notifier);
     if (candidate.localTrack != null) {
       final playFuture = notifier.playFromHistory(
@@ -669,8 +725,12 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
                 itemBuilder: (context, index) {
                   final item = _items[index];
                   final isFocused = index == _focusedIndex;
-                  final activeVideoUri =
-                      isFocused && canPlayVideo ? item.localFileUri : null;
+                  // Keep the single focused mini-canvas decoder mounted and
+                  // paused via `isPlaying: canPlayVideo` instead of tearing it
+                  // down on every mini-player <-> full-screen toggle (which
+                  // otherwise ran synchronous ExoPlayer.release()/build() on
+                  // the Android UI thread right during the transition).
+                  final activeVideoUri = isFocused ? item.localFileUri : null;
                   return _HomeMiniCanvasCard(
                     key: ValueKey('home-mini-canvas-card-${item.candidate.key}'),
                     item: item,
@@ -678,6 +738,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
                     height: _cardHeight,
                     isFocused: isFocused,
                     activeVideoUri: activeVideoUri,
+                    isPlayingVideo: canPlayVideo,
                     onTap: () => _playItem(item),
                   );
                 },
@@ -698,6 +759,7 @@ class _HomeMiniCanvasCard extends StatelessWidget {
     required this.height,
     required this.isFocused,
     required this.activeVideoUri,
+    required this.isPlayingVideo,
     required this.onTap,
   });
 
@@ -706,6 +768,7 @@ class _HomeMiniCanvasCard extends StatelessWidget {
   final double height;
   final bool isFocused;
   final Uri? activeVideoUri;
+  final bool isPlayingVideo;
   final VoidCallback onTap;
 
   @override
@@ -763,7 +826,7 @@ class _HomeMiniCanvasCard extends StatelessWidget {
                         key: ValueKey('mini-canvas-vid-$activeVideoUri'),
                         url: activeVideoUri!,
                         identity: 'mini|${item.candidate.key}',
-                        isPlaying: true,
+                        isPlaying: isPlayingVideo,
                         portraitFitWidth: false,
                         revealDuration: const Duration(milliseconds: 280),
                       ),

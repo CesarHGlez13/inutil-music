@@ -21,6 +21,7 @@ import '../providers/moment_clip_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_artwork_provider.dart';
 import '../providers/playback_visual_cache_provider.dart';
+import 'animated_artwork_motion.dart';
 import 'source_image.dart';
 import 'spotify_canvas_video.dart';
 
@@ -31,6 +32,7 @@ import 'spotify_canvas_video.dart';
 Future<void> showMomentShareSheet({
   required BuildContext context,
   required MomentClipMode initialMode,
+  MomentVisualStyle visualStyle = MomentVisualStyle.canvas,
   Uri? videoUri,
   Duration videoStartOffset = Duration.zero,
   String? artworkSource,
@@ -44,6 +46,7 @@ Future<void> showMomentShareSheet({
       fullscreenDialog: true,
       builder: (_) => MomentShareSheet(
         initialMode: initialMode,
+        visualStyle: visualStyle,
         videoUri: videoUri,
         videoStartOffset: videoStartOffset,
         artworkSource: artworkSource,
@@ -59,6 +62,7 @@ Future<void> showMomentShareSheet({
 class MomentShareSheet extends ConsumerStatefulWidget {
   const MomentShareSheet({
     required this.initialMode,
+    this.visualStyle = MomentVisualStyle.canvas,
     this.videoUri,
     this.videoStartOffset = Duration.zero,
     this.artworkSource,
@@ -70,6 +74,7 @@ class MomentShareSheet extends ConsumerStatefulWidget {
   });
 
   final MomentClipMode initialMode;
+  final MomentVisualStyle visualStyle;
   final Uri? videoUri;
   final Duration videoStartOffset;
   final String? artworkSource;
@@ -428,7 +433,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     Duration lyricsOffset,
     bool lyricsCentered,
   ) =>
-      '${snapshot.trackId}|${_mode.wireValue}|${_window.start.inMilliseconds}|${_window.end.inMilliseconds}|${lyricsOffset.inMilliseconds}|$lyricsCentered|${widget.videoUri}';
+      '${snapshot.trackId}|${_mode.wireValue}|${widget.visualStyle.wireValue}|${_window.start.inMilliseconds}|${_window.end.inMilliseconds}|${lyricsOffset.inMilliseconds}|$lyricsCentered|${widget.videoUri}';
 
   Future<void> _exportAndDeliver({required bool share}) async {
     if (_exporting) return;
@@ -502,6 +507,10 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
         return;
       }
 
+      final effectiveVideoUri =
+          widget.visualStyle == MomentVisualStyle.hdCover
+          ? null
+          : widget.videoUri;
       final request = MomentClipExportRequest(
         jobId: jobId,
         mode: _mode,
@@ -509,9 +518,10 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
         artist: artist,
         album: snapshot.album,
         audioSource: audioSource,
-        videoUri: widget.videoUri,
+        videoUri: effectiveVideoUri,
         videoStartOffset: widget.videoStartOffset,
         artworkSource: resolvedArtwork ?? widget.artworkFallbackSource,
+        visualStyle: widget.visualStyle,
         accentColorArgb: accentColor.toARGB32(),
         start: _window.start,
         end: _window.end,
@@ -846,6 +856,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                               children: [
                                 _MomentLivePreviewCard(
                                   mode: _mode,
+                                  visualStyle: widget.visualStyle,
                                   title: title,
                                   artist: artist,
                                   album: snapshot.album,
@@ -1168,6 +1179,7 @@ class _ModePill extends StatelessWidget {
 class _MomentLivePreviewCard extends StatelessWidget {
   const _MomentLivePreviewCard({
     required this.mode,
+    required this.visualStyle,
     required this.title,
     required this.artist,
     required this.album,
@@ -1184,6 +1196,7 @@ class _MomentLivePreviewCard extends StatelessWidget {
   });
 
   final MomentClipMode mode;
+  final MomentVisualStyle visualStyle;
   final String title;
   final String artist;
   final String? album;
@@ -1252,14 +1265,86 @@ class _MomentLivePreviewCard extends StatelessWidget {
                 ),
         ),
 
-        // 2. Live looping Canvas / Video Preview when available.
-        if (videoUri != null)
+        // 2. Active player visual layer matching the user's current selection:
+        //    - Canvas: untouched full-bleed Canvas / video preview.
+        //    - Animación: official Apple animated cover video when available,
+        //      or crisp HD cover with continuous breathing/pan/3D depth motion.
+        //    - Portada: crisp static HD cover framed over the ambient backdrop
+        //      with zero video and zero motion.
+        if (videoUri != null && visualStyle != MomentVisualStyle.hdCover)
           SpotifyCanvasVideo(
             url: videoUri!,
             isPlaying: isPlayingVideo,
             startOffset: videoStartOffset,
             durationHint: trackDuration,
+            portraitFitWidth: visualStyle == MomentVisualStyle.animatedCover,
             revealDuration: const Duration(milliseconds: 300),
+          )
+        else if (mode == MomentClipMode.player &&
+            artworkSource != null &&
+            (visualStyle == MomentVisualStyle.animatedCover ||
+                visualStyle == MomentVisualStyle.hdCover))
+          LayoutBuilder(
+            key: ValueKey('moment-player-cover-${visualStyle.wireValue}'),
+            builder: (context, constraints) {
+              final vpW = constraints.maxWidth;
+              final vpH = constraints.maxHeight;
+              final coverHeight = vpW.clamp(0.0, vpH * 0.62);
+              final topOffset = vpH * 0.085;
+              final animateCover =
+                  visualStyle == MomentVisualStyle.animatedCover;
+              final coverImage = SourceImage(
+                source: artworkSource,
+                fallbackSource: artworkFallbackSource,
+                fit: BoxFit.cover,
+                fallback: const SizedBox.shrink(),
+              );
+              return Stack(
+                fit: StackFit.expand,
+                children: [
+                  Positioned(
+                    top: topOffset,
+                    left: 0,
+                    right: 0,
+                    height: coverHeight,
+                    child: ShaderMask(
+                      blendMode: BlendMode.dstIn,
+                      shaderCallback: (bounds) => const LinearGradient(
+                        begin: Alignment.topCenter,
+                        end: Alignment.bottomCenter,
+                        colors: [
+                          Colors.transparent,
+                          Colors.white,
+                          Colors.white,
+                          Colors.transparent,
+                        ],
+                        stops: [0.0, 0.07, 0.83, 1.0],
+                      ).createShader(bounds),
+                      child: ClipRect(
+                        child: animateCover
+                            ? AnimatedArtworkMotion(
+                                key: const ValueKey('moment-animated-cover'),
+                                enabled: true,
+                                isPlaying: isPlayingVideo,
+                                identity: '$title|$artist',
+                                depthEnabled: true,
+                                cinematicBackdrop: true,
+                                motionScale: 2.35,
+                                zoomDuration: const Duration(seconds: 8),
+                                panDuration: const Duration(seconds: 9),
+                                depthDuration: const Duration(seconds: 11),
+                                child: coverImage,
+                              )
+                            : KeyedSubtree(
+                                key: const ValueKey('moment-static-cover'),
+                                child: coverImage,
+                              ),
+                      ),
+                    ),
+                  ),
+                ],
+              );
+            },
           ),
 
         // 3. Atmospheric readability scrim.

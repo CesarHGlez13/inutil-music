@@ -21,6 +21,7 @@ class _SpotifyFullscreenCanvasPlayer extends ConsumerStatefulWidget {
     this.visualTransitionStyle = PlayerVisualTransitionStyle.blurMorph,
     this.trackTransitionDirection = 1,
     required this.canvasUrl,
+    this.canvasCanonicalKey,
     this.isResolvingCanvas = false,
     this.isResolvingArtwork = false,
     required this.videoStartOffset,
@@ -53,6 +54,7 @@ class _SpotifyFullscreenCanvasPlayer extends ConsumerStatefulWidget {
   final PlayerVisualTransitionStyle visualTransitionStyle;
   final int trackTransitionDirection;
   final Uri? canvasUrl;
+  final String? canvasCanonicalKey;
   final bool isResolvingCanvas;
   final bool isResolvingArtwork;
   final Duration videoStartOffset;
@@ -315,8 +317,11 @@ class _SpotifyFullscreenCanvasPlayerState
     final effectiveAccent = rawAccent.computeLuminance() < 0.24
         ? Color.alphaBlend(Colors.white.withValues(alpha: 0.35), rawAccent)
         : rawAccent;
-    final motionAllowed =
-        !disableAnimations && animatedArtworkEnabled && !widget.transitioning;
+    // Keep `motionAllowed` enabled across mini <-> full-screen transitions so
+    // `AnimatedArtworkMotion` freezes cleanly at its current phase (via
+    // `isPlaying: isPlaying && !widget.transitioning`) instead of snapping back
+    // to neutral pose 0.0 and triggering a full repaint on Frame 1.
+    final motionAllowed = !disableAnimations && animatedArtworkEnabled;
     final gestureScope = PlayerGestureScope.maybeOf(context);
     final canvasOffset = gestureScope?.horizontalOffset ?? 0.0;
     final canvasDragFraction = gestureScope?.dragFraction ?? 1.0;
@@ -341,6 +346,7 @@ class _SpotifyFullscreenCanvasPlayerState
                   artworkFallbackSource: artworkFallbackSource,
                   isResolvingArtwork: isResolvingArtwork,
                   videoUrl: activeCanvasUrl,
+                  videoCanonicalKey: widget.canvasCanonicalKey,
                   isResolvingVideo: isResolvingCanvas,
                   videoStartOffset: videoStartOffset,
                   videoDurationHint: videoDurationHint,
@@ -1283,6 +1289,7 @@ class _SpotifyFullscreenCanvasPlayerState
                                   strings: strings,
                                   shareTrack: shareTrack,
                                   snapshot: snapshot,
+                                  visualEngineKind: widget.visualEngineKind,
                                   activeCanvasUrl: activeCanvasUrl,
                                   videoStartOffset: videoStartOffset,
                                   artworkSource: artworkSource,
@@ -1817,6 +1824,7 @@ Future<void> _showCanvasSharePicker({
   required AppStrings strings,
   required TrackInfo? shareTrack,
   required PlayerSnapshot snapshot,
+  required PlayerVisualEngineKind visualEngineKind,
   required Uri? activeCanvasUrl,
   required Duration videoStartOffset,
   required String? artworkSource,
@@ -1905,6 +1913,7 @@ Future<void> _showCanvasSharePicker({
         context: context,
         ref: ref,
         snapshot: snapshot,
+        visualEngineKind: visualEngineKind,
         videoUri: activeCanvasUrl,
         videoStartOffset: videoStartOffset,
         artworkSource: artworkSource,

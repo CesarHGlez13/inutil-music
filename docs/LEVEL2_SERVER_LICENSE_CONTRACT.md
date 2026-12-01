@@ -19,6 +19,9 @@ Este documento define el contrato exacto entre el cliente Flutter (`inutil_music
 
 ## 2. Endpoint de Servidor: `POST https://api.inutix.com/v1/music/license-ticket`
 
+> [!CAUTION]
+> **Contrato único:** este endpoint acepta **exclusivamente `POST`** con JSON en el cuerpo y credencial en cabecera `Authorization: Bearer <idToken>`. Está **prohibido** agregar variantes `GET`, enviar tokens/payload en parámetros de consulta URL (`?idt=`, `?access_token=`, `?payload=`) o montar lógica de licencias/diagnóstico encima de `app_config/*` (ver [`../../docs/POSTMORTEM_Y_REGLAS_PROHIBIDAS.md`](../../docs/POSTMORTEM_Y_REGLAS_PROHIBIDAS.md)).
+
 ### Headers obligatorios
 - `Authorization: Bearer <idToken>` (token de sesión Inutix `inutix_ses_*` o Firebase ID Token válido)
 - `Content-Type: application/json`

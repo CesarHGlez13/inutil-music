@@ -1,6 +1,10 @@
 import 'dart:async';
+import 'dart:convert';
 import 'dart:io';
 
+import 'package:path_provider/path_provider.dart';
+
+import '../../core/platform/app_platform.dart';
 import '../../core/utils/background_work.dart';
 import '../player/visual_load_diagnostics.dart';
 import '../visual_track_identity.dart';
@@ -43,34 +47,246 @@ class AppleAnimatedArtworkResolver {
   static const _maxVideoDimension = 1440;
   static const _targetVideoDimension = 1080;
   static const _maxVideoBandwidth = 6000000;
+  static const _maxArtworkCacheEntries = 500;
+  static const _maxAlbumCacheEntries = 250;
+  static const _maxCoverCacheEntries = 400;
+  static const _positiveDiskTtl = Duration(days: 7);
+  static const _negativeDiskTtl = Duration(hours: 12);
+  static const _diskCacheFileName = 'apple_visual_url_cache_v1.json';
+
+  static HttpClient? _sharedHttpClient;
+
+  static HttpClient _httpClient() {
+    final existing = _sharedHttpClient;
+    if (existing != null) return existing;
+    final created = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 4)
+      ..idleTimeout = const Duration(seconds: 30)
+      ..maxConnectionsPerHost = 6;
+    _sharedHttpClient = created;
+    return created;
+  }
 
   AppleAnimatedArtworkResolver({
     ArtworkJsonFetcher? fetchJson,
     ArtworkTextFetcher? fetchText,
+    bool? persistToDisk,
+    Future<Directory> Function()? cacheDirectoryProvider,
   }) : _fetchJson = fetchJson ?? _requestJson,
-       _fetchText = fetchText ?? _requestText;
+       _fetchText = fetchText ?? _requestText,
+       _persistToDisk =
+           persistToDisk ??
+           (!AppPlatform.isFlutterTest &&
+               fetchJson == null &&
+               fetchText == null),
+       _cacheDirectoryProvider =
+           cacheDirectoryProvider ?? getApplicationSupportDirectory;
 
   final ArtworkJsonFetcher _fetchJson;
   final ArtworkTextFetcher _fetchText;
-  final Map<AppleAnimatedArtworkTrack, _CachedArtwork> _cache = {};
+  final bool _persistToDisk;
+  final Future<Directory> Function() _cacheDirectoryProvider;
+  final Map<String, _CachedArtwork> _cache = {};
   final Map<String, _CachedArtwork> _albumCache = {};
-  final Map<AppleAnimatedArtworkTrack, Future<Uri?>> _inFlight = {};
+  final Map<String, Future<Uri?>> _inFlight = {};
   final Map<String, _CachedCover> _coverCache = {};
   final Map<String, Future<String?>> _coverInFlight = {};
+  final Map<String, Uri> _playlistCache = {};
 
-  /// Resolves an official 1200×1200 Apple Music / iTunes album cover URL so
-  /// tracks that only have low-res YouTube video frames (e.g. 480×360
-  /// `hqdefault.jpg`) display crisp full-screen editorial artwork.
-  Future<String?> resolveHighResCover(AppleAnimatedArtworkTrack track) {
+  Future<void>? _diskLoadFuture;
+  bool _diskLoaded = false;
+  Timer? _diskFlushTimer;
+
+  Future<void> _ensureDiskLoaded() {
+    if (!_persistToDisk || _diskLoaded) return Future.value();
+    return _diskLoadFuture ??= _loadFromDisk();
+  }
+
+  /// Eagerly loads the persistent disk URL cache into memory at startup so
+  /// Frame-0 playback checks resolve synchronously in < 0.1 ms.
+  void warmupDiskCache() {
+    if (_persistToDisk && !_diskLoaded) {
+      unawaited(_ensureDiskLoaded());
+    }
+  }
+
+  /// Synchronous Frame-0 peek into the already-loaded memory/disk cache.
+  /// Returns `known: true` when either a valid URL or a confirmed negative miss
+  /// is already cached for [track].
+  ({bool known, Uri? url}) peekCached(AppleAnimatedArtworkTrack track) {
+    if (track.title.trim().isEmpty || track.artist.trim().isEmpty) {
+      return (known: true, url: null);
+    }
+    final now = DateTime.now();
+    final baseKey = _canonicalTrackKey(track);
+    final baseCached = _cache[baseKey];
+    if (baseCached != null &&
+        baseCached.url != null &&
+        baseCached.expires.isAfter(now)) {
+      return (known: true, url: baseCached.url);
+    }
+    final albumQualifiedKey = _canonicalTrackKeyWithAlbum(track);
+    final exactCached = _cache[albumQualifiedKey];
+    if (exactCached != null && exactCached.expires.isAfter(now)) {
+      return (known: true, url: exactCached.url);
+    }
+    final albumKey = _albumCacheKey(track);
+    if (albumKey != null) {
+      final albumHit = _albumCache[albumKey];
+      if (albumHit != null &&
+          albumHit.url != null &&
+          albumHit.expires.isAfter(now)) {
+        return (known: true, url: albumHit.url);
+      }
+    }
+    return (known: false, url: null);
+  }
+
+  /// Synchronous Frame-0 peek for 1200×1200 high-res cover upgrades.
+  ({bool known, String? url}) peekCachedHighResCover(
+    AppleAnimatedArtworkTrack track,
+  ) {
     final title = cleanVisualTrackTitle(track.title);
     final artist = primaryVisualArtist(track.artist);
     if (title.isEmpty || artist.isEmpty) {
-      return Future.value(null);
+      return (known: true, url: null);
     }
     final key = '${normalVisualText(title)}|${normalVisualText(artist)}';
     final cached = _coverCache[key];
     if (cached != null && cached.expires.isAfter(DateTime.now())) {
-      return Future.value(cached.url);
+      return (known: true, url: cached.url);
+    }
+    return (known: false, url: null);
+  }
+
+  Future<void> _loadFromDisk() async {
+    try {
+      final dir = await _cacheDirectoryProvider();
+      final file = File('${dir.path}${Platform.pathSeparator}$_diskCacheFileName');
+      if (!await file.exists()) return;
+      final raw = await file.readAsString();
+      if (raw.isEmpty) return;
+      final decoded = jsonDecode(raw);
+      if (decoded is! Map) return;
+      final now = DateTime.now();
+
+      void loadArtMap(Object? section, Map<String, _CachedArtwork> target) {
+        if (section is! Map) return;
+        for (final entry in section.entries) {
+          final key = entry.key;
+          final val = entry.value;
+          if (key is! String || val is! Map) continue;
+          final expMs = (val['e'] as num?)?.toInt();
+          if (expMs == null) continue;
+          final expires = DateTime.fromMillisecondsSinceEpoch(expMs);
+          if (!expires.isAfter(now)) continue;
+          final rawUrl = val['u'] as String?;
+          final uri = rawUrl == null ? null : Uri.tryParse(rawUrl);
+          if (rawUrl != null && uri == null) continue;
+          target.putIfAbsent(key, () => _CachedArtwork(uri, expires));
+        }
+      }
+
+      loadArtMap(decoded['artwork'], _cache);
+      loadArtMap(decoded['album'], _albumCache);
+
+      final coverSection = decoded['cover'];
+      if (coverSection is Map) {
+        for (final entry in coverSection.entries) {
+          final key = entry.key;
+          final val = entry.value;
+          if (key is! String || val is! Map) continue;
+          final expMs = (val['e'] as num?)?.toInt();
+          if (expMs == null) continue;
+          final expires = DateTime.fromMillisecondsSinceEpoch(expMs);
+          if (!expires.isAfter(now)) continue;
+          final rawUrl = val['u'] as String?;
+          _coverCache.putIfAbsent(key, () => _CachedCover(rawUrl, expires));
+        }
+      }
+    } catch (_) {
+      // Corrupt or unreadable disk cache must never affect playback.
+    } finally {
+      _diskLoaded = true;
+    }
+  }
+
+  void _scheduleDiskFlush() {
+    if (!_persistToDisk) return;
+    _diskFlushTimer?.cancel();
+    _diskFlushTimer = Timer(const Duration(milliseconds: 1500), () {
+      _diskFlushTimer = null;
+      unawaited(_flushToDisk());
+    });
+  }
+
+  Future<void> _flushToDisk() async {
+    if (!_persistToDisk) return;
+    try {
+      final dir = await _cacheDirectoryProvider();
+      await dir.create(recursive: true);
+      final now = DateTime.now();
+      final payload = <String, Object>{
+        'artwork': <String, Object>{
+          for (final e in _cache.entries)
+            if (e.value.expires.isAfter(now))
+              e.key: <String, Object?>{
+                'u': e.value.url?.toString(),
+                'e': e.value.expires.millisecondsSinceEpoch,
+              },
+        },
+        'album': <String, Object>{
+          for (final e in _albumCache.entries)
+            if (e.value.url != null && e.value.expires.isAfter(now))
+              e.key: <String, Object?>{
+                'u': e.value.url!.toString(),
+                'e': e.value.expires.millisecondsSinceEpoch,
+              },
+        },
+        'cover': <String, Object>{
+          for (final e in _coverCache.entries)
+            if (e.value.expires.isAfter(now))
+              e.key: <String, Object?>{
+                'u': e.value.url,
+                'e': e.value.expires.millisecondsSinceEpoch,
+              },
+        },
+      };
+      final target = File(
+        '${dir.path}${Platform.pathSeparator}$_diskCacheFileName',
+      );
+      final tmp = File('${target.path}.tmp');
+      await tmp.writeAsString(jsonEncode(payload), flush: true);
+      await tmp.rename(target.path);
+    } catch (_) {}
+  }
+
+  static String _canonicalTrackKey(AppleAnimatedArtworkTrack track) {
+    final title = normalVisualText(cleanVisualTrackTitle(track.title));
+    final artist = normalVisualText(primaryVisualArtist(track.artist));
+    return '$title|$artist|${track.preferVertical ? "v" : "s"}';
+  }
+
+  static String _canonicalTrackKeyWithAlbum(AppleAnimatedArtworkTrack track) {
+    final base = _canonicalTrackKey(track);
+    final album = normalVisualText(track.album);
+    return album.isEmpty ? base : '$base|al:$album';
+  }
+
+  /// Resolves an official 1200×1200 Apple Music / iTunes album cover URL so
+  /// tracks that only have low-res YouTube video frames (e.g. 480×360
+  /// `hqdefault.jpg`) display crisp full-screen editorial artwork.
+  Future<String?> resolveHighResCover(AppleAnimatedArtworkTrack track) async {
+    final title = cleanVisualTrackTitle(track.title);
+    final artist = primaryVisualArtist(track.artist);
+    if (title.isEmpty || artist.isEmpty) {
+      return null;
+    }
+    await _ensureDiskLoaded();
+    final key = '${normalVisualText(title)}|${normalVisualText(artist)}';
+    final cached = _coverCache[key];
+    if (cached != null && cached.expires.isAfter(DateTime.now())) {
+      return cached.url;
     }
     return _coverInFlight.putIfAbsent(key, () async {
       String? coverUrl;
@@ -112,11 +328,14 @@ class AppleAnimatedArtworkResolver {
         coverUrl,
         DateTime.now().add(
           coverUrl == null
-              ? const Duration(minutes: 5)
-              : const Duration(hours: 6),
+              ? (_persistToDisk ? _negativeDiskTtl : const Duration(minutes: 5))
+              : (_persistToDisk ? _positiveDiskTtl : const Duration(hours: 6)),
         ),
       );
-      if (_coverCache.length > 120) _coverCache.remove(_coverCache.keys.first);
+      while (_coverCache.length > _maxCoverCacheEntries) {
+        _coverCache.remove(_coverCache.keys.first);
+      }
+      _scheduleDiskFlush();
       return coverUrl;
     });
   }
@@ -136,32 +355,63 @@ class AppleAnimatedArtworkResolver {
     return '$artist|$normalizedAlbum|${track.preferVertical ? "v" : "s"}';
   }
 
-  Future<Uri?> resolve(AppleAnimatedArtworkTrack track) {
+  Future<Uri?> resolve(AppleAnimatedArtworkTrack track) async {
     if (track.title.trim().isEmpty || track.artist.trim().isEmpty) {
-      return Future.value(null);
+      return null;
     }
-    final cached = _cache[track];
-    if (cached != null && cached.expires.isAfter(DateTime.now())) {
+    await _ensureDiskLoaded();
+    final now = DateTime.now();
+    final baseKey = _canonicalTrackKey(track);
+    final albumQualifiedKey = _canonicalTrackKeyWithAlbum(track);
+
+    // 1. Positive hit under canonical title|artist|orientation works regardless
+    //    of duration or album metadata differences across callers.
+    final baseCached = _cache[baseKey];
+    if (baseCached != null &&
+        baseCached.url != null &&
+        baseCached.expires.isAfter(now)) {
       logVisualLoad(
         'apple lookup memory-cache hit',
         track: '${track.title}|${track.artist}',
       );
-      return Future.value(cached.url);
+      return baseCached.url;
     }
+
+    // 2. Exact track+album negative or positive cache hit.
+    final exactCached = _cache[albumQualifiedKey];
+    if (exactCached != null && exactCached.expires.isAfter(now)) {
+      logVisualLoad(
+        'apple lookup memory-cache hit',
+        track: '${track.title}|${track.artist}',
+      );
+      return exactCached.url;
+    }
+
+    // 3. Album-level positive hit (different songs from the same animated album).
     final albumKey = _albumCacheKey(track);
     if (albumKey != null) {
       final albumHit = _albumCache[albumKey];
       if (albumHit != null &&
           albumHit.url != null &&
-          albumHit.expires.isAfter(DateTime.now())) {
+          albumHit.expires.isAfter(now)) {
         logVisualLoad(
           'apple lookup album-cache hit',
           track: '${track.title}|${track.artist}',
         );
-        return Future.value(albumHit.url);
+        return albumHit.url;
       }
     }
-    return _inFlight.putIfAbsent(track, () async {
+
+    // 4. Deduplicate in-flight requests by canonical track key so Home shelf,
+    //    Smart Cache, prewarmNext, and PlayerPanel share the exact same HTTP
+    //    resolution even when duration or album metadata differs slightly.
+    final existingInFlight = _inFlight[albumQualifiedKey] ?? _inFlight[baseKey];
+    if (existingInFlight != null) {
+      return existingInFlight;
+    }
+
+    late final Future<Uri?> future;
+    future = () async {
       final timer = Stopwatch()..start();
       Uri? url;
       try {
@@ -169,24 +419,40 @@ class AppleAnimatedArtworkResolver {
       } catch (_) {
         // Network, provider or playlist errors never affect audio playback.
       } finally {
-        _inFlight.remove(track);
+        _inFlight.remove(albumQualifiedKey);
+        if (identical(_inFlight[baseKey], future)) {
+          _inFlight.remove(baseKey);
+        }
       }
       final expires = DateTime.now().add(
-        url == null ? const Duration(minutes: 2) : const Duration(hours: 3),
+        url == null
+            ? (_persistToDisk ? _negativeDiskTtl : const Duration(minutes: 2))
+            : (_persistToDisk ? _positiveDiskTtl : const Duration(hours: 3)),
       );
-      _cache[track] = _CachedArtwork(url, expires);
-      if (_cache.length > 100) _cache.remove(_cache.keys.first);
+      _cache[albumQualifiedKey] = _CachedArtwork(url, expires);
+      if (url != null) {
+        _cache[baseKey] = _CachedArtwork(url, expires);
+      }
+      while (_cache.length > _maxArtworkCacheEntries) {
+        _cache.remove(_cache.keys.first);
+      }
       if (url != null && albumKey != null) {
         _albumCache[albumKey] = _CachedArtwork(url, expires);
-        if (_albumCache.length > 60) _albumCache.remove(_albumCache.keys.first);
+        while (_albumCache.length > _maxAlbumCacheEntries) {
+          _albumCache.remove(_albumCache.keys.first);
+        }
       }
+      _scheduleDiskFlush();
       logVisualLoad(
         url == null ? 'apple lookup unavailable' : 'apple lookup resolved',
         track: '${track.title}|${track.artist}',
         elapsedMs: timer.elapsedMilliseconds,
       );
       return url;
-    });
+    }();
+    _inFlight[albumQualifiedKey] = future;
+    _inFlight.putIfAbsent(baseKey, () => future);
+    return future;
   }
 
   Future<Uri?> _resolveUncached(AppleAnimatedArtworkTrack track) async {
@@ -271,29 +537,41 @@ class AppleAnimatedArtworkResolver {
     // found no song; otherwise a valid animated album can never be reached.
     // Keep this bounded to two verified editions.
     final catalogEditions = await _catalogEditions(track, title, artist);
-    for (final alternativeAlbum in catalogEditions.alternateAlbums) {
-      if (normalVisualText(alternativeAlbum) == normalVisualText(album)) {
-        continue;
-      }
-      final result = await _boiduMp4(
-        {'s': title, 'a': artist, 'al': alternativeAlbum},
-        title,
-        track.artist,
-        track.preferVertical,
+    final candidateAltAlbums = catalogEditions.alternateAlbums
+        .where((alt) => normalVisualText(alt) != normalVisualText(album))
+        .toList(growable: false);
+    if (candidateAltAlbums.isNotEmpty) {
+      final altResults = await Future.wait<Uri?>(
+        candidateAltAlbums.map(
+          (alternativeAlbum) => _boiduMp4(
+            {'s': title, 'a': artist, 'al': alternativeAlbum},
+            title,
+            track.artist,
+            track.preferVertical,
+          ),
+        ),
       );
-      if (result != null) return result;
+      for (final result in altResults) {
+        if (result != null) return result;
+      }
     }
     // If boidu missed, query m8tec's direct Apple Music URL endpoint using the
     // canonical `collectionViewUrl` returned by iTunes Search (handles accents
     // like GENESIS vs GÉNESIS and deluxe/regional titles reliably).
-    for (final appleUrl in catalogEditions.appleAlbumUrls) {
-      final result = await _m8tecByUrl(
-        appleUrl,
-        track.title,
-        track.artist,
-        track.preferVertical,
+    if (catalogEditions.appleAlbumUrls.isNotEmpty) {
+      final urlResults = await Future.wait<Uri?>(
+        catalogEditions.appleAlbumUrls.map(
+          (appleUrl) => _m8tecByUrl(
+            appleUrl,
+            track.title,
+            track.artist,
+            track.preferVertical,
+          ),
+        ),
       );
-      if (result != null) return result;
+      for (final result in urlResults) {
+        if (result != null) return result;
+      }
     }
     // When YouTube passes a single/edition album name (e.g. `al=abcdefu`) that
     // matches a static-only edition on boidu and iTunes exposes no alternate
@@ -469,6 +747,9 @@ class AppleAnimatedArtworkResolver {
     int? selectedDimension,
   ]) async {
     if (depth > 2) return null;
+    final masterKey = master.toString();
+    final cachedMp4 = _playlistCache[masterKey];
+    if (cachedMp4 != null) return cachedMp4;
     final text = await _fetchText(master);
     if (text == null || !text.startsWith('#EXTM3U')) return null;
     final lines = text.split(RegExp(r'\r?\n'));
@@ -478,9 +759,16 @@ class AppleAnimatedArtworkResolver {
         return null;
       }
       final map = RegExp(r'#EXT-X-MAP:URI="([^"]+\.mp4)"').firstMatch(text);
-      return map == null
+      final resolved = map == null
           ? null
           : _appleUrl(master.resolve(map.group(1)!), '.mp4');
+      if (resolved != null) {
+        _playlistCache[masterKey] = resolved;
+        if (_playlistCache.length > 200) {
+          _playlistCache.remove(_playlistCache.keys.first);
+        }
+      }
+      return resolved;
     }
     final variants = <(int, Uri)>[];
     for (var i = 0; i < lines.length - 1; i++) {
@@ -516,7 +804,18 @@ class AppleAnimatedArtworkResolver {
         (b.$1 - _targetVideoDimension).abs(),
       ),
     );
-    return _playlistMp4(variants.first.$2, depth + 1, variants.first.$1);
+    final resolved = await _playlistMp4(
+      variants.first.$2,
+      depth + 1,
+      variants.first.$1,
+    );
+    if (resolved != null) {
+      _playlistCache[masterKey] = resolved;
+      if (_playlistCache.length > 200) {
+        _playlistCache.remove(_playlistCache.keys.first);
+      }
+    }
+    return resolved;
   }
 
   static Uri? _boundedDirectMp4(Object? value) {
@@ -558,9 +857,10 @@ class AppleAnimatedArtworkResolver {
       value is Map<String, dynamic> ? value : null;
 
   static Future<String?> _requestText(Uri uri) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    final client = _httpClient();
+    HttpClientRequest? request;
     try {
-      final request = await client
+      request = await client
           .getUrl(uri)
           .timeout(const Duration(seconds: 5));
       final response = await request.close().timeout(
@@ -568,6 +868,7 @@ class AppleAnimatedArtworkResolver {
       );
       if (response.statusCode != HttpStatus.ok ||
           response.contentLength > 256 * 1024) {
+        await response.drain<void>();
         return null;
       }
       final bytes = <int>[];
@@ -576,8 +877,11 @@ class AppleAnimatedArtworkResolver {
         if (bytes.length > 256 * 1024) return null;
       }
       return await decodeUtf8InBackground(bytes);
-    } finally {
-      client.close(force: true);
+    } catch (_) {
+      try {
+        request?.abort();
+      } catch (_) {}
+      return null;
     }
   }
 }

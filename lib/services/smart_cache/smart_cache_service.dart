@@ -173,20 +173,97 @@ class InutixSmartCacheService extends ChangeNotifier {
     return _store.lookupBySourceUrl(sourceUrl);
   }
 
+  /// Synchronous Frame-0 lookup of a cached Canvas/Animated-Cover video file on
+  /// disk using the hydrated in-memory index (0 ms, zero SQLite wait).
+  ///
+  /// When [sourceUrl] is provided, matches strictly by exact URL so a cached
+  /// Apple animated cover never masquerades as a Spotify Canvas / video preview
+  /// (or vice versa).
+  File? lookupCachedCanvasSync({
+    required String trackKey,
+    Uri? sourceUrl,
+    List<String> alternateTrackKeys = const <String>[],
+    bool includeRecommendedFallback = true,
+    bool excludeAppleAnimated = false,
+  }) {
+    if (!_config.enabled) return null;
+    if (sourceUrl != null) {
+      return _store.lookupBySourceUrlSync(sourceUrl.toString());
+    }
+    final keysToCheck = _expandTrackKeys(trackKey, alternateTrackKeys);
+    for (final key in keysToCheck) {
+      final primary = _store.lookupByTrackAndKindSync(
+        key,
+        SmartCacheAssetKind.trackCanvas,
+        excludeAppleAnimated: excludeAppleAnimated,
+      );
+      if (primary != null) return primary;
+      if (includeRecommendedFallback) {
+        final recommended = _store.lookupByTrackAndKindSync(
+          key,
+          SmartCacheAssetKind.recommendedCanvas,
+          excludeAppleAnimated: excludeAppleAnimated,
+        );
+        if (recommended != null) return recommended;
+      }
+    }
+    return null;
+  }
+
+  static Set<String> _expandTrackKeys(
+    String trackKey,
+    List<String> alternateTrackKeys,
+  ) {
+    final keysToCheck = <String>{};
+    void addVariants(String raw) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return;
+      keysToCheck.add(trimmed);
+      if (trimmed.startsWith('id:')) {
+        final bare = trimmed.substring(3).trim();
+        if (bare.isNotEmpty) keysToCheck.add(bare);
+      } else if (!trimmed.contains(':') && !trimmed.contains('|')) {
+        keysToCheck.add('id:$trimmed');
+      }
+    }
+
+    addVariants(trackKey);
+    for (final alt in alternateTrackKeys) {
+      addVariants(alt);
+    }
+    return keysToCheck;
+  }
+
   Future<File?> lookupCachedCanvas({
     required String trackKey,
     Uri? sourceUrl,
+    List<String> alternateTrackKeys = const <String>[],
+    bool includeRecommendedFallback = true,
+    bool excludeAppleAnimated = false,
   }) async {
     if (!_config.enabled) return null;
     await initialize();
     if (sourceUrl != null) {
-      final byUrl = await _store.lookupBySourceUrl(sourceUrl.toString());
-      if (byUrl != null) return byUrl;
+      return _store.lookupBySourceUrl(sourceUrl.toString());
     }
-    return _store.lookupByTrackAndKind(
-      trackKey,
-      SmartCacheAssetKind.trackCanvas,
-    );
+    final keysToCheck = _expandTrackKeys(trackKey, alternateTrackKeys);
+    for (final key in keysToCheck) {
+      final primary = await _store.lookupByTrackAndKind(
+        key,
+        SmartCacheAssetKind.trackCanvas,
+        excludeAppleAnimated: excludeAppleAnimated,
+      );
+      if (primary != null) return primary;
+      if (includeRecommendedFallback) {
+        final recommended = await _store.lookupByTrackAndKind(
+          key,
+          SmartCacheAssetKind.recommendedCanvas,
+          excludeAppleAnimated: excludeAppleAnimated,
+        );
+        if (recommended != null) return recommended;
+      }
+    }
+    return null;
   }
 
   /// Synchronous snapshot check mirroring
@@ -516,6 +593,7 @@ class InutixSmartCacheService extends ChangeNotifier {
   Future<void> prefetchQueueLookahead(
     List<PredictivePrefetchCandidate> upcoming, {
     String? anchorTrackKey,
+    int maxTracks = 2,
   }) async {
     if (!_config.enabled || upcoming.isEmpty) return;
     if (anchorTrackKey != null &&
@@ -527,7 +605,7 @@ class InutixSmartCacheService extends ChangeNotifier {
     await initialize();
     final device = await _deviceReader.read();
     _device = device;
-    for (final item in upcoming.take(2)) {
+    for (final item in upcoming.take(maxTracks)) {
       final url = item.thumbnailUrl;
       if (url != null && url.startsWith('http')) {
         final coverDecision = evaluatePrefetchPermission(
@@ -735,13 +813,23 @@ class InutixSmartCacheService extends ChangeNotifier {
     return 'jpg';
   }
 
+  static HttpClient? _sharedDownloadClient;
+
+  static HttpClient _downloadClient() {
+    return _sharedDownloadClient ??= (HttpClient()
+      ..connectionTimeout = const Duration(seconds: 8)
+      ..idleTimeout = const Duration(seconds: 30)
+      ..maxConnectionsPerHost = 4);
+  }
+
   static Future<List<int>?> _defaultDownloader(
     Uri uri, {
     required int maxBytes,
   }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
+    final client = _downloadClient();
+    HttpClientRequest? req;
     try {
-      final req = await client.getUrl(uri);
+      req = await client.getUrl(uri).timeout(const Duration(seconds: 8));
       req.headers.set(HttpHeaders.userAgentHeader, 'InutixMusicSmartCache/1.0');
       final resp = await req.close().timeout(const Duration(seconds: 15));
       if (resp.statusCode != HttpStatus.ok) {
@@ -754,15 +842,19 @@ class InutixSmartCacheService extends ChangeNotifier {
         return null;
       }
       final builder = BytesBuilder(copy: false);
-      await for (final chunk in resp) {
+      await for (final chunk in resp.timeout(const Duration(seconds: 20))) {
         if (builder.length + chunk.length > maxBytes) {
+          req.abort();
           return null;
         }
         builder.add(chunk);
       }
       return builder.takeBytes();
-    } finally {
-      client.close(force: true);
+    } catch (_) {
+      try {
+        req?.abort();
+      } catch (_) {}
+      return null;
     }
   }
 }

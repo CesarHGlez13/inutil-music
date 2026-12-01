@@ -3,6 +3,7 @@ import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/animation/frame_rate_ticker_provider.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../providers/music_providers.dart';
 import 'animated_artwork_motion.dart';
@@ -32,6 +33,7 @@ class PlayerVisualBackdropRequest {
     required this.artworkFallbackSource,
     required this.isResolvingArtwork,
     required this.videoUrl,
+    this.videoCanonicalKey,
     required this.isResolvingVideo,
     required this.videoStartOffset,
     required this.videoDurationHint,
@@ -52,6 +54,11 @@ class PlayerVisualBackdropRequest {
   final String? artworkFallbackSource;
   final bool isResolvingArtwork;
   final Uri? videoUrl;
+  /// Stable identity for the underlying remote video (e.g. `https://...`) so
+  /// upgrading `videoUrl` from HTTP to its completed local `file://` cache
+  /// keeps the exact same `sceneKey` and `SpotifyCanvasVideo` instance instead
+  /// of triggering a duplicate reload/crossfade.
+  final String? videoCanonicalKey;
   final bool isResolvingVideo;
   final Duration videoStartOffset;
   final Duration videoDurationHint;
@@ -80,6 +87,7 @@ class VisualEngineScenePlan {
     required this.isPendingResolution,
     required this.requiresVideoReady,
     required this.videoUrl,
+    this.videoCanonicalKey,
     required this.artworkSource,
     required this.artworkFallbackSource,
     required this.animateStillArtwork,
@@ -95,6 +103,7 @@ class VisualEngineScenePlan {
   final bool isPendingResolution;
   final bool requiresVideoReady;
   final Uri? videoUrl;
+  final String? videoCanonicalKey;
   final String? artworkSource;
   final String? artworkFallbackSource;
 
@@ -120,11 +129,13 @@ abstract final class CanvasVisualEngine {
   static VisualEngineScenePlan plan(PlayerVisualBackdropRequest request) {
     final videoUrl = request.videoUrl;
     if (videoUrl != null) {
+      final canonical = request.videoCanonicalKey ?? videoUrl.toString();
       return VisualEngineScenePlan(
-        sceneKey: 'canvas|video|$videoUrl',
+        sceneKey: 'canvas|video|$canonical',
         isPendingResolution: false,
         requiresVideoReady: request.isPlaying || request.isLoadingAudio,
         videoUrl: videoUrl,
+        videoCanonicalKey: canonical,
         artworkSource: request.artworkSource,
         artworkFallbackSource: request.artworkFallbackSource,
         animateStillArtwork: false,
@@ -206,13 +217,16 @@ abstract final class AnimatedCoverVisualEngine {
   static VisualEngineScenePlan plan(PlayerVisualBackdropRequest request) {
     final videoUrl = request.videoUrl;
     if (videoUrl != null) {
+      final canonical = request.videoCanonicalKey ?? videoUrl.toString();
       return VisualEngineScenePlan(
-        // Keyed strictly by repaired animated artwork URL so tracks from the
-        // same album continue playing smoothly without any interruption.
-        sceneKey: 'animated|video|$videoUrl',
+        // Keyed strictly by canonical animated artwork URL so tracks from the
+        // same album (and HTTP -> local cache upgrades) continue smoothly
+        // without restarting or flashing.
+        sceneKey: 'animated|video|$canonical',
         isPendingResolution: false,
         requiresVideoReady: request.isPlaying || request.isLoadingAudio,
         videoUrl: videoUrl,
+        videoCanonicalKey: canonical,
         artworkSource: request.artworkSource,
         artworkFallbackSource: request.artworkFallbackSource,
         // Never run synthetic cover motion while an official animated cover
@@ -371,10 +385,10 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
     with TickerProviderStateMixin {
   static const _blurMorphDuration = Duration(milliseconds: 380);
   static const _directionalSlideDuration = Duration(milliseconds: 300);
-  static const _slowNetworkBlurDelay = Duration(milliseconds: 180);
+  static const _slowNetworkBlurDelay = Duration(milliseconds: 300);
   static const _slowNetworkBlurInDuration = Duration(milliseconds: 260);
   static const _slowNetworkBlurOutDuration = Duration(milliseconds: 220);
-  static const _safetyCommitTimeout = Duration(milliseconds: 2400);
+  static const _safetyCommitTimeout = Duration(milliseconds: 1800);
 
   late final AnimationController _transitionController;
   late final AnimationController _waitBlurController;
@@ -488,8 +502,9 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       _commitStagingSlot();
       return;
     }
-    // Still pending remote URL resolution after 2.4s: build an immediate
-    // fallback HD artwork scene so the player never stalls on the old cover.
+    // Still pending remote URL resolution after safety timeout: show a clean
+    // STATIC HD cover (Spotify behavior) without starting fake zoom/pan
+    // animation that would jarringly jump when the real Canvas/video arrives.
     final req = widget.request;
     final fallbackPlan = VisualEngineScenePlan(
       sceneKey: 'fallback|${req.engineKind.name}|${req.trackIdentity}',
@@ -498,15 +513,13 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       videoUrl: null,
       artworkSource: req.artworkSource,
       artworkFallbackSource: req.artworkFallbackSource,
-      animateStillArtwork: req.engineKind != PlayerVisualEngineKind.hdCover,
-      depthEnabled: req.engineKind != PlayerVisualEngineKind.hdCover,
-      motionScale: req.engineKind == PlayerVisualEngineKind.animatedCover
-          ? 2.35
-          : 2.15,
-      zoomDuration: const Duration(seconds: 8),
-      panDuration: const Duration(seconds: 9),
-      depthDuration: const Duration(seconds: 11),
-      showAmbientAura: req.engineKind != PlayerVisualEngineKind.hdCover,
+      animateStillArtwork: false,
+      depthEnabled: false,
+      motionScale: 1.0,
+      zoomDuration: AnimatedArtworkMotion.defaultZoomDuration,
+      panDuration: AnimatedArtworkMotion.defaultPanDuration,
+      depthDuration: AnimatedArtworkMotion.defaultDepthDuration,
+      showAmbientAura: false,
     );
     _stagingSlot = _VisualBackdropSlot(
       id: _nextSlotId++,
@@ -754,24 +767,26 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                 fit: StackFit.expand,
                 children: [
                   Positioned.fill(
-                    child: ImageFiltered(
-                      imageFilter: ImageFilter.blur(
-                        sigmaX: 28,
-                        sigmaY: 28,
-                        tileMode: TileMode.mirror,
-                      ),
-                      child: ColorFiltered(
-                        colorFilter: ColorFilter.mode(
-                          Colors.black.withValues(alpha: 0.30),
-                          BlendMode.darken,
+                    child: RepaintBoundary(
+                      child: ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: 18,
+                          sigmaY: 18,
+                          tileMode: TileMode.mirror,
                         ),
-                        child: SourceImage(
-                          source: plan.artworkSource,
-                          fallbackSource: plan.artworkFallbackSource,
-                          fit: BoxFit.cover,
-                          cacheWidth: 256,
-                          filterQuality: FilterQuality.low,
-                          fallback: const SizedBox.shrink(),
+                        child: ColorFiltered(
+                          colorFilter: ColorFilter.mode(
+                            Colors.black.withValues(alpha: 0.30),
+                            BlendMode.darken,
+                          ),
+                          child: SourceImage(
+                            source: plan.artworkSource,
+                            fallbackSource: plan.artworkFallbackSource,
+                            fit: BoxFit.cover,
+                            cacheWidth: 160,
+                            filterQuality: FilterQuality.low,
+                            fallback: const SizedBox.shrink(),
+                          ),
                         ),
                       ),
                     ),
@@ -801,7 +816,10 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                             isPlaying: req.isPlaying && !isOutgoing,
                             identity: req.trackIdentity,
                             borderRadius: BorderRadius.zero,
-                            depthEnabled: animateStill && plan.depthEnabled,
+                            depthEnabled:
+                                !AppPlatform.isAndroid &&
+                                animateStill &&
+                                plan.depthEnabled,
                             cinematicBackdrop: animateStill,
                             motionScale: plan.motionScale,
                             zoomDuration: plan.zoomDuration,
@@ -829,10 +847,12 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
         if (plan.showAmbientAura && hasArtwork)
           Positioned.fill(
             child: IgnorePointer(
-              child: _BackdropAmbientAura(
-                accentColor: req.accentColor,
-                enabled: req.motionAllowed && !isOutgoing,
-                isPlaying: req.isPlaying && !isOutgoing,
+              child: RepaintBoundary(
+                child: _BackdropAmbientAura(
+                  accentColor: req.accentColor,
+                  enabled: req.motionAllowed && !isOutgoing,
+                  isPlaying: req.isPlaying && !isOutgoing,
+                ),
               ),
             ),
           ),
@@ -840,7 +860,9 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
           Positioned.fill(
             child: IgnorePointer(
               child: SpotifyCanvasVideo(
-                key: ValueKey('engine-video-${slot.id}-${plan.videoUrl}'),
+                key: ValueKey(
+                  'engine-video-${slot.id}-${plan.videoCanonicalKey ?? plan.videoUrl}',
+                ),
                 url: plan.videoUrl!,
                 isPlaying:
                     !isOutgoing && (req.isPlaying || req.isLoadingAudio),
@@ -854,6 +876,14 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                 revealCurve: Curves.easeInOutCubic,
                 onReadyChanged: (ready) {
                   if (ready && isStaging && plan.requiresVideoReady) {
+                    _handleSlotReady(slot.id);
+                  }
+                },
+                onError: () {
+                  // Decoder failed on this staging video: commit immediately
+                  // so its crisp HD artwork underneath reveals without waiting
+                  // for the 2.4s safety timeout.
+                  if (isStaging && plan.requiresVideoReady) {
                     _handleSlotReady(slot.id);
                   }
                 },
@@ -1034,21 +1064,29 @@ class _BackdropAmbientAura extends StatefulWidget {
   State<_BackdropAmbientAura> createState() => _BackdropAmbientAuraState();
 }
 
-class _BackdropAmbientAuraState extends State<_BackdropAmbientAura>
-    with SingleTickerProviderStateMixin {
+class _BackdropAmbientAuraState extends State<_BackdropAmbientAura> {
+  // Throttle the continuous breathing halo to ~60 fps: it otherwise rebuilds a
+  // RadialGradient on every vsync of a high-refresh display.
+  final _vsync = FrameRateTickerProvider();
   late final AnimationController _controller;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
-      vsync: this,
+      vsync: _vsync,
       duration: const Duration(seconds: 6),
       animationBehavior: AppPlatform.isFlutterTest
           ? AnimationBehavior.normal
           : AnimationBehavior.preserve,
     );
     _sync();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _vsync.setDisplayRefreshRate(View.of(context).display.refreshRate);
   }
 
   void _sync() {
@@ -1073,6 +1111,7 @@ class _BackdropAmbientAuraState extends State<_BackdropAmbientAura>
   @override
   void dispose() {
     _controller.dispose();
+    _vsync.dispose();
     super.dispose();
   }
 

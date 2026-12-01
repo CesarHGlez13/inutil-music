@@ -41,7 +41,10 @@ class ArtworkProgressColorLease {
 /// player do not sample the same artwork independently.
 class ArtworkProgressColorService {
   ArtworkProgressColorService({
-    this.maximumCacheEntries = 32,
+    // Trimmed from 32 -> 16 toward Spotify's leaner memory footprint; colors
+    // are cheap to re-derive on demand, so a smaller LRU costs no visual
+    // fidelity while lowering the resident color-cache overhead.
+    this.maximumCacheEntries = 16,
     this.imageLoadTimeout = const Duration(seconds: 20),
     this.imageProviderForSource,
     this.preserveSourceSaturation = false,

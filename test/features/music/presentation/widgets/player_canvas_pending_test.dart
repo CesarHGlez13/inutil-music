@@ -41,6 +41,9 @@ class _PendingCanvasCache extends PlaybackVisualCache {
     required String? coverSource,
     String? coverFallbackSource,
     required Uri? videoUrl,
+    String? canonicalTrackKey,
+    bool preserveExistingCover = false,
+    bool preserveExistingVideo = false,
   }) {
     activatedVideoUrl = videoUrl;
   }
@@ -174,7 +177,7 @@ void main() {
 
     // The URL is known while the clip is still downloading: that is exactly the
     // frame where the classic square-artwork layout used to open first and then
-    // dissolve into the Canvas 850 ms later.
+    // dissolve into the Canvas 380 ms later.
     expect(cache.activatedVideoUrl, _canvasUrl);
     expect(find.byKey(const ValueKey('player-mode-canvas')), findsOneWidget);
     expect(
@@ -190,7 +193,7 @@ void main() {
       findsOneWidget,
     );
     // `player-canvas-mode-switcher` cross-fades the two layouts, so the old key
-    // coexists for 850 ms; once the fade is over it must be gone for good.
+    // coexists for 380 ms; once the fade is over it must be gone for good.
     await tester.pump(const Duration(milliseconds: 900));
     expect(find.byKey(const ValueKey('player-mode-canvas')), findsOneWidget);
     expect(find.byKey(const ValueKey('player-mode-standard')), findsNothing);

@@ -12,6 +12,7 @@ import '../../core/utils/cached_artwork_image_provider.dart';
 import '../smart_cache/smart_cache_models.dart';
 import '../smart_cache/smart_cache_service.dart';
 import 'fragmented_artwork_mp4.dart';
+import 'playback_network_pressure.dart';
 import 'visual_load_diagnostics.dart';
 
 /// A session-only cache for the player, bounded to the current song and the
@@ -36,12 +37,17 @@ class PlaybackVisualCache extends ChangeNotifier {
   final Future<File?> Function(String) _sharedArtworkLookup;
   final InutixSmartCacheService? smartCache;
   final LinkedHashMap<String, _VisualEntry> _entries = LinkedHashMap();
+  _VisualEntry? _prewarmEntry;
   final Set<Timer> _cleanupTimers = {};
   Future<Directory>? _readyDirectory;
+  HttpClient? _sharedHttpClient;
   String? _activeKey;
   int _transferSequence = 0;
   int revision = 0;
   bool _disposed = false;
+
+  bool _isTrackedEntry(_VisualEntry entry) =>
+      _entries[entry.key] == entry || identical(_prewarmEntry, entry);
 
   static Future<Directory> _defaultDirectory() async {
     final root = await getTemporaryDirectory();
@@ -53,11 +59,34 @@ class PlaybackVisualCache extends ChangeNotifier {
   static Future<File?> _defaultSharedArtworkLookup(String source) async =>
       (await InutilArtworkCacheManager().getFileFromCache(source))?.file;
 
+  /// Pre-populates an already-verified local video file (e.g. from Home's
+  /// mini-canvas shelf) so tapping a card starts the full player with 0ms wait.
+  void seedLocalVideo({
+    required String trackKey,
+    required Uri sourceUrl,
+    required File file,
+    bool fromSharedCache = true,
+  }) {
+    if (_disposed || trackKey.isEmpty) return;
+    final entry = _entries[trackKey] ?? _VisualEntry(trackKey);
+    _entries.remove(trackKey);
+    _entries[trackKey] = entry;
+    entry.videoTransfer?.cancel();
+    entry.videoTransfer = null;
+    entry.videoUrl = sourceUrl;
+    entry.videoFile = file;
+    entry.videoFromSharedCache = fromSharedCache;
+    entry.videoFailedAt = null;
+  }
+
   void activate({
     required String trackKey,
     required String? coverSource,
     String? coverFallbackSource,
     required Uri? videoUrl,
+    String? canonicalTrackKey,
+    bool preserveExistingCover = false,
+    bool preserveExistingVideo = false,
   }) {
     if (_disposed) return;
     final newlyActivated = _activeKey != trackKey;
@@ -68,7 +97,16 @@ class PlaybackVisualCache extends ChangeNotifier {
       revision++;
     }
 
-    final entry = _entries.remove(trackKey) ?? _VisualEntry(trackKey);
+    _VisualEntry? promoted;
+    if (_prewarmEntry != null && _prewarmEntry!.key == trackKey) {
+      promoted = _prewarmEntry;
+      _prewarmEntry = null;
+    }
+    final entry =
+        _entries.remove(trackKey) ?? promoted ?? _VisualEntry(trackKey);
+    if (canonicalTrackKey != null && canonicalTrackKey.isNotEmpty) {
+      entry.canonicalTrackKey = canonicalTrackKey;
+    }
     _entries[trackKey] = entry;
     if (newlyActivated &&
         entry.videoFile != null &&
@@ -87,8 +125,11 @@ class PlaybackVisualCache extends ChangeNotifier {
 
     final source = coverSource?.trim();
     final fallbackSource = coverFallbackSource?.trim();
-    if (entry.coverSource != source ||
-        entry.coverFallbackSource != fallbackSource) {
+    final skipCoverReset =
+        preserveExistingCover && source == null && entry.coverSource != null;
+    if (!skipCoverReset &&
+        (entry.coverSource != source ||
+            entry.coverFallbackSource != fallbackSource)) {
       entry.coverTransfer?.cancel();
       entry.coverTransfer = null;
       _retireFile(entry.coverFile, owned: !entry.coverFromSharedCache);
@@ -100,7 +141,9 @@ class PlaybackVisualCache extends ChangeNotifier {
       entry.coverFailedAt = null;
       revision++;
     }
-    if (entry.videoUrl != videoUrl) {
+    final skipVideoReset =
+        preserveExistingVideo && videoUrl == null && entry.videoUrl != null;
+    if (!skipVideoReset && entry.videoUrl != videoUrl) {
       entry.videoTransfer?.cancel();
       entry.videoTransfer = null;
       _retireFile(entry.videoFile, owned: !entry.videoFromSharedCache);
@@ -131,6 +174,90 @@ class PlaybackVisualCache extends ChangeNotifier {
     }
   }
 
+  /// Pre-warms the next queued track (N+1) off the active LRU slots without
+  /// disturbing active playback or triggering UI rebuilds. Video downloads
+  /// strictly obey [smartCache.shouldDownloadPlaybackVideoOnCurrentNetwork] so
+  /// cellular / metered plans stay protected.
+  void prewarmNext({
+    required String trackKey,
+    String? coverSource,
+    String? coverFallbackSource,
+    Uri? videoUrl,
+  }) {
+    if (_disposed || trackKey.isEmpty || trackKey == _activeKey) return;
+    final normalizedCover = coverSource?.trim();
+    final normalizedFallback = coverFallbackSource?.trim();
+    final existingRetained = _entries[trackKey];
+    if (existingRetained != null &&
+        (videoUrl == null ||
+            (existingRetained.videoUrl == videoUrl &&
+                existingRetained.videoFile != null)) &&
+        (normalizedCover == null ||
+            existingRetained.coverSource == normalizedCover)) {
+      return;
+    }
+
+    _VisualEntry entry;
+    if (_prewarmEntry != null && _prewarmEntry!.key == trackKey) {
+      entry = _prewarmEntry!;
+    } else {
+      final previous = _prewarmEntry;
+      if (previous != null) {
+        previous.cancelPending();
+        _prewarmEntry = null;
+        _scheduleCleanup(() {
+          if (!_entries.containsKey(previous.key) &&
+              !identical(_prewarmEntry, previous)) {
+            _deleteEntry(previous);
+          }
+        });
+      }
+      entry = _VisualEntry(trackKey);
+      _prewarmEntry = entry;
+    }
+
+    if (entry.coverSource != normalizedCover ||
+        entry.coverFallbackSource != normalizedFallback) {
+      entry.coverTransfer?.cancel();
+      entry.coverTransfer = null;
+      _retireFile(entry.coverFile, owned: !entry.coverFromSharedCache);
+      entry.coverSource = normalizedCover;
+      entry.coverFallbackSource = normalizedFallback;
+      entry.coverFile = null;
+      entry.coverFromSharedCache = false;
+      entry.coverComplete = false;
+      entry.coverFailedAt = null;
+    }
+    if (entry.videoUrl != videoUrl) {
+      entry.videoTransfer?.cancel();
+      entry.videoTransfer = null;
+      _retireFile(entry.videoFile, owned: !entry.videoFromSharedCache);
+      entry.videoUrl = videoUrl;
+      entry.videoFile = null;
+      entry.videoFromSharedCache = false;
+      entry.videoFailedAt = null;
+    }
+
+    if (normalizedCover != null &&
+        isNetworkImageSource(normalizedCover) &&
+        !entry.coverComplete &&
+        entry.coverTransfer == null &&
+        _mayRetry(entry.coverFailedAt)) {
+      final transfer = _Transfer();
+      entry.coverTransfer = transfer;
+      unawaited(_loadCover(entry, normalizedCover, normalizedFallback, transfer));
+    }
+    if (videoUrl != null &&
+        (videoUrl.scheme == 'https' || videoUrl.scheme == 'http') &&
+        entry.videoFile == null &&
+        entry.videoTransfer == null &&
+        _mayRetry(entry.videoFailedAt)) {
+      final transfer = _Transfer();
+      entry.videoTransfer = transfer;
+      unawaited(_loadVideo(entry, videoUrl, transfer));
+    }
+  }
+
   bool _mayRetry(DateTime? lastFailure) =>
       lastFailure == null ||
       DateTime.now().difference(lastFailure) >= _failureRetryDelay;
@@ -145,14 +272,21 @@ class PlaybackVisualCache extends ChangeNotifier {
     for (final entry in _entries.values.toList().reversed) {
       if (entry.coverSource == source) return entry.coverFile?.path;
     }
+    if (_prewarmEntry?.coverSource == source) {
+      return _prewarmEntry?.coverFile?.path;
+    }
     return null;
   }
 
   Uri? videoFileFor(String trackKey, Uri? url) {
     if (url == null) return null;
+    if (url.scheme == 'file') return url;
     final entry = _entries[trackKey];
     if (entry?.videoUrl == url && entry?.videoFile != null) {
       return Uri.file(entry!.videoFile!.path);
+    }
+    if (_prewarmEntry?.videoUrl == url && _prewarmEntry?.videoFile != null) {
+      return Uri.file(_prewarmEntry!.videoFile!.path);
     }
     // Consecutive tracks from the same album share the exact same animated
     // artwork URL; reuse the already-repaired local file immediately so the
@@ -160,6 +294,33 @@ class PlaybackVisualCache extends ChangeNotifier {
     for (final retained in _entries.values) {
       if (retained.videoUrl == url && retained.videoFile != null) {
         return Uri.file(retained.videoFile!.path);
+      }
+    }
+    return null;
+  }
+
+  /// Synchronous Frame-0 lookup combining the active RAM slots, prewarm slot,
+  /// and Smart Cache's hydrated on-disk index (0 ms, zero network, works even
+  /// while audio is still buffering).
+  Uri? cachedVideoFileSync(
+    String trackKey,
+    Uri? url, {
+    String? canonicalTrackKey,
+  }) {
+    final fromSession = videoFileFor(trackKey, url);
+    if (fromSession != null) return fromSession;
+    final sc = smartCache;
+    if (sc != null && sc.config.enabled && url != null) {
+      final hit = sc.lookupCachedCanvasSync(
+        trackKey: trackKey,
+        sourceUrl: url,
+        alternateTrackKeys: <String>[
+          if (canonicalTrackKey != null && canonicalTrackKey.isNotEmpty)
+            canonicalTrackKey,
+        ],
+      );
+      if (hit != null) {
+        return Uri.file(hit.path);
       }
     }
     return null;
@@ -190,6 +351,7 @@ class PlaybackVisualCache extends ChangeNotifier {
 
   void deactivate() {
     _entries[_activeKey]?.cancelPending();
+    _prewarmEntry?.cancelPending();
     _activeKey = null;
   }
 
@@ -291,8 +453,9 @@ class PlaybackVisualCache extends ChangeNotifier {
         entry.coverTransfer = null;
         if (!transfer.cancelled &&
             file != null &&
-            _entries[entry.key] == entry &&
+            _isTrackedEntry(entry) &&
             entry.coverSource == source) {
+          final isPrewarmOnly = identical(_prewarmEntry, entry);
           entry.coverComplete = completedBestRendition;
           entry.coverFailedAt = completedBestRendition ? null : DateTime.now();
           final revisionBefore = revision;
@@ -304,7 +467,7 @@ class PlaybackVisualCache extends ChangeNotifier {
             fromSharedCache: fromSharedCache,
             requirePendingTransfer: false,
           );
-          if (revision == revisionBefore) {
+          if (!isPrewarmOnly && revision == revisionBefore) {
             _changed();
           }
           final smartCache = this.smartCache;
@@ -348,10 +511,11 @@ class PlaybackVisualCache extends ChangeNotifier {
     required bool fromSharedCache,
     bool requirePendingTransfer = true,
   }) {
+    final isPrewarmOnly = identical(_prewarmEntry, entry);
     if (_disposed ||
         transfer.cancelled ||
-        _activeKey != entry.key ||
-        _entries[entry.key] != entry ||
+        (!isPrewarmOnly &&
+            (_activeKey != entry.key || _entries[entry.key] != entry)) ||
         entry.coverSource != source ||
         (requirePendingTransfer && !identical(entry.coverTransfer, transfer))) {
       return;
@@ -363,7 +527,9 @@ class PlaybackVisualCache extends ChangeNotifier {
     _retireFile(entry.coverFile, owned: !entry.coverFromSharedCache);
     entry.coverFile = file;
     entry.coverFromSharedCache = fromSharedCache;
-    _changed();
+    if (!isPrewarmOnly) {
+      _changed();
+    }
   }
 
   Future<void> _loadVideo(
@@ -381,6 +547,9 @@ class PlaybackVisualCache extends ChangeNotifier {
           final hit = await smartCache.lookupCachedCanvas(
             trackKey: entry.key,
             sourceUrl: url,
+            alternateTrackKeys: <String>[
+              if (entry.canonicalTrackKey != null) entry.canonicalTrackKey!,
+            ],
           );
           if (hit != null && await hit.exists() && await hit.length() > 0) {
             if (url.host == 'mvod.itunes.apple.com') {
@@ -393,8 +562,20 @@ class PlaybackVisualCache extends ChangeNotifier {
         } catch (_) {}
       }
       if (file == null) {
-        var allowVideoDownload = true;
-        if (smartCache != null && smartCache.config.enabled) {
+        final isPrewarmOnly = identical(_prewarmEntry, entry);
+        final pressure = PlaybackNetworkPressure.instance;
+        // Spotify-style bandwidth split: the LIVE track still yields bandwidth
+        // to audio on a detected slow link (protect first-start), but the
+        // look-ahead prewarm downloads AGGRESSIVELY even on slow networks as
+        // long as active audio is not currently loading. That is what keeps the
+        // Canvas fluid on slow Wi-Fi / mobile data: by the time the next track
+        // is reached, its Canvas is already cached locally (0 bytes to fetch).
+        var allowVideoDownload = isPrewarmOnly
+            ? !pressure.isAudioLoading
+            : !pressure.isSlowNetwork;
+        if (allowVideoDownload &&
+            smartCache != null &&
+            smartCache.config.enabled) {
           try {
             allowVideoDownload = await smartCache
                 .shouldDownloadPlaybackVideoOnCurrentNetwork();
@@ -417,8 +598,9 @@ class PlaybackVisualCache extends ChangeNotifier {
         entry.videoTransfer = null;
         if (!transfer.cancelled &&
             file != null &&
-            _entries[entry.key] == entry &&
+            _isTrackedEntry(entry) &&
             entry.videoUrl == url) {
+          final isPrewarmOnly = identical(_prewarmEntry, entry);
           entry.videoFile = file;
           entry.videoFromSharedCache = fromSmartCache;
           logVisualLoad(
@@ -455,7 +637,9 @@ class PlaybackVisualCache extends ChangeNotifier {
             );
             return true;
           }());
-          _changed();
+          if (!isPrewarmOnly) {
+            _changed();
+          }
         } else if (!transfer.cancelled && file == null) {
           logVisualLoad(
             'video download failed',
@@ -463,7 +647,9 @@ class PlaybackVisualCache extends ChangeNotifier {
             elapsedMs: timer.elapsedMilliseconds,
           );
           entry.videoFailedAt = DateTime.now();
-          _changed();
+          if (!identical(_prewarmEntry, entry)) {
+            _changed();
+          }
         }
       }
     }
@@ -494,11 +680,23 @@ class PlaybackVisualCache extends ChangeNotifier {
       }
     }
     final partial = File('${target.path}.part-${++_transferSequence}');
-    HttpClient? client;
+    HttpClient? ownedClient;
     RandomAccessFile? output;
     try {
-      client = HttpClient()..connectionTimeout = const Duration(seconds: 8);
-      transfer.client = client;
+      // Reuse a persistent keep-alive HttpClient in production (no repeated TLS
+      // handshakes), while respecting scoped HttpOverrides in tests.
+      final HttpClient client;
+      if (HttpOverrides.current != null) {
+        ownedClient = HttpClient()
+          ..connectionTimeout = const Duration(seconds: 8);
+        client = ownedClient;
+        transfer.client = ownedClient;
+      } else {
+        client = _sharedHttpClient ??= (HttpClient()
+          ..connectionTimeout = const Duration(seconds: 8)
+          ..idleTimeout = const Duration(seconds: 30)
+          ..maxConnectionsPerHost = 4);
+      }
       final request = await client
           .getUrl(url)
           .timeout(const Duration(seconds: 10));
@@ -515,6 +713,7 @@ class PlaybackVisualCache extends ChangeNotifier {
               !(kind == 'video'
                   ? mime.startsWith('video/') || mime == 'application/mp4'
                   : mime.startsWith('image/')))) {
+        await response.drain<void>();
         return null;
       }
       output = await partial.open(mode: FileMode.write);
@@ -547,7 +746,7 @@ class PlaybackVisualCache extends ChangeNotifier {
     } catch (_) {
       return null;
     } finally {
-      client?.close(force: true);
+      ownedClient?.close(force: true);
       transfer.client = null;
       transfer.request = null;
       if (output != null) {
@@ -594,10 +793,12 @@ class PlaybackVisualCache extends ChangeNotifier {
     if (file == null || !owned) return;
     _scheduleCleanup(() async {
       if (_entries.values.any(
-        (entry) =>
-            entry.coverFile?.path == file.path ||
-            entry.videoFile?.path == file.path,
-      )) {
+            (entry) =>
+                entry.coverFile?.path == file.path ||
+                entry.videoFile?.path == file.path,
+          ) ||
+          _prewarmEntry?.coverFile?.path == file.path ||
+          _prewarmEntry?.videoFile?.path == file.path) {
         return;
       }
       try {
@@ -631,6 +832,10 @@ class PlaybackVisualCache extends ChangeNotifier {
     for (final entry in _entries.values) {
       entry.cancelPending();
     }
+    _prewarmEntry?.cancelPending();
+    _prewarmEntry = null;
+    _sharedHttpClient?.close(force: true);
+    _sharedHttpClient = null;
     super.dispose();
   }
 }
@@ -638,6 +843,7 @@ class PlaybackVisualCache extends ChangeNotifier {
 class _VisualEntry {
   _VisualEntry(this.key);
   final String key;
+  String? canonicalTrackKey;
   String? coverSource;
   String? coverFallbackSource;
   File? coverFile;

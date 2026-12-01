@@ -61,21 +61,41 @@ class InutilCanvasEngine {
     required Duration durationHint,
     required bool playing,
   }) async {
-    final result = await _method.invokeMapMethod<String, dynamic>('create', {
-      'uri': uri.toString(),
-      'startOffsetMs': startOffset.inMilliseconds,
-      'durationHintMs': durationHint.inMilliseconds,
-      'playing': playing,
-    });
-    if (result == null) {
-      throw PlatformException(
-        code: 'null_result',
-        message: 'Canvas engine returned null',
+    // Subscribe BEFORE invoking native `create` so fast local decoders that
+    // emit `ready` / `error` before the method-channel Future settles never
+    // lose their first event on the broadcast stream.
+    final earlyEvents = <Map<dynamic, dynamic>>[];
+    final earlySub = events.listen(earlyEvents.add, onError: (_) {});
+    // Let the EventChannel `listen` handshake flush before invoking `create`.
+    await Future<void>.microtask(() {});
+    try {
+      final result = await _method.invokeMapMethod<String, dynamic>('create', {
+        'uri': uri.toString(),
+        'startOffsetMs': startOffset.inMilliseconds,
+        'durationHintMs': durationHint.inMilliseconds,
+        'playing': playing,
+      });
+      if (result == null) {
+        throw PlatformException(
+          code: 'null_result',
+          message: 'Canvas engine returned null',
+        );
+      }
+      final playerId = (result['playerId'] as num).toInt();
+      final textureId = (result['textureId'] as num).toInt();
+      final controller = InutilCanvasController._(
+        playerId: playerId,
+        textureId: textureId,
       );
+      unawaited(earlySub.cancel());
+      for (final event in earlyEvents) {
+        controller._handleEvent(event);
+      }
+      return controller;
+    } catch (_) {
+      unawaited(earlySub.cancel());
+      rethrow;
     }
-    final playerId = (result['playerId'] as num).toInt();
-    final textureId = (result['textureId'] as num).toInt();
-    return InutilCanvasController._(playerId: playerId, textureId: textureId);
   }
 
   static Future<void> setPlaying(int playerId, bool playing) async {
@@ -108,11 +128,13 @@ class InutilCanvasController {
   VoidCallback? onError;
 
   bool _ready = false;
+  bool _failed = false;
   bool _disposed = false;
   Size _size = Size.zero;
   int _rotation = 0;
 
   bool get isReady => _ready;
+  bool get hasFailed => _failed;
   bool get isDisposed => _disposed;
   Size get size => _size;
   int get rotationDegrees => _rotation;
@@ -129,6 +151,7 @@ class InutilCanvasController {
         );
         _rotation = (event['rotation'] as num?)?.toInt() ?? 0;
         _ready = true;
+        _failed = false;
         onReady?.call();
         break;
       case 'size':
@@ -141,6 +164,7 @@ class InutilCanvasController {
         break;
       case 'error':
         _ready = false;
+        _failed = true;
         onError?.call();
         break;
     }

@@ -17,6 +17,20 @@ enum class MomentMode {
     }
 }
 
+enum class MomentVisualStyle {
+    CANVAS,
+    ANIMATED_COVER,
+    HD_COVER;
+
+    companion object {
+        fun parse(raw: String?): MomentVisualStyle = when (raw?.trim()?.lowercase()) {
+            "animatedcover", "animated_cover" -> ANIMATED_COVER
+            "hdcover", "hd_cover" -> HD_COVER
+            else -> CANVAS
+        }
+    }
+}
+
 data class MomentLyricWord(
     val text: String,
     val startMs: Long,
@@ -34,6 +48,7 @@ data class MomentLyricLine(
 data class MomentExportRequest(
     val jobId: String,
     val mode: MomentMode,
+    val visualStyle: MomentVisualStyle = MomentVisualStyle.CANVAS,
     val title: String,
     val artist: String,
     val album: String?,
@@ -65,6 +80,7 @@ data class MomentExportRequest(
                 "moment-${System.currentTimeMillis()}"
             }
             val mode = MomentMode.parse(map["mode"] as? String)
+            val visualStyle = MomentVisualStyle.parse(map["visualStyle"] as? String)
             val title = (map["title"] as? String)?.trim().orEmpty().ifEmpty { "Inutix Music" }
             val artist = (map["artist"] as? String)?.trim().orEmpty().ifEmpty { "Inutix Music" }
             val album = (map["album"] as? String)?.trim()?.takeIf { it.isNotEmpty() }
@@ -137,6 +153,7 @@ data class MomentExportRequest(
             return MomentExportRequest(
                 jobId = jobId,
                 mode = mode,
+                visualStyle = visualStyle,
                 title = title,
                 artist = artist,
                 album = album,

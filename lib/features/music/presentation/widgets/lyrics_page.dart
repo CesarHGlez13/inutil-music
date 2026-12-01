@@ -854,34 +854,45 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
         snapshot.trackId ??
         snapshot.sourceUrl ??
         '${snapshot.title ?? ''}|${snapshot.artist ?? ''}';
-    final canvasTrack = SpotifyCanvasTrack(
-      snapshot.title ?? '',
-      snapshot.artist ?? '',
-      snapshot.duration ?? Duration.zero,
-    );
-    final spotifyCanvasUrl = ref.read(spotifyCanvasUrlProvider(canvasTrack)).value;
-    final fallbackVideoUrl = spotifyCanvasUrl == null
-        ? ref
-              .read(
-                trackVideoPreviewProvider((
-                  title: snapshot.title ?? '',
-                  artist: snapshot.artist ?? '',
-                  videoId: snapshot.trackId,
-                )),
-              )
-              .value
-              ?.videoUrl
-        : null;
-    final effectiveVideoUrl = spotifyCanvasUrl ?? fallbackVideoUrl;
-    final playableUri =
-        (effectiveVideoUrl != null
-            ? visualCache.videoFileFor(visualIdentity, effectiveVideoUrl)
-            : null) ??
-        effectiveVideoUrl;
+    final settings = ref.read(settingsControllerProvider).value;
+    final momentVisualStyle = (settings?.spotifyCanvasEnabled ?? false)
+        ? MomentVisualStyle.canvas
+        : (settings?.appleAnimatedArtworkEnabled ?? false)
+        ? MomentVisualStyle.animatedCover
+        : MomentVisualStyle.hdCover;
+    Uri? playableUri;
+    if (momentVisualStyle == MomentVisualStyle.canvas) {
+      final canvasTrack = SpotifyCanvasTrack(
+        snapshot.title ?? '',
+        snapshot.artist ?? '',
+        snapshot.duration ?? Duration.zero,
+      );
+      final spotifyCanvasUrl =
+          ref.read(spotifyCanvasUrlProvider(canvasTrack)).value;
+      final fallbackVideoUrl = spotifyCanvasUrl == null
+          ? ref
+                .read(
+                  trackVideoPreviewProvider((
+                    title: snapshot.title ?? '',
+                    artist: snapshot.artist ?? '',
+                    videoId: snapshot.trackId,
+                  )),
+                )
+                .value
+                ?.videoUrl
+          : null;
+      final effectiveVideoUrl = spotifyCanvasUrl ?? fallbackVideoUrl;
+      playableUri =
+          (effectiveVideoUrl != null
+              ? visualCache.videoFileFor(visualIdentity, effectiveVideoUrl)
+              : null) ??
+          effectiveVideoUrl;
+    }
 
     await showMomentShareSheet(
       context: context,
       initialMode: MomentClipMode.lyrics,
+      visualStyle: momentVisualStyle,
       videoUri: playableUri,
       artworkSource: artworkSource,
       artworkFallbackSource: artwork.fallback,

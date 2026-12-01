@@ -17,8 +17,12 @@ class InutilArtworkCacheManager extends CacheManager {
     : super(
         Config(
           _cacheKey,
-          stalePeriod: const Duration(days: 60),
-          maxNrOfCacheObjects: 800,
+          // Lean on disk like Spotify: a larger, longer-lived persistent cache
+          // keeps prefetched cover art on disk so a slow or metered connection
+          // never pays a network round-trip while scrolling. RAM is kept small
+          // separately (see ArtworkProgressColorProvider's small LRU).
+          stalePeriod: const Duration(days: 90),
+          maxNrOfCacheObjects: 1200,
         ),
       );
 

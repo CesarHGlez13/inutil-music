@@ -4,6 +4,7 @@ import 'dart:io';
 
 import '../../../core/firebase/inutil_license_ticket_service.dart';
 import '../../../core/utils/background_work.dart';
+import '../../player/playback_network_pressure.dart';
 import '../innertube_search_service.dart';
 import 'ejs_solver.dart';
 import 'innertube_client_profile.dart';
@@ -195,6 +196,7 @@ class InnerTubePlaybackService {
     this.retryDelay = defaultInnerTubePlaybackDelay,
     this.disposeChallengeDependencies = true,
     this.audioFormatPredicate,
+    this.reportNetworkPressure = true,
     bool? bootstrapVisitorData,
     DateTime Function()? clock,
   }) : _transport = transport ?? IoInnerTubeTransport(),
@@ -295,6 +297,7 @@ class InnerTubePlaybackService {
   final InnerTubePlaybackDelay retryDelay;
   final bool disposeChallengeDependencies;
   final InnerTubeAudioFormatPredicate? audioFormatPredicate;
+  final bool reportNetworkPressure;
 
   final Map<(String, bool, bool, String), Future<InnerTubeResolvedAudio>>
   _inFlight = {};
@@ -310,8 +313,8 @@ class InnerTubePlaybackService {
   /// efficient <= [_lowBandwidthBitrateCap] streams (e.g. 48–70 kbps Opus/AAC)
   /// so playback stays fluid without rebuffering on congested/3G links.
   static const int lowBandwidthBitrateCap = 96000;
-  static const double _slowProbeThresholdMs = 1800;
-  static const double _fastProbeRecoveryThresholdMs = 700;
+  static const double _slowProbeThresholdMs = 1100;
+  static const double _fastProbeRecoveryThresholdMs = 450;
   double? _probeLatencyEmaMs;
   bool _slowConnectionMode = false;
 
@@ -324,6 +327,9 @@ class InnerTubePlaybackService {
     _probeLatencyEmaMs = ema;
     if (!_slowConnectionMode && ema >= _slowProbeThresholdMs) {
       _slowConnectionMode = true;
+      if (reportNetworkPressure) {
+        PlaybackNetworkPressure.instance.setSlowNetwork(true);
+      }
       developer.log(
         'slow network detected (probe EMA ${ema.round()}ms); '
         'capping audio bitrate to ${lowBandwidthBitrateCap ~/ 1000}kbps',
@@ -331,6 +337,9 @@ class InnerTubePlaybackService {
       );
     } else if (_slowConnectionMode && ema <= _fastProbeRecoveryThresholdMs) {
       _slowConnectionMode = false;
+      if (reportNetworkPressure) {
+        PlaybackNetworkPressure.instance.setSlowNetwork(false);
+      }
       developer.log(
         'network recovered (probe EMA ${ema.round()}ms); '
         'restoring full audio bitrate',

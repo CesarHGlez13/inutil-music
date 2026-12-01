@@ -8,7 +8,9 @@ import 'package:inutil_music/core/platform/app_platform.dart';
 import 'package:inutil_music/features/music/domain/entities/lyrics.dart';
 import 'package:inutil_music/features/music/presentation/providers/moment_clip_providers.dart';
 import 'package:inutil_music/features/music/presentation/providers/music_providers.dart';
+import 'package:inutil_music/features/music/presentation/widgets/animated_artwork_motion.dart';
 import 'package:inutil_music/features/music/presentation/widgets/moment_share_sheet.dart';
+import 'package:inutil_music/features/music/presentation/widgets/spotify_canvas_video.dart';
 import 'package:inutil_music/services/player/player_service.dart';
 import 'package:inutil_music/services/sharing/moment_clip_export_service.dart';
 import 'package:inutil_music/services/sharing/moment_clip_models.dart';
@@ -318,6 +320,127 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('moment-duration-20s')));
       await tester.pumpAndSettle();
       expect(find.text('0:28 – 0:48'), findsOneWidget);
+    });
+
+    testWidgets(
+      'preview follows the visual mode in use: Canvas, Animación (video or motion), and Portada (static)',
+      (tester) async {
+        final fakeService = _FakeMomentClipExportService();
+
+        Widget sheetWith({
+          required MomentVisualStyle visualStyle,
+          Uri? videoUri,
+          String? artworkSource = 'https://example.com/cover.jpg',
+        }) => ProviderScope(
+          overrides: [
+            momentClipExportServiceProvider.overrideWithValue(fakeService),
+            playerControllerProvider.overrideWith(_FakePlayerController.new),
+          ],
+          child: MaterialApp(
+            home: MomentShareSheet(
+              initialMode: MomentClipMode.player,
+              visualStyle: visualStyle,
+              videoUri: videoUri,
+              artworkSource: artworkSource,
+            ),
+          ),
+        );
+
+        // 1. Canvas selected: keeps the exact untouched SpotifyCanvasVideo path.
+        await tester.pumpWidget(
+          sheetWith(
+            visualStyle: MomentVisualStyle.canvas,
+            videoUri: Uri.file('/tmp/fake-canvas.mp4'),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 320));
+        final canvasVideo = tester.widget<SpotifyCanvasVideo>(
+          find.byType(SpotifyCanvasVideo),
+        );
+        expect(canvasVideo.portraitFitWidth, isFalse);
+
+        // 2a. Animación selected WITH official Apple animated cover video.
+        await tester.pumpWidget(
+          sheetWith(
+            visualStyle: MomentVisualStyle.animatedCover,
+            videoUri: Uri.file('/tmp/fake-apple-motion.mp4'),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 320));
+        final appleVideo = tester.widget<SpotifyCanvasVideo>(
+          find.byType(SpotifyCanvasVideo),
+        );
+        expect(appleVideo.portraitFitWidth, isTrue);
+
+        // 2b. Animación selected WITHOUT official video: renders animated HD cover motion.
+        await tester.pumpWidget(
+          sheetWith(
+            visualStyle: MomentVisualStyle.animatedCover,
+            videoUri: null,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 320));
+        expect(find.byType(SpotifyCanvasVideo), findsNothing);
+        expect(
+          find.byKey(const ValueKey('moment-animated-cover')),
+          findsOneWidget,
+        );
+        expect(find.byType(AnimatedArtworkMotion), findsOneWidget);
+
+        // 3. Portada selected: static HD cover only, zero video and zero motion
+        //    even if a videoUri is supplied.
+        await tester.pumpWidget(
+          sheetWith(
+            visualStyle: MomentVisualStyle.hdCover,
+            videoUri: Uri.file('/tmp/should-be-ignored.mp4'),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 320));
+        expect(find.byType(SpotifyCanvasVideo), findsNothing);
+        expect(find.byType(AnimatedArtworkMotion), findsNothing);
+        expect(
+          find.byKey(const ValueKey('moment-static-cover')),
+          findsOneWidget,
+        );
+      },
+    );
+
+    test('MomentClipExportRequest serializes visualStyle wire values', () {
+      MomentClipExportRequest buildRequest(MomentVisualStyle style) =>
+          MomentClipExportRequest(
+            jobId: 'job-style-${style.wireValue}',
+            mode: MomentClipMode.player,
+            visualStyle: style,
+            title: 'Song',
+            artist: 'Artist',
+            audioSource: const MomentExportableAudioSource(
+              uri: '/tmp/audio.m4a',
+            ),
+            start: Duration.zero,
+            end: const Duration(seconds: 15),
+            trackDuration: const Duration(minutes: 3),
+            accentColorArgb: 0xFF6C8CFF,
+          );
+
+      expect(
+        buildRequest(MomentVisualStyle.canvas)
+            .toChannelMap(outputPath: '/tmp/out.mp4')['visualStyle'],
+        'canvas',
+      );
+      expect(
+        buildRequest(MomentVisualStyle.animatedCover)
+            .toChannelMap(outputPath: '/tmp/out.mp4')['visualStyle'],
+        'animatedCover',
+      );
+      expect(
+        buildRequest(MomentVisualStyle.hdCover)
+            .toChannelMap(outputPath: '/tmp/out.mp4')['visualStyle'],
+        'hdCover',
+      );
     });
   });
 }

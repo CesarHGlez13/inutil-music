@@ -1,6 +1,7 @@
 import 'dart:math' as math;
 import 'package:flutter/material.dart';
 
+import '../../../../core/animation/frame_rate_ticker_provider.dart';
 import '../../../../core/theme/app_ui.dart';
 
 /// Canvas generativo en GPU que renderiza una atmósfera de luz difusa
@@ -21,21 +22,29 @@ class GenerativeMeshCanvas extends StatefulWidget {
   State<GenerativeMeshCanvas> createState() => _GenerativeMeshCanvasState();
 }
 
-class _GenerativeMeshCanvasState extends State<GenerativeMeshCanvas>
-    with SingleTickerProviderStateMixin {
+class _GenerativeMeshCanvasState extends State<GenerativeMeshCanvas> {
+  // Throttle this decorative full-screen mesh to ~60 fps so high-refresh
+  // (120/144 Hz) displays do not rebuild 5 shader gradients every vsync.
+  final _vsync = FrameRateTickerProvider();
   late final AnimationController _controller;
 
   @override
   void initState() {
     super.initState();
     _controller = AnimationController(
-      vsync: this,
+      vsync: _vsync,
       duration: const Duration(seconds: 16),
     );
 
     if (widget.isPlaying) {
       _controller.repeat();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _vsync.setDisplayRefreshRate(View.of(context).display.refreshRate);
   }
 
   @override
@@ -53,6 +62,7 @@ class _GenerativeMeshCanvasState extends State<GenerativeMeshCanvas>
   @override
   void dispose() {
     _controller.dispose();
+    _vsync.dispose();
     super.dispose();
   }
 

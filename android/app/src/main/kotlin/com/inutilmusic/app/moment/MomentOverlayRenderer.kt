@@ -240,6 +240,54 @@ class MomentOverlayRenderer(
                 )
             }
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), aura)
+
+            // When exporting Player mode in Portada (HD_COVER) or Animación
+            // without an official Apple video (ANIMATED_COVER), composite the
+            // crisp HD album cover into the exact upper-middle window used by
+            // the player and live preview with a soft vertical alpha fade.
+            // Canvas and Lyrics modes stay untouched.
+            if (request.mode == MomentMode.PLAYER &&
+                (request.visualStyle == MomentVisualStyle.HD_COVER ||
+                    request.visualStyle == MomentVisualStyle.ANIMATED_COVER)
+            ) {
+                val coverTop = (height * 0.085f).toInt()
+                val coverH = min(width, (height * 0.62f).toInt()).coerceAtLeast(1)
+                val coverDst = Rect(0, coverTop, width, coverTop + coverH)
+                val coverSrc = centerCropRect(artwork.width, artwork.height, width, coverH)
+                val layerId = canvas.saveLayer(
+                    0f,
+                    coverTop.toFloat(),
+                    width.toFloat(),
+                    (coverTop + coverH).toFloat(),
+                    null,
+                )
+                canvas.drawBitmap(artwork, coverSrc, coverDst, bitmapPaint)
+                val maskPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    xfermode = PorterDuffXfermode(PorterDuff.Mode.DST_IN)
+                    shader = LinearGradient(
+                        0f,
+                        coverTop.toFloat(),
+                        0f,
+                        (coverTop + coverH).toFloat(),
+                        intArrayOf(
+                            Color.TRANSPARENT,
+                            Color.WHITE,
+                            Color.WHITE,
+                            Color.TRANSPARENT,
+                        ),
+                        floatArrayOf(0f, 0.07f, 0.83f, 1f),
+                        Shader.TileMode.CLAMP,
+                    )
+                }
+                canvas.drawRect(
+                    0f,
+                    coverTop.toFloat(),
+                    width.toFloat(),
+                    (coverTop + coverH).toFloat(),
+                    maskPaint,
+                )
+                canvas.restoreToCount(layerId)
+            }
         } else {
             // Accent gradient when even artwork is absent.
             val accent = request.accentColorArgb

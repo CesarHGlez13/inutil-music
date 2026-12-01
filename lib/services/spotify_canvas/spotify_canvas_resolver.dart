@@ -41,11 +41,73 @@ class SpotifyCanvasResolver {
   });
 
   static const maxCanvasBytes = 10 * 1024 * 1024;
+  static const _hitTtl = Duration(minutes: 30);
+  static const _missTtl = Duration(minutes: 3);
+  static const _maxCacheEntries = 200;
+
+  static HttpClient? _sharedHttpClient;
+
+  static HttpClient _httpClient() {
+    return _sharedHttpClient ??= (HttpClient()
+      ..connectionTimeout = const Duration(seconds: 4)
+      ..idleTimeout = const Duration(seconds: 30)
+      ..maxConnectionsPerHost = 4);
+  }
 
   final CanvasJsonFetcher? fetchJson;
   final CanvasMediaSizeProbe? probeMediaSize;
   final InutixSmartCacheService? smartCache;
   final Future<String?> Function()? mediaVaultTokenProvider;
+
+  final Map<String, ({Uri? uri, DateTime expiresAt})> _cache = {};
+  final Map<String, Future<Uri?>> _inFlight = {};
+
+  /// Synchronous Frame-0 peek into memory cache and Smart Cache's hydrated
+  /// `trackCanvas` index (excludes `recommendedCanvas` so Apple animated covers
+  /// from Home never hijack official Spotify Canvas / video-preview priority).
+  ({bool known, Uri? uri}) peekCached(SpotifyCanvasTrack track) {
+    final title = track.title.trim();
+    final artist = track.artist.trim();
+    if (title.isEmpty || artist.isEmpty) {
+      return (known: true, uri: null);
+    }
+    final canonicalKey = _canonicalKeyFor(title, artist);
+    if (canonicalKey.isEmpty) {
+      return (known: true, uri: null);
+    }
+    final now = DateTime.now();
+    final memHit = _cache[canonicalKey];
+    if (memHit != null && memHit.expiresAt.isAfter(now)) {
+      final uri = memHit.uri;
+      if (uri == null ||
+          uri.scheme != 'file' ||
+          File.fromUri(uri).existsSync()) {
+        return (known: true, uri: uri);
+      }
+      _cache.remove(canonicalKey);
+    }
+    final cache = smartCache;
+    if (cache != null && cache.config.enabled) {
+      final cachedFile = cache.lookupCachedCanvasSync(
+        trackKey: canonicalKey,
+        includeRecommendedFallback: false,
+        excludeAppleAnimated: true,
+      );
+      if (cachedFile != null) {
+        return (known: true, uri: Uri.file(cachedFile.path));
+      }
+    }
+    // When no Media Vault server is configured and fetchJson mock isn't used,
+    // a local Smart Cache miss is a definitive miss (zero network call needed).
+    final baseUrl = cache?.config.mediaVaultBaseUrl.trim() ?? '';
+    if (fetchJson == null &&
+        probeMediaSize == null &&
+        (baseUrl.isEmpty || !baseUrl.startsWith('http')) &&
+        (cache == null || !cache.config.enabled || cache.isInitialized)) {
+      return (known: true, uri: null);
+    }
+    return (known: false, uri: null);
+  }
 
   Future<Uri?> resolve(SpotifyCanvasTrack track) async {
     final title = track.title.trim();
@@ -69,42 +131,82 @@ class SpotifyCanvasResolver {
     final canonicalKey = _canonicalKeyFor(title, artist);
     final cache = smartCache;
 
-    // 1. Local Smart Cache first (instant offline hit).
-    if (cache != null && cache.config.enabled && canonicalKey.isNotEmpty) {
-      try {
-        final cached = await cache.lookupCachedCanvas(trackKey: canonicalKey);
-        if (cached != null && await cached.exists()) {
-          return Uri.file(cached.path);
+    if (canonicalKey.isNotEmpty) {
+      final now = DateTime.now();
+      final memHit = _cache[canonicalKey];
+      if (memHit != null && memHit.expiresAt.isAfter(now)) {
+        final uri = memHit.uri;
+        if (uri == null || uri.scheme != 'file' || await File.fromUri(uri).exists()) {
+          return uri;
         }
-      } catch (_) {}
+        _cache.remove(canonicalKey);
+      }
+      final pending = _inFlight[canonicalKey];
+      if (pending != null) return pending;
     }
 
-    // 2. Private Inutix Media Vault origin (when configured in Smart Cache).
-    final baseUrl = cache?.config.mediaVaultBaseUrl.trim() ?? '';
-    if (baseUrl.isEmpty || !baseUrl.startsWith('http')) {
-      return null;
+    Future<Uri?> runLookup() async {
+      Uri? resolved;
+      try {
+        // 1. Local Smart Cache first (instant offline hit; excludes Home's
+        //    `recommendedCanvas` Apple animated covers so Canvas priority holds).
+        if (cache != null && cache.config.enabled && canonicalKey.isNotEmpty) {
+          try {
+            final cached = await cache.lookupCachedCanvas(
+              trackKey: canonicalKey,
+              includeRecommendedFallback: false,
+              excludeAppleAnimated: true,
+            );
+            if (cached != null && await cached.exists()) {
+              resolved = Uri.file(cached.path);
+              return resolved;
+            }
+          } catch (_) {}
+        }
+
+        // 2. Private Inutix Media Vault origin (when configured in Smart Cache).
+        final baseUrl = cache?.config.mediaVaultBaseUrl.trim() ?? '';
+        if (baseUrl.isEmpty || !baseUrl.startsWith('http')) {
+          return null;
+        }
+
+        final base = Uri.parse(baseUrl);
+        final resolveUri = base.replace(
+          path: '/v1/media/resolve',
+          queryParameters: <String, String>{'title': title, 'artist': artist},
+        );
+        final token = await mediaVaultTokenProvider?.call();
+        final payload = await _fetchVaultJson(resolveUri, bearerToken: token);
+        if (payload == null || payload['found'] != true) return null;
+        final canvas = payload['canvas'];
+        if (canvas is! Map) return null;
+        final relUrl = (canvas['url'] as String? ?? '').trim();
+        if (relUrl.isEmpty) return null;
+        resolved = relUrl.startsWith('http')
+            ? Uri.tryParse(relUrl)
+            : base.resolve(relUrl);
+        return resolved;
+      } catch (_) {
+        return null;
+      } finally {
+        if (canonicalKey.isNotEmpty) {
+          _inFlight.remove(canonicalKey);
+          _cache[canonicalKey] = (
+            uri: resolved,
+            expiresAt: DateTime.now().add(resolved != null ? _hitTtl : _missTtl),
+          );
+          while (_cache.length > _maxCacheEntries) {
+            _cache.remove(_cache.keys.first);
+          }
+        }
+      }
     }
 
-    try {
-      final base = Uri.parse(baseUrl);
-      final resolveUri = base.replace(
-        path: '/v1/media/resolve',
-        queryParameters: <String, String>{'title': title, 'artist': artist},
-      );
-      final token = await mediaVaultTokenProvider?.call();
-      final payload = await _fetchVaultJson(resolveUri, bearerToken: token);
-      if (payload == null || payload['found'] != true) return null;
-      final canvas = payload['canvas'];
-      if (canvas is! Map) return null;
-      final relUrl = (canvas['url'] as String? ?? '').trim();
-      if (relUrl.isEmpty) return null;
-      final mediaUri = relUrl.startsWith('http')
-          ? Uri.tryParse(relUrl)
-          : base.resolve(relUrl);
-      return mediaUri;
-    } catch (_) {
-      return null;
+    final future = runLookup();
+    if (canonicalKey.isNotEmpty) {
+      _inFlight[canonicalKey] = future;
     }
+    return future;
   }
 
   static String _canonicalKeyFor(String title, String artist) {
@@ -120,9 +222,10 @@ class SpotifyCanvasResolver {
     Uri uri, {
     String? bearerToken,
   }) async {
-    final client = HttpClient()..connectionTimeout = const Duration(seconds: 4);
+    final client = _httpClient();
+    HttpClientRequest? req;
     try {
-      final req = await client.getUrl(uri).timeout(const Duration(seconds: 4));
+      req = await client.getUrl(uri).timeout(const Duration(seconds: 4));
       req.headers.set(HttpHeaders.acceptHeader, 'application/json');
       if (bearerToken != null && bearerToken.trim().isNotEmpty) {
         req.headers.set(
@@ -138,8 +241,11 @@ class SpotifyCanvasResolver {
       final body = await resp.transform(utf8.decoder).join();
       final decoded = jsonDecode(body);
       return decoded is Map<String, dynamic> ? decoded : null;
-    } finally {
-      client.close(force: true);
+    } catch (_) {
+      try {
+        req?.abort();
+      } catch (_) {}
+      return null;
     }
   }
 }

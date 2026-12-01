@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:io';
 
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inutil_music/services/player/playback_network_pressure.dart';
 import 'package:inutil_music/services/player/playback_visual_cache.dart';
 
 Future<void> waitFor(bool Function() ready) async {
@@ -495,6 +496,108 @@ void main() {
       expect(await low.exists(), isTrue);
     }, _ArtworkHttpOverrides(server.port));
   });
+
+  test(
+    're-activating the same session keeps the revision stable so a mini <-> '
+    'full switch does not tear the visual engine down',
+    () async {
+      cache.activate(trackKey: 'track-1', coverSource: null, videoUrl: null);
+      final revisionAfterFirstActivation = cache.revision;
+
+      // The panel re-activates with the sources it memoized when the player
+      // comes back from the mini layout, so the engine keeps its key.
+      cache.activate(trackKey: 'track-1', coverSource: null, videoUrl: null);
+      expect(cache.revision, revisionAfterFirstActivation);
+
+      // A real deactivation (backgrounded, or the player leaving the tree)
+      // still ends the session, so the next activation starts a new one and
+      // the power and data savings keep working.
+      cache.deactivate();
+      cache.activate(trackKey: 'track-1', coverSource: null, videoUrl: null);
+      expect(cache.revision, greaterThan(revisionAfterFirstActivation));
+    },
+  );
+
+  test(
+    'prewarmNext downloads N+1 video silently and promotes with zero extra requests on activate',
+    () async {
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType('video', 'mp4');
+        requestCounts.update(
+          request.uri.path,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+        request.response.add([1, 2, 3, 4, 5]);
+        await request.response.close();
+      });
+
+      final currentVideo = Uri.parse(
+        'http://127.0.0.1:${server.port}/current.mp4',
+      );
+      final nextVideo = Uri.parse('http://127.0.0.1:${server.port}/next.mp4');
+
+      cache.activate(
+        trackKey: 'track-current',
+        coverSource: null,
+        videoUrl: currentVideo,
+      );
+      await waitFor(
+        () => cache.videoFileFor('track-current', currentVideo) != null,
+      );
+      final revisionBeforePrewarm = cache.revision;
+
+      cache.prewarmNext(
+        trackKey: 'track-next',
+        coverSource: null,
+        videoUrl: nextVideo,
+      );
+      await waitFor(() => cache.videoFileFor('track-next', nextVideo) != null);
+
+      // Prewarming N+1 must not trigger spurious UI rebuilds on the active song.
+      expect(cache.revision, revisionBeforePrewarm);
+      expect(requestCounts['/next.mp4'], 1);
+
+      // Advancing to N+1 promotes the prewarmed file instantaneously with 0 new requests.
+      cache.activate(
+        trackKey: 'track-next',
+        coverSource: null,
+        videoUrl: nextVideo,
+      );
+      expect(cache.videoFileFor('track-next', nextVideo), isNotNull);
+      await Future<void>.delayed(const Duration(milliseconds: 50));
+      expect(requestCounts['/next.mp4'], 1);
+    },
+  );
+
+  test(
+    'skips uncached video downloads on detected slow networks to protect audio bandwidth',
+    () async {
+      addTearDown(PlaybackNetworkPressure.instance.resetForTesting);
+      server.listen((request) async {
+        request.response.headers.contentType = ContentType('video', 'mp4');
+        requestCounts.update(
+          request.uri.path,
+          (count) => count + 1,
+          ifAbsent: () => 1,
+        );
+        request.response.add([1, 2, 3, 4]);
+        await request.response.close();
+      });
+
+      final videoUrl = Uri.parse('http://127.0.0.1:${server.port}/heavy.mp4');
+      PlaybackNetworkPressure.instance.setSlowNetwork(true);
+
+      cache.activate(
+        trackKey: 'slow-track',
+        coverSource: null,
+        videoUrl: videoUrl,
+      );
+      await Future<void>.delayed(const Duration(milliseconds: 120));
+      expect(requestCounts['/heavy.mp4'], isNull);
+      expect(cache.videoFileFor('slow-track', videoUrl), isNull);
+    },
+  );
 }
 
 class _ArtworkHttpOverrides extends HttpOverrides {

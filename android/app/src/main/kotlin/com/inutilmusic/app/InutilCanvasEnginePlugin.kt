@@ -60,6 +60,7 @@ class InutilCanvasEnginePlugin :
     private val mainHandler = Handler(Looper.getMainLooper())
     private val nextPlayerId = AtomicLong(1L)
     private val players = LongSparseArray<CanvasPlayerInstance>()
+    private val pendingEvents = ArrayDeque<Map<String, Any?>>()
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
@@ -89,6 +90,11 @@ class InutilCanvasEnginePlugin :
 
     override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
         eventSink = events
+        if (events != null && pendingEvents.isNotEmpty()) {
+            while (pendingEvents.isNotEmpty()) {
+                events.success(pendingEvents.removeFirst())
+            }
+        }
     }
 
     override fun onCancel(arguments: Any?) {
@@ -158,6 +164,9 @@ class InutilCanvasEnginePlugin :
                 "textureId" to textureId,
             ),
         )
+        // Start preparing right after returning playerId/textureId to Dart so
+        // fast local-file decoders never race ahead of Dart's listener setup.
+        mainHandler.post { instance.start() }
     }
 
     private fun handleSetPlaying(call: MethodCall, result: MethodChannel.Result) {
@@ -171,13 +180,19 @@ class InutilCanvasEnginePlugin :
 
     private fun handleDispose(call: MethodCall, result: MethodChannel.Result) {
         val playerId = (call.argument<Number>("playerId"))?.toLong()
-        if (playerId != null) {
-            players.get(playerId)?.let {
-                players.remove(playerId)
-                it.dispose()
-            }
+        val target = if (playerId != null) {
+            players.get(playerId)?.also { players.remove(playerId) }
+        } else {
+            null
         }
+        // Detach the video surface immediately so GPU/SurfaceProducer resources
+        // are unblocked, answer Dart right away, and release ExoPlayer cleanly
+        // on the next looper turn to avoid blocking track-switch transitions.
+        target?.detachSurfaceNow()
         result.success(null)
+        if (target != null) {
+            mainHandler.post { target.dispose() }
+        }
     }
 
     private fun disposeAll() {
@@ -188,10 +203,23 @@ class InutilCanvasEnginePlugin :
     }
 
     private fun emitEvent(payload: Map<String, Any?>) {
+        val dispatch = {
+            val sink = eventSink
+            if (sink != null) {
+                sink.success(payload)
+            } else {
+                // Buffer early events emitted before EventChannel.onListen finishes
+                // attaching on cold start so `ready` is never silently dropped.
+                if (pendingEvents.size >= 32) {
+                    pendingEvents.removeFirst()
+                }
+                pendingEvents.addLast(payload)
+            }
+        }
         if (Looper.myLooper() == Looper.getMainLooper()) {
-            eventSink?.success(payload)
+            dispatch()
         } else {
-            mainHandler.post { eventSink?.success(payload) }
+            mainHandler.post(dispatch)
         }
     }
 
@@ -263,7 +291,9 @@ private class CanvasPlayerInstance(
     private val onEvent: (Map<String, Any?>) -> Unit,
 ) : TextureRegistry.SurfaceProducer.Callback, Player.Listener {
 
+    private val isLocalFile: Boolean = uri.startsWith("file://") || uri.startsWith("/")
     private var desiredPlaying: Boolean = initialPlaying
+    private var started: Boolean = false
     private var disposed: Boolean = false
     private var readySent: Boolean = false
     private var firstFrameRendered: Boolean = false
@@ -271,8 +301,14 @@ private class CanvasPlayerInstance(
     private var introSeekDispatched: Boolean = false
     private var fastForwardingIntro: Boolean = false
     private var needsSurface: Boolean = true
+    private var ioRetryCount: Int = 0
 
     private val exoPlayer: ExoPlayer
+
+    private val retryRunnable = Runnable {
+        if (disposed) return@Runnable
+        exoPlayer.prepare()
+    }
 
     private val introMonitorRunnable = object : Runnable {
         override fun run() {
@@ -292,10 +328,19 @@ private class CanvasPlayerInstance(
     }
 
     init {
-        val loadControl = DefaultLoadControl.Builder()
-            .setBufferDurationsMs(1_500, 4_000, 250, 500)
-            .setPrioritizeTimeOverSizeThresholds(false)
-            .build()
+        val loadControl = if (isLocalFile) {
+            // Local cached MP4: minimal startup thresholds so frame 1 renders
+            // almost immediately without buffering overhead.
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(500, 2_000, 50, 100)
+                .setPrioritizeTimeOverSizeThresholds(true)
+                .build()
+        } else {
+            DefaultLoadControl.Builder()
+                .setBufferDurationsMs(1_500, 5_000, 300, 600)
+                .setPrioritizeTimeOverSizeThresholds(false)
+                .build()
+        }
 
         exoPlayer = ExoPlayer.Builder(context, VideoOnlyRenderersFactory(context))
             .setPlaybackLooper(playbackLooper)
@@ -328,7 +373,22 @@ private class CanvasPlayerInstance(
         // si hay startOffset) antes de mostrar el video en pantalla.
         exoPlayer.setMediaItem(MediaItem.fromUri(uri))
         exoPlayer.playWhenReady = true
+    }
+
+    fun start() {
+        if (disposed || started) return
+        started = true
         exoPlayer.prepare()
+    }
+
+    fun detachSurfaceNow() {
+        if (disposed) return
+        mainHandler.removeCallbacks(retryRunnable)
+        mainHandler.removeCallbacks(introMonitorRunnable)
+        surfaceProducer.setCallback(null)
+        exoPlayer.playWhenReady = false
+        exoPlayer.setVideoSurface(null)
+        needsSurface = true
     }
 
     fun setDesiredPlaying(playing: Boolean) {
@@ -426,7 +486,13 @@ private class CanvasPlayerInstance(
     }
 
     override fun onVideoSizeChanged(videoSize: VideoSize) {
-        if (disposed || !readySent) return
+        if (disposed) return
+        if (!readySent) {
+            // If onRenderedFirstFrame arrived while videoSize was still 0x0,
+            // publish ready now instead of staying permanently hidden.
+            maybePublishReady()
+            return
+        }
         if (isVideoSizeAllowed(videoSize.width, videoSize.height)) {
             onEvent(
                 mapOf(
@@ -442,6 +508,16 @@ private class CanvasPlayerInstance(
 
     override fun onPlayerError(error: PlaybackException) {
         if (disposed) return
+        // Retry once on transient network IO glitches for remote Canvas streams
+        // so flaky Wi-Fi/cellular connections recover seamlessly without error.
+        val isTransientIo = !isLocalFile &&
+            error.errorCode in PlaybackException.ERROR_CODE_IO_UNSPECIFIED..2999
+        if (isTransientIo && ioRetryCount < 1) {
+            ioRetryCount++
+            mainHandler.removeCallbacks(retryRunnable)
+            mainHandler.postDelayed(retryRunnable, 350L)
+            return
+        }
         emitError("Canvas decoder error: ${error.errorCodeName}")
     }
 
@@ -488,6 +564,7 @@ private class CanvasPlayerInstance(
     }
 
     private fun emitError(message: String) {
+        mainHandler.removeCallbacks(retryRunnable)
         mainHandler.removeCallbacks(introMonitorRunnable)
         onEvent(
             mapOf(
@@ -501,6 +578,7 @@ private class CanvasPlayerInstance(
     fun dispose() {
         if (disposed) return
         disposed = true
+        mainHandler.removeCallbacks(retryRunnable)
         mainHandler.removeCallbacks(introMonitorRunnable)
         surfaceProducer.setCallback(null)
         exoPlayer.removeListener(this)

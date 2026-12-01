@@ -23,6 +23,9 @@
    - `install.sh` (versión Linux)
    - `packaging/windows/InutilMusic.iss` (`MyAppVersion`)
    - `test/core/constants/app_metadata_test.dart` (`expect(AppConstants.appVersion, 'X.Y.Z')`)
+5. **⛔ Patrones prohibidos (no copiar ni portar desde `tvtv` ni inventar rodeos HTTP):**
+   - Ver [`../docs/POSTMORTEM_Y_REGLAS_PROHIBIDAS.md`](../docs/POSTMORTEM_Y_REGLAS_PROHIBIDAS.md).
+   - **PROHIBIDO** implementar en Inutix Music: túneles inversos `adbd`, escaleras `GET` con tokens o payloads en URL query sobre `/v1/music/license-ticket`, envíos `?diag=1` montados en `app_config/*` cada 5 min, o canales OTA beta por cuenta. `/v1/music/license-ticket` es estrictamente `POST` con `Authorization: Bearer <idToken>` (ver `docs/LEVEL2_SERVER_LICENSE_CONTRACT.md`).
 
 ---
 

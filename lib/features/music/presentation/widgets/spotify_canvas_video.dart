@@ -73,6 +73,7 @@ class SpotifyCanvasVideo extends StatefulWidget {
     this.revealDuration = const Duration(milliseconds: 250),
     this.revealCurve = Curves.easeInOutCubic,
     this.onReadyChanged,
+    this.onError,
     super.key,
   });
 
@@ -92,6 +93,7 @@ class SpotifyCanvasVideo extends StatefulWidget {
   final Duration revealDuration;
   final Curve revealCurve;
   final ValueChanged<bool>? onReadyChanged;
+  final VoidCallback? onError;
 
   @override
   State<SpotifyCanvasVideo> createState() => _SpotifyCanvasVideoState();
@@ -206,8 +208,10 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
         oldWidget.identity != null &&
         oldWidget.identity == widget.identity &&
         oldWidget.startOffset == widget.startOffset &&
-        oldWidget.url.scheme.startsWith('http') &&
-        widget.url.scheme == 'file';
+        ((oldWidget.url.scheme.startsWith('http') &&
+                widget.url.scheme == 'file') ||
+            (oldWidget.url.scheme == 'file' &&
+                widget.url.scheme.startsWith('http')));
     if (!upgradedSameTrackToCache &&
         (oldWidget.url != widget.url ||
             oldWidget.startOffset != widget.startOffset)) {
@@ -395,7 +399,10 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
           elapsedMs: _startupTimer.elapsedMilliseconds,
         );
         _controller = null;
-        if (mounted) _setReady(false);
+        if (mounted) {
+          _setReady(false);
+          widget.onError?.call();
+        }
       }
       if (controller != null) unawaited(controller.dispose());
     }
@@ -435,15 +442,21 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
         final failed = _canvasController;
         _canvasController = null;
         _setReady(false);
+        widget.onError?.call();
         if (failed != null) unawaited(failed.dispose());
       };
       if (canvas.isReady) {
         canvas.onReady?.call();
+      } else if (canvas.hasFailed) {
+        canvas.onError?.call();
       }
     } catch (_) {
       if (generation == _generation) {
         _canvasController = null;
-        if (mounted) _setReady(false);
+        if (mounted) {
+          _setReady(false);
+          widget.onError?.call();
+        }
       }
       if (canvas != null) unawaited(canvas.dispose());
     }
@@ -483,12 +496,16 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
         final failed = _linuxCanvasController;
         _linuxCanvasController = null;
         _setReady(false);
+        widget.onError?.call();
         if (failed != null) unawaited(failed.dispose());
       };
     } catch (_) {
       if (generation == _generation) {
         _linuxCanvasController = null;
-        if (mounted) _setReady(false);
+        if (mounted) {
+          _setReady(false);
+          widget.onError?.call();
+        }
       }
       if (linuxCanvas != null) unawaited(linuxCanvas.dispose());
     }
@@ -500,6 +517,7 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
     if (controller.value.hasError) {
       _controller = null;
       _setReady(false);
+      widget.onError?.call();
       unawaited(controller.dispose());
       return;
     }

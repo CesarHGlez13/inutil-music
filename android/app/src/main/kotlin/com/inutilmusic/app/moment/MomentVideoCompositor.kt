@@ -108,7 +108,13 @@ class MomentVideoCompositor {
             gl.allocateOverlayTexture(width, height)
 
             // Open optional looping Canvas / Video Preview source on GPU OES texture.
-            if (backgroundVideoFile != null && backgroundVideoFile.exists() && backgroundVideoFile.length() > 1024L) {
+            // In Portada (HD_COVER) mode, never attach a background video even if
+            // a cached clip exists on disk.
+            if (request.visualStyle != MomentVisualStyle.HD_COVER &&
+                backgroundVideoFile != null &&
+                backgroundVideoFile.exists() &&
+                backgroundVideoFile.length() > 1024L
+            ) {
                 try {
                     videoSource = LoopingVideoSource(
                         videoFile = backgroundVideoFile,
@@ -189,6 +195,15 @@ class MomentVideoCompositor {
                         videoWidth = vs.displayWidth,
                         videoHeight = vs.displayHeight,
                         dimAlpha = bgDimAlpha,
+                    )
+                } else if (request.mode == MomentMode.PLAYER &&
+                    request.visualStyle == MomentVisualStyle.HD_COVER
+                ) {
+                    gl.drawStaticBackground(
+                        zoom = 1.0f,
+                        panX = 0f,
+                        panY = 0f,
+                        dimAlpha = 0.04f,
                     )
                 } else {
                     val kb = MomentOverlayRenderer.computeKenBurnsTransform(clipTimeMs)

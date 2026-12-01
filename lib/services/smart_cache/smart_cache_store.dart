@@ -31,6 +31,109 @@ class SmartCacheStore {
   Directory? _rootDir;
   Future<void>? _initFuture;
 
+  // Synchronous in-memory index hydrated once at startup and updated atomically
+  // on writes/evictions so Frame-0 playback checks resolve local cached files
+  // in < 0.1 ms without waiting for SQLite or flashing an intermediate cover.
+  final Map<String, String> _urlToAbsPath = {};
+  final Map<String, ({String absPath, String sourceUrl})> _trackKindToEntry = {};
+  final Map<String, ({String sourceUrl, String trackKindKey})> _cacheKeyIndex = {};
+
+  static String _trackKindKey(String trackKey, String kindDbValue) =>
+      '$trackKey|$kindDbValue';
+
+  void _indexRow({
+    required String cacheKey,
+    required String trackKey,
+    required String kindDbValue,
+    required String sourceUrl,
+    required String absPath,
+  }) {
+    final tkKey = _trackKindKey(trackKey, kindDbValue);
+    _cacheKeyIndex[cacheKey] = (sourceUrl: sourceUrl, trackKindKey: tkKey);
+    if (sourceUrl.isNotEmpty) {
+      _urlToAbsPath[sourceUrl] = absPath;
+    }
+    if (trackKey.isNotEmpty) {
+      _trackKindToEntry[tkKey] = (absPath: absPath, sourceUrl: sourceUrl);
+    }
+  }
+
+  void _unindexCacheKey(String cacheKey) {
+    final meta = _cacheKeyIndex.remove(cacheKey);
+    if (meta == null) return;
+    _urlToAbsPath.remove(meta.sourceUrl);
+    _trackKindToEntry.remove(meta.trackKindKey);
+  }
+
+  Future<void> _hydrateMemoryIndex() async {
+    final db = _db;
+    if (db == null) return;
+    final rows = await db.query(
+      'smart_cache_entries',
+      columns: const <String>[
+        'cache_key',
+        'track_key',
+        'kind',
+        'rel_path',
+        'source_url',
+      ],
+      orderBy: 'last_accessed_ms ASC',
+    );
+    _urlToAbsPath.clear();
+    _trackKindToEntry.clear();
+    _cacheKeyIndex.clear();
+    for (final row in rows) {
+      final cacheKey = row['cache_key'] as String? ?? '';
+      final trackKey = row['track_key'] as String? ?? '';
+      final kind = row['kind'] as String? ?? '';
+      final relPath = row['rel_path'] as String? ?? '';
+      final sourceUrl = row['source_url'] as String? ?? '';
+      final file = _resolveSafeFile(relPath);
+      if (cacheKey.isEmpty || file == null) continue;
+      _indexRow(
+        cacheKey: cacheKey,
+        trackKey: trackKey,
+        kindDbValue: kind,
+        sourceUrl: sourceUrl,
+        absPath: file.path,
+      );
+    }
+  }
+
+  /// Synchronous Frame-0 lookup by exact source URL. Returns `null` if the
+  /// store is not yet hydrated or the file is absent.
+  File? lookupBySourceUrlSync(String sourceUrl) {
+    final absPath = _urlToAbsPath[sourceUrl];
+    if (absPath == null) return null;
+    final file = File(absPath);
+    if (!file.existsSync()) {
+      _urlToAbsPath.remove(sourceUrl);
+      return null;
+    }
+    return file;
+  }
+
+  /// Synchronous Frame-0 lookup by `(trackKey, kind)`.
+  File? lookupByTrackAndKindSync(
+    String trackKey,
+    SmartCacheAssetKind kind, {
+    bool excludeAppleAnimated = false,
+  }) {
+    final key = _trackKindKey(trackKey, kind.dbValue);
+    final entry = _trackKindToEntry[key];
+    if (entry == null) return null;
+    if (excludeAppleAnimated &&
+        entry.sourceUrl.contains('mvod.itunes.apple.com')) {
+      return null;
+    }
+    final file = File(entry.absPath);
+    if (!file.existsSync()) {
+      _trackKindToEntry.remove(key);
+      return null;
+    }
+    return file;
+  }
+
   static Future<Directory> _defaultRootDirectory() async {
     final support = await getApplicationSupportDirectory();
     return Directory(p.join(support.path, 'inutix_smart_cache_v1'));
@@ -89,6 +192,7 @@ class SmartCacheStore {
         ''');
       },
     );
+    await _hydrateMemoryIndex();
   }
 
   Directory get rootDir => _rootDir!;
@@ -122,14 +226,19 @@ class SmartCacheStore {
 
   Future<File?> lookupByTrackAndKind(
     String trackKey,
-    SmartCacheAssetKind kind,
-  ) async {
+    SmartCacheAssetKind kind, {
+    bool excludeAppleAnimated = false,
+  }) async {
     await ensureReady();
     final db = _db!;
     final rows = await db.query(
       'smart_cache_entries',
-      where: 'track_key = ? AND kind = ?',
-      whereArgs: <Object?>[trackKey, kind.dbValue],
+      where: excludeAppleAnimated
+          ? 'track_key = ? AND kind = ? AND source_url NOT LIKE ?'
+          : 'track_key = ? AND kind = ?',
+      whereArgs: excludeAppleAnimated
+          ? <Object?>[trackKey, kind.dbValue, '%mvod.itunes.apple.com%']
+          : <Object?>[trackKey, kind.dbValue],
       orderBy: 'last_accessed_ms DESC',
       limit: 1,
     );
@@ -141,6 +250,8 @@ class SmartCacheStore {
     final relPath = row['rel_path'] as String? ?? '';
     final file = _resolveSafeFile(relPath);
     if (file == null || !await file.exists() || await file.length() == 0) {
+      final deadKey = row['cache_key'] as String?;
+      if (deadKey != null) _unindexCacheKey(deadKey);
       await _db!.delete(
         'smart_cache_entries',
         where: 'cache_key = ?',
@@ -243,6 +354,14 @@ class SmartCacheStore {
       await _deleteFileIfUnreferenced(oldRel);
     }
 
+    _indexRow(
+      cacheKey: cacheKey,
+      trackKey: trackKey,
+      kindDbValue: kind.dbValue,
+      sourceUrl: sourceUrl,
+      absPath: target.path,
+    );
+
     return SmartCacheEntry(
       cacheKey: cacheKey,
       trackKey: trackKey,
@@ -283,6 +402,7 @@ class SmartCacheStore {
     final db = _db!;
     for (final victim in ranked) {
       if (totalBytes <= maxBytes) break;
+      _unindexCacheKey(victim.cacheKey);
       await db.delete(
         'smart_cache_entries',
         where: 'cache_key = ?',
@@ -316,6 +436,7 @@ class SmartCacheStore {
     );
     if (rows.isEmpty) return;
     final relPath = rows.first['rel_path'] as String?;
+    _unindexCacheKey(cacheKey);
     await db.delete(
       'smart_cache_entries',
       where: 'cache_key = ?',
@@ -330,6 +451,9 @@ class SmartCacheStore {
   /// Permanent offline downloads are in a separate location and are untouched.
   Future<void> clearAllAutomaticCache() async {
     await ensureReady();
+    _urlToAbsPath.clear();
+    _trackKindToEntry.clear();
+    _cacheKeyIndex.clear();
     final db = _db!;
     await db.delete('smart_cache_entries');
     for (final sub in const <String>['covers', 'canvas', 'tmp']) {

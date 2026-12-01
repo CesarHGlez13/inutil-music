@@ -1,6 +1,8 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/features/music/presentation/widgets/player_panel.dart';
+import 'package:inutil_music/features/music/presentation/widgets/player_visual_backdrop_engines.dart';
+import 'package:inutil_music/services/player/player_service.dart';
 
 void main() {
   group('PlayerPanel opening transition to fullscreen Canvas', () {
@@ -32,7 +34,7 @@ void main() {
     );
 
     test(
-      'opening from collapsed or idle suppresses the 850ms crossfade ghosting',
+      'opening from collapsed or idle suppresses the crossfade ghosting',
       () {
         // Player was mounted collapsed off-screen (`wasVisualActive: false`)
         // or had no track (`hadTrack: false`): switching to Canvas on open must
@@ -59,7 +61,7 @@ void main() {
           Duration.zero,
         );
         // Falling back from an in-flight lookup that resolved to null before
-        // any Canvas video played also switches cleanly without 850ms ghosting.
+        // any Canvas video played also switches cleanly without ghosting.
         expect(
           playerCanvasModeSwitchDuration(
             disableAnimations: false,
@@ -84,7 +86,7 @@ void main() {
             hadActiveCanvasVideo: true,
             isEnteringCanvas: true,
           ),
-          const Duration(milliseconds: 850),
+          const Duration(milliseconds: 380),
         );
         expect(
           playerCanvasModeSwitchDuration(
@@ -94,7 +96,7 @@ void main() {
             hadActiveCanvasVideo: true,
             isEnteringCanvas: false,
           ),
-          const Duration(milliseconds: 650),
+          const Duration(milliseconds: 300),
         );
         expect(
           playerCanvasModeSwitchDuration(
@@ -152,6 +154,89 @@ void main() {
         expect(
           find.byKey(const ValueKey('player-mode-standard')),
           findsNothing,
+        );
+      },
+    );
+
+    test(
+      'retains warm visual session across mini <-> full toggles only for same foreground track and engine',
+      () {
+        // Same foreground track and engine while collapsed -> keep warm!
+        expect(
+          shouldRetainCollapsedPlayerVisualSession(
+            visualActive: false,
+            appResumed: true,
+            status: PlayerStatus.playing,
+            retainedTrackKey: 'track-A',
+            currentTrackKey: 'track-A',
+            retainedEngineKind: PlayerVisualEngineKind.canvas,
+            currentEngineKind: PlayerVisualEngineKind.canvas,
+          ),
+          isTrue,
+        );
+        expect(
+          shouldRetainCollapsedPlayerVisualSession(
+            visualActive: false,
+            appResumed: true,
+            status: PlayerStatus.paused,
+            retainedTrackKey: 'track-A',
+            currentTrackKey: 'track-A',
+            retainedEngineKind: PlayerVisualEngineKind.animatedCover,
+            currentEngineKind: PlayerVisualEngineKind.animatedCover,
+          ),
+          isTrue,
+        );
+        // App backgrounded -> must release for battery/data savings.
+        expect(
+          shouldRetainCollapsedPlayerVisualSession(
+            visualActive: false,
+            appResumed: false,
+            status: PlayerStatus.playing,
+            retainedTrackKey: 'track-A',
+            currentTrackKey: 'track-A',
+            retainedEngineKind: PlayerVisualEngineKind.canvas,
+            currentEngineKind: PlayerVisualEngineKind.canvas,
+          ),
+          isFalse,
+        );
+        // Track changed while collapsed -> must release old track video.
+        expect(
+          shouldRetainCollapsedPlayerVisualSession(
+            visualActive: false,
+            appResumed: true,
+            status: PlayerStatus.playing,
+            retainedTrackKey: 'track-A',
+            currentTrackKey: 'track-B',
+            retainedEngineKind: PlayerVisualEngineKind.canvas,
+            currentEngineKind: PlayerVisualEngineKind.canvas,
+          ),
+          isFalse,
+        );
+        // Visual engine changed in Settings while collapsed -> release.
+        expect(
+          shouldRetainCollapsedPlayerVisualSession(
+            visualActive: false,
+            appResumed: true,
+            status: PlayerStatus.playing,
+            retainedTrackKey: 'track-A',
+            currentTrackKey: 'track-A',
+            retainedEngineKind: PlayerVisualEngineKind.canvas,
+            currentEngineKind: PlayerVisualEngineKind.hdCover,
+          ),
+          isFalse,
+        );
+        // Idle or failed -> release.
+        expect(
+          shouldRetainCollapsedPlayerVisualSession(
+            visualActive: false,
+            appResumed: true,
+            status: PlayerStatus.idle,
+            retainedTrackKey: 'track-A',
+            currentTrackKey: 'track-A',
+            retainedEngineKind: PlayerVisualEngineKind.canvas,
+            currentEngineKind: PlayerVisualEngineKind.canvas,
+          ),
+          isFalse,
         );
       },
     );

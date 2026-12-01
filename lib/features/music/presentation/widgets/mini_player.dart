@@ -10,6 +10,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
 
+import '../../../../core/animation/frame_rate_ticker_provider.dart';
 import '../../../../core/constants/app_constants.dart';
 import '../../../../core/firebase/firebase_sync_providers.dart';
 import '../../../../core/platform/app_platform.dart';
@@ -2483,6 +2484,11 @@ class _MiniEqualizerBackground extends StatefulWidget {
 
 class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
     with TickerProviderStateMixin {
+  // The continuous equalizer loop is throttled to ~60 fps so high-refresh
+  // displays do not rebuild its gradient shaders every vsync. The transient
+  // energy controller stays on the display-rate ticker (it only animates on
+  // play/pause transitions).
+  final _vsync = FrameRateTickerProvider();
   late final AnimationController _controller;
   late final AnimationController _energyController;
 
@@ -2494,7 +2500,7 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
   void initState() {
     super.initState();
     _controller = AnimationController(
-      vsync: this,
+      vsync: _vsync,
       duration: const Duration(milliseconds: 2800),
       animationBehavior: _behavior,
     );
@@ -2507,6 +2513,12 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
     if (widget.isPlaying) {
       _controller.repeat();
     }
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _vsync.setDisplayRefreshRate(View.of(context).display.refreshRate);
   }
 
   @override
@@ -2530,6 +2542,7 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
   void dispose() {
     _controller.dispose();
     _energyController.dispose();
+    _vsync.dispose();
     super.dispose();
   }
 
@@ -2787,25 +2800,22 @@ class _MiniBlurBackground extends StatelessWidget {
     if (source == null || source.isEmpty) {
       return const _MiniFallbackBackground();
     }
-    final physicalWidth =
-        MediaQuery.sizeOf(context).width *
-        MediaQuery.devicePixelRatioOf(context);
-    // This is a heavily blurred, narrow strip. A full-player-sized decode
-    // adds pixels the blur cannot show and can trigger a second high-resolution
-    // YouTube request while only the mini player is visible.
-    final cacheWidth = (physicalWidth * 0.65).ceil().clamp(384, 512).toInt();
-
-    return ImageFiltered(
-      imageFilter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-      child: Transform.scale(
-        scale: 1.28,
-        child: SourceImage(
-          source: source,
-          fallbackSource: fallbackUrl,
-          fit: BoxFit.cover,
-          cacheWidth: cacheWidth,
-          filterQuality: FilterQuality.high,
-          fallback: const _MiniFallbackBackground(),
+    // This is a heavily blurred, narrow strip. A small cached bitmap with a
+    // bounded blur inside its own RepaintBoundary keeps mid-range Android GPUs
+    // smooth while scrolling Home/Library.
+    return RepaintBoundary(
+      child: ImageFiltered(
+        imageFilter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        child: Transform.scale(
+          scale: 1.24,
+          child: SourceImage(
+            source: source,
+            fallbackSource: fallbackUrl,
+            fit: BoxFit.cover,
+            cacheWidth: 192,
+            filterQuality: FilterQuality.low,
+            fallback: const _MiniFallbackBackground(),
+          ),
         ),
       ),
     );

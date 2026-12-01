@@ -25,14 +25,18 @@ import '../../../../core/widgets/liquid_glass_surface.dart';
 import '../../../../services/downloader/audio_stream_resolver.dart';
 import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
 import '../../../../services/player/player_service.dart';
+import '../../../../services/player/playback_network_pressure.dart';
 import '../../../../services/player/local_audio_quality_service.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import '../../../../services/visual_track_identity.dart';
 import '../../../../services/sharing/inutil_track_link.dart';
 import '../../../../services/sharing/moment_clip_models.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../domain/entities/local_track.dart';
 import '../../domain/entities/lyrics_document.dart';
+import '../../domain/entities/lyrics_lookup.dart';
 import '../../domain/entities/track_info.dart';
+import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/artwork_progress_color_provider.dart';
 import '../providers/echo_memory_providers.dart';
 import '../providers/listening_room_providers.dart';
@@ -167,24 +171,6 @@ double _playerArtistFontSize(BuildContext context, double compactness) {
   return _playerMetadataFontSize(context, lerpDouble(roomy, compact, compactness)!);
 }
 
-final _appleAnimatedArtworkResolverProvider =
-    Provider<AppleAnimatedArtworkResolver>(
-      (ref) => AppleAnimatedArtworkResolver(),
-    );
-
-final _appleAnimatedArtworkUrlProvider = FutureProvider.autoDispose
-    .family<Uri?, AppleAnimatedArtworkTrack>(
-      (ref, track) =>
-          ref.read(_appleAnimatedArtworkResolverProvider).resolve(track),
-    );
-
-final _appleHighResCoverUrlProvider = FutureProvider.autoDispose
-    .family<String?, AppleAnimatedArtworkTrack>(
-      (ref, track) => ref
-          .read(_appleAnimatedArtworkResolverProvider)
-          .resolveHighResCover(track),
-    );
-
 enum _RemoteArtworkKind { none, spotifyCanvas, appleAnimatedArtwork }
 
 class _PlayerSurroundingTheme extends InheritedWidget {
@@ -246,7 +232,11 @@ bool playerShouldHoldCanvasLayoutWhilePending({
 /// Duration for `player-canvas-mode-switcher` between standard and fullscreen
 /// Canvas layouts.
 ///
-/// Suppresses the 850 ms crossfade when opening from a collapsed off-screen
+/// Matches the backdrop stage's own morph budgets (`_blurMorphDuration` 380 ms,
+/// `_directionalSlideDuration` 300 ms) so switching modes between a live session
+/// settles as fast as the engine can commit a slot.
+///
+/// Suppresses the 380 ms crossfade when opening from a collapsed off-screen
 /// player (`!wasVisualActive`), starting from idle (`!hadTrack`), or before any
 /// real Canvas video has played (`!hadActiveCanvasVideo`), preventing the old
 /// square-artwork controls from double-exposing on top of the Canvas controls.
@@ -265,8 +255,35 @@ Duration playerCanvasModeSwitchDuration({
     return Duration.zero;
   }
   return isEnteringCanvas
-      ? const Duration(milliseconds: 850)
-      : const Duration(milliseconds: 650);
+      ? const Duration(milliseconds: 380)
+      : const Duration(milliseconds: 300);
+}
+
+/// Returns true when the collapsed full-screen player should keep its live
+/// visual session (decoded video decoder / HD cover) warm across a mini <->
+/// full-screen toggle instead of tearing down and re-creating native ExoPlayer
+/// + SurfaceProducer on every switch.
+///
+/// Only retains the session while the app is foregrounded, playback is active,
+/// and both the track identity and visual engine kind are unchanged; real
+/// backgrounding, track changes, or mode changes still tear down cleanly.
+@visibleForTesting
+bool shouldRetainCollapsedPlayerVisualSession({
+  required bool visualActive,
+  required bool appResumed,
+  required PlayerStatus status,
+  required String? retainedTrackKey,
+  required String currentTrackKey,
+  required PlayerVisualEngineKind? retainedEngineKind,
+  required PlayerVisualEngineKind currentEngineKind,
+}) {
+  if (visualActive || !appResumed) return false;
+  if (status == PlayerStatus.idle || status == PlayerStatus.failed) {
+    return false;
+  }
+  return retainedTrackKey != null &&
+      retainedTrackKey == currentTrackKey &&
+      retainedEngineKind == currentEngineKind;
 }
 
 const _playerOverlayRouteName = '/inutix-player-overlay';
@@ -412,7 +429,8 @@ class PlayerPanel extends ConsumerStatefulWidget {
   ConsumerState<PlayerPanel> createState() => _PlayerPanelState();
 }
 
-class _PlayerPanelState extends ConsumerState<PlayerPanel> {
+class _PlayerPanelState extends ConsumerState<PlayerPanel>
+    with WidgetsBindingObserver {
   static const _mobileArtworkExtentCeiling = 400.0;
   final GlobalKey<_SpotifyFullscreenCanvasPlayerState> _lyricsPlayerKey =
       GlobalKey<_SpotifyFullscreenCanvasPlayerState>();
@@ -431,32 +449,188 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
   bool _desktopQueueAutoOpen = false;
   bool _artistNavigationBusy = false;
   bool _albumNavigationBusy = false;
+  bool _appResumed = true;
   int? _lastQueueIndex;
   int _trackTransitionDirection = 1;
   String? _lastPrefetchedNextVisualKey;
+  Timer? _nextVisualLookaheadTimer;
   final Map<String, _AlbumNavigationTarget> _albumNavigationTargets = {};
   final Set<String> _albumNavigationMisses = {};
+  // Visual inputs from the last fully-active session, memoized so a mini <->
+  // full switch keeps the engine key and warm ExoPlayer/cover intact instead
+  // of tearing down and re-creating native decoders on every toggle.
+  String? _liveVisualTrackKey;
+  PlayerVisualEngineKind? _liveVisualEngineKind;
+  String? _liveVisualCoverSource;
+  String? _liveVisualCoverFallbackSource;
+  Uri? _liveVisualVideoUrl;
+  Uri? _liveVisualCanvasUrl;
+
+  void _clearRetainedVisualSession() {
+    _liveVisualTrackKey = null;
+    _liveVisualEngineKind = null;
+    _liveVisualCoverSource = null;
+    _liveVisualCoverFallbackSource = null;
+    _liveVisualVideoUrl = null;
+    _liveVisualCanvasUrl = null;
+  }
+
+  @override
+  void initState() {
+    super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    final lifecycle = WidgetsBinding.instance.lifecycleState;
+    _appResumed = lifecycle == null || lifecycle == AppLifecycleState.resumed;
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final resumed = state == AppLifecycleState.resumed;
+    if (resumed != _appResumed && mounted) {
+      setState(() {
+        _appResumed = resumed;
+      });
+    }
+  }
 
   void _scheduleNextTrackVisualLookahead({
-    required PlaybackQueueEntry? nextEntry,
+    required List<PlaybackQueueEntry> lookaheadEntries,
     required PlayerVisualEngineKind engineKind,
     required bool allowUncachedVideoLookup,
   }) {
-    if (AppPlatform.isFlutterTest || nextEntry == null) return;
-    final key = '${nextEntry.id}|${engineKind.name}';
+    if (AppPlatform.isFlutterTest || lookaheadEntries.isEmpty) return;
+    final key =
+        '${lookaheadEntries.map((e) => e.id).join(',')}|${engineKind.name}';
     if (_lastPrefetchedNextVisualKey == key) return;
     _lastPrefetchedNextVisualKey = key;
 
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (!mounted) return;
-      unawaited(
-        _prefetchNextTrackVisual(
-          nextEntry: nextEntry,
-          engineKind: engineKind,
-          allowUncachedVideoLookup: allowUncachedVideoLookup,
+    // Spotify-style ahead-of-time preparation: as soon as active playback is
+    // running (not loading), pre-resolve and cache the upcoming window
+    // [N+1, N+2, N+3, N-1] so track skips land directly on the final visual
+    // (Canvas first, else official animated cover) on Frame 0 with zero swaps.
+    _nextVisualLookaheadTimer?.cancel();
+    _nextVisualLookaheadTimer = Timer(
+      const Duration(milliseconds: 350),
+      () {
+        if (!mounted) return;
+        final pressure = PlaybackNetworkPressure.instance;
+        if (pressure.isAudioLoading) {
+          _lastPrefetchedNextVisualKey = null;
+          return;
+        }
+        unawaited(
+          _prefetchQueueWindowVisuals(
+            entries: lookaheadEntries,
+            engineKind: engineKind,
+            allowUncachedVideoLookup: allowUncachedVideoLookup,
+          ),
+        );
+      },
+    );
+  }
+
+  Future<Uri?> _resolveWinningVisualUrlForEntry(
+    PlaybackQueueEntry entry,
+    PlayerVisualEngineKind engineKind,
+  ) async {
+    final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
+    if (engineKind == PlayerVisualEngineKind.animatedCover) {
+      return appleResolver.resolve(
+        AppleAnimatedArtworkTrack(
+          title: entry.title,
+          artist: entry.artist,
+          album: entry.album ?? '',
+          duration: Duration.zero,
+          preferVertical: true,
         ),
       );
-    });
+    }
+    if (engineKind == PlayerVisualEngineKind.canvas) {
+      // Priority 1a: Official Spotify Canvas (Smart Cache trackCanvas / Vault).
+      final spotifyUri = await ref
+          .read(spotifyCanvasResolverProvider)
+          .resolve(SpotifyCanvasTrack(entry.title, entry.artist, Duration.zero));
+      if (spotifyUri != null) return spotifyUri;
+      if (!mounted) return null;
+      // Priority 1b: Official music video preview Canvas.
+      final preview = await ref
+          .read(videoPreviewResolverProvider)
+          .resolveForTrack(
+            title: entry.title,
+            artist: entry.artist,
+            videoId: entry.id,
+          );
+      if (preview != null) return preview.videoUrl;
+      if (!mounted) return null;
+      // Priority 2 (only if no Canvas exists): Official Apple animated cover.
+      return appleResolver.resolve(
+        AppleAnimatedArtworkTrack(
+          title: entry.title,
+          artist: entry.artist,
+          album: entry.album ?? '',
+          duration: Duration.zero,
+          preferVertical: true,
+        ),
+      );
+    }
+    return null;
+  }
+
+  Future<void> _prefetchQueueWindowVisuals({
+    required List<PlaybackQueueEntry> entries,
+    required PlayerVisualEngineKind engineKind,
+    required bool allowUncachedVideoLookup,
+  }) async {
+    if (entries.isEmpty) return;
+    // Fully prepare N+1 first (cover + lyrics + video download/repair into
+    // PlaybackVisualCache + Smart Cache sync index).
+    await _prefetchNextTrackVisual(
+      nextEntry: entries.first,
+      engineKind: engineKind,
+      allowUncachedVideoLookup: allowUncachedVideoLookup,
+    );
+    // Silently pre-resolve URL metadata & covers for N+2, N+3, and N-1 so
+    // rapid skips or back-skips resolve synchronously on Frame 0.
+    final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
+    for (final extra in entries.skip(1)) {
+      if (!mounted || PlaybackNetworkPressure.instance.isAudioLoading) return;
+      try {
+        final rawThumb = extra.thumbnailUrl?.trim();
+        String? targetCover =
+            highResolutionGoogleArtworkSource(rawThumb) ?? rawThumb;
+        if (rawThumb == null ||
+            rawThumb.isEmpty ||
+            youtubeVideoIdFromThumbnailSource(rawThumb) != null) {
+          final upgraded = await appleResolver.resolveHighResCover(
+            AppleAnimatedArtworkTrack(
+              title: extra.title,
+              artist: extra.artist,
+              album: extra.album ?? '',
+              duration: Duration.zero,
+              preferVertical: false,
+            ),
+          );
+          if (upgraded != null && upgraded.isNotEmpty) {
+            targetCover = upgraded;
+          }
+        }
+        if (mounted &&
+            targetCover != null &&
+            isNetworkImageSource(targetCover)) {
+          final sized =
+              sizedGoogleArtworkSource(targetCover, 1280) ?? targetCover;
+          unawaited(
+            precacheImage(
+              ResizeImage(CachedArtworkImageProvider(sized), width: 1280),
+              context,
+            ).catchError((_) {}),
+          );
+        }
+        if (allowUncachedVideoLookup && mounted) {
+          await _resolveWinningVisualUrlForEntry(extra, engineKind);
+        }
+      } catch (_) {}
+    }
   }
 
   Future<void> _prefetchNextTrackVisual({
@@ -466,7 +640,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
   }) async {
     try {
       final rawThumb = nextEntry.thumbnailUrl?.trim();
-      final resolver = ref.read(_appleAnimatedArtworkResolverProvider);
+      final resolver = ref.read(appleAnimatedArtworkResolverProvider);
       String? targetCover =
           highResolutionGoogleArtworkSource(rawThumb) ?? rawThumb;
 
@@ -498,24 +672,49 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
         );
       }
 
-      if (!mounted || !allowUncachedVideoLookup) return;
-      if (engineKind == PlayerVisualEngineKind.animatedCover) {
-        await resolver.resolve(
-          AppleAnimatedArtworkTrack(
-            title: nextEntry.title,
-            artist: nextEntry.artist,
-            album: nextEntry.album ?? '',
-            duration: Duration.zero,
-            preferVertical: true,
-          ),
+      if (!mounted) return;
+      final nextIdentity = playbackVisualIdentity(
+        trackId: nextEntry.id,
+        sourceUrl: null,
+        title: nextEntry.title,
+        artist: nextEntry.artist,
+        thumbnailUrl: rawThumb,
+      );
+
+      // Pre-warm N+1 lyrics (lightweight text metadata) so lyrics open with
+      // zero wait on track skip without spending significant cellular data.
+      final nextTitle = nextEntry.title.trim();
+      if (nextTitle.isNotEmpty) {
+        final nextLookup = LyricsLookup(
+          title: nextTitle,
+          artist: nextEntry.artist.trim(),
+          album: nextEntry.album?.trim(),
+          sourceId: nextEntry.id,
         );
-      } else if (engineKind == PlayerVisualEngineKind.canvas) {
-        await ref.read(
-          spotifyCanvasUrlProvider(
-            SpotifyCanvasTrack(nextEntry.title, nextEntry.artist, Duration.zero),
-          ).future,
-        );
+        if (nextLookup.isValid) {
+          unawaited(
+            ref
+                .read(lyricsServiceProvider)
+                .findLyrics(nextLookup)
+                .catchError((_) => null),
+          );
+        }
       }
+
+      final nextVideoUrl = allowUncachedVideoLookup
+          ? await _resolveWinningVisualUrlForEntry(nextEntry, engineKind)
+          : null;
+      if (!mounted) return;
+      // Download & repair (tfdt=0s) the next track's official Canvas / Apple
+      // animated cover MP4 + HD cover into the dedicated N+1 prewarm slot.
+      // Smart Cache enforces Wi-Fi / mobile-data limits before any video fetch.
+      ref
+          .read(playbackVisualCacheProvider)
+          .prewarmNext(
+            trackKey: nextIdentity,
+            coverSource: targetCover,
+            videoUrl: allowUncachedVideoLookup ? nextVideoUrl : null,
+          );
     } catch (_) {
       // Lookahead pre-warming is strictly best-effort and must never disturb
       // active playback.
@@ -524,6 +723,9 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
 
   @override
   void dispose() {
+    _nextVisualLookaheadTimer?.cancel();
+    _nextVisualLookaheadTimer = null;
+    WidgetsBinding.instance.removeObserver(this);
     super.dispose();
   }
 
@@ -554,7 +756,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
   @override
   Widget build(BuildContext context) {
     final visualCache = ref.watch(playbackVisualCacheProvider);
-    final visualActive = widget.active && TickerMode.valuesOf(context).enabled;
+    final tickerEnabled = TickerMode.valuesOf(context).enabled;
+    final visualActive = widget.active && tickerEnabled;
     final presentation = ref.watch(
       playerControllerProvider.select((player) {
         final snapshot =
@@ -628,17 +831,30 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
         (rawArtworkSource == null ||
             rawArtworkSource.trim().isEmpty ||
             youtubeVideoIdFromThumbnailSource(rawArtworkSource) != null);
-    final highResCoverTrack = AppleAnimatedArtworkTrack(
+    final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
+    final highResCoverQuery = (
       title: snapshot.title ?? '',
       artist: snapshot.artist ?? '',
-      album: snapshot.album ?? '',
-      duration: snapshot.duration ?? Duration.zero,
-      preferVertical: false,
     );
-    final appleHighResCoverAsync = needsHighResCoverUpgrade
-        ? ref.watch(_appleHighResCoverUrlProvider(highResCoverTrack))
+    final highResCoverPeek = needsHighResCoverUpgrade
+        ? appleResolver.peekCachedHighResCover(
+            AppleAnimatedArtworkTrack(
+              title: highResCoverQuery.title,
+              artist: highResCoverQuery.artist,
+              album: '',
+              duration: Duration.zero,
+              preferVertical: false,
+            ),
+          )
+        : (known: true, url: null);
+    final appleHighResCoverAsync =
+        needsHighResCoverUpgrade && !highResCoverPeek.known
+        ? ref.watch(appleHighResCoverUrlProvider(highResCoverQuery))
         : null;
-    final appleHighResCoverUrl = appleHighResCoverAsync?.value;
+    final appleHighResCoverUrl =
+        highResCoverPeek.known
+        ? highResCoverPeek.url
+        : appleHighResCoverAsync?.value;
     final upgradedRawArtwork =
         highResolutionGoogleArtworkSource(rawArtworkSource) ?? rawArtworkSource;
     final artworkSource = appleHighResCoverUrl ?? upgradedRawArtwork;
@@ -655,47 +871,63 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
         snapshot.status != PlayerStatus.idle &&
         snapshot.status != PlayerStatus.failed &&
         AppPlatform.supportsRemoteArtworkVideo;
+    // Priority 1a (Canvas mode): Official Spotify Canvas (synchronous peek in
+    // production so local trackCanvas hits OR unconfigured Vault misses resolve
+    // on Frame 0 with zero 400ms wait).
+    final spotifyCanvasPeek =
+        !AppPlatform.isFlutterTest &&
+            widget.spotifyCanvasEnabled &&
+            remoteArtworkAllowed
+        ? ref.read(spotifyCanvasResolverProvider).peekCached(canvasTrack)
+        : (known: false, uri: null);
     final spotifyCanvasAsync =
-        widget.spotifyCanvasEnabled && remoteArtworkAllowed
+        widget.spotifyCanvasEnabled &&
+            remoteArtworkAllowed &&
+            !spotifyCanvasPeek.known
         ? ref.watch(spotifyCanvasUrlProvider(canvasTrack))
         : null;
-    final spotifyCanvasUrl = spotifyCanvasAsync?.value;
+    final spotifyCanvasUrl =
+        spotifyCanvasPeek.known
+        ? spotifyCanvasPeek.uri
+        : spotifyCanvasAsync?.value;
+    final spotifyCanvasPending =
+        !spotifyCanvasPeek.known && (spotifyCanvasAsync?.isLoading ?? false);
     final viewportSize = MediaQuery.sizeOf(context);
-    final appleArtworkTrack = AppleAnimatedArtworkTrack(
+    final appleArtworkQuery = (
       title: snapshot.title ?? '',
       artist: snapshot.artist ?? '',
       album: snapshot.album ?? '',
-      duration: snapshot.duration ?? Duration.zero,
       preferVertical:
           viewportSize.height >= viewportSize.width ||
           (widget.artworkStyle == PlayerArtworkStyle.expanded &&
               widget.style != PlayerStyle.classicVinyl),
     );
-    final appleArtworkAsync =
-        widget.appleAnimatedArtworkEnabled &&
-            !widget.spotifyCanvasEnabled &&
-            remoteArtworkAllowed
-        ? ref.watch(_appleAnimatedArtworkUrlProvider(appleArtworkTrack))
-        : null;
-    final resolvedCanvasUrl =
-        widget.appleAnimatedArtworkEnabled &&
-            !widget.spotifyCanvasEnabled &&
-            remoteArtworkAllowed
-        ? appleArtworkAsync?.value
-        : spotifyCanvasUrl;
-    // Automatic official Music Video Preview fallback (Spotify Canvas style)
-    // when Canvas mode is active and Spotify Canvas returned no clip. When the
-    // user explicitly chooses Apple Music animated artwork, never substitute a
-    // generic music-video clip if the track has no Apple animated cover.
-    final primaryCanvasPending =
-        (spotifyCanvasAsync?.isLoading ?? false) ||
-        (appleArtworkAsync?.isLoading ?? false);
+    final appleArtworkTrack = AppleAnimatedArtworkTrack(
+      title: appleArtworkQuery.title,
+      artist: appleArtworkQuery.artist,
+      album: appleArtworkQuery.album,
+      duration: Duration.zero,
+      preferVertical: appleArtworkQuery.preferVertical,
+    );
+    // Priority 1b (Canvas mode): Official Music Video Preview Canvas. Only runs
+    // after Priority 1a returned null (instant on Frame 0 via sync peek!).
+    final needsVideoPreviewCanvas =
+        widget.spotifyCanvasEnabled &&
+        !widget.appleAnimatedArtworkEnabled &&
+        remoteArtworkAllowed &&
+        spotifyCanvasUrl == null &&
+        !spotifyCanvasPending;
+    final videoPreviewPeek =
+        !AppPlatform.isFlutterTest && needsVideoPreviewCanvas
+        ? ref
+              .read(videoPreviewResolverProvider)
+              .peekCachedForTrack(
+                title: snapshot.title ?? '',
+                artist: snapshot.artist ?? '',
+              )
+        : (known: false, clip: null);
     final fallbackVideoPreviewAsync =
-        resolvedCanvasUrl == null &&
-            !primaryCanvasPending &&
-            widget.spotifyCanvasEnabled &&
-            !widget.appleAnimatedArtworkEnabled &&
-            remoteArtworkAllowed
+        needsVideoPreviewCanvas && !videoPreviewPeek.known
         ? ref.watch(
             trackVideoPreviewProvider((
               title: snapshot.title ?? '',
@@ -704,7 +936,58 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
             )),
           )
         : null;
-    final fallbackVideoPreviewUrl = fallbackVideoPreviewAsync?.value?.videoUrl;
+    final fallbackVideoPreviewUrl =
+        videoPreviewPeek.known
+        ? videoPreviewPeek.clip?.videoUrl
+        : fallbackVideoPreviewAsync?.value?.videoUrl;
+    final videoPreviewPending =
+        needsVideoPreviewCanvas &&
+        !videoPreviewPeek.known &&
+        (fallbackVideoPreviewAsync?.isLoading ?? false);
+
+    // Priority 2: Official Apple Animated Artwork.
+    // - In explicit Animated Cover mode (`appleAnimatedArtworkEnabled`): primary.
+    // - In Canvas mode (`spotifyCanvasEnabled`, production only): strict fallback
+    //   ONLY AFTER Priority 1a (Spotify Canvas) AND Priority 1b (Video Preview)
+    //   are BOTH confirmed null — never shown BEFORE Canvas!
+    final canvasConfirmedMissing =
+        !AppPlatform.isFlutterTest &&
+        widget.spotifyCanvasEnabled &&
+        !widget.appleAnimatedArtworkEnabled &&
+        remoteArtworkAllowed &&
+        spotifyCanvasUrl == null &&
+        !spotifyCanvasPending &&
+        fallbackVideoPreviewUrl == null &&
+        !videoPreviewPending;
+    final wantsAppleAnimatedArtwork =
+        remoteArtworkAllowed &&
+        ((widget.appleAnimatedArtworkEnabled && !widget.spotifyCanvasEnabled) ||
+            canvasConfirmedMissing);
+    final appleArtworkPeek =
+        !AppPlatform.isFlutterTest && wantsAppleAnimatedArtwork
+        ? appleResolver.peekCached(appleArtworkTrack)
+        : (known: false, url: null);
+    final appleArtworkAsync =
+        wantsAppleAnimatedArtwork && !appleArtworkPeek.known
+        ? ref.watch(appleAnimatedArtworkUrlProvider(appleArtworkQuery))
+        : null;
+    final appleArtworkUrl =
+        appleArtworkPeek.known
+        ? appleArtworkPeek.url
+        : appleArtworkAsync?.value;
+    final appleArtworkPending =
+        wantsAppleAnimatedArtwork &&
+        !appleArtworkPeek.known &&
+        (appleArtworkAsync?.isLoading ?? false);
+
+    final resolvedCanvasUrl =
+        widget.appleAnimatedArtworkEnabled &&
+            !widget.spotifyCanvasEnabled &&
+            remoteArtworkAllowed
+        ? appleArtworkUrl
+        : (spotifyCanvasUrl ?? fallbackVideoPreviewUrl ?? appleArtworkUrl);
+    final primaryCanvasPending =
+        spotifyCanvasPending || videoPreviewPending || appleArtworkPending;
     // Official Apple Music animated covers are seamless 5-10s loops starting at
     // frame 0; skipping 8s rejected almost every official motion loop on
     // Android (`Artwork clip is shorter than its intro`). Play from 0:00.
@@ -717,6 +1000,16 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
       artist: snapshot.artist,
       thumbnailUrl: rawArtworkSource,
     );
+    final canonicalTitle = normalVisualText(
+      withoutFeaturedTitle(cleanVisualTrackTitle(snapshot.title ?? '')),
+    );
+    final canonicalArtist = normalVisualText(
+      primaryVisualArtist(snapshot.artist ?? ''),
+    );
+    final canonicalTrackKey =
+        canonicalTitle.isNotEmpty && canonicalArtist.isNotEmpty
+        ? '$canonicalTitle|$canonicalArtist'
+        : null;
     final visualTransitionStyle = ref.watch(
       settingsControllerProvider.select(
         (settings) =>
@@ -726,11 +1019,17 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
     );
     final queueLookahead = ref.watch(
       playbackQueueProvider.select((q) {
-        final next =
-            q.currentIndex >= 0 && q.currentIndex + 1 < q.entries.length
-            ? q.entries[q.currentIndex + 1]
-            : null;
-        return (index: q.currentIndex, next: next);
+        final window = <PlaybackQueueEntry>[];
+        if (q.currentIndex >= 0) {
+          for (var offset = 1; offset <= 3; offset++) {
+            final idx = q.currentIndex + offset;
+            if (idx < q.entries.length) window.add(q.entries[idx]);
+          }
+          if (q.currentIndex - 1 >= 0) {
+            window.add(q.entries[q.currentIndex - 1]);
+          }
+        }
+        return (index: q.currentIndex, window: window);
       }),
     );
     if (queueLookahead.index >= 0) {
@@ -745,25 +1044,112 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
         : widget.appleAnimatedArtworkEnabled
         ? PlayerVisualEngineKind.animatedCover
         : PlayerVisualEngineKind.hdCover;
-    final effectiveVideoSourceUrl =
+    final sameRetainedSession =
+        !AppPlatform.isFlutterTest &&
+        _appResumed &&
+        snapshot.status != PlayerStatus.idle &&
+        snapshot.status != PlayerStatus.failed &&
+        _liveVisualTrackKey == visualIdentity &&
+        _liveVisualEngineKind == visualEngineKind;
+    final keepWarmWhileCollapsed =
+        !AppPlatform.isFlutterTest &&
+        shouldRetainCollapsedPlayerVisualSession(
+          visualActive: visualActive,
+          appResumed: _appResumed,
+          status: snapshot.status,
+          retainedTrackKey: _liveVisualTrackKey,
+          currentTrackKey: visualIdentity,
+          retainedEngineKind: _liveVisualEngineKind,
+          currentEngineKind: visualEngineKind,
+        );
+    final rawEffectiveVideoSourceUrl =
         visualEngineKind == PlayerVisualEngineKind.hdCover
         ? null
-        : (resolvedCanvasUrl ?? fallbackVideoPreviewUrl);
-    final appleCoverStillResolving = appleHighResCoverAsync?.isLoading ?? false;
+        : resolvedCanvasUrl;
+    final appleCoverStillResolving =
+        !highResCoverPeek.known && (appleHighResCoverAsync?.isLoading ?? false);
+    final videoLookupPending = primaryCanvasPending;
+    final effectiveVideoSourceUrl =
+        visualActive
+        ? (rawEffectiveVideoSourceUrl ??
+              (sameRetainedSession && videoLookupPending
+                  ? _liveVisualVideoUrl
+                  : null))
+        : (keepWarmWhileCollapsed ? _liveVisualVideoUrl : null);
+    final effectiveArtworkSource =
+        visualActive
+        ? (appleCoverStillResolving &&
+                  sameRetainedSession &&
+                  _liveVisualCoverSource != null
+              ? _liveVisualCoverSource
+              : artworkSource)
+        : (keepWarmWhileCollapsed
+              ? (_liveVisualCoverSource ?? artworkSource)
+              : artworkSource);
+    final resolvedArtworkFallback =
+        keepWarmWhileCollapsed
+        ? (_liveVisualCoverFallbackSource ?? effectiveArtworkFallback)
+        : effectiveArtworkFallback;
     if (visualActive) {
+      if (_liveVisualTrackKey != visualIdentity ||
+          _liveVisualEngineKind != visualEngineKind) {
+        _clearRetainedVisualSession();
+        _liveVisualTrackKey = visualIdentity;
+        _liveVisualEngineKind = visualEngineKind;
+      }
+      if (!appleCoverStillResolving || _liveVisualCoverSource == null) {
+        _liveVisualCoverSource = effectiveArtworkSource;
+        _liveVisualCoverFallbackSource = resolvedArtworkFallback;
+      }
+      if (effectiveVideoSourceUrl != null || !videoLookupPending) {
+        _liveVisualVideoUrl = effectiveVideoSourceUrl;
+      }
+      final audioStillLoading =
+          !AppPlatform.isFlutterTest &&
+          snapshot.status == PlayerStatus.loading;
+      // Synchronous Frame-0 disk + RAM lookup: already-cached videos ALWAYS
+      // start immediately (0 bytes of network, even while audio is buffering!).
+      final alreadyCachedVideo = visualCache.cachedVideoFileSync(
+        visualIdentity,
+        effectiveVideoSourceUrl,
+        canonicalTrackKey: canonicalTrackKey,
+      );
+      final slowNetwork =
+          !AppPlatform.isFlutterTest &&
+          PlaybackNetworkPressure.instance.isSlowNetwork;
+      // Audio-first: while a song is still buffering/loading or on a detected
+      // slow link, never start a multi-MB uncached video download that would
+      // starve audio. Already-cached videos still play instantly (0 bytes).
+      final videoUrlForCache =
+          (alreadyCachedVideo != null || (!audioStillLoading && !slowNetwork))
+          ? effectiveVideoSourceUrl
+          : null;
       visualCache.activate(
         trackKey: visualIdentity,
         // Avoid downloading a throwaway 16:9 YouTube thumbnail while Apple's
         // canonical 1200x1200 square album cover is still resolving.
-        coverSource: appleCoverStillResolving ? null : artworkSource,
-        coverFallbackSource: effectiveArtworkFallback,
-        videoUrl: effectiveVideoSourceUrl,
+        coverSource: appleCoverStillResolving ? null : effectiveArtworkSource,
+        coverFallbackSource: resolvedArtworkFallback,
+        videoUrl: videoUrlForCache,
+        canonicalTrackKey: canonicalTrackKey,
+        preserveExistingCover: appleCoverStillResolving,
+        preserveExistingVideo: videoLookupPending || audioStillLoading,
       );
-    } else {
+    } else if (!keepWarmWhileCollapsed) {
+      // Genuine inactivity (app backgrounded, track changed while collapsed,
+      // visual mode switched in Settings, or idle/failed): release the live
+      // visual session and cancel pending transfers so power/data savings hold.
+      _nextVisualLookaheadTimer?.cancel();
+      _clearRetainedVisualSession();
       visualCache.deactivate();
     }
-    final cachedCanvasUrl = visualActive
-        ? visualCache.videoFileFor(visualIdentity, effectiveVideoSourceUrl)
+    final cachedCanvasUrl =
+        (visualActive || keepWarmWhileCollapsed)
+        ? visualCache.cachedVideoFileSync(
+            visualIdentity,
+            effectiveVideoSourceUrl,
+            canonicalTrackKey: canonicalTrackKey,
+          )
         : null;
     // En producción, si el clip aún se descarga o excede la cuota de caché en
     // disco (p. ej. previews HD de 18 MB), transmitir directo por URL solo si
@@ -772,19 +1158,34 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
     // con 0 bytes. Para portadas animadas de Apple Music (fMP4 HLS con
     // tfdt=10s), esperar la copia local reparada (`tfdt=0s`) para arrancar a
     // 30 fps reales sin congelarse 10s.
-    final allowsUncachedVideoStream =
+    final slowNetworkActive =
+        !AppPlatform.isFlutterTest &&
+        PlaybackNetworkPressure.instance.isSlowNetwork;
+    final audioLoadingNow =
+        !AppPlatform.isFlutterTest && snapshot.status == PlayerStatus.loading;
+    final networkAllowsVideo =
         visualCache.smartCache?.allowsUncachedPlaybackVideoOnCurrentNetwork ??
         true;
-    if (visualActive) {
+    final allowsUncachedVideoStream =
+        !slowNetworkActive && !audioLoadingNow && networkAllowsVideo;
+    // Look-ahead prefetch is deliberately MORE aggressive than the live
+    // first-start: it keeps running on a detected slow link so the next
+    // tracks' Canvas / animated artwork are already cached on disk before they
+    // are reached (Spotify-like fluidity on slow Wi-Fi / mobile data).
+    final prefetchAllowsUncachedVideo = !audioLoadingNow && networkAllowsVideo;
+    if (visualActive && snapshot.status == PlayerStatus.playing) {
       _scheduleNextTrackVisualLookahead(
-        nextEntry: queueLookahead.next,
+        lookaheadEntries: queueLookahead.window,
         engineKind: visualEngineKind,
-        allowUncachedVideoLookup: allowsUncachedVideoStream,
+        allowUncachedVideoLookup: prefetchAllowsUncachedVideo,
       );
     }
     final requiresLocalMp4Repair =
         effectiveVideoSourceUrl?.host == 'mvod.itunes.apple.com';
-    final canvasUrl =
+    final isDownloadingCanvas =
+        visualActive &&
+        visualCache.isDownloadingVideo(visualIdentity, effectiveVideoSourceUrl);
+    final rawCanvasUrl =
         cachedCanvasUrl ??
         (!AppPlatform.isFlutterTest &&
                 visualActive &&
@@ -792,18 +1193,45 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                 !requiresLocalMp4Repair
             ? effectiveVideoSourceUrl
             : null);
-    final isDownloadingCanvas =
+    final canvasUrl =
+        keepWarmWhileCollapsed
+        ? (_liveVisualCanvasUrl ?? cachedCanvasUrl)
+        : (rawCanvasUrl ??
+              (sameRetainedSession &&
+                      (videoLookupPending || isDownloadingCanvas)
+                  ? _liveVisualCanvasUrl
+                  : null));
+    if (visualActive) {
+      if (canvasUrl != null || (!videoLookupPending && !isDownloadingCanvas)) {
+        _liveVisualCanvasUrl = canvasUrl;
+      }
+    }
+    // Critical Spotify-behavior guard: while audio is still buffering
+    // (`audioLoadingNow`), an uncached Canvas URL has NOT failed — it is simply
+    // waiting ~300-800 ms for audio first-start before streaming/downloading.
+    // Keeping `isResolvingCanvas = true` prevents CanvasVisualEngine from
+    // prematurely flashing the synthetic animated cover and then swapping to
+    // the real Canvas moments later.
+    final waitingForAudioToStartCanvas =
         visualActive &&
-        visualCache.isDownloadingVideo(visualIdentity, effectiveVideoSourceUrl);
+        audioLoadingNow &&
+        !slowNetworkActive &&
+        networkAllowsVideo &&
+        effectiveVideoSourceUrl != null &&
+        cachedCanvasUrl == null;
     final isResolvingCanvas =
+        !keepWarmWhileCollapsed &&
         visualEngineKind != PlayerVisualEngineKind.hdCover &&
-        (primaryCanvasPending ||
-            (fallbackVideoPreviewAsync?.isLoading ?? false) ||
+        canvasUrl == null &&
+        (videoLookupPending ||
             isDownloadingCanvas ||
+            waitingForAudioToStartCanvas ||
             (!visualActive && effectiveVideoSourceUrl != null));
     final isResolvingArtwork =
-        appleCoverStillResolving ||
-        (visualActive && visualCache.isDownloadingCover(artworkSource));
+        !keepWarmWhileCollapsed &&
+        (appleCoverStillResolving ||
+            (visualActive &&
+                visualCache.isDownloadingCover(effectiveArtworkSource)));
     final hasTrack =
         snapshot.title != null ||
         snapshot.artist != null ||
@@ -891,8 +1319,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                               child: _SpotifyFullscreenCanvasPlayer(
                                 key: _lyricsPlayerKey,
                                 snapshot: snapshot,
-                                artworkSource: artworkSource,
-                                artworkFallbackSource: effectiveArtworkFallback,
+                                artworkSource: effectiveArtworkSource,
+                                artworkFallbackSource: resolvedArtworkFallback,
                                 visualIdentity: visualIdentity,
                                 trackTransitionsEnabled:
                                     widget.trackTransitionsEnabled,
@@ -908,6 +1336,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
                                 trackTransitionDirection:
                                     _trackTransitionDirection,
                                 canvasUrl: canvasUrl,
+                                canvasCanonicalKey:
+                                    effectiveVideoSourceUrl?.toString(),
                                 isResolvingCanvas: isResolvingCanvas,
                                 isResolvingArtwork: isResolvingArtwork,
                                 videoStartOffset: videoStartOffset,
@@ -1018,10 +1448,12 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel> {
       // This persistent view remains mounted behind the browsing tabs.
       // Outside the full player, block its network image providers as well as
       // its dedicated cover/video transfers.
-      tracksSource: visualActive ? visualCache.tracksCover : (source) => true,
+      tracksSource: (visualActive || keepWarmWhileCollapsed)
+          ? visualCache.tracksCover
+          : (source) => true,
       localPathFor: visualCache.coverPathFor,
       allowNetworkPreviews: visualActive,
-      useMiniArtworkPreview: visualActive,
+      useMiniArtworkPreview: visualActive || keepWarmWhileCollapsed,
       child: PlayerDismissRegion(
         active: widget.active,
         onDismiss: _handleCollapseRequest,
@@ -5036,6 +5468,7 @@ Future<void> _openShareMomentFromPlayer({
   required BuildContext context,
   required WidgetRef ref,
   required PlayerSnapshot snapshot,
+  PlayerVisualEngineKind? visualEngineKind,
   Uri? videoUri,
   Duration videoStartOffset = Duration.zero,
   String? artworkSource,
@@ -5049,37 +5482,73 @@ Future<void> _openShareMomentFromPlayer({
       snapshot.trackId ??
       snapshot.sourceUrl ??
       '${snapshot.title ?? ''}|${snapshot.artist ?? ''}';
-  Uri? resolvedVideo = videoUri;
+  // Share Moment previews and exports exactly what the player is showing right
+  // now: Canvas keeps the official clip unchanged, Animación uses the official
+  // Apple animated cover or animated HD cover motion, and Portada stays on the
+  // crisp static cover with zero video substitution.
+  final settings = ref.read(settingsControllerProvider).value;
+  final resolvedEngineKind =
+      visualEngineKind ??
+      ((settings?.spotifyCanvasEnabled ?? false)
+          ? PlayerVisualEngineKind.canvas
+          : (settings?.appleAnimatedArtworkEnabled ?? false)
+          ? PlayerVisualEngineKind.animatedCover
+          : PlayerVisualEngineKind.hdCover);
+  final momentVisualStyle = switch (resolvedEngineKind) {
+    PlayerVisualEngineKind.canvas => MomentVisualStyle.canvas,
+    PlayerVisualEngineKind.animatedCover => MomentVisualStyle.animatedCover,
+    PlayerVisualEngineKind.hdCover => MomentVisualStyle.hdCover,
+  };
+  Uri? resolvedVideo =
+      resolvedEngineKind == PlayerVisualEngineKind.hdCover ? null : videoUri;
   if (resolvedVideo == null) {
-    final canvasTrack = SpotifyCanvasTrack(
-      snapshot.title ?? '',
-      snapshot.artist ?? '',
-      snapshot.duration ?? Duration.zero,
-    );
-    final spotifyCanvasUrl = ref.read(spotifyCanvasUrlProvider(canvasTrack)).value;
-    final fallbackVideoUrl = spotifyCanvasUrl == null
-        ? ref
-              .read(
-                trackVideoPreviewProvider((
-                  title: snapshot.title ?? '',
-                  artist: snapshot.artist ?? '',
-                  videoId: snapshot.trackId,
-                )),
-              )
-              .value
-              ?.videoUrl
-        : null;
-    final effective = spotifyCanvasUrl ?? fallbackVideoUrl;
-    resolvedVideo =
-        (effective != null
-            ? visualCache.videoFileFor(visualIdentity, effective)
-            : null) ??
-        effective;
+    if (resolvedEngineKind == PlayerVisualEngineKind.animatedCover) {
+      final viewport = MediaQuery.sizeOf(context);
+      final appleQuery = (
+        title: snapshot.title ?? '',
+        artist: snapshot.artist ?? '',
+        album: snapshot.album ?? '',
+        preferVertical: viewport.height >= viewport.width,
+      );
+      final appleUrl = ref.read(appleAnimatedArtworkUrlProvider(appleQuery)).value;
+      resolvedVideo = appleUrl == null
+          ? null
+          : visualCache.videoFileFor(visualIdentity, appleUrl) ??
+                (appleUrl.host == 'mvod.itunes.apple.com' ? null : appleUrl);
+    } else if (resolvedEngineKind == PlayerVisualEngineKind.canvas) {
+      final canvasTrack = SpotifyCanvasTrack(
+        snapshot.title ?? '',
+        snapshot.artist ?? '',
+        snapshot.duration ?? Duration.zero,
+      );
+      final spotifyCanvasUrl = ref
+          .read(spotifyCanvasUrlProvider(canvasTrack))
+          .value;
+      final fallbackVideoUrl = spotifyCanvasUrl == null
+          ? ref
+                .read(
+                  trackVideoPreviewProvider((
+                    title: snapshot.title ?? '',
+                    artist: snapshot.artist ?? '',
+                    videoId: snapshot.trackId,
+                  )),
+                )
+                .value
+                ?.videoUrl
+          : null;
+      final effective = spotifyCanvasUrl ?? fallbackVideoUrl;
+      resolvedVideo =
+          (effective != null
+              ? visualCache.videoFileFor(visualIdentity, effective)
+              : null) ??
+          effective;
+    }
   }
 
   await showMomentShareSheet(
     context: context,
     initialMode: MomentClipMode.player,
+    visualStyle: momentVisualStyle,
     videoUri: resolvedVideo,
     videoStartOffset: videoStartOffset,
     artworkSource: resolvedArtwork,

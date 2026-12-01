@@ -12,12 +12,13 @@ final videoPreviewResolverProvider = Provider<VideoPreviewResolver>(
     final search = ref.watch(youtubeMusicSearchProvider);
     final videoPlayback = InnerTubePlaybackService(
       audioFormatPredicate: (format) => !format.isAudioOnly,
+      reportNetworkPressure: false,
     );
     ref.onDispose(videoPlayback.dispose);
     return VideoPreviewResolver(
       innerTubePlayback: videoPlayback,
       catalog: search is InnerTubeSearchService ? search : null,
-    );
+    )..warmupDiskCache();
   },
 );
 
