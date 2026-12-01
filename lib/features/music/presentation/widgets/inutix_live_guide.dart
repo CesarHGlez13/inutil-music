@@ -355,11 +355,29 @@ class InutixLiveGuideController extends ChangeNotifier {
   InutixGuideSection get currentSection =>
       _currentSectionReader?.call() ?? InutixGuideSection.home;
 
+  void Function(bool busy)? _tourTransitionObserver;
+
+  /// Registers a lightweight callback invoked while the live Tour is preparing
+  /// or morphing between spotlights so background Wi-Fi preloading yields UI
+  /// and network bandwidth cleanly.
+  void setTourTransitionObserver(void Function(bool busy)? observer) {
+    _tourTransitionObserver = observer;
+  }
+
+  void _notifyTourTransitionBusy(bool busy) {
+    _tourTransitionObserver?.call(busy);
+  }
+
   /// Lanza el **Recorrido Interactivo Cinemático en Vivo** sobre la app real.
   /// Devuelve `true` si se pudo montar sobre el `Overlay` del host real.
+  ///
+  /// Cuando [express] es `true` (primer arranque tras la encuesta de gustos),
+  /// muestra un recorrido ágil de 6 paradas de alto impacto (~20 s). Desde
+  /// Ajustes (`express: false`) ejecuta el recorrido completo de 13 paradas.
   Future<bool> startLiveTour(
     BuildContext context, {
     int inactivityDays = 15,
+    bool express = false,
   }) async {
     if (!isAttached) return false;
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
@@ -386,7 +404,9 @@ class InutixLiveGuideController extends ChangeNotifier {
     final entry = OverlayEntry(
       builder: (_) => _InutixLiveSpotlightOverlay(
         inactivityDays: inactivityDays,
+        express: express,
         onFinished: (bool returnHome) {
+          _notifyTourTransitionBusy(false);
           _removeOverlay();
           if (returnHome) {
             navigateTo(InutixGuideSection.home);
@@ -483,9 +503,11 @@ class _InutixLiveSpotlightOverlay extends StatefulWidget {
   const _InutixLiveSpotlightOverlay({
     required this.inactivityDays,
     required this.onFinished,
+    this.express = false,
   });
 
   final int inactivityDays;
+  final bool express;
   final void Function(bool returnHome) onFinished;
 
   @override
@@ -508,7 +530,22 @@ class _InutixLiveSpotlightOverlayState
   double _targetRadius = 26;
   bool _closing = false;
 
-  late final List<_LiveTourStep> _steps = <_LiveTourStep>[
+  static const Set<String> _expressStepIds = <String>{
+    'welcome',
+    'voice_search',
+    'themes_studio',
+    'listening_rooms',
+    'mini_player',
+    'share_moment',
+  };
+
+  late final List<_LiveTourStep> _steps = widget.express
+      ? _allSteps
+            .where((s) => _expressStepIds.contains(s.id))
+            .toList(growable: false)
+      : _allSteps;
+
+  late final List<_LiveTourStep> _allSteps = <_LiveTourStep>[
     const _LiveTourStep(
       id: 'welcome',
       section: InutixGuideSection.home,
@@ -751,8 +788,13 @@ class _InutixLiveSpotlightOverlayState
     )..forward();
     _morphCtrl = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 540),
-    );
+      duration: const Duration(milliseconds: 380),
+    )..addStatusListener((status) {
+        final busy =
+            status == AnimationStatus.forward ||
+            status == AnimationStatus.reverse;
+        InutixLiveGuideController.instance._notifyTourTransitionBusy(busy);
+      });
     _ambientCtrl = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 3600),
@@ -976,11 +1018,17 @@ class _InutixLiveSpotlightOverlayState
                 fit: StackFit.expand,
                 children: <Widget>[
                   // 1. Fondo cinemático con recorte luminoso y aura animada.
+                  //    Tocar directamente el control destacado dentro del recorte
+                  //    avanza al siguiente paso (aprendizaje interactivo real).
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
-                    onTap: () {
-                      // Tocar fuera del recorte avanza suavemente solo si no es
-                      // la pantalla de bienvenida.
+                    onTapUp: (details) {
+                      if (!step.isHeroWelcome &&
+                          spotlight != null &&
+                          spotlight.inflate(10).contains(details.localPosition)) {
+                        HapticFeedback.selectionClick();
+                        _next();
+                      }
                     },
                     child: CustomPaint(
                       size: size,
@@ -989,7 +1037,7 @@ class _InutixLiveSpotlightOverlayState
                         borderRadius: radius,
                         accent: step.accent,
                         phase: _ambientCtrl.value,
-                        backdropAlpha: step.isHeroWelcome ? 0.86 : 0.78,
+                        backdropAlpha: step.isHeroWelcome ? 0.84 : 0.74,
                       ),
                     ),
                   ),
@@ -1047,44 +1095,54 @@ class _InutixLiveSpotlightOverlayState
       );
     }
 
-    // Decidir si la tarjeta luce mejor arriba o abajo del elemento iluminado.
+    // Decidir si la tarjeta luce mejor arriba o abajo del elemento iluminado,
+    // garantizando separación limpia (`gap = 14 dp`) para no encimar jamás la
+    // tarjeta sobre el control destacado.
+    const double gap = 14.0;
+    const double connectorH = 11.0;
     final safeTop = padding.top + 14.0;
     final safeBottom = size.height - padding.bottom - 14.0;
-    final spaceAbove = (spotlight.top - safeTop - 22.0).clamp(0.0, size.height);
+    final spaceAbove = (spotlight.top - safeTop - gap).clamp(0.0, size.height);
     final spaceBelow =
-        (safeBottom - spotlight.bottom - 22.0).clamp(0.0, size.height);
+        (safeBottom - spotlight.bottom - gap).clamp(0.0, size.height);
     final placeBelow = spaceBelow >= spaceAbove;
-    final availableHeight = math.max(
-      200.0,
-      (placeBelow ? spaceBelow : spaceAbove),
-    );
+    final rawAvailable = placeBelow ? spaceBelow : spaceAbove;
+    final availableHeight = math.max(180.0, rawAvailable);
 
     final horizontalLeft = ((size.width - maxCardWidth) / 2.0)
         .clamp(14.0, math.max(14.0, size.width - maxCardWidth - 14.0))
         .toDouble();
 
-    // Posición horizontal del puntero apuntando al centro del elemento real.
+    // Posición horizontal del puntero apuntando al centro real del control.
     final pointerX = (spotlight.center.dx - horizontalLeft)
-        .clamp(32.0, maxCardWidth - 32.0)
+        .clamp(28.0, maxCardWidth - 28.0)
         .toDouble();
 
     final double? topPos = placeBelow
-        ? (spotlight.bottom + 18.0)
-            .clamp(safeTop, math.max(safeTop, safeBottom - 220.0))
+        ? (spotlight.bottom + gap)
+            .clamp(safeTop, math.max(safeTop, safeBottom - 180.0))
             .toDouble()
         : null;
     final double? bottomPos = placeBelow
         ? null
-        : (size.height - spotlight.top + 18.0)
+        : (size.height - spotlight.top + gap)
             .clamp(
               padding.bottom + 14.0,
-              math.max(padding.bottom + 14.0, size.height - safeTop - 220.0),
+              math.max(padding.bottom + 14.0, size.height - safeTop - 180.0),
             )
             .toDouble();
 
+    final theme = Theme.of(context);
+    final visual = appVisualThemeFor(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final connectorFill = isDark
+        ? visual.surfaceDark
+        : const Color(0xFF18181A);
+    final connectorBorder = Colors.white.withValues(alpha: 0.16);
+
     return AnimatedPositioned(
-      duration: const Duration(milliseconds: 420),
-      curve: Curves.easeOutExpo,
+      duration: const Duration(milliseconds: 340),
+      curve: Curves.easeOutCubic,
       left: horizontalLeft,
       width: maxCardWidth,
       top: topPos,
@@ -1098,8 +1156,10 @@ class _InutixLiveSpotlightOverlayState
             if (placeBelow)
               _SpotlightConnector(
                 offsetX: pointerX,
-                accent: step.accent,
+                fillColor: connectorFill,
+                borderColor: connectorBorder,
                 pointingUp: true,
+                height: connectorH,
               ),
             Flexible(
               child: card,
@@ -1107,8 +1167,10 @@ class _InutixLiveSpotlightOverlayState
             if (!placeBelow)
               _SpotlightConnector(
                 offsetX: pointerX,
-                accent: step.accent,
+                fillColor: connectorFill,
+                borderColor: connectorBorder,
                 pointingUp: false,
+                height: connectorH,
               ),
           ],
         ),
@@ -1120,28 +1182,33 @@ class _InutixLiveSpotlightOverlayState
 class _SpotlightConnector extends StatelessWidget {
   const _SpotlightConnector({
     required this.offsetX,
-    required this.accent,
+    required this.fillColor,
+    required this.borderColor,
     required this.pointingUp,
+    this.height = 11.0,
   });
 
   final double offsetX;
-  final Color accent;
+  final Color fillColor;
+  final Color borderColor;
   final bool pointingUp;
+  final double height;
 
   @override
   Widget build(BuildContext context) {
     return SizedBox(
-      height: 12,
+      height: height,
       child: Stack(
         clipBehavior: Clip.none,
         children: <Widget>[
           Positioned(
-            left: offsetX - 9,
-            top: pointingUp ? 2 : 0,
+            left: offsetX - 10,
+            top: pointingUp ? 1 : -1,
             child: CustomPaint(
-              size: const Size(18, 10),
+              size: Size(20, height),
               painter: _ConnectorTrianglePainter(
-                accent: accent,
+                fillColor: fillColor,
+                borderColor: borderColor,
                 pointingUp: pointingUp,
               ),
             ),
@@ -1154,11 +1221,13 @@ class _SpotlightConnector extends StatelessWidget {
 
 class _ConnectorTrianglePainter extends CustomPainter {
   const _ConnectorTrianglePainter({
-    required this.accent,
+    required this.fillColor,
+    required this.borderColor,
     required this.pointingUp,
   });
 
-  final Color accent;
+  final Color fillColor;
+  final Color borderColor;
   final bool pointingUp;
 
   @override
@@ -1180,14 +1249,35 @@ class _ConnectorTrianglePainter extends CustomPainter {
     canvas.drawPath(
       path,
       Paint()
-        ..color = accent.withValues(alpha: 0.92)
+        ..color = fillColor
         ..style = PaintingStyle.fill,
+    );
+    final edge = Path();
+    if (pointingUp) {
+      edge
+        ..moveTo(0, size.height)
+        ..lineTo(size.width / 2, 0)
+        ..lineTo(size.width, size.height);
+    } else {
+      edge
+        ..moveTo(0, 0)
+        ..lineTo(size.width / 2, size.height)
+        ..lineTo(size.width, 0);
+    }
+    canvas.drawPath(
+      edge,
+      Paint()
+        ..color = borderColor
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.0,
     );
   }
 
   @override
   bool shouldRepaint(covariant _ConnectorTrianglePainter oldDelegate) =>
-      oldDelegate.accent != accent || oldDelegate.pointingUp != pointingUp;
+      oldDelegate.fillColor != fillColor ||
+      oldDelegate.borderColor != borderColor ||
+      oldDelegate.pointingUp != pointingUp;
 }
 
 class _SpotlightBackdropPainter extends CustomPainter {
@@ -1296,36 +1386,36 @@ class _GlassTourCard extends StatelessWidget {
     final visual = appVisualThemeFor(context);
     final isDark = theme.brightness == Brightness.dark;
     final cardSurface = isDark
-        ? visual.surfaceDark.withValues(alpha: 0.96)
-        : const Color(0xFF18181A).withValues(alpha: 0.96);
+        ? visual.surfaceDark
+        : const Color(0xFF18181A);
     final accent = visual.isNeutral ? step.accent : theme.colorScheme.primary;
     final ctaBg = theme.colorScheme.primary;
     final ctaFg = ctaBg.computeLuminance() > 0.38
         ? const Color(0xFF0A0A0A)
         : Colors.white;
     final cardRadius = math.max(appCardRadiusFor(context), 18.0);
-    return ClipRRect(
-      borderRadius: BorderRadius.circular(cardRadius),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 18, sigmaY: 18),
-        child: Container(
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(cardRadius),
-            color: cardSurface,
-            border: Border.all(
-              color: Colors.white.withValues(alpha: 0.14),
-              width: 1.0,
-            ),
-            boxShadow: <BoxShadow>[
-              BoxShadow(
-                color: Colors.black.withValues(alpha: 0.55),
-                blurRadius: 28,
-                offset: const Offset(0, 14),
-              ),
-            ],
+    // Editorial opaque surface without BackdropFilter: keeps spotlight morph
+    // and pulse at a rock-solid 60 fps on mid-range Android GPUs.
+    return Container(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(cardRadius),
+        color: cardSurface,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.16),
+          width: 1.0,
+        ),
+        boxShadow: <BoxShadow>[
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.56),
+            blurRadius: 28,
+            offset: const Offset(0, 14),
           ),
-          child: Padding(
-            padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(cardRadius),
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
             child: Column(
               mainAxisSize: MainAxisSize.min,
               crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1620,8 +1710,7 @@ class _GlassTourCard extends StatelessWidget {
             ),
           ),
         ),
-      ),
-    );
+      );
   }
 }
 

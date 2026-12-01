@@ -275,4 +275,112 @@ void main() {
       );
     },
   );
+
+  testWidgets(
+    'Tour Express (primer inicio) muestra 6 pasos sin BackdropFilter y notifica transiciones al preloader',
+    (tester) async {
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 2.5;
+      addTearDown(() {
+        tester.view.resetPhysicalSize();
+        tester.view.resetDevicePixelRatio();
+      });
+
+      final guide = InutixLiveGuideController.instance;
+      final transitionEvents = <bool>[];
+      guide.setTourTransitionObserver(transitionEvents.add);
+      addTearDown(() => guide.setTourTransitionObserver(null));
+
+      final visitedSections = <InutixGuideSection>[];
+      var currentSection = InutixGuideSection.home;
+      await tester.pumpWidget(
+        MaterialApp(
+          home: StatefulBuilder(
+            builder: (context, setState) {
+              guide.attachHost(
+                onSelectSection: (section) {
+                  visitedSections.add(section);
+                  setState(() => currentSection = section);
+                },
+                readCurrentSection: () => currentSection,
+              );
+              return Scaffold(
+                body: SafeArea(
+                  child: Column(
+                    children: <Widget>[
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.end,
+                        children: <Widget>[
+                          KeyedSubtree(
+                            key: InutixGuideAnchors.voiceSearchButton,
+                            child: const Icon(Icons.mic_rounded),
+                          ),
+                          const SizedBox(width: 8),
+                          KeyedSubtree(
+                            key: InutixGuideAnchors.accountButton,
+                            child: const Icon(Icons.palette_outlined),
+                          ),
+                        ],
+                      ),
+                      const Spacer(),
+                      KeyedSubtree(
+                        key: InutixGuideAnchors.miniPlayer,
+                        child: const SizedBox(
+                          height: 60,
+                          width: double.infinity,
+                          child: ColoredBox(color: Colors.black26),
+                        ),
+                      ),
+                      KeyedSubtree(
+                        key: InutixGuideAnchors.bottomNav,
+                        child: const SizedBox(
+                          height: 56,
+                          width: double.infinity,
+                          child: ColoredBox(color: Colors.black45),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      );
+      await tester.pump();
+
+      final hostContext = tester.element(find.byType(Scaffold));
+      final tourFuture = InutilOnboardingTour.show(
+        hostContext,
+        express: true,
+        inactivityDays: 15,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+
+      expect(find.text('Paso 1 de 6'), findsOneWidget);
+      // Verify zero BackdropFilter in the remodeled 60 fps tour card.
+      expect(find.byType(BackdropFilter), findsNothing);
+
+      for (var step = 2; step <= 6; step++) {
+        await tester.tap(find.byKey(const ValueKey('live-tour-next')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 450));
+        expect(find.text('Paso $step de 6'), findsOneWidget);
+      }
+
+      expect(transitionEvents, contains(true));
+      expect(transitionEvents, contains(false));
+
+      await tester.tap(find.byKey(const ValueKey('live-tour-finish')));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 450));
+      await tourFuture;
+
+      expect(
+        find.byKey(const ValueKey('inutix-live-spotlight-tour')),
+        findsNothing,
+      );
+    },
+  );
 }

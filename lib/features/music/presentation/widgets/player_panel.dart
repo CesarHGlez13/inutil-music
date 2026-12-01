@@ -27,6 +27,7 @@ import '../../../../services/animated_artwork/apple_animated_artwork_resolver.da
 import '../../../../services/player/player_service.dart';
 import '../../../../services/player/playback_network_pressure.dart';
 import '../../../../services/player/local_audio_quality_service.dart';
+import '../../../../services/player/unified_visual_resolver.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import '../../../../services/visual_track_identity.dart';
 import '../../../../services/sharing/inutil_track_link.dart';
@@ -47,6 +48,7 @@ import '../providers/playback_artwork_provider.dart';
 import '../providers/local_audio_quality_provider.dart';
 import '../providers/playback_visual_cache_provider.dart';
 import '../providers/spotify_canvas_provider.dart';
+import '../providers/taste_profile_provider.dart';
 import '../providers/video_preview_provider.dart';
 import '../pages/artist_profile_page.dart';
 import '../pages/remote_collection_detail_page.dart';
@@ -465,6 +467,58 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
   String? _liveVisualCoverFallbackSource;
   Uri? _liveVisualVideoUrl;
   Uri? _liveVisualCanvasUrl;
+  // Deterministic visual decision budget (900 ms normal / 450 ms slow net) +
+  // per-track lock: prevents both 4-second stale covers on bad networks and
+  // jarring late double-jumps (`cover -> animated -> canvas`).
+  String? _visualDecisionTrackKey;
+  PlayerVisualEngineKind? _visualDecisionEngine;
+  bool _visualLockedToCover = false;
+  Timer? _visualDecisionTimer;
+
+  void _armVisualDecisionBudget({
+    required String trackKey,
+    required PlayerVisualEngineKind engineKind,
+    required bool hasResolvedVideo,
+    required bool lookupPending,
+  }) {
+    if (AppPlatform.isFlutterTest ||
+        engineKind == PlayerVisualEngineKind.hdCover) {
+      _visualDecisionTimer?.cancel();
+      _visualDecisionTimer = null;
+      _visualDecisionTrackKey = trackKey;
+      _visualDecisionEngine = engineKind;
+      _visualLockedToCover = false;
+      return;
+    }
+    if (_visualDecisionTrackKey != trackKey ||
+        _visualDecisionEngine != engineKind) {
+      _visualDecisionTimer?.cancel();
+      _visualDecisionTimer = null;
+      _visualDecisionTrackKey = trackKey;
+      _visualDecisionEngine = engineKind;
+      _visualLockedToCover = false;
+    }
+    if (hasResolvedVideo || !lookupPending || _visualLockedToCover) {
+      _visualDecisionTimer?.cancel();
+      _visualDecisionTimer = null;
+      return;
+    }
+    if (_visualDecisionTimer != null) return;
+    final budget = PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals
+        ? const Duration(milliseconds: 450)
+        : const Duration(milliseconds: 900);
+    _visualDecisionTimer = Timer(budget, () {
+      _visualDecisionTimer = null;
+      if (!mounted ||
+          _visualDecisionTrackKey != trackKey ||
+          _visualDecisionEngine != engineKind) {
+        return;
+      }
+      setState(() {
+        _visualLockedToCover = true;
+      });
+    });
+  }
 
   void _clearRetainedVisualSession() {
     _liveVisualTrackKey = null;
@@ -473,6 +527,11 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     _liveVisualCoverFallbackSource = null;
     _liveVisualVideoUrl = null;
     _liveVisualCanvasUrl = null;
+    _visualDecisionTimer?.cancel();
+    _visualDecisionTimer = null;
+    _visualDecisionTrackKey = null;
+    _visualDecisionEngine = null;
+    _visualLockedToCover = false;
   }
 
   @override
@@ -546,47 +605,24 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     PlaybackQueueEntry entry,
     PlayerVisualEngineKind engineKind,
   ) async {
-    final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
-    if (engineKind == PlayerVisualEngineKind.animatedCover) {
-      return appleResolver.resolve(
-        AppleAnimatedArtworkTrack(
+    final mode = switch (engineKind) {
+      PlayerVisualEngineKind.canvas => UnifiedVisualMode.canvas,
+      PlayerVisualEngineKind.animatedCover => UnifiedVisualMode.animatedCover,
+      PlayerVisualEngineKind.hdCover => UnifiedVisualMode.hdCover,
+    };
+    if (mode == UnifiedVisualMode.hdCover) return null;
+    final decision = await ref
+        .read(unifiedVisualResolverProvider)
+        .resolve(
           title: entry.title,
           artist: entry.artist,
           album: entry.album ?? '',
-          duration: Duration.zero,
+          videoId: entry.id,
+          mode: mode,
           preferVertical: true,
-        ),
-      );
-    }
-    if (engineKind == PlayerVisualEngineKind.canvas) {
-      // Priority 1a: Official Spotify Canvas (Smart Cache trackCanvas / Vault).
-      final spotifyUri = await ref
-          .read(spotifyCanvasResolverProvider)
-          .resolve(SpotifyCanvasTrack(entry.title, entry.artist, Duration.zero));
-      if (spotifyUri != null) return spotifyUri;
-      if (!mounted) return null;
-      // Priority 1b: Official music video preview Canvas.
-      final preview = await ref
-          .read(videoPreviewResolverProvider)
-          .resolveForTrack(
-            title: entry.title,
-            artist: entry.artist,
-            videoId: entry.id,
-          );
-      if (preview != null) return preview.videoUrl;
-      if (!mounted) return null;
-      // Priority 2 (only if no Canvas exists): Official Apple animated cover.
-      return appleResolver.resolve(
-        AppleAnimatedArtworkTrack(
-          title: entry.title,
-          artist: entry.artist,
-          album: entry.album ?? '',
-          duration: Duration.zero,
-          preferVertical: true,
-        ),
-      );
-    }
-    return null;
+          enforceBudget: false,
+        );
+    return decision.videoUrl;
   }
 
   Future<void> _prefetchQueueWindowVisuals({
@@ -740,6 +776,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
   void dispose() {
     _nextVisualLookaheadTimer?.cancel();
     _nextVisualLookaheadTimer = null;
+    _visualDecisionTimer?.cancel();
+    _visualDecisionTimer = null;
     if (!AppPlatform.isFlutterTest) {
       PlaybackNetworkPressure.instance.audioBufferLow.removeListener(
         _onNetworkPressureChanged,
@@ -1111,19 +1149,51 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
           retainedEngineKind: _liveVisualEngineKind,
           currentEngineKind: visualEngineKind,
         );
+    final vaultPeek =
+        !AppPlatform.isFlutterTest &&
+            remoteArtworkAllowed &&
+            visualEngineKind != PlayerVisualEngineKind.hdCover
+        ? ref
+              .read(inutixMediaVaultClientProvider)
+              .peekCached(
+                title: snapshot.title ?? '',
+                artist: snapshot.artist ?? '',
+              )
+        : (known: false, entry: null);
+    final vaultVideoUrl = vaultPeek.entry?.videoUrlForMode(
+      canvasMode: visualEngineKind == PlayerVisualEngineKind.canvas,
+      animatedMode: visualEngineKind == PlayerVisualEngineKind.animatedCover,
+    );
     final rawEffectiveVideoSourceUrl =
         visualEngineKind == PlayerVisualEngineKind.hdCover
         ? null
-        : resolvedCanvasUrl;
+        : (vaultVideoUrl ?? resolvedCanvasUrl);
     final appleCoverStillResolving =
         !highResCoverPeek.known && (appleHighResCoverAsync?.isLoading ?? false);
-    final videoLookupPending = primaryCanvasPending;
+    final rawVideoLookupPending =
+        vaultVideoUrl == null && primaryCanvasPending;
+    if (visualActive) {
+      _armVisualDecisionBudget(
+        trackKey: visualIdentity,
+        engineKind: visualEngineKind,
+        hasResolvedVideo: rawEffectiveVideoSourceUrl != null,
+        lookupPending: rawVideoLookupPending,
+      );
+    }
+    final lockedToCover =
+        !AppPlatform.isFlutterTest &&
+        _visualLockedToCover &&
+        _visualDecisionTrackKey == visualIdentity &&
+        _visualDecisionEngine == visualEngineKind;
+    final videoLookupPending = lockedToCover ? false : rawVideoLookupPending;
     final effectiveVideoSourceUrl =
         visualActive
-        ? (rawEffectiveVideoSourceUrl ??
-              (sameRetainedSession && videoLookupPending
-                  ? _liveVisualVideoUrl
-                  : null))
+        ? (lockedToCover
+              ? null
+              : (rawEffectiveVideoSourceUrl ??
+                    (sameRetainedSession && videoLookupPending
+                        ? _liveVisualVideoUrl
+                        : null)))
         : (keepWarmWhileCollapsed ? _liveVisualVideoUrl : null);
     final effectiveArtworkSource =
         visualActive

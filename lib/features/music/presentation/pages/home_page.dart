@@ -44,12 +44,15 @@ import '../providers/music_providers.dart';
 import '../providers/local_track_index_provider.dart';
 import '../providers/personalized_releases_provider.dart';
 import '../providers/smart_cache_provider.dart';
+import '../providers/taste_profile_provider.dart';
 import '../providers/track_selection_controller.dart';
 import '../providers/video_preview_provider.dart';
 import '../widgets/algorithm_control_settings.dart';
 import '../widgets/animated_voice_search_button.dart';
 import '../widgets/echo_memory_sheet.dart';
+import '../widgets/experience_personalizing_screen.dart';
 import '../widgets/hum_search_sheet.dart';
+import '../widgets/taste_onboarding_sheet.dart';
 import '../widgets/inutil_account_dialog.dart';
 import '../widgets/desktop_now_playing_rail.dart';
 import '../widgets/inutil_connect_sheet.dart';
@@ -282,6 +285,11 @@ class _HomePageState extends ConsumerState<HomePage>
         }
       },
     );
+    InutixLiveGuideController.instance.setTourTransitionObserver((busy) {
+      if (mounted) {
+        ref.read(wifiExperiencePreloaderProvider).setUiInteractionBusy(busy);
+      }
+    });
     unawaited(
       Future.wait([
         ref.read(downloaderWarmupProvider.future),
@@ -1266,12 +1274,34 @@ class _HomePageState extends ConsumerState<HomePage>
   Future<void> _runFirstRunExperience() async {
     await Future<void>.delayed(const Duration(milliseconds: 450));
     if (!mounted || !_appForeground || !_rootRouteVisible) return;
+
+    // 1. Visual Taste Picker (Genres -> Artists) on first launch in production
+    //    so Home and Trends are already tailored BEFORE the interactive Tour.
+    if (!AppPlatform.isFlutterTest) {
+      final profile = await ref.read(tasteProfileProvider.notifier).loadNow();
+      if (!mounted || !_appForeground || !_rootRouteVisible) return;
+      if (profile.shouldPromptOnboarding) {
+        final saved = await TasteOnboardingSheet.show(context);
+        if (!mounted || !_appForeground || !_rootRouteVisible) return;
+        if (saved) {
+          // 2. Bounded <= 4 s personalization + Lote 1 preload (Wi-Fi) or
+          //    Lite mode (< 2 s on cellular), handing Lote 2 silently to
+          //    background during the Express Tour.
+          await ExperiencePersonalizingScreen.show(context);
+          if (!mounted || !_appForeground || !_rootRouteVisible) return;
+        }
+      }
+    }
+
+    // 3. Remodeled Express Interactive Tour (6 high-impact steps) over the
+    //    already-populated Home while Lote 2 finishes silently at concurrency=1.
     final showTour = await InutilOnboardingTour.shouldShow();
     if (!mounted || !_appForeground || !_rootRouteVisible) return;
     if (showTour) {
       await InutilOnboardingTour.show(
         context,
         inactivityDays: InutilAuthService.instance.inactivityPolicyDays,
+        express: true,
       );
       return;
     }
@@ -1344,6 +1374,7 @@ class _HomePageState extends ConsumerState<HomePage>
 
   @override
   void dispose() {
+    InutixLiveGuideController.instance.setTourTransitionObserver(null);
     InutixLiveGuideController.instance.detachHost(_navigateForGuide);
     _promoPopupTimer?.cancel();
     _promoPopupTimer = null;
@@ -4481,10 +4512,19 @@ class _HomeViewState extends ConsumerState<_HomeView> {
     final showReleasesInAll =
         _filter == _HomeFeedFilter.all && personalizedReleasesFeed.isNotEmpty;
     final showReleasesOnly = _filter == _HomeFeedFilter.releases;
-    final recommendations =
+    final tasteSections =
+        ref.watch(tasteSeededHomeSectionsProvider).value ??
+        const <HomeRecommendationSection>[];
+    final baseRecommendations =
         (recommendationsState.value ?? const <HomeRecommendationSection>[])
             .where((section) => !_isHomeMixSection(section, strings))
             .toList(growable: false);
+    final recommendations = tasteSections.isEmpty
+        ? baseRecommendations
+        : <HomeRecommendationSection>[
+            ...tasteSections,
+            ...baseRecommendations,
+          ];
     final filteredRecommendations = _applyFilter(recommendations);
     final hasPersonalizedContinue = recommendations.any(
       (section) => section.isContinueListening,

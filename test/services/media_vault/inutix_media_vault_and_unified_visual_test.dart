@@ -1,0 +1,331 @@
+import 'dart:async';
+import 'dart:convert';
+
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inutil_music/services/animated_artwork/apple_animated_artwork_resolver.dart';
+import 'package:inutil_music/services/media_vault/inutix_media_vault_client.dart';
+import 'package:inutil_music/services/player/unified_visual_resolver.dart';
+import 'package:inutil_music/services/spotify_canvas/spotify_canvas_resolver.dart';
+import 'package:inutil_music/services/video_preview/video_preview_resolver.dart';
+
+void main() {
+  group('InutixMediaVaultClient (HANDOFF_CONTRACT)', () {
+    test(
+      'resolves relative /v1/media/blob URLs and populates Frame-0 peekCached',
+      () async {
+        var getCalls = 0;
+        final client = InutixMediaVaultClient(
+          baseUrls: const <String>['https://api.inutix.com'],
+          bearerTokenProvider: () => 'test-token',
+          httpGet: (uri, headers, timeout) async {
+            getCalls++;
+            expect(headers['Authorization'], 'Bearer test-token');
+            expect(uri.path, '/v1/media/resolve');
+            expect(uri.queryParameters['title'], 'DtMF');
+            expect(uri.queryParameters['artist'], 'Bad Bunny');
+            return (
+              statusCode: 200,
+              body: jsonEncode(<String, dynamic>{
+                'found': true,
+                'canonicalKey': 'dtmf|bad bunny',
+                'title': 'DtMF',
+                'artist': 'Bad Bunny',
+                'winner': 'canvas',
+                'canvas': <String, dynamic>{
+                  'sha256': 'abc123',
+                  'mimeType': 'video/mp4',
+                  'bytes': 1850000,
+                  'width': 720,
+                  'height': 1280,
+                  'durationMs': 8200,
+                  'sourceKind': 'innertube_canvas',
+                  'url': '/v1/media/blob/canvas/abc123',
+                },
+                'cover1024': <String, dynamic>{
+                  'sha256': 'def456',
+                  'mimeType': 'image/jpeg',
+                  'bytes': 92000,
+                  'width': 1024,
+                  'height': 1024,
+                  'url': '/v1/media/blob/cover/def456',
+                },
+              }),
+            );
+          },
+        );
+
+        final entry = await client.resolveVisual(
+          title: 'DtMF',
+          artist: 'Bad Bunny',
+          videoId: 'vid-1',
+        );
+        expect(entry, isNotNull);
+        expect(entry!.found, isTrue);
+        expect(entry.winner, MediaVaultVisualWinner.canvas);
+        expect(
+          entry.canvas!.url.toString(),
+          'https://api.inutix.com/v1/media/blob/canvas/abc123',
+        );
+        expect(
+          entry.bestCoverUrl.toString(),
+          'https://api.inutix.com/v1/media/blob/cover/def456',
+        );
+
+        // Synchronous Frame-0 peek hits RAM cache with 0 extra HTTP calls.
+        final peek = client.peekCached(title: 'DtMF', artist: 'Bad Bunny');
+        expect(peek.known, isTrue);
+        expect(peek.entry?.canvas?.sha256, 'abc123');
+
+        final second = await client.resolveVisual(
+          title: 'DtMF',
+          artist: 'Bad Bunny',
+        );
+        expect(second?.canvas?.sha256, 'abc123');
+        expect(getCalls, 1);
+      },
+    );
+
+    test(
+      'legitimate 404 {"found": false} does not trip circuit breaker, whereas 2 infra failures trip 5-min cooldown',
+      () async {
+        var now = DateTime(2026, 12, 1, 12, 0);
+        var getCalls = 0;
+        var mode = 'miss';
+
+        final client = InutixMediaVaultClient(
+          baseUrls: const <String>['https://api.inutix.com'],
+          bearerTokenProvider: () => 'test-token',
+          clock: () => now,
+          circuitCooldown: const Duration(minutes: 5),
+          httpGet: (uri, headers, timeout) async {
+            getCalls++;
+            if (mode == 'miss') {
+              return (statusCode: 404, body: '{"found": false}');
+            }
+            return null; // Simulated timeout / corporate firewall drop
+          },
+        );
+
+        // Legitimate Vault miss should not trip circuit.
+        expect(
+          await client.resolveVisual(title: 'Song A', artist: 'Artist A'),
+          isNull,
+        );
+        expect(
+          await client.resolveVisual(title: 'Song B', artist: 'Artist B'),
+          isNull,
+        );
+        expect(client.isCircuitOpen, isFalse);
+        expect(getCalls, 2);
+
+        // Now simulate 2 consecutive network/proxy failures.
+        mode = 'fail';
+        expect(
+          await client.resolveVisual(title: 'Song C', artist: 'Artist C'),
+          isNull,
+        );
+        expect(client.isCircuitOpen, isFalse);
+        expect(
+          await client.resolveVisual(title: 'Song D', artist: 'Artist D'),
+          isNull,
+        );
+        expect(client.isCircuitOpen, isTrue);
+        expect(getCalls, 4);
+
+        // While circuit is open, requests short-circuit in 0 ms with 0 HTTP calls.
+        expect(
+          await client.resolveVisual(title: 'Song E', artist: 'Artist E'),
+          isNull,
+        );
+        expect(getCalls, 4);
+
+        // After 5-min cooldown elapses, circuit closes automatically.
+        now = now.add(const Duration(minutes: 6));
+        expect(client.isCircuitOpen, isFalse);
+      },
+    );
+
+    test('resolveBatch and fetchTrends parse entries and warm RAM cache', () async {
+      final client = InutixMediaVaultClient(
+        baseUrls: const <String>['https://api.inutix.com'],
+        bearerTokenProvider: () => 'test-token',
+        httpPost: (uri, headers, body, timeout) async {
+          expect(uri.path, '/v1/media/resolve-batch');
+          return (
+            statusCode: 200,
+            body: jsonEncode(<String, dynamic>{
+              'items': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'found': true,
+                  'canonicalKey': 'monaco|bad bunny',
+                  'title': 'MONACO',
+                  'artist': 'Bad Bunny',
+                  'winner': 'animated',
+                  'animated': <String, dynamic>{
+                    'sha256': 'anim777',
+                    'mimeType': 'video/mp4',
+                    'bytes': 900000,
+                    'width': 720,
+                    'height': 960,
+                    'sourceKind': 'apple_animated',
+                    'url': '/v1/media/blob/canvas/anim777',
+                  },
+                },
+              ],
+            }),
+          );
+        },
+        httpGet: (uri, headers, timeout) async {
+          expect(uri.path, '/v1/media/trends');
+          return (
+            statusCode: 200,
+            body: jsonEncode(<String, dynamic>{
+              'items': <Map<String, dynamic>>[
+                <String, dynamic>{
+                  'found': true,
+                  'canonicalKey': 'lala|myke towers',
+                  'title': 'LALA',
+                  'artist': 'Myke Towers',
+                  'videoId': 'yt-lala',
+                  'winner': 'cover',
+                },
+              ],
+            }),
+          );
+        },
+      );
+
+      final batch = await client.resolveBatch(const <MediaVaultTrackQuery>[
+        MediaVaultTrackQuery(title: 'MONACO', artist: 'Bad Bunny'),
+      ]);
+      expect(batch.length, 1);
+      expect(
+        batch['monaco|bad bunny']?.videoUrlForMode(
+          canvasMode: false,
+          animatedMode: true,
+        ),
+        Uri.parse('https://api.inutix.com/v1/media/blob/canvas/anim777'),
+      );
+
+      final trends = await client.fetchTrends(genres: const <String>['reggaeton']);
+      expect(trends.length, 1);
+      expect(trends.first.title, 'LALA');
+    });
+  });
+
+  group('UnifiedVisualResolver (Single-Decision Cascade)', () {
+    test(
+      'selects Vault Canvas deterministically in canvas mode and skips video in hdCover mode',
+      () async {
+        final vault = InutixMediaVaultClient(
+          baseUrls: const <String>['https://api.inutix.com'],
+          bearerTokenProvider: () => 'tok',
+          httpGet: (uri, headers, timeout) async => (
+            statusCode: 200,
+            body: jsonEncode(<String, dynamic>{
+              'found': true,
+              'canonicalKey': 'titi me pregunto|bad bunny',
+              'winner': 'canvas',
+              'canvas': <String, dynamic>{
+                'sha256': 'cv1',
+                'mimeType': 'video/mp4',
+                'bytes': 1500000,
+                'width': 720,
+                'height': 1280,
+                'url': '/v1/media/blob/canvas/cv1',
+              },
+              'animated': <String, dynamic>{
+                'sha256': 'an1',
+                'mimeType': 'video/mp4',
+                'bytes': 1100000,
+                'width': 720,
+                'height': 960,
+                'url': '/v1/media/blob/canvas/an1',
+              },
+            }),
+          ),
+        );
+
+        final resolver = UnifiedVisualResolver(
+          mediaVault: vault,
+          spotifyCanvas: SpotifyCanvasResolver(fetchJson: (_) async => null),
+          videoPreview: VideoPreviewResolver(
+            fetchJson: (_) async => null,
+            persistToDisk: false,
+          ),
+          appleAnimated: AppleAnimatedArtworkResolver(
+            fetchJson: (_) async => null,
+            fetchText: (_) async => null,
+            persistToDisk: false,
+          ),
+        );
+
+        final canvasDecision = await resolver.resolve(
+          title: 'Tití Me Preguntó',
+          artist: 'Bad Bunny',
+          mode: UnifiedVisualMode.canvas,
+        );
+        expect(canvasDecision.winner, UnifiedVisualWinner.canvas);
+        expect(canvasDecision.timedOutToCover, isFalse);
+        expect(
+          canvasDecision.videoUrl.toString(),
+          'https://api.inutix.com/v1/media/blob/canvas/cv1',
+        );
+
+        final hdDecision = await resolver.resolve(
+          title: 'Tití Me Preguntó',
+          artist: 'Bad Bunny',
+          mode: UnifiedVisualMode.hdCover,
+        );
+        expect(hdDecision.winner, UnifiedVisualWinner.hdCover);
+        expect(hdDecision.videoUrl, isNull);
+      },
+    );
+
+    test(
+      'enforces hard decision budget and locks to hdCover with timedOutToCover when remote lookup stalls',
+      () async {
+        final slowCompleter = Completer<({int statusCode, String body})?>();
+        final vault = InutixMediaVaultClient(
+          baseUrls: const <String>['https://api.inutix.com'],
+          bearerTokenProvider: () => 'tok',
+          httpGet: (uri, headers, timeout) => slowCompleter.future,
+        );
+
+        final resolver = UnifiedVisualResolver(
+          mediaVault: vault,
+          spotifyCanvas: SpotifyCanvasResolver(
+            fetchJson: (_) => Completer<Map<String, dynamic>?>().future,
+          ),
+          videoPreview: VideoPreviewResolver(
+            fetchJson: (_) => Completer<Map<String, dynamic>?>().future,
+            persistToDisk: false,
+          ),
+          appleAnimated: AppleAnimatedArtworkResolver(
+            fetchJson: (_) => Completer<Map<String, dynamic>?>().future,
+            fetchText: (_) => Completer<String?>().future,
+            persistToDisk: false,
+          ),
+          normalDecisionBudget: const Duration(milliseconds: 60),
+          slowNetworkDecisionBudget: const Duration(milliseconds: 40),
+        );
+
+        final sw = Stopwatch()..start();
+        final decision = await resolver.resolve(
+          title: 'Slow Track',
+          artist: 'Slow Artist',
+          mode: UnifiedVisualMode.canvas,
+        );
+        sw.stop();
+
+        expect(decision.winner, UnifiedVisualWinner.hdCover);
+        expect(decision.timedOutToCover, isTrue);
+        expect(decision.videoUrl, isNull);
+        expect(sw.elapsedMilliseconds, lessThan(400));
+
+        // Release pending completer so test teardown stays clean.
+        slowCompleter.complete(null);
+      },
+    );
+  });
+}

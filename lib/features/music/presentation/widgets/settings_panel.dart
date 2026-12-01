@@ -39,8 +39,10 @@ import 'youtube_music_settings_account_card.dart';
 import 'inutil_account_dialog.dart';
 import 'inutil_audio_effects_sheet.dart';
 import 'inutil_connect_sheet.dart';
+import 'experience_personalizing_screen.dart';
 import 'inutil_onboarding_tour.dart';
 import 'inutix_live_guide.dart';
+import 'taste_onboarding_sheet.dart';
 import 'inutil_spotify_import_dialog.dart';
 import 'inutil_support_popup.dart';
 import 'inutil_wrapped_dialog.dart';
@@ -5861,6 +5863,23 @@ class _OnboardingTourEntryCard extends ConsumerWidget {
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
+        _SettingsEntryCard(
+          key: const ValueKey('settings-about-taste-profile'),
+          glyph: InutilGlyph.equalizer,
+          title: 'Gustos musicales y tendencias',
+          subtitle:
+              'Elige tus géneros y artistas favoritos para personalizar Inicio y precargar tendencias en Wi-Fi',
+          onTap: () async {
+            final saved = await TasteOnboardingSheet.show(
+              context,
+              isEditingExisting: true,
+            );
+            if (saved && context.mounted) {
+              await ExperiencePersonalizingScreen.show(context);
+            }
+          },
+        ),
+        const SizedBox(height: appCardGap),
         _SettingsEntryCard(
           key: const ValueKey('settings-about-onboarding-tour'),
           glyph: InutilGlyph.sparkles,

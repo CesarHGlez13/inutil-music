@@ -36,6 +36,7 @@ class InutilOnboardingTour extends StatefulWidget {
   static Future<void> show(
     BuildContext context, {
     int inactivityDays = 15,
+    bool express = false,
   }) async {
     // Cuando la app real (`HomePage`) está montada, lanzamos el recorrido
     // interactivo cinemático en vivo con foco luminoso desplazándose por los
@@ -45,6 +46,7 @@ class InutilOnboardingTour extends StatefulWidget {
       final started = await InutixLiveGuideController.instance.startLiveTour(
         context,
         inactivityDays: inactivityDays,
+        express: express,
       );
       if (started) {
         await markCompleted();
