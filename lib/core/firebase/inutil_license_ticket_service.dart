@@ -270,8 +270,16 @@ class InutixLicenseTicketService extends ChangeNotifier {
   static const String defaultEndpointUrl =
       'https://api.inutix.com/v1/music/license-ticket';
 
+  /// Respaldo de borde (`inutil-cloud-relay`). Se usa como segundo intento
+  /// cuando el primario falla a nivel de red (por ejemplo una red corporativa
+  /// que corta la ruta o inspecciona TLS), nunca cuando el servidor ya dio una
+  /// respuesta definitiva.
+  static const String backupEndpointUrl =
+      'https://backup.inutix.com/v1/music/license-ticket';
+
   static const String _storageTicketKey = 'inutix_l2_signed_ticket_v1';
   static const String _storageLastServerNowKey = 'inutix_l2_last_server_now_v1';
+  static const String _storageEndpointLiveKey = 'inutix_l2_endpoint_live_v1';
   static const Duration _clockRollbackTolerance = Duration(minutes: 10);
   static const Duration _refreshInterval = Duration(hours: 6);
 
@@ -317,11 +325,20 @@ class InutixLicenseTicketService extends ChangeNotifier {
   DateTime? _lastRefreshAttempt;
   String _lastServerRejectionCode = '';
   String _lastServerRejectionMessage = '';
+  /// `null` = todavía no se sabe; `false` = el endpoint respondió `404/501`
+  /// (aún no desplegado); `true` = el servidor dio una respuesta definitiva.
+  bool? _endpointLiveConfirmed;
 
   /// True once a real server public key is pinned in the build. Until then,
   /// the service still enforces explicit server `403` rejections immediately
   /// without breaking older deployments before the server endpoint goes live.
   bool get isStrictEnforcementActive => _pinnedPublicKeysHex.isNotEmpty;
+
+  /// true solo cuando el servidor confirmó que el endpoint del pase está vivo
+  /// (`200/401/403`). Mientras no lo esté, se conserva la gracia prometida por
+  /// el comentario de arriba: la reproducción local no se bloquea por falta de
+  /// pase, pero las revocaciones explícitas (`hasServerRejection`) sí aplican.
+  bool get endpointLiveConfirmed => _endpointLiveConfirmed == true;
 
   InutixLicenseTicketPayload? get verifiedPayload => _verifiedPayload;
   String get lastServerRejectionCode => _lastServerRejectionCode;
@@ -385,6 +402,10 @@ class InutixLicenseTicketService extends ChangeNotifier {
     final storedTicket = await _readSecure(_storageTicketKey);
     final storedServerNow = await _readSecure(_storageLastServerNowKey);
     _lastSeenServerNowMs = int.tryParse(storedServerNow ?? '') ?? 0;
+    final storedEndpointLive = await _readSecure(_storageEndpointLiveKey);
+    if (storedEndpointLive != null) {
+      _endpointLiveConfirmed = storedEndpointLive == '1';
+    }
 
     if (storedTicket != null && storedTicket.isNotEmpty) {
       _tryAcceptTicket(storedTicket);
@@ -428,21 +449,70 @@ class InutixLicenseTicketService extends ChangeNotifier {
                           ? 'windows'
                           : (Platform.isMacOS ? 'macos' : 'linux'))));
 
+    final bodyJson = jsonEncode(<String, Object?>{
+      'deviceId': deviceId,
+      'platform': platformName,
+      'appVersion': appVersion,
+      'packageName': integrity.packageName,
+      'apkCertSha256': integrity.apkCertSha256,
+    });
+
+    final result = await _attemptRefresh(
+      _endpointUrl,
+      idToken,
+      bodyJson,
+      uid,
+      deviceId,
+      integrity,
+    );
+    // Si el primario cayó a nivel de red (nunca respondió), se intenta una vez
+    // contra el respaldo de borde, que sí puede firmar. Si el primario ya dio
+    // una respuesta definitiva (`404/501/401/403/200`) no se duplica el intento.
+    // El respaldo solo puede firmar JWT de Firebase: medido el 30-nov, responde
+    // `401` a los `inutix_ses_*` porque su D1 no tiene tabla `sessions` y
+    // reenvía las sesiones nativas al primario. Reintentar con una sesión nativa
+    // arrojaría un 401 que marcaría el endpoint como vivo y revocaría el pase
+    // local, bloqueando la reproducción; se prefiere conservar la gracia intacta.
+    if (result.status == LicenseTicketRefreshStatus.networkError &&
+        _endpointUrl == defaultEndpointUrl &&
+        idToken.startsWith('eyJ')) {
+      debugPrint(
+        'InutixLicenseTicket: primario caído por red, reintentando contra el '
+        'respaldo de borde',
+      );
+      return _attemptRefresh(
+        backupEndpointUrl,
+        idToken,
+        bodyJson,
+        uid,
+        deviceId,
+        integrity,
+      );
+    }
+    return result;
+  }
+
+  /// Intento único contra [url] con la semántica de gracia del contrato:
+  /// `404/501` = endpoint aún no desplegado (no bloquear la reproducción);
+  /// cualquier respuesta definitiva (`200/401/403`) = endpoint vivo (aplicar el
+  /// resultado completo); fallo de red = no cambia el estado conocido.
+  Future<LicenseTicketRefreshResult> _attemptRefresh(
+    String url,
+    String idToken,
+    String bodyJson,
+    String uid,
+    String deviceId,
+    InutixAppIntegrityInfo integrity,
+  ) async {
     try {
       final res = await _http
           .post(
-            Uri.parse(_endpointUrl),
+            Uri.parse(url),
             headers: <String, String>{
               'Authorization': 'Bearer $idToken',
               'Content-Type': 'application/json',
             },
-            body: jsonEncode(<String, Object?>{
-              'deviceId': deviceId,
-              'platform': platformName,
-              'appVersion': appVersion,
-              'packageName': integrity.packageName,
-              'apkCertSha256': integrity.apkCertSha256,
-            }),
+            body: bodyJson,
           )
           .timeout(const Duration(seconds: 10));
 
@@ -453,10 +523,15 @@ class InutixLicenseTicketService extends ChangeNotifier {
       } catch (_) {}
 
       if (res.statusCode == 404 || res.statusCode == 501) {
+        await _setEndpointLive(false);
         return const LicenseTicketRefreshResult(
           status: LicenseTicketRefreshStatus.endpointUnavailable,
         );
       }
+
+      // El servidor respondió: a partir de ahora el endpoint se toma como vivo
+      // y las ventanas de 24h/72h vuelven a aplicarse en su totalidad.
+      await _setEndpointLive(true);
 
       if (res.statusCode == 401 || res.statusCode == 403) {
         final code = (body['code'] as String?)?.trim() ?? 'LICENSE_REQUIRED';
@@ -551,6 +626,7 @@ class InutixLicenseTicketService extends ChangeNotifier {
   }) {
     if (hasServerRejection) return false;
     if (!isStrictEnforcementActive) return true;
+    if (!endpointLiveConfirmed) return true;
     final payload = _verifiedPayload;
     if (payload == null) return false;
     if (!_matchesBindings(
@@ -573,6 +649,7 @@ class InutixLicenseTicketService extends ChangeNotifier {
   }) {
     if (hasServerRejection) return false;
     if (!isStrictEnforcementActive) return true;
+    if (!endpointLiveConfirmed) return true;
     final payload = _verifiedPayload;
     if (payload == null) return false;
     if (!_matchesBindings(
@@ -660,6 +737,11 @@ class InutixLicenseTicketService extends ChangeNotifier {
     _verifiedPayload = null;
     _lastServerRejectionCode = code;
     _lastServerRejectionMessage = message;
+    // Solo se llega aquí cuando el servidor respondió (`401/403`) o devolvió un
+    // pase que no pasó la verificación: el endpoint está vivo, la revocación es
+    // real y no se aplica la gracia.
+    _endpointLiveConfirmed = true;
+    await _writeSecure(_storageEndpointLiveKey, '1');
     await _deleteSecure(_storageTicketKey);
     notifyListeners();
   }
@@ -671,11 +753,22 @@ class InutixLicenseTicketService extends ChangeNotifier {
     _lastRefreshAttempt = null;
     _lastServerRejectionCode = '';
     _lastServerRejectionMessage = '';
+    _endpointLiveConfirmed = null;
+    await _deleteSecure(_storageEndpointLiveKey);
     await _deleteSecure(_storageTicketKey);
     notifyListeners();
   }
 
   String? get rawTicket => _rawTicket;
+
+  /// Persiste si el endpoint del pase fue confirmado vivo por el servidor. Se
+  /// conserva entre sesiones para que la gracia sobreviva a los reinicios de la
+  /// app (los teléfonos de redes corporativas se cierran varias veces al día).
+  Future<void> _setEndpointLive(bool value) async {
+    if (_endpointLiveConfirmed == value) return;
+    _endpointLiveConfirmed = value;
+    await _writeSecure(_storageEndpointLiveKey, value ? '1' : '0');
+  }
 
   Future<String?> _readSecure(String key) async {
     try {

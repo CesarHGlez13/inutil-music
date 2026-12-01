@@ -444,4 +444,179 @@ void main() {
       isTrue,
     );
   });
+
+  test('Endpoint sin desplegar (404): la reproducción no se bloquea y la revocación explícita sí aplica', () async {
+    final clockNow = DateTime.utc(2026, 11, 30, 12, 0);
+    var blockByServer = false;
+    final service = InutixLicenseTicketService(
+      httpClient: MockClient((req) async {
+        if (blockByServer) {
+          return http.Response(
+            jsonEncode({
+              'ok': false,
+              'code': 'LICENSE_BLOCKED',
+              'message': 'Cuenta suspendida por el administrador.',
+            }),
+            403,
+          );
+        }
+        return http.Response(
+          jsonEncode({
+            'error': {'message': 'fuera de alcance', 'status': 404},
+          }),
+          404,
+        );
+      }),
+      integrityLoader: () async => const InutixAppIntegrityInfo(
+        packageName: 'com.inutilmusic.app',
+        apkCertSha256: officialCert,
+      ),
+      clock: () => clockNow,
+      pinnedPublicKeysHex: {'k1': keys.pubHex},
+    );
+
+    final res = await service.refreshFromServer(
+      idToken: 'tok',
+      uid: 'u_corp',
+      deviceId: 'dev_corp',
+      appVersion: '2.6.3+8403',
+    );
+    expect(res.status, LicenseTicketRefreshStatus.endpointUnavailable);
+    expect(service.endpointLiveConfirmed, isFalse);
+    // Sin pase firmado y con el endpoint sin confirmar: gracia intacta.
+    expect(
+      service.isOfflinePlaybackAuthorized(uid: 'u_corp', deviceId: 'dev_corp'),
+      isTrue,
+    );
+    expect(
+      service.isOnlineStreamingAuthorized(uid: 'u_corp', deviceId: 'dev_corp'),
+      isTrue,
+    );
+
+    // Si el servidor revoca explícitamente, eso sí bloquea aunque el endpoint
+    // todavía no esté confirmado como vivo.
+    blockByServer = true;
+    final rev = await service.refreshFromServer(
+      idToken: 'tok',
+      uid: 'u_corp',
+      deviceId: 'dev_corp',
+      appVersion: '2.6.3+8403',
+      force: true,
+    );
+    expect(rev.status, LicenseTicketRefreshStatus.rejectedByServer);
+    expect(service.endpointLiveConfirmed, isTrue);
+    expect(
+      service.isOfflinePlaybackAuthorized(uid: 'u_corp', deviceId: 'dev_corp'),
+      isFalse,
+    );
+  });
+
+  test('Primario caído por red: se reintenta contra el respaldo de borde', () async {
+    final clockNow = DateTime.utc(2026, 11, 30, 12, 0);
+    final ticket = _signTicket({
+      'v': 1,
+      'kid': 'k1',
+      'uid': 'u_corp2',
+      'role': 'user',
+      'status': 'active',
+      'deviceId': 'dev_corp2',
+      'platform': 'android',
+      'apkCertSha256': officialCert,
+      'iatMs': clockNow.millisecondsSinceEpoch,
+      'expMs': clockNow.add(const Duration(hours: 24)).millisecondsSinceEpoch,
+      'offlineExpMs':
+          clockNow.add(const Duration(hours: 72)).millisecondsSinceEpoch,
+      'allowStreaming': true,
+      'allowDownloads': true,
+    }, keys.priv);
+
+    final calls = <String>[];
+    final service = InutixLicenseTicketService(
+      httpClient: MockClient((req) async {
+        calls.add(req.url.toString());
+        if (req.url.toString().contains('api.inutix.com')) {
+          throw Exception('red corporativa corta la ruta');
+        }
+        return http.Response(
+          jsonEncode({
+            'ok': true,
+            'keyId': 'k1',
+            'serverNowMs': clockNow.millisecondsSinceEpoch,
+            'ticket': ticket,
+          }),
+          200,
+        );
+      }),
+      integrityLoader: () async => const InutixAppIntegrityInfo(
+        packageName: 'com.inutilmusic.app',
+        apkCertSha256: officialCert,
+      ),
+      clock: () => clockNow,
+      pinnedPublicKeysHex: {'k1': keys.pubHex},
+    );
+
+    final res = await service.refreshFromServer(
+      idToken:
+          'eyJhbGciOiJIUzI1NiJ9.eyJzdWIiOiJ1X2NvcnAyIn0.zPn7TqYkVcJmHoAsBxRuWsDfLgNuKcTaWbXdEeRvZqM',
+      uid: 'u_corp2',
+      deviceId: 'dev_corp2',
+      appVersion: '2.6.3+8403',
+    );
+    expect(calls.length, 2);
+    expect(res.status, LicenseTicketRefreshStatus.ok);
+    expect(service.endpointLiveConfirmed, isTrue);
+    expect(
+      service.isOfflinePlaybackAuthorized(uid: 'u_corp2', deviceId: 'dev_corp2'),
+      isTrue,
+    );
+  });
+
+  test('Sesión nativa con primario cortado por la red: no se reintenta en el '
+      'respaldo y la gracia queda intacta', () async {
+    final clockNow = DateTime.utc(2026, 11, 30, 12, 0);
+    final calls = <String>[];
+    final service = InutixLicenseTicketService(
+      httpClient: MockClient((req) async {
+        calls.add(req.url.toString());
+        if (req.url.toString().contains('api.inutix.com')) {
+          throw Exception('red corporativa corta la ruta');
+        }
+        // Medido el 30-nov contra backup.inutix.com con un `inutix_ses_*` real:
+        // responde 401 porque el worker no puede resolver sesiones nativas (su
+        // D1 no tiene tabla `sessions` y reenvía esas sesiones al primario).
+        return http.Response(
+          jsonEncode({
+            'ok': false,
+            'code': 'UNAUTHORIZED',
+            'message': 'Autenticación requerida.',
+          }),
+          401,
+        );
+      }),
+      integrityLoader: () async => const InutixAppIntegrityInfo(
+        packageName: 'com.inutilmusic.app',
+        apkCertSha256: officialCert,
+      ),
+      clock: () => clockNow,
+      pinnedPublicKeysHex: {'k1': keys.pubHex},
+    );
+
+    final res = await service.refreshFromServer(
+      idToken: 'inutix_ses_c0ff4cb1a700528dad55e1f007e2cb88c351dfe694c9b305',
+      uid: 'u_corp3',
+      deviceId: 'dev_corp3',
+      appVersion: '2.6.3+8403',
+    );
+    expect(calls.length, 1);
+    expect(res.status, LicenseTicketRefreshStatus.networkError);
+    expect(service.endpointLiveConfirmed, isFalse);
+    expect(
+      service.isOfflinePlaybackAuthorized(uid: 'u_corp3', deviceId: 'dev_corp3'),
+      isTrue,
+    );
+    expect(
+      service.isOnlineStreamingAuthorized(uid: 'u_corp3', deviceId: 'dev_corp3'),
+      isTrue,
+    );
+  });
 }
