@@ -758,11 +758,20 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
               // 1) Soft blurred ambient cover fills 100% of the screen so the
               //    top bar and bottom controls inherit the real album colors.
               // 2) The sharp 1280px cover fits the exact screen width (square
-              //    1:1 = vpW x vpW, zero horizontal over-zoom cropping!) and
+              //    1:1 = vpW x vpW, zero horizontal over-zoom cropping!), sits
+              //    comfortably below the status bar + player header, and
               //    feathers softly at its top and bottom edges into the ambient
-              //    backdrop.
-              final coverBoxHeight = vpW.clamp(0.0, vpH * 0.62);
-              final topOffset = vpH * 0.085;
+              //    backdrop. Matches 1:1 animated video framing pixel-for-pixel
+              //    so crossfades have zero vertical jump.
+              final topInset = MediaQuery.paddingOf(context).top;
+              final framing = computePortraitVisualFraming(
+                viewportWidth: vpW,
+                viewportHeight: vpH,
+                topInset: topInset,
+                videoAspect: 1.0,
+              );
+              final coverBoxHeight = framing.height;
+              final topOffset = framing.topOffset;
               return Stack(
                 fit: StackFit.expand,
                 children: [
@@ -807,7 +816,7 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                           Colors.white,
                           Colors.transparent,
                         ],
-                        stops: [0.0, 0.07, 0.83, 1.0],
+                        stops: [0.0, 0.075, 0.82, 1.0],
                       ).createShader(bounds),
                       child: ClipRect(
                         child: RepaintBoundary(

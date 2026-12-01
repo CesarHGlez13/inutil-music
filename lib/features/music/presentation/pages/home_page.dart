@@ -4370,18 +4370,24 @@ class _HomeViewState extends ConsumerState<_HomeView> {
   }
 
   String? _resolveUserName() {
-    final firebaseUser =
-        ref.watch(inutilAuthProvider).currentUser ??
-        InutilAuthService.instance.currentUser;
-    final display = firebaseUser?.displayName.trim();
+    final firebaseProfile = ref.watch(
+      inutilAuthProvider.select((auth) {
+        final user = auth.currentUser ?? InutilAuthService.instance.currentUser;
+        return (
+          displayName: user?.displayName.trim(),
+          email: user?.email.trim(),
+        );
+      }),
+    );
+    final display = firebaseProfile.displayName;
     if (display != null && display.isNotEmpty) return display;
-    final ytName = ref
-        .watch(youtubeMusicAuthControllerProvider)
-        .profile
-        ?.displayName
-        .trim();
+    final ytName = ref.watch(
+      youtubeMusicAuthControllerProvider.select(
+        (state) => state.profile?.displayName.trim(),
+      ),
+    );
     if (ytName != null && ytName.isNotEmpty) return ytName;
-    final email = firebaseUser?.email.trim();
+    final email = firebaseProfile.email;
     if (email != null && email.contains('@')) {
       final prefix = email
           .split('@')
@@ -4475,7 +4481,6 @@ class _HomeViewState extends ConsumerState<_HomeView> {
     final showReleasesInAll =
         _filter == _HomeFeedFilter.all && personalizedReleasesFeed.isNotEmpty;
     final showReleasesOnly = _filter == _HomeFeedFilter.releases;
-    ref.watch(listeningRoomPlayerBridgeProvider);
     final recommendations =
         (recommendationsState.value ?? const <HomeRecommendationSection>[])
             .where((section) => !_isHomeMixSection(section, strings))
@@ -4840,9 +4845,9 @@ class _HomeSmartToolsStrip extends ConsumerWidget {
         (s) => s.asData?.value.algorithmControl,
       ),
     );
-    final activeRoom =
-        ref.watch(listeningRoomStateProvider).asData?.value ??
-        ref.watch(listeningRoomServiceProvider).room;
+    final activeRoomCode = ref.watch(
+      listeningRoomStateProvider.select((s) => s.asData?.value?.code),
+    ) ?? ref.read(listeningRoomServiceProvider).room?.code;
     final isNoAlgorithm = algorithmControl?.algorithmDisabled == true;
 
     Widget buildTool({
@@ -4940,10 +4945,10 @@ class _HomeSmartToolsStrip extends ConsumerWidget {
             child: buildTool(
               keyName: 'home-tool-listening-rooms',
               icon: Icons.groups_rounded,
-              label: activeRoom != null
-                  ? '${spanish ? 'Sala' : 'Room'} · ${activeRoom.code}'
+              label: activeRoomCode != null
+                  ? '${spanish ? 'Sala' : 'Room'} · $activeRoomCode'
                   : (spanish ? 'Salas en vivo' : 'Listening Rooms'),
-              highlightColor: activeRoom != null ? visual.primaryAccent : null,
+              highlightColor: activeRoomCode != null ? visual.primaryAccent : null,
               onTap: () => ListeningRoomSheet.show(context),
             ),
           ),

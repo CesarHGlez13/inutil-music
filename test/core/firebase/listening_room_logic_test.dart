@@ -351,5 +351,68 @@ void main() {
       final futureGuest = hostNow.add(const Duration(seconds: 10));
       expect(state.estimatedPositionMsAt(futureGuest), 25000);
     });
+
+    test('serializa addToQueue concurrentes y actualiza room.queue localmente al instante', () async {
+      final store = <String, Map<String, dynamic>>{};
+      var now = DateTime(2026, 12, 1, 13, 0, 0);
+
+      Future<Map<String, dynamic>?> getter(String path) async {
+        await Future<void>.delayed(const Duration(milliseconds: 10));
+        final raw = store[path];
+        return raw == null ? null : Map<String, dynamic>.from(raw);
+      }
+
+      Future<bool> setter(String path, Map<String, dynamic> data) async {
+        await Future<void>.delayed(const Duration(milliseconds: 15));
+        final existing = Map<String, dynamic>.from(store[path] ?? const {});
+        existing.addAll(data);
+        store[path] = existing;
+        return true;
+      }
+
+      final host = ListeningRoomService(
+        getDocument: getter,
+        setDocument: setter,
+        deleteDocument: (path) async => store.remove(path) != null,
+        currentUid: () => 'uid_host',
+        currentDisplayName: () => 'Cesar',
+        clock: () => now,
+      );
+      addTearDown(host.dispose);
+
+      expect(await host.createRoom(name: 'Sala Concurrente'), isTrue);
+
+      // Dispara 3 addToQueue al mismo tiempo: sin serialización se pisarían.
+      final results = await Future.wait<bool>([
+        host.addToQueue(
+          const ListeningRoomTrack(
+            trackId: 't1',
+            title: 'Primera',
+            artist: 'A',
+          ),
+        ),
+        host.addToQueue(
+          const ListeningRoomTrack(
+            trackId: 't2',
+            title: 'Segunda',
+            artist: 'B',
+          ),
+        ),
+        host.addToQueue(
+          const ListeningRoomTrack(
+            trackId: 't3',
+            title: 'Tercera',
+            artist: 'C',
+          ),
+        ),
+      ]);
+
+      expect(results, everyElement(isTrue));
+      // Sin necesitar un pollNow() extra, el estado local ya refleja las 3 pistas en orden.
+      expect(
+        host.room!.queue.map((q) => q.track.trackId).toList(),
+        <String>['t1', 't2', 't3'],
+      );
+    });
   });
 }

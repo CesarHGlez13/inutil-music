@@ -237,7 +237,7 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
                       isPlaying: isPlaying,
                       onPressed: () => _togglePlayback(ref),
                     ),
-                    _TrackResultMenu(
+                    TrackResultActionMenu(
                       key: ValueKey('track-result-menu-$identity'),
                       track: track,
                       strings: strings,
@@ -254,9 +254,8 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
         !AppPlatform.isMobileTargetPlatform(Theme.of(context).platform)) {
       return tile;
     }
-    final activeRoom = ref.watch(listeningRoomStateProvider).asData?.value;
+    final canQueueToRoom = ref.watch(listeningRoomCanQueueProvider);
     final roomService = ref.read(listeningRoomServiceProvider);
-    final canQueueToRoom = activeRoom != null && roomService.canCurrentUserQueue;
     return Dismissible(
       key: ValueKey('track-swipe-queue-$identity'),
       direction: DismissDirection.startToEnd,
@@ -409,8 +408,8 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
   }
 }
 
-class _TrackResultMenu extends ConsumerWidget {
-  const _TrackResultMenu({
+class TrackResultActionMenu extends ConsumerWidget {
+  const TrackResultActionMenu({
     required this.track,
     required this.strings,
     super.key,
@@ -430,9 +429,7 @@ class _TrackResultMenu extends ConsumerWidget {
       downloadControllerProvider.select((tasks) => tasks[track.url]),
     );
     final canCancelDownload = downloadTask?.isCancellable == true;
-    final activeRoom = ref.watch(listeningRoomStateProvider).asData?.value;
-    final roomService = ref.read(listeningRoomServiceProvider);
-    final canQueueToRoom = activeRoom != null && roomService.canCurrentUserQueue;
+    final canQueueToRoom = ref.watch(listeningRoomCanQueueProvider);
 
     return SizedBox(
       width: buttonWidth,

@@ -705,6 +705,7 @@ class _TimeMachineTrackTile extends StatelessWidget {
                   child: SourceImage(
                     source: track.thumbnailUrl,
                     fit: BoxFit.cover,
+                    cacheWidth: 160,
                     fallback: ColoredBox(
                       color: colors.surfaceContainerHighest,
                       child: const Icon(Icons.music_note_rounded, size: 20),

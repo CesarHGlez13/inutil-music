@@ -5,8 +5,11 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/firebase/listening_room_service.dart';
+import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_ui.dart';
+import '../../../../core/theme/inutil_icons.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
 import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
@@ -15,6 +18,7 @@ import '../../../../services/sharing/inutil_track_link.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../domain/entities/search_result.dart';
 import '../../domain/entities/track_info.dart';
+import '../providers/listening_room_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/track_selection_controller.dart';
 import '../providers/player/related_radio_queue_extender.dart';
@@ -1870,6 +1874,34 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
   final AppStrings strings;
   final VoidCallback onPlay;
 
+  Future<void> _addToRoomQueue(BuildContext context, WidgetRef ref) async {
+    HapticFeedback.mediumImpact();
+    final roomService = ref.read(listeningRoomServiceProvider);
+    final ok = await roomService.addToQueue(
+      ListeningRoomTrack.fromTrackInfo(track),
+    );
+    if (!context.mounted) return;
+    ScaffoldMessenger.of(context)
+      ..hideCurrentSnackBar()
+      ..showSnackBar(
+        SnackBar(
+          duration: const Duration(seconds: 2),
+          behavior: SnackBarBehavior.floating,
+          content: Text(
+            ok
+                ? strings.choose(
+                    '«${track.title}» añadida a la cola de la sala',
+                    '«${track.title}» added to room queue',
+                  )
+                : strings.choose(
+                    'No se pudo añadir «${track.title}» a la sala',
+                    'Could not add «${track.title}» to room queue',
+                  ),
+          ),
+        ),
+      );
+  }
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final theme = Theme.of(context);
@@ -1879,6 +1911,7 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
     final activeTrackId = ref.watch(
       playerControllerProvider.select((p) => p.value?.trackId),
     );
+    final canQueueToRoom = ref.watch(listeningRoomCanQueueProvider);
     final isCurrent =
         activeTrackId != null &&
         activeTrackId.isNotEmpty &&
@@ -1900,19 +1933,21 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
       track.artist.trim(),
       if (durationText != null && durationText.isNotEmpty) durationText,
     ].where((s) => s.isNotEmpty).join(' · ');
+    final identity = track.id.trim().isNotEmpty ? track.id : track.url;
+    final borderRadius = BorderRadius.circular(20);
 
-    return Material(
+    final card = Material(
       key: const ValueKey('search-top-result-card'),
       color: surfaceColor,
-      borderRadius: BorderRadius.circular(20),
+      borderRadius: borderRadius,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onPlay,
-        borderRadius: BorderRadius.circular(20),
+        borderRadius: borderRadius,
         child: Container(
-          padding: const EdgeInsets.all(14),
+          padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
           decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(20),
+            borderRadius: borderRadius,
             border: Border.all(color: borderColor, width: 1),
           ),
           child: Row(
@@ -1972,7 +2007,33 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
                   ],
                 ),
               ),
-              const SizedBox(width: 12),
+              const SizedBox(width: 8),
+              if (canQueueToRoom) ...[
+                Tooltip(
+                  message: strings.choose(
+                    'Añadir a la cola de la sala',
+                    'Add to room queue',
+                  ),
+                  child: Material(
+                    color: colors.primary.withValues(alpha: 0.16),
+                    shape: const CircleBorder(),
+                    clipBehavior: Clip.antiAlias,
+                    child: InkWell(
+                      key: const ValueKey('search-top-result-room-queue-button'),
+                      onTap: () => unawaited(_addToRoomQueue(context, ref)),
+                      child: SizedBox.square(
+                        dimension: 40,
+                        child: Icon(
+                          Icons.playlist_add_rounded,
+                          color: colors.primary,
+                          size: 22,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 6),
+              ],
               Material(
                 color: playBg,
                 shape: const CircleBorder(),
@@ -1980,19 +2041,101 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
                 child: InkWell(
                   onTap: onPlay,
                   child: SizedBox.square(
-                    dimension: 46,
+                    dimension: 44,
                     child: Icon(
                       Icons.play_arrow_rounded,
                       color: playFg,
-                      size: 28,
+                      size: 26,
                     ),
                   ),
                 ),
+              ),
+              TrackResultActionMenu(
+                key: ValueKey('search-top-result-menu-$identity'),
+                track: track,
+                strings: strings,
               ),
             ],
           ),
         ),
       ),
+    );
+
+    if (!AppPlatform.isMobileTargetPlatform(Theme.of(context).platform)) {
+      return card;
+    }
+
+    return Dismissible(
+      key: ValueKey('search-top-result-swipe-queue-$identity'),
+      direction: DismissDirection.startToEnd,
+      dismissThresholds: const {DismissDirection.startToEnd: 0.25},
+      confirmDismiss: (_) async {
+        if (canQueueToRoom) {
+          await _addToRoomQueue(context, ref);
+          return false;
+        }
+        HapticFeedback.mediumImpact();
+        unawaited(
+          ref.read(playerControllerProvider.notifier).enqueueRemoteNext(track),
+        );
+        if (context.mounted) {
+          ScaffoldMessenger.of(context)
+            ..hideCurrentSnackBar()
+            ..showSnackBar(
+              SnackBar(
+                duration: const Duration(seconds: 2),
+                behavior: SnackBarBehavior.floating,
+                content: Text(
+                  strings.choose(
+                    '«${track.title}» añadida a la cola',
+                    '«${track.title}» added to queue',
+                  ),
+                ),
+              ),
+            );
+        }
+        return false;
+      },
+      background: Container(
+        margin: const EdgeInsets.symmetric(vertical: 2),
+        padding: const EdgeInsets.symmetric(horizontal: 20),
+        decoration: BoxDecoration(
+          borderRadius: borderRadius,
+          gradient: LinearGradient(
+            colors: [
+              colors.primary.withValues(alpha: 0.24),
+              colors.primary.withValues(alpha: 0.06),
+            ],
+          ),
+        ),
+        alignment: Alignment.centerLeft,
+        child: Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            if (canQueueToRoom)
+              Icon(Icons.groups_rounded, size: 22, color: colors.primary)
+            else
+              InutilIcon(
+                InutilGlyph.queue,
+                size: 20,
+                color: colors.primary,
+                filled: true,
+              ),
+            const SizedBox(width: 8),
+            Text(
+              canQueueToRoom
+                  ? strings.choose('A la sala', 'To room')
+                  : strings.choose('A la cola', 'To queue'),
+              style: TextStyle(
+                color: colors.primary,
+                fontWeight: FontWeight.w800,
+                fontSize: 13.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+      child: card,
     );
   }
 }

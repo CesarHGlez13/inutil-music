@@ -48,7 +48,21 @@ class DesktopNowPlayingRail extends ConsumerWidget {
     final theme = Theme.of(context);
     final surfaceMode = AppColors.surfaceBackgroundModeFor(context);
     final transparent = surfaceMode.usesBackdrop;
-    final snapshot = ref.watch(playerControllerProvider).value;
+    final snapshot = ref.watch(
+      playerControllerProvider.select((p) {
+        final s = p.value;
+        if (s == null) return null;
+        return (
+          status: s.status,
+          trackId: s.trackId,
+          title: s.title,
+          artist: s.artist,
+          album: s.album,
+          thumbnailUrl: s.thumbnailUrl,
+          duration: s.duration,
+        );
+      }),
+    );
     if (snapshot == null) {
       return const SizedBox.shrink();
     }
@@ -253,6 +267,7 @@ class DesktopNowPlayingRail extends ConsumerWidget {
                               source: artworkSource,
                               fallbackSource: artworkFallback,
                               fit: BoxFit.cover,
+                              cacheWidth: 640,
                               fallback: const _ArtworkFallback(),
                             )
                           else
@@ -542,6 +557,7 @@ class DesktopNowPlayingRail extends ConsumerWidget {
                                           ? SourceImage(
                                               source: item.entry.thumbnailUrl!,
                                               fit: BoxFit.cover,
+                                              cacheWidth: 160,
                                               fallback: const Icon(
                                                 Icons.music_note_rounded,
                                                 size: 18,

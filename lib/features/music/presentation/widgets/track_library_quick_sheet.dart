@@ -325,6 +325,7 @@ class _TrackLibraryQuickSheetState
                         source: widget.artworkSource,
                         fallbackSource: widget.artworkFallbackSource,
                         fit: BoxFit.cover,
+                        cacheWidth: 160,
                         fallback: const ColoredBox(color: Colors.white12),
                       ),
                     ),

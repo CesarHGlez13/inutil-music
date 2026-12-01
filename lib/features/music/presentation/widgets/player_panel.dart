@@ -2933,6 +2933,7 @@ class _ExpandedArtworkHeroImagery extends StatelessWidget {
                         source: source,
                         fallbackSource: fallbackSource,
                         fit: BoxFit.cover,
+                        cacheWidth: 1080,
                         fallback: fallback(),
                       ),
                     ),

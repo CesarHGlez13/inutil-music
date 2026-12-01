@@ -196,6 +196,58 @@ void main() {
       Duration.zero,
     );
   });
+
+  test('computePortraitVisualFraming baja portadas y canvas bajo el encabezado', () {
+    const vpW = 412.0;
+    const vpH = 915.0;
+    const notch = 40.0;
+
+    final square = computePortraitVisualFraming(
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      topInset: notch,
+      videoAspect: 1.0,
+    );
+    final appleVertical = computePortraitVisualFraming(
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      topInset: notch,
+      videoAspect: 0.75,
+    );
+    final spotifyCanvas = computePortraitVisualFraming(
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      topInset: notch,
+      videoAspect: 9 / 16,
+    );
+    final landscapePreview = computePortraitVisualFraming(
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      topInset: notch,
+      videoAspect: 16 / 9,
+    );
+
+    // Todos los formatos quedan claramente por debajo de la barra superior + encabezado.
+    expect(square.topOffset, greaterThanOrEqualTo(vpH * 0.135));
+    expect(square.height, closeTo(vpW, 0.5));
+    expect(appleVertical.topOffset, greaterThanOrEqualTo(vpH * 0.11));
+    expect(spotifyCanvas.topOffset, greaterThanOrEqualTo(vpH * 0.08));
+    expect(landscapePreview.topOffset, greaterThanOrEqualTo(vpH * 0.125));
+
+    // Ninguno se desborda por debajo del viewport.
+    for (final f in [square, appleVertical, spotifyCanvas, landscapePreview]) {
+      expect(f.topOffset + f.height, lessThanOrEqualTo(vpH + 0.01));
+    }
+
+    // Un notch más alto empuja el encuadre hacia abajo dentro del rango seguro.
+    final tallerNotch = computePortraitVisualFraming(
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      topInset: 72.0,
+      videoAspect: 1.0,
+    );
+    expect(tallerNotch.topOffset, greaterThan(square.topOffset));
+  });
 }
 
 Widget _introArtworkHarness() => MaterialApp(

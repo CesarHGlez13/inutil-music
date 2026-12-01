@@ -287,13 +287,13 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     final smartCache = ref.read(inutixSmartCacheProvider);
     final spotifyResolver = ref.read(spotifyCanvasResolverProvider);
     final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
-    // Keep the shelf alive on a detected slow link: only genuine audio
-    // first-start loading defers the remote canvas probe. Smart Cache still
-    // enforces the data / Wi-Fi policy before any actual download.
-    var allowRemoteLookup = !PlaybackNetworkPressure.instance.isAudioLoading;
-    if (allowRemoteLookup && smartCache.config.enabled) {
+    // Audio-first priority: while audio is starting or its buffer headroom is
+    // low (<5s), only already-cached Smart Cache mini-canvases resolve (0 bytes);
+    // remote lookups wait until audio is comfortably buffered.
+    var networkAllowsVideo = true;
+    if (smartCache.config.enabled) {
       try {
-        allowRemoteLookup = await smartCache
+        networkAllowsVideo = await smartCache
             .shouldDownloadPlaybackVideoOnCurrentNetwork();
       } catch (_) {}
     }
@@ -306,6 +306,9 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
       if (!mounted || gen != _probeGeneration) return;
       if (resolved.length >= _maxShelfItems) break;
 
+      final allowRemoteLookup =
+          networkAllowsVideo &&
+          !PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals;
       final batch = candidates.sublist(
         i,
         (i + _probeBatchSize).clamp(0, candidates.length),
@@ -525,7 +528,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
         _attachLocalFile(urlKey, existing);
         return;
       }
-      if (PlaybackNetworkPressure.instance.isAudioLoading) {
+      if (PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) {
         return;
       }
       if (smartCache.config.enabled) {

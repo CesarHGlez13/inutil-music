@@ -299,6 +299,7 @@ class _TrackVersionsSheetState extends ConsumerState<TrackVersionsSheet> {
                                             child: SourceImage(
                                               source: song.thumbnailUrl,
                                               fit: BoxFit.cover,
+                                              cacheWidth: 160,
                                               fallback: ColoredBox(
                                                 color: colors
                                                     .surfaceContainerHighest,

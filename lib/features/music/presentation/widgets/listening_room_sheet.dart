@@ -65,6 +65,8 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
   bool _sendingMessage = false;
   int _activeTabIndex = 0;
   int _lastSeenMessageCount = 0;
+  int _searchSeq = 0;
+  final Set<String> _addingQueueTrackIds = <String>{};
   List<ListeningRoomTrack> _searchResults = const <ListeningRoomTrack>[];
 
   static const _quickEmojis = <String>[
@@ -281,8 +283,12 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
 
   Future<void> _searchSongsForQueue(String query) async {
     final trimmed = query.trim();
+    final seq = ++_searchSeq;
     if (trimmed.isEmpty) {
-      setState(() => _searchResults = const <ListeningRoomTrack>[]);
+      setState(() {
+        _searchingQueue = false;
+        _searchResults = const <ListeningRoomTrack>[];
+      });
       return;
     }
     setState(() => _searchingQueue = true);
@@ -290,7 +296,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
       final results = await ref
           .read(youtubeMusicSearchProvider)
           .searchSongs(trimmed, limit: 8);
-      if (!mounted) return;
+      if (!mounted || seq != _searchSeq) return;
       setState(() {
         _searchResults = results
             .map(
@@ -306,8 +312,67 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
             )
             .toList(growable: false);
       });
+    } catch (_) {
+      if (!mounted || seq != _searchSeq) return;
+      final spanish = ref.read(appStringsProvider).language != 'en';
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              spanish
+                  ? 'No se pudo buscar canciones. Intenta de nuevo.'
+                  : 'Could not search songs. Please try again.',
+            ),
+          ),
+        );
     } finally {
-      if (mounted) setState(() => _searchingQueue = false);
+      if (mounted && seq == _searchSeq) {
+        setState(() => _searchingQueue = false);
+      }
+    }
+  }
+
+  Future<void> _addSearchResultToRoomQueue(
+    ListeningRoomService service,
+    ListeningRoomTrack track,
+    bool spanish,
+  ) async {
+    if (_addingQueueTrackIds.contains(track.trackId)) return;
+    HapticFeedback.lightImpact();
+    setState(() => _addingQueueTrackIds.add(track.trackId));
+    try {
+      final ok = await service.addToQueue(track);
+      if (!mounted) return;
+      ScaffoldMessenger.of(context)
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            content: Text(
+              ok
+                  ? (spanish
+                        ? '«${track.title}» añadida a la cola de la sala'
+                        : '«${track.title}» added to room queue')
+                  : (spanish
+                        ? 'No se pudo añadir «${track.title}» a la sala'
+                        : 'Could not add «${track.title}» to room queue'),
+            ),
+          ),
+        );
+      if (ok) {
+        setState(() {
+          _searchResults = const [];
+          _queueSearchController.clear();
+        });
+      }
+    } finally {
+      if (mounted) {
+        setState(() => _addingQueueTrackIds.remove(track.trackId));
+      }
     }
   }
 
@@ -802,6 +867,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                       child: SourceImage(
                         source: room.currentTrack!.thumbnailUrl,
                         fit: BoxFit.cover,
+                        cacheWidth: 160,
                         fallback: ColoredBox(
                           color: colors.surfaceContainerHighest,
                           child: const Icon(Icons.music_note_rounded, size: 18),
@@ -925,6 +991,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                         child: SourceImage(
                           source: room.currentTrack!.thumbnailUrl,
                           fit: BoxFit.cover,
+                          cacheWidth: 160,
                           fallback: ColoredBox(
                             color: colors.surfaceContainerHighest,
                             child: const Icon(Icons.music_note_rounded),
@@ -1188,8 +1255,20 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                         itemCount: _searchResults.length,
                         itemBuilder: (context, index) {
                           final track = _searchResults[index];
+                          final adding = _addingQueueTrackIds.contains(
+                            track.trackId,
+                          );
                           return ListTile(
                             contentPadding: const EdgeInsets.symmetric(vertical: 4),
+                            onTap: adding
+                                ? null
+                                : () => unawaited(
+                                    _addSearchResultToRoomQueue(
+                                      service,
+                                      track,
+                                      spanish,
+                                    ),
+                                  ),
                             leading: ClipRRect(
                               borderRadius: BorderRadius.circular(8),
                               child: SizedBox(
@@ -1198,6 +1277,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                                 child: SourceImage(
                                   source: track.thumbnailUrl,
                                   fit: BoxFit.cover,
+                                  cacheWidth: 160,
                                   fallback: const Icon(Icons.music_note_rounded),
                                 ),
                               ),
@@ -1213,16 +1293,23 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                               overflow: TextOverflow.ellipsis,
                             ),
                             trailing: IconButton(
-                              icon: const Icon(Icons.add_circle_outline_rounded),
-                              onPressed: () async {
-                                await service.addToQueue(track);
-                                if (mounted) {
-                                  setState(() {
-                                    _searchResults = const [];
-                                    _queueSearchController.clear();
-                                  });
-                                }
-                              },
+                              icon: adding
+                                  ? const SizedBox.square(
+                                      dimension: 18,
+                                      child: CircularProgressIndicator(
+                                        strokeWidth: 2,
+                                      ),
+                                    )
+                                  : const Icon(Icons.add_circle_outline_rounded),
+                              onPressed: adding
+                                  ? null
+                                  : () => unawaited(
+                                      _addSearchResultToRoomQueue(
+                                        service,
+                                        track,
+                                        spanish,
+                                      ),
+                                    ),
                             ),
                           );
                         },
@@ -1281,6 +1368,7 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                                           child: SourceImage(
                                             source: item.track.thumbnailUrl,
                                             fit: BoxFit.cover,
+                                            cacheWidth: 160,
                                             fallback: const Icon(
                                               Icons.music_note_rounded,
                                             ),

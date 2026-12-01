@@ -17,20 +17,38 @@ final listeningRoomServiceProvider = Provider<ListeningRoomService>((ref) {
 
 final listeningRoomStateProvider = StreamProvider<ListeningRoomState?>((ref) {
   final service = ref.watch(listeningRoomServiceProvider);
-  final controller = StreamController<ListeningRoomState?>.broadcast();
+  late final StreamController<ListeningRoomState?> controller;
   void emit() {
     if (!controller.isClosed) {
       controller.add(service.room);
     }
   }
 
+  controller = StreamController<ListeningRoomState?>.broadcast(
+    onListen: emit,
+  );
   service.addListener(emit);
-  emit();
   ref.onDispose(() {
     service.removeListener(emit);
     unawaited(controller.close());
   });
   return controller.stream;
+});
+
+/// True when the current user is inside an active Listening Room and permitted
+/// to add tracks to its collaborative queue. Watching this boolean instead of
+/// [listeningRoomStateProvider] prevents search/playlist rows from rebuilding
+/// on every 2-second playback-position poll.
+final listeningRoomCanQueueProvider = Provider<bool>((ref) {
+  final service = ref.watch(listeningRoomServiceProvider);
+  final uid = service.myUid;
+  return ref.watch(
+    listeningRoomStateProvider.select((state) {
+      final room = state.hasValue ? state.value : service.room;
+      if (room == null) return false;
+      return (uid != null && room.hostUid == uid) || room.allowGuestQueue;
+    }),
+  );
 });
 
 /// Extracts the canonical video/track identifier for Listening Room comparisons.

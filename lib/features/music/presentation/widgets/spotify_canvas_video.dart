@@ -18,6 +18,67 @@ import 'inutil_linux_canvas_engine.dart';
 
 const animatedArtworkIntroOffset = Duration(seconds: 8);
 
+/// Computes portrait phone framing (`topOffset`, `height`) for full-screen
+/// Canvas videos, animated covers, landscape video previews, and still 1:1 HD
+/// covers so artwork sits cleanly below the status bar + top player header
+/// while leaving balanced breathing room above lyrics and controls.
+({double topOffset, double height}) computePortraitVisualFraming({
+  required double viewportWidth,
+  required double viewportHeight,
+  required double topInset,
+  required double videoAspect,
+}) {
+  if (viewportWidth <= 0 || viewportHeight <= 0) {
+    return (topOffset: 0.0, height: 0.0);
+  }
+  final safeTop = topInset.isFinite && topInset > 0 ? topInset : 0.0;
+  final aspect = videoAspect.isFinite && videoAspect > 0 ? videoAspect : 1.0;
+
+  // 1:1 square covers (still HD cover and Apple 1:1 animated artwork).
+  if (aspect >= 0.90 && aspect <= 1.08) {
+    final topOffset = (safeTop + 68.0).clamp(
+      viewportHeight * 0.135,
+      viewportHeight * 0.195,
+    );
+    final maxH = (viewportHeight - topOffset).clamp(0.0, viewportHeight * 0.56);
+    final height = (viewportWidth / aspect).clamp(0.0, maxH);
+    return (topOffset: topOffset, height: height);
+  }
+
+  // 3:4 vertical Apple animated artwork.
+  if (aspect >= 0.68 && aspect < 0.90) {
+    final topOffset = (safeTop + 56.0).clamp(
+      viewportHeight * 0.11,
+      viewportHeight * 0.16,
+    );
+    final maxH = (viewportHeight - topOffset).clamp(0.0, viewportHeight * 0.66);
+    final height = (viewportWidth / aspect).clamp(0.0, maxH);
+    return (topOffset: topOffset, height: height);
+  }
+
+  // 9:16 portrait Spotify Canvas.
+  if (aspect < 0.68) {
+    final topOffset = (safeTop + 38.0).clamp(
+      viewportHeight * 0.08,
+      viewportHeight * 0.125,
+    );
+    final maxH = (viewportHeight - topOffset).clamp(0.0, viewportHeight);
+    final height = (viewportWidth / aspect).clamp(0.0, maxH);
+    return (topOffset: topOffset, height: height);
+  }
+
+  // Landscape music-video preview (e.g., 16:9) on portrait phone.
+  final topOffset = (safeTop + 64.0).clamp(
+    viewportHeight * 0.125,
+    viewportHeight * 0.18,
+  );
+  final height = (viewportHeight * 0.56).clamp(
+    0.0,
+    (viewportHeight - topOffset).clamp(0.0, viewportHeight),
+  );
+  return (topOffset: topOffset, height: height);
+}
+
 @visibleForTesting
 bool isRemoteArtworkVideoSizeAllowed(Size size) =>
     size.width > 0 &&
@@ -1099,16 +1160,21 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
                       }
 
                       final videoAspect = size.width / size.height;
-                      // Portrait Canvas (9:16) or Apple vertical artwork (3:4)
+                      final topInset = MediaQuery.paddingOf(context).top;
+                      // Portrait Canvas (9:16), Apple vertical artwork (3:4),
                       // or square animated cover (1:1): fit exact screen width
-                      // so zero horizontal artwork is cropped off.
+                      // so zero horizontal artwork is cropped off, and offset
+                      // below the top status bar + player header so subjects
+                      // never collide with "Reproduciendo desde...".
                       if (videoAspect <= 1.08) {
-                        final isSquareLike = videoAspect >= 0.90;
-                        final fittedHeight = (vpW / videoAspect).clamp(
-                          0.0,
-                          vpH,
+                        final framing = computePortraitVisualFraming(
+                          viewportWidth: vpW,
+                          viewportHeight: vpH,
+                          topInset: topInset,
+                          videoAspect: videoAspect,
                         );
-                        final topOffset = isSquareLike ? vpH * 0.075 : 0.0;
+                        final fittedHeight = framing.height;
+                        final topOffset = framing.topOffset;
                         final needsBottomFade =
                             topOffset + fittedHeight < vpH * 0.98;
                         final needsTopFade = topOffset > 1.0;
@@ -1140,8 +1206,8 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
                               ],
                               stops: [
                                 0.0,
-                                needsTopFade ? 0.07 : 0.0,
-                                needsBottomFade ? 0.84 : 1.0,
+                                needsTopFade ? 0.075 : 0.0,
+                                needsBottomFade ? 0.82 : 1.0,
                                 1.0,
                               ],
                             ).createShader(bounds),
@@ -1164,29 +1230,34 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
                       }
 
                       // Landscape music-video preview (e.g. 16:9) on portrait
-                      // phone: cap height to the upper 62% visual window so it
-                      // avoids extreme 4x cover over-zoom while still feeling
-                      // full-bleed and blending seamlessly into the controls.
-                      final stageHeight = vpH * 0.62;
+                      // phone: lower below the top header and cap height to a
+                      // balanced stage window with soft top & bottom feathers.
+                      final landscapeFraming = computePortraitVisualFraming(
+                        viewportWidth: vpW,
+                        viewportHeight: vpH,
+                        topInset: topInset,
+                        videoAspect: videoAspect,
+                      );
                       return Stack(
                         fit: StackFit.expand,
                         children: [
                           Positioned(
-                            top: 0,
+                            top: landscapeFraming.topOffset,
                             left: 0,
                             right: 0,
-                            height: stageHeight,
+                            height: landscapeFraming.height,
                             child: ShaderMask(
                               blendMode: BlendMode.dstIn,
                               shaderCallback: (bounds) => const LinearGradient(
                                 begin: Alignment.topCenter,
                                 end: Alignment.bottomCenter,
                                 colors: [
+                                  Colors.transparent,
                                   Colors.white,
                                   Colors.white,
                                   Colors.transparent,
                                 ],
-                                stops: [0.0, 0.80, 1.0],
+                                stops: [0.0, 0.08, 0.80, 1.0],
                               ).createShader(bounds),
                               child: ClipRect(
                                 child: FittedBox(

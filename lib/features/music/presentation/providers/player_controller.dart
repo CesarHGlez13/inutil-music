@@ -4552,6 +4552,14 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _markCurrentQueueIndexPlayed();
     _publishPlaybackQueue();
     unawaited(_maybeExtendRecommendationQueue());
+    // Release the next-navigation coalesce lock once the queue index has
+    // advanced: rapid manual Next taps can now immediately supersede a remote
+    // stream that is still resolving (via `_playRequestId`), just like
+    // `playPrevious` / Spotify rapid skip.
+    if (!automatic && navigationGeneration == _queueNavigationGeneration) {
+      _nextNavigationInFlight = null;
+      _nextNavigationStartedAt = null;
+    }
     await _playQueueItem(_queue[_queueIndex], automaticTransition: automatic);
   }
 

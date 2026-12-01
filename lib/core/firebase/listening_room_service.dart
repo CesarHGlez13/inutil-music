@@ -489,6 +489,7 @@ class ListeningRoomService extends ChangeNotifier {
   Timer? _pollTimer;
   int _lastHeartbeatMs = 0;
   int _consecutiveMissingPolls = 0;
+  Future<void> _queueMutationTail = Future<void>.value();
   final Set<String> _seenReactionIds = <String>{};
   final List<ListeningRoomReaction> _recentBurstReactions =
       <ListeningRoomReaction>[];
@@ -779,72 +780,126 @@ class ListeningRoomService extends ChangeNotifier {
     }
   }
 
-  Future<bool> addToQueue(ListeningRoomTrack track) async {
-    final current = _room;
-    final uid = myUid;
-    if (current == null || uid == null) return false;
-    if (!isHost && !current.allowGuestQueue) return false;
-    final fresh = await _fetchLatestState(current.code) ?? current;
-    final nowMs = _clock().millisecondsSinceEpoch;
-    final item = ListeningRoomQueueItem(
-      id: '${nowMs}_${_random.nextInt(99999)}',
-      track: track,
-      addedByUid: uid,
-      addedByName: myDisplayName,
-      addedAtMs: nowMs,
-      upvoterUids: <String>[uid],
+  Future<T> _serializeQueueMutation<T>(
+    Future<T> Function() action, {
+    required T fallback,
+  }) {
+    final completer = Completer<T>();
+    final previous = _queueMutationTail;
+    _queueMutationTail = previous.whenComplete(() async {
+      try {
+        final result = await action();
+        if (!completer.isCompleted) {
+          completer.complete(result);
+        }
+      } catch (error) {
+        debugPrint('ListeningRoom queue mutation error: $error');
+        if (!completer.isCompleted) {
+          completer.complete(fallback);
+        }
+      }
+    });
+    return completer.future;
+  }
+
+  void _applyLocalQueueUpdate(
+    ListeningRoomState base,
+    List<ListeningRoomQueueItem> updatedQueue,
+  ) {
+    if (_room == null || _room!.code != base.code) return;
+    _room = ListeningRoomState(
+      code: base.code,
+      name: base.name,
+      hostUid: base.hostUid,
+      hostName: base.hostName,
+      allowGuestQueue: base.allowGuestQueue,
+      currentTrack: base.currentTrack,
+      positionMs: base.positionMs,
+      isPlaying: base.isPlaying,
+      playbackUpdatedAtMs: base.playbackUpdatedAtMs,
+      members: base.members,
+      queue: List<ListeningRoomQueueItem>.unmodifiable(updatedQueue),
+      reactions: base.reactions,
+      messages: base.messages,
+      createdAtMs: base.createdAtMs,
     );
-    final updatedQueue = <ListeningRoomQueueItem>[...fresh.queue, item];
-    final ok = await _setDocument(_docPath(fresh.code), <String, dynamic>{
-      'code': fresh.code,
-      'hostUid': fresh.hostUid,
-      'queue': updatedQueue.map((q) => q.toJson()).toList(growable: false),
-    });
-    if (ok) {
-      await pollNow();
-    }
-    return ok;
+    notifyListeners();
   }
 
-  Future<bool> toggleVote(String queueItemId) async {
-    final current = _room;
-    final uid = myUid;
-    if (current == null || uid == null) return false;
-    final fresh = await _fetchLatestState(current.code) ?? current;
-    final updatedQueue = fresh.queue
-        .map(
-          (item) =>
-              item.id == queueItemId ? item.withToggledVote(uid) : item,
-        )
-        .toList(growable: false);
-    final ok = await _setDocument(_docPath(fresh.code), <String, dynamic>{
-      'code': fresh.code,
-      'hostUid': fresh.hostUid,
-      'queue': updatedQueue.map((q) => q.toJson()).toList(growable: false),
-    });
-    if (ok) {
-      await pollNow();
-    }
-    return ok;
+  Future<bool> addToQueue(ListeningRoomTrack track) {
+    return _serializeQueueMutation<bool>(() async {
+      final current = _room;
+      final uid = myUid;
+      if (current == null || uid == null) return false;
+      if (!isHost && !current.allowGuestQueue) return false;
+      final fresh = await _fetchLatestState(current.code) ?? current;
+      final nowMs = _clock().millisecondsSinceEpoch;
+      final item = ListeningRoomQueueItem(
+        id: '${nowMs}_${_random.nextInt(99999)}',
+        track: track,
+        addedByUid: uid,
+        addedByName: myDisplayName,
+        addedAtMs: nowMs,
+        upvoterUids: <String>[uid],
+      );
+      final updatedQueue = <ListeningRoomQueueItem>[...fresh.queue, item];
+      final ok = await _setDocument(_docPath(fresh.code), <String, dynamic>{
+        'code': fresh.code,
+        'hostUid': fresh.hostUid,
+        'queue': updatedQueue.map((q) => q.toJson()).toList(growable: false),
+      });
+      if (ok) {
+        _applyLocalQueueUpdate(fresh, updatedQueue);
+      }
+      return ok;
+    }, fallback: false);
   }
 
-  Future<ListeningRoomQueueItem?> popNextQueuedTrack() async {
-    final current = _room;
-    if (current == null || !isHost) return null;
-    final fresh = await _fetchLatestState(current.code) ?? current;
-    final sorted = fresh.sortedQueue;
-    if (sorted.isEmpty) return null;
-    final next = sorted.first;
-    final remaining = fresh.queue
-        .where((item) => item.id != next.id)
-        .toList(growable: false);
-    await _setDocument(_docPath(fresh.code), <String, dynamic>{
-      'code': fresh.code,
-      'hostUid': fresh.hostUid,
-      'queue': remaining.map((q) => q.toJson()).toList(growable: false),
-    });
-    await pollNow();
-    return next;
+  Future<bool> toggleVote(String queueItemId) {
+    return _serializeQueueMutation<bool>(() async {
+      final current = _room;
+      final uid = myUid;
+      if (current == null || uid == null) return false;
+      final fresh = await _fetchLatestState(current.code) ?? current;
+      final updatedQueue = fresh.queue
+          .map(
+            (item) =>
+                item.id == queueItemId ? item.withToggledVote(uid) : item,
+          )
+          .toList(growable: false);
+      final ok = await _setDocument(_docPath(fresh.code), <String, dynamic>{
+        'code': fresh.code,
+        'hostUid': fresh.hostUid,
+        'queue': updatedQueue.map((q) => q.toJson()).toList(growable: false),
+      });
+      if (ok) {
+        _applyLocalQueueUpdate(fresh, updatedQueue);
+      }
+      return ok;
+    }, fallback: false);
+  }
+
+  Future<ListeningRoomQueueItem?> popNextQueuedTrack() {
+    return _serializeQueueMutation<ListeningRoomQueueItem?>(() async {
+      final current = _room;
+      if (current == null || !isHost) return null;
+      final fresh = await _fetchLatestState(current.code) ?? current;
+      final sorted = fresh.sortedQueue;
+      if (sorted.isEmpty) return null;
+      final next = sorted.first;
+      final remaining = fresh.queue
+          .where((item) => item.id != next.id)
+          .toList(growable: false);
+      final ok = await _setDocument(_docPath(fresh.code), <String, dynamic>{
+        'code': fresh.code,
+        'hostUid': fresh.hostUid,
+        'queue': remaining.map((q) => q.toJson()).toList(growable: false),
+      });
+      if (ok) {
+        _applyLocalQueueUpdate(fresh, remaining);
+      }
+      return next;
+    }, fallback: null);
   }
 
   Future<bool> sendReaction(String emoji) async {

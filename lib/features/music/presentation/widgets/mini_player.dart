@@ -33,14 +33,37 @@ import 'playback_progress_line.dart';
 import 'source_image.dart';
 import 'track_change_transition.dart';
 
+typedef _EditorialMiniPalette = ({
+  Color accentHighlight,
+  Color surfaceStart,
+  Color surfaceEnd,
+  Color progressColor,
+});
+
+final Map<
+  (int?, bool, int, int, int),
+  _EditorialMiniPalette
+> _editorialMiniPaletteCache = <(int?, bool, int, int, int), _EditorialMiniPalette>{};
+
 /// Builds a restrained, neutral-respecting editorial surface palette from
 /// the real dominant artwork color. Keeps saturation natural and never invents
-/// artificial neon or AI-slop gradients.
-({Color accentHighlight, Color surfaceStart, Color surfaceEnd, Color progressColor})
-_editorialMiniPalette({
+/// artificial neon or AI-slop gradients. Memoized by color + theme key so
+/// frequent mini-player rebuilds skip repeated HSL conversions.
+_EditorialMiniPalette _editorialMiniPalette({
   required Color? rawAccent,
   required AppVisualTheme visualTheme,
 }) {
+  final cacheKey = (
+    rawAccent?.toARGB32(),
+    visualTheme.isNeutral,
+    visualTheme.surfaceElevatedDark.toARGB32(),
+    visualTheme.surfaceDark.toARGB32(),
+    visualTheme.primaryAccent.toARGB32(),
+  );
+  final cached = _editorialMiniPaletteCache[cacheKey];
+  if (cached != null) return cached;
+
+  _EditorialMiniPalette result;
   if (rawAccent != null) {
     final hsl = HSLColor.fromColor(rawAccent);
     if (hsl.saturation >= 0.16 && hsl.lightness > 0.05 && hsl.lightness < 0.96) {
@@ -66,22 +89,33 @@ _editorialMiniPalette({
         (sat + 0.08).clamp(0.28, 0.62),
         0.72,
       ).toColor();
-      return (
+      result = (
         accentHighlight: highlight,
         surfaceStart: start,
         surfaceEnd: end,
         progressColor: Colors.white,
       );
+    } else {
+      result = (
+        accentHighlight: visualTheme.primaryAccent,
+        surfaceStart: visualTheme.surfaceElevatedDark,
+        surfaceEnd: visualTheme.surfaceDark,
+        progressColor: Colors.white,
+      );
     }
+  } else {
+    result = (
+      accentHighlight: visualTheme.primaryAccent,
+      surfaceStart: visualTheme.surfaceElevatedDark,
+      surfaceEnd: visualTheme.surfaceDark,
+      progressColor: Colors.white,
+    );
   }
-  final start = visualTheme.surfaceElevatedDark;
-  final end = visualTheme.surfaceDark;
-  return (
-    accentHighlight: visualTheme.primaryAccent,
-    surfaceStart: start,
-    surfaceEnd: end,
-    progressColor: Colors.white,
-  );
+  if (_editorialMiniPaletteCache.length >= 24) {
+    _editorialMiniPaletteCache.clear();
+  }
+  _editorialMiniPaletteCache[cacheKey] = result;
+  return result;
 }
 
 /// Opens the Inutix Appearance & Style sheet with a live preview of Themes,

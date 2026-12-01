@@ -4394,35 +4394,54 @@ class _LyricsCanvasBackground extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final settings = ref.watch(settingsControllerProvider).value;
-    final canvasEnabled =
-        (settings?.spotifyCanvasEnabled ?? true) ||
-        (settings?.animatedArtworkEnabled ?? true);
+    final canvasEnabled = ref.watch(
+      settingsControllerProvider.select(
+        (s) =>
+            (s.value?.spotifyCanvasEnabled ?? true) ||
+            (s.value?.animatedArtworkEnabled ?? true),
+      ),
+    );
     if (!canvasEnabled) {
       return const SizedBox.shrink();
     }
 
-    final snapshot = ref.watch(playerControllerProvider).value;
-    if (snapshot == null ||
-        snapshot.status == PlayerStatus.idle ||
-        snapshot.status == PlayerStatus.failed) {
+    // Select only metadata/status fields so 200ms position ticks never
+    // rebuild the full-screen Canvas backdrop 5x/second.
+    final playback = ref.watch(
+      playerControllerProvider.select((p) {
+        final s = p.value;
+        if (s == null) return null;
+        return (
+          status: s.status,
+          trackId: s.trackId,
+          sourceUrl: s.sourceUrl,
+          title: s.title,
+          artist: s.artist,
+          thumbnailUrl: s.thumbnailUrl,
+          duration: s.duration,
+        );
+      }),
+    );
+    if (playback == null ||
+        playback.status == PlayerStatus.idle ||
+        playback.status == PlayerStatus.failed) {
       return const SizedBox.shrink();
     }
 
-    final isPlaying = snapshot.status == PlayerStatus.playing;
+    final isPlaying = playback.status == PlayerStatus.playing;
     final visualCache = ref.watch(playbackVisualCacheProvider);
     final artwork = ref.watch(playbackArtworkProvider);
-    final artworkSource = artwork.source ?? snapshot.thumbnailUrl;
+    final artworkSource = artwork.source ?? playback.thumbnailUrl;
     final artworkFallback = artwork.fallback;
     final visualIdentity =
-        snapshot.trackId ??
-        snapshot.sourceUrl ??
-        '${snapshot.title ?? ''}|${snapshot.artist ?? ''}';
+        playback.trackId ??
+        playback.sourceUrl ??
+        '${playback.title ?? ''}|${playback.artist ?? ''}';
 
     final canvasTrack = SpotifyCanvasTrack(
-      snapshot.title ?? '',
-      snapshot.artist ?? '',
-      snapshot.duration ?? Duration.zero,
+      playback.title ?? '',
+      playback.artist ?? '',
+      playback.duration ?? Duration.zero,
     );
     final spotifyCanvasAsync = ref.watch(spotifyCanvasUrlProvider(canvasTrack));
     final spotifyCanvasUrl = spotifyCanvasAsync.value;
@@ -4431,9 +4450,9 @@ class _LyricsCanvasBackground extends ConsumerWidget {
         ? ref
               .watch(
                 trackVideoPreviewProvider((
-                  title: snapshot.title ?? '',
-                  artist: snapshot.artist ?? '',
-                  videoId: snapshot.trackId,
+                  title: playback.title ?? '',
+                  artist: playback.artist ?? '',
+                  videoId: playback.trackId,
                 )),
               )
               .value
@@ -4479,6 +4498,7 @@ class _LyricsCanvasBackground extends ConsumerWidget {
             source: artworkSource,
             fallbackSource: artworkFallback,
             fit: BoxFit.cover,
+            cacheWidth: 960,
             fallback: const SizedBox.shrink(),
           ),
         ),

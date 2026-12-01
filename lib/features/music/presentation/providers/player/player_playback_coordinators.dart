@@ -97,13 +97,21 @@ class _RemoteQueueEntryIdentityCoordinator {
   }
 }
 
-/// Serializes native shuffle/repeat updates and coalesces obsolete requests.
+/// Serializes native shuffle/repeat updates, coalesces obsolete requests, and
+/// skips redundant platform-channel IPC when the active backend already matches
+/// the desired options.
 class _PlaybackOptionsSyncCoordinator {
   int _generation = 0;
   Future<void> _tail = Future<void>.value();
+  PlayerService? _lastSyncedService;
+  bool? _lastSyncedShuffle;
+  PlaybackRepeatMode? _lastSyncedRepeat;
 
   void invalidate() {
     _generation++;
+    _lastSyncedService = null;
+    _lastSyncedShuffle = null;
+    _lastSyncedRepeat = null;
   }
 
   Future<void> synchronize({
@@ -114,6 +122,14 @@ class _PlaybackOptionsSyncCoordinator {
     required void Function() onSuccess,
     required void Function(Object error, StackTrace stackTrace) onFailure,
   }) {
+    if (!isDisposed()) {
+      final currentPlayer = service();
+      if (identical(_lastSyncedService, currentPlayer) &&
+          _lastSyncedShuffle == shuffleEnabled &&
+          _lastSyncedRepeat == repeatMode) {
+        return _tail;
+      }
+    }
     final generation = ++_generation;
     final previous = _tail;
     final operation = () async {
@@ -123,15 +139,36 @@ class _PlaybackOptionsSyncCoordinator {
           return;
         }
         final player = service();
-        await player.setShuffleEnabled(shuffleEnabled);
-        if (isDisposed() || generation != _generation) {
+        if (identical(_lastSyncedService, player) &&
+            _lastSyncedShuffle == shuffleEnabled &&
+            _lastSyncedRepeat == repeatMode) {
           return;
         }
-        await player.setRepeatMode(repeatMode);
+        final needShuffle =
+            !identical(_lastSyncedService, player) ||
+            _lastSyncedShuffle != shuffleEnabled;
+        final needRepeat =
+            !identical(_lastSyncedService, player) ||
+            _lastSyncedRepeat != repeatMode;
+        if (needShuffle) {
+          await player.setShuffleEnabled(shuffleEnabled);
+          if (isDisposed() || generation != _generation) {
+            return;
+          }
+        }
+        if (needRepeat) {
+          await player.setRepeatMode(repeatMode);
+        }
         if (!isDisposed() && generation == _generation) {
+          _lastSyncedService = player;
+          _lastSyncedShuffle = shuffleEnabled;
+          _lastSyncedRepeat = repeatMode;
           onSuccess();
         }
       } catch (error, stackTrace) {
+        _lastSyncedService = null;
+        _lastSyncedShuffle = null;
+        _lastSyncedRepeat = null;
         if (!isDisposed() && generation == _generation) {
           onFailure(error, stackTrace);
         }

@@ -649,11 +649,36 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
   @override
   Widget build(BuildContext context) {
     final strings = ref.watch(appStringsProvider);
-    final liveSnapshot = ref.watch(playerControllerProvider).value;
+    final liveMeta = _frozenSnapshot != null
+        ? null
+        : ref.watch(
+            playerControllerProvider.select((p) {
+              final s = p.value;
+              if (s == null) return null;
+              return (
+                status: s.status,
+                trackId: s.trackId,
+                title: s.title,
+                artist: s.artist,
+                album: s.album,
+                thumbnailUrl: s.thumbnailUrl,
+                duration: s.duration,
+              );
+            }),
+          );
     final snapshot =
         _frozenSnapshot ??
-        liveSnapshot ??
-        const PlayerSnapshot(status: PlayerStatus.idle);
+        (liveMeta != null
+            ? PlayerSnapshot(
+                status: liveMeta.status,
+                trackId: liveMeta.trackId,
+                title: liveMeta.title,
+                artist: liveMeta.artist,
+                album: liveMeta.album,
+                thumbnailUrl: liveMeta.thumbnailUrl,
+                duration: liveMeta.duration,
+              )
+            : const PlayerSnapshot(status: PlayerStatus.idle));
     final lyricsDoc = _frozenLyrics ?? ref.watch(currentLyricsDocumentProvider);
     final lyricsOffset = _frozenLyrics != null
         ? _frozenLyricsOffset
@@ -1248,6 +1273,7 @@ class _MomentLivePreviewCard extends StatelessWidget {
                     source: artworkSource,
                     fallbackSource: artworkFallbackSource,
                     fit: BoxFit.cover,
+                    cacheWidth: 160,
                     fallback: const ColoredBox(color: Color(0xFF0A0C10)),
                   ),
                 )
@@ -1289,14 +1315,21 @@ class _MomentLivePreviewCard extends StatelessWidget {
             builder: (context, constraints) {
               final vpW = constraints.maxWidth;
               final vpH = constraints.maxHeight;
-              final coverHeight = vpW.clamp(0.0, vpH * 0.62);
-              final topOffset = vpH * 0.085;
+              final framing = computePortraitVisualFraming(
+                viewportWidth: vpW,
+                viewportHeight: vpH,
+                topInset: 0,
+                videoAspect: 1.0,
+              );
+              final coverHeight = framing.height;
+              final topOffset = framing.topOffset;
               final animateCover =
                   visualStyle == MomentVisualStyle.animatedCover;
               final coverImage = SourceImage(
                 source: artworkSource,
                 fallbackSource: artworkFallbackSource,
                 fit: BoxFit.cover,
+                cacheWidth: 960,
                 fallback: const SizedBox.shrink(),
               );
               return Stack(
@@ -1456,6 +1489,7 @@ class _MomentLivePreviewCard extends StatelessWidget {
                     source: artworkSource,
                     fallbackSource: artworkFallbackSource,
                     fit: BoxFit.cover,
+                    cacheWidth: 128,
                     fallback: const ColoredBox(color: Colors.white12),
                   ),
                 ),
@@ -1541,6 +1575,7 @@ class _MomentLivePreviewCard extends StatelessWidget {
                     source: artworkSource,
                     fallbackSource: artworkFallbackSource,
                     fit: BoxFit.cover,
+                    cacheWidth: 320,
                     fallback: const ColoredBox(color: Colors.white12),
                   ),
                 ),
@@ -1614,6 +1649,7 @@ class _MomentLivePreviewCard extends StatelessWidget {
                     source: artworkSource,
                     fallbackSource: artworkFallbackSource,
                     fit: BoxFit.cover,
+                    cacheWidth: 128,
                     fallback: const ColoredBox(color: Colors.white12),
                   ),
                 ),
