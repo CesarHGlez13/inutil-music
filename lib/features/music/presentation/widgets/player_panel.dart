@@ -1020,13 +1020,29 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     final queueLookahead = ref.watch(
       playbackQueueProvider.select((q) {
         final window = <PlaybackQueueEntry>[];
+        final seen = <int>{};
         if (q.currentIndex >= 0) {
-          for (var offset = 1; offset <= 3; offset++) {
-            final idx = q.currentIndex + offset;
-            if (idx < q.entries.length) window.add(q.entries[idx]);
+          seen.add(q.currentIndex);
+          final nextIndices = q.upcomingIndices.isNotEmpty
+              ? q.upcomingIndices
+              : <int>[
+                  for (var offset = 1; offset <= 3; offset++)
+                    if (q.currentIndex + offset < q.entries.length)
+                      q.currentIndex + offset,
+                ];
+          for (final idx in nextIndices) {
+            if (idx >= 0 && idx < q.entries.length && seen.add(idx)) {
+              window.add(q.entries[idx]);
+              if (window.length >= 3) break;
+            }
           }
-          if (q.currentIndex - 1 >= 0) {
-            window.add(q.entries[q.currentIndex - 1]);
+          final prevIdx = q.previousIndex >= 0
+              ? q.previousIndex
+              : (q.currentIndex - 1);
+          if (prevIdx >= 0 &&
+              prevIdx < q.entries.length &&
+              seen.add(prevIdx)) {
+            window.add(q.entries[prevIdx]);
           }
         }
         return (index: q.currentIndex, window: window);

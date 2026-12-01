@@ -37,6 +37,7 @@ import '../../data/datasources/remote_music_datasource.dart';
 import '../../domain/entities/local_track.dart';
 import '../../domain/entities/track_info.dart';
 import '../../domain/usecases/get_track_info.dart';
+import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/artwork_progress_color_provider.dart';
 import '../providers/listening_room_providers.dart';
 import '../providers/music_providers.dart';
@@ -44,6 +45,7 @@ import '../providers/local_track_index_provider.dart';
 import '../providers/personalized_releases_provider.dart';
 import '../providers/smart_cache_provider.dart';
 import '../providers/track_selection_controller.dart';
+import '../providers/video_preview_provider.dart';
 import '../widgets/algorithm_control_settings.dart';
 import '../widgets/animated_voice_search_button.dart';
 import '../widgets/echo_memory_sheet.dart';
@@ -289,6 +291,15 @@ class _HomePageState extends ConsumerState<HomePage>
     WidgetsBinding.instance.addPostFrameCallback((_) {
       if (mounted) {
         _ensurePlayerHistoryEntry();
+        if (!AppPlatform.isFlutterTest) {
+          // Eagerly hydrate disk-only visual cache indexes (SQLite + tiny JSON
+          // maps, 0 network bytes) right after Frame 1 so the very first track
+          // hits local Canvas / animated artwork synchronously on Frame 0 while
+          // audio retains 100% network priority.
+          ref.read(inutixSmartCacheProvider);
+          ref.read(appleAnimatedArtworkResolverProvider);
+          ref.read(videoPreviewResolverProvider);
+        }
         unawaited(_reconcileLocalLibrary());
         if (widget.checkForUpdatesOnStartup) {
           unawaited(_checkForAppUpdateAtStartup());

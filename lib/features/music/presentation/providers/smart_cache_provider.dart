@@ -111,36 +111,30 @@ final inutixSmartCacheProvider =
           final prevId = prev?.value?.trackId?.trim() ?? '';
           if (currentId.isEmpty || currentId == prevId) return;
 
-          final exported = ref
+          final upcomingTracks = ref
               .read(playerControllerProvider.notifier)
-              .exportCompactRemoteQueue();
-          final items = exported.items;
-          final idx = exported.index;
-          if (items.isEmpty || idx < 0 || idx + 1 >= items.length) return;
+              .upcomingRemoteTracksForPrefetch(maxTracks: 3);
+          if (upcomingTracks.isEmpty) return;
 
           final upcoming = <PredictivePrefetchCandidate>[];
-          for (var i = idx + 1; i < items.length && upcoming.length < 3; i++) {
-            final raw = items[i];
-            final id = (raw['id'] ?? raw['trackId'] ?? '').toString().trim();
-            final title = (raw['title'] ?? '').toString().trim();
-            final artist = (raw['artist'] ?? '').toString().trim();
+          for (final track in upcomingTracks) {
+            final id = track.id.trim();
+            final title = track.title.trim();
+            final artist = track.artist.trim();
             if (id.isEmpty || title.isEmpty) continue;
-            final rawThumb = (raw['thumbnailUrl'] ?? '').toString().trim();
+            final rawThumb = track.thumbnailUrl?.trim() ?? '';
             final thumb = rawThumb.isEmpty
                 ? ''
                 : (highResolutionGoogleArtworkSource(rawThumb) ?? rawThumb);
-            final durMs = raw['durationMs'] is int
-                ? raw['durationMs'] as int
-                : int.tryParse(raw['durationMs']?.toString() ?? '') ?? 0;
             upcoming.add(
               PredictivePrefetchCandidate(
                 trackKey: id,
                 title: title,
                 artist: artist,
-                album: (raw['album'] ?? '').toString().trim(),
+                album: track.album?.trim() ?? '',
                 thumbnailUrl: thumb.isEmpty ? null : thumb,
                 videoId: id,
-                durationMs: durMs,
+                durationMs: track.duration?.inMilliseconds ?? 0,
                 affinityScore: 0.9,
                 coverPriority: SmartCachePriority.veryHigh,
                 canvasPriority: SmartCachePriority.high,

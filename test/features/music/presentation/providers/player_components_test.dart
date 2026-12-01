@@ -49,6 +49,156 @@ void main() {
 
       expect(visited, {0, 1, 2, 3});
     });
+
+    test(
+      'shuffle previousIndex walks back along the exact played trail and next replays forward',
+      () {
+        final state =
+            QueueNavigationState<String>(
+                random: math.Random(42),
+                lookAheadDepth: 3,
+              )
+              ..replaceItems(const ['t0', 't1', 't2', 't3', 't4', 't5'])
+              ..currentIndex = 0
+              ..shuffleEnabled = true
+              ..repeatMode = PlaybackRepeatMode.off
+              ..resetShuffleHistory();
+
+        final forward = <int>[0];
+        for (var i = 0; i < 3; i++) {
+          final next = state.nextIndex(automatic: false);
+          expect(next, greaterThanOrEqualTo(0));
+          state
+            ..currentIndex = next
+            ..markCurrentIndexPlayed();
+          forward.add(next);
+        }
+        // forward = [0, a, b, c]
+        expect(state.peekPreviousIndex(), forward[2]);
+
+        // Step backwards twice: c -> b -> a
+        final back1 = state.previousIndex();
+        expect(back1, forward[2]);
+        state
+          ..currentIndex = back1
+          ..markCurrentIndexPlayed();
+        // Prefetch shufflePlan must expose the forward trail first (c).
+        expect(state.shufflePlan.first, forward[3]);
+
+        final back2 = state.previousIndex();
+        expect(back2, forward[1]);
+        state
+          ..currentIndex = back2
+          ..markCurrentIndexPlayed();
+        expect(state.shufflePlan.take(2).toList(), [forward[2], forward[3]]);
+
+        // Step back to start (0), and one extra Previous stays at 0 (restart).
+        final back3 = state.previousIndex();
+        expect(back3, forward[0]);
+        state
+          ..currentIndex = back3
+          ..markCurrentIndexPlayed();
+        expect(state.previousIndex(), forward[0]);
+
+        // Stepping forward replays exact trail a -> b -> c before drawing new.
+        final replay1 = state.nextIndex(automatic: false);
+        expect(replay1, forward[1]);
+        state
+          ..currentIndex = replay1
+          ..markCurrentIndexPlayed();
+
+        final replay2 = state.nextIndex(automatic: false);
+        expect(replay2, forward[2]);
+        state
+          ..currentIndex = replay2
+          ..markCurrentIndexPlayed();
+
+        final replay3 = state.nextIndex(automatic: false);
+        expect(replay3, forward[3]);
+        state
+          ..currentIndex = replay3
+          ..markCurrentIndexPlayed();
+
+        final fresh = state.nextIndex(automatic: false);
+        expect(forward.contains(fresh), isFalse);
+      },
+    );
+
+    test(
+      'balanced shuffle avoids consecutive tracks from the same artist when alternatives exist',
+      () {
+        final items = const [
+          ('A', 'a1'),
+          ('A', 'a2'),
+          ('A', 'a3'),
+          ('B', 'b1'),
+          ('B', 'b2'),
+          ('B', 'b3'),
+          ('C', 'c1'),
+          ('C', 'c2'),
+          ('C', 'c3'),
+        ];
+        final state =
+            QueueNavigationState<(String, String)>(
+                random: math.Random(19),
+                lookAheadDepth: 3,
+                artistKeyOf: (item) => item.$1,
+              )
+              ..replaceItems(items)
+              ..currentIndex = 0
+              ..shuffleEnabled = true
+              ..repeatMode = PlaybackRepeatMode.off
+              ..resetShuffleHistory();
+
+        final order = <int>[0];
+        while (true) {
+          final next = state.nextIndex(automatic: true);
+          if (next < 0) break;
+          state
+            ..currentIndex = next
+            ..markCurrentIndexPlayed();
+          order.add(next);
+        }
+
+        expect(order.toSet().length, items.length);
+        for (var i = 1; i < order.length; i++) {
+          expect(
+            items[order[i]].$1,
+            isNot(items[order[i - 1]].$1),
+            reason:
+                'Track ${order[i]} repeated artist ${items[order[i]].$1} consecutively in $order',
+          );
+        }
+      },
+    );
+
+    test(
+      'shuffle repeat-all wrap keeps previous history intact across cycle boundary',
+      () {
+        final state =
+            QueueNavigationState<String>(
+                random: math.Random(5),
+                lookAheadDepth: 2,
+              )
+              ..replaceItems(const ['a', 'b', 'c'])
+              ..currentIndex = 0
+              ..shuffleEnabled = true
+              ..repeatMode = PlaybackRepeatMode.all
+              ..resetShuffleHistory();
+
+        var lastBeforeWrap = 0;
+        for (var i = 0; i < 3; i++) {
+          final next = state.nextIndex(automatic: false);
+          if (i == 1) lastBeforeWrap = next;
+          state
+            ..currentIndex = next
+            ..markCurrentIndexPlayed();
+        }
+        // After wrapping into cycle 2 (step i == 2), Previous must return to
+        // the last song played in cycle 1.
+        expect(state.previousIndex(), lastBeforeWrap);
+      },
+    );
   });
 
   group('RemotePrefetchPlanner', () {

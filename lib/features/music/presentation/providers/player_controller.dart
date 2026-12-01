@@ -60,7 +60,13 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   static const _recommendationQueueExtensionThreshold = 3;
 
   final QueueNavigationState<_QueueItem> _queueNavigation =
-      QueueNavigationState<_QueueItem>(lookAheadDepth: _remotePrefetchDepth);
+      QueueNavigationState<_QueueItem>(
+        lookAheadDepth: _remotePrefetchDepth,
+        artistKeyOf: (item) =>
+            (item.remote?.artist ?? item.local?.artist ?? '')
+                .trim()
+                .toLowerCase(),
+      );
 
   List<_QueueItem> get _queue => _queueNavigation.items;
   set _queue(List<_QueueItem> value) => _queueNavigation.replaceItems(value);
@@ -4358,8 +4364,17 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     if (_queue.isEmpty) {
       return;
     }
+    final previousIndex = _queueIndex;
+    final targetIndex = _queueNavigation.previousIndex();
+    if (targetIndex < 0 || targetIndex >= _queue.length) {
+      return;
+    }
+    if (targetIndex == previousIndex) {
+      await seek(Duration.zero);
+      return;
+    }
     final previousRemoteTrack = _playingRemoteTrack;
-    _queueIndex = _queueNavigation.previousIndex();
+    _queueIndex = targetIndex;
     if (_queue[_queueIndex].remote != null) {
       _previousRemoteTrackForCache = previousRemoteTrack;
     }
@@ -4774,6 +4789,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _resetQueueNavigation();
     _shuffleEnabled = enabled;
     _resetShuffleHistory();
+    _publishPlaybackQueue();
     _syncPlaybackOptions();
     _remotePrefetch.invalidate();
     unawaited(_warmUpcomingRemoteTracks(_playRequestId));
@@ -5297,12 +5313,63 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     }
   }
 
+  List<int> _computeUpcomingQueueIndices({int maxTracks = 3}) {
+    if (_queue.isEmpty || _queueIndex < 0 || _queueIndex >= _queue.length) {
+      return const <int>[];
+    }
+    if (_shuffleEnabled) {
+      _ensureShufflePlan();
+      return _shufflePlan
+          .where((idx) => idx >= 0 && idx < _queue.length && idx != _queueIndex)
+          .take(maxTracks)
+          .toList(growable: false);
+    }
+    final out = <int>[];
+    final seen = <int>{_queueIndex};
+    for (var offset = 1; offset <= maxTracks; offset++) {
+      var idx = _queueIndex + offset;
+      if (idx >= _queue.length) {
+        if (_repeatMode == PlaybackRepeatMode.all && _queue.length > 1) {
+          idx %= _queue.length;
+        } else {
+          break;
+        }
+      }
+      if (seen.add(idx)) {
+        out.add(idx);
+      }
+    }
+    return out;
+  }
+
+  /// Returns the exact next remote tracks that will play (respecting shuffle
+  /// history/plan and repeat-all wrap) so Smart Cache prefetches the right
+  /// Canvas and HD artwork ahead of time.
+  List<TrackInfo> upcomingRemoteTracksForPrefetch({int maxTracks = 3}) {
+    final indices = _computeUpcomingQueueIndices(maxTracks: maxTracks);
+    if (indices.isEmpty) return const <TrackInfo>[];
+    final out = <TrackInfo>[];
+    for (final idx in indices) {
+      final entry = _queue[idx];
+      final local = entry.local;
+      final remote =
+          entry.remote ??
+          (local != null ? _catalogTrackForDownload(local) : null);
+      if (remote != null && remote.id.trim().isNotEmpty) {
+        out.add(remote);
+      }
+    }
+    return out;
+  }
+
   void _publishPlaybackQueue() {
     ref
         .read(playbackQueueProvider.notifier)
         .replace(
           _queue.map((item) => item.presentation).toList(growable: false),
           _queueIndex,
+          upcomingIndices: _computeUpcomingQueueIndices(maxTracks: 3),
+          previousIndex: _queueNavigation.peekPreviousIndex(),
         );
   }
 
