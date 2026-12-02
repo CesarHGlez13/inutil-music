@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inutil_music/core/firebase/firebase_firestore_service.dart';
 import 'package:inutil_music/core/firebase/firebase_playback_sync_service.dart';
 import 'package:inutil_music/core/firebase/listening_room_service.dart';
 import 'package:inutil_music/features/music/presentation/providers/listening_room_providers.dart';
@@ -427,13 +428,13 @@ void main() {
         expect(joinPlan.playbackSpeed, 1.0);
 
         // 2. Cambio de canción estando ya en la sala (3.8 s de retraso de carga)
-        //    -> NO hace seek brusco (no corta la intro), solo aplica 1.06x suave.
+        //    -> NO hace seek brusco (no corta la intro), solo aplica 1.07x suave.
         final trackChangePlan = computeListeningRoomPostLoadSync(
           isInitialJoin: false,
           targetMs: 3800,
         );
         expect(trackChangePlan.seekToMs, isNull);
-        expect(trackChangePlan.playbackSpeed, closeTo(1.06, 0.001));
+        expect(trackChangePlan.playbackSpeed, closeTo(1.07, 0.001));
 
         // 3. Durante reproducción: desfase natural de 3.2 s -> catch-up suave sin salto.
         final catchUp = computeListeningRoomOngoingSync(
@@ -445,15 +446,15 @@ void main() {
           canHardSeek: true,
         );
         expect(catchUp.seekToMs, isNull);
-        expect(catchUp.playbackSpeed, closeTo(1.06, 0.001));
+        expect(catchUp.playbackSpeed, closeTo(1.07, 0.001));
 
-        // 4. Al acercarse dentro de ±450 ms -> vuelve a 1.0x sin oscilar.
+        // 4. Al acercarse dentro de ±250 ms -> vuelve a 1.0x sin oscilar.
         final settled = computeListeningRoomOngoingSync(
           localMs: 52000,
-          targetMs: 52300,
+          targetMs: 52200,
           explicitHostSeek: false,
           baseSpeed: 1.0,
-          currentSpeed: 1.06,
+          currentSpeed: 1.07,
           canHardSeek: true,
         );
         expect(settled.seekToMs, isNull);
@@ -544,6 +545,81 @@ void main() {
       );
       expect(parsed?.seekVersion, 1);
       expect(parsed?.nextTrack?.trackId, 't2');
+    });
+
+    test('calibración NTP del reloj servidor elimina desfase entre teléfonos y polling adaptativo acelera en transiciones', () {
+      final fs = InutilFirestoreService.instance;
+      fs.resetServerClockOffsetForTest();
+      addTearDown(fs.resetServerClockOffsetForTest);
+
+      // Teléfono con reloj local 4.5 s atrasado frente al servidor (RTT 100 ms).
+      const localSent = 1700000000000;
+      const localRecv = localSent + 100;
+      const serverExact = localSent + 50 + 4500;
+      fs.observeServerTimestamp(
+        serverUtcMs: serverExact,
+        sentAtMs: localSent,
+        receivedAtMs: localRecv,
+        subSecondPrecision: true,
+      );
+      expect(fs.serverClockOffsetMs, 4500);
+      final calibrated = fs.serverNow(
+        localNow: DateTime.fromMillisecondsSinceEpoch(localSent, isUtc: true),
+      );
+      expect(calibrated.millisecondsSinceEpoch, localSent + 4500);
+
+      // Polling adaptativo: 450 ms en intro (<6s), pausa o últimos 8s; 1200 ms a media pista.
+      final now = DateTime.utc(2026, 12, 2, 16, 0, 0);
+      ListeningRoomState roomAt(int posMs, {bool playing = true}) =>
+          ListeningRoomState(
+            code: 'ADAPT1',
+            name: 'Sala',
+            hostUid: 'host',
+            hostName: 'Cesar',
+            currentTrack: const ListeningRoomTrack(
+              trackId: 'abc12345678',
+              title: 'Canción',
+              artist: 'Artista',
+              durationMs: 180000,
+            ),
+            positionMs: posMs,
+            isPlaying: playing,
+            playbackUpdatedAtMs: now.millisecondsSinceEpoch,
+            createdAtMs: now.millisecondsSinceEpoch,
+          );
+
+      expect(
+        ListeningRoomService.recommendedPollIntervalFor(
+          roomAt(1500),
+          isGuest: true,
+          now: now,
+        ),
+        const Duration(milliseconds: 450),
+      );
+      expect(
+        ListeningRoomService.recommendedPollIntervalFor(
+          roomAt(60000, playing: false),
+          isGuest: true,
+          now: now,
+        ),
+        const Duration(milliseconds: 450),
+      );
+      expect(
+        ListeningRoomService.recommendedPollIntervalFor(
+          roomAt(175000),
+          isGuest: true,
+          now: now,
+        ),
+        const Duration(milliseconds: 450),
+      );
+      expect(
+        ListeningRoomService.recommendedPollIntervalFor(
+          roomAt(60000, playing: true),
+          isGuest: true,
+          now: now,
+        ),
+        const Duration(milliseconds: 1200),
+      );
     });
   });
 }

@@ -33,6 +33,115 @@ class InutilFirestoreService {
 
   final InutilAuthService _auth = InutilAuthService.instance;
 
+  // Passive NTP-style server clock calibration derived from Firestore REST
+  // responses (microsecond `updateTime` on writes and HTTP `Date` header on
+  // reads). Keeps Host and Guests on a single shared UTC timeline even when
+  // individual phone clocks drift by several seconds.
+  int _serverClockOffsetMs = 0;
+  bool _hasServerClockSample = false;
+  int _bestClockSampleRttMs = 1 << 30;
+
+  /// Estimated offset (`serverUtcMs - localUtcMs`) in milliseconds.
+  int get serverClockOffsetMs => _serverClockOffsetMs;
+
+  /// Current UTC timestamp aligned to the shared Firestore/Inutix server clock.
+  DateTime serverNow({DateTime? localNow}) {
+    final base = localNow ?? DateTime.now();
+    if (!_hasServerClockSample || _serverClockOffsetMs == 0) {
+      return base;
+    }
+    return DateTime.fromMillisecondsSinceEpoch(
+      base.millisecondsSinceEpoch + _serverClockOffsetMs,
+      isUtc: base.isUtc,
+    );
+  }
+
+  /// Incorporates a server timestamp observation measured over `[sentAtMs, receivedAtMs]`.
+  /// Uses NTP midpoint estimation and prefers lower-RTT samples with smooth EMA
+  /// damping so transient network jitter never causes sudden clock jumps.
+  @visibleForTesting
+  void observeServerTimestamp({
+    required int serverUtcMs,
+    required int sentAtMs,
+    required int receivedAtMs,
+    bool subSecondPrecision = false,
+  }) {
+    final rttMs = receivedAtMs - sentAtMs;
+    if (rttMs < 0 || rttMs > 5000) return;
+    // HTTP Date headers have 1-second resolution (truncated downward), so add
+    // +500 ms to center the quantization error; Firestore `updateTime` already
+    // has microsecond resolution.
+    final centeredServerMs = subSecondPrecision ? serverUtcMs : serverUtcMs + 500;
+    final localMidpointMs = sentAtMs + (rttMs ~/ 2);
+    final rawOffsetMs = centeredServerMs - localMidpointMs;
+    // Reject absurd offsets (> 24 h) caused by malformed headers.
+    if (rawOffsetMs.abs() > 24 * 60 * 60 * 1000) return;
+
+    if (!_hasServerClockSample) {
+      _serverClockOffsetMs = rawOffsetMs;
+      _hasServerClockSample = true;
+      _bestClockSampleRttMs = rttMs;
+      return;
+    }
+
+    // Prefer high-precision (`updateTime`) or tighter-RTT samples with faster
+    // adaptation; damp noisier samples gently.
+    if (subSecondPrecision || rttMs <= _bestClockSampleRttMs + 150) {
+      if (rttMs < _bestClockSampleRttMs) {
+        _bestClockSampleRttMs = rttMs;
+      }
+      final alpha = subSecondPrecision ? 0.55 : 0.35;
+      _serverClockOffsetMs =
+          (_serverClockOffsetMs * (1 - alpha) + rawOffsetMs * alpha).round();
+    } else if ((rawOffsetMs - _serverClockOffsetMs).abs() > 1500) {
+      // Device clock was manually changed or NTP-stepped on the OS.
+      _serverClockOffsetMs =
+          (_serverClockOffsetMs * 0.7 + rawOffsetMs * 0.3).round();
+    }
+  }
+
+  @visibleForTesting
+  void resetServerClockOffsetForTest() {
+    _serverClockOffsetMs = 0;
+    _hasServerClockSample = false;
+    _bestClockSampleRttMs = 1 << 30;
+  }
+
+  void _recordServerClockFromResponse(
+    http.Response response, {
+    required int sentAtMs,
+    required int receivedAtMs,
+    Map<String, dynamic>? decodedBody,
+  }) {
+    // 1. On writes (PATCH), Firestore returns exact microsecond `updateTime`.
+    final updateTimeRaw = decodedBody?['updateTime']?.toString();
+    if (updateTimeRaw != null && updateTimeRaw.isNotEmpty) {
+      final parsed = DateTime.tryParse(updateTimeRaw);
+      if (parsed != null) {
+        observeServerTimestamp(
+          serverUtcMs: parsed.toUtc().millisecondsSinceEpoch,
+          sentAtMs: sentAtMs,
+          receivedAtMs: receivedAtMs,
+          subSecondPrecision: true,
+        );
+        return;
+      }
+    }
+    // 2. Fallback to standard HTTP `Date` header (present on all GET/PATCH).
+    final dateHeader = response.headers['date'];
+    if (dateHeader != null && dateHeader.isNotEmpty) {
+      try {
+        final parsed = HttpDate.parse(dateHeader);
+        observeServerTimestamp(
+          serverUtcMs: parsed.toUtc().millisecondsSinceEpoch,
+          sentAtMs: sentAtMs,
+          receivedAtMs: receivedAtMs,
+          subSecondPrecision: false,
+        );
+      } catch (_) {}
+    }
+  }
+
   String? get _idToken => _auth.currentUser?.idToken;
 
   /// Reduce el cuerpo de un error de Google a una sola línea legible.
@@ -298,11 +407,18 @@ class InutilFirestoreService {
       : FirebaseConfig.firestoreBaseUrl;
 
   Future<Map<String, dynamic>?> getDocument(String path) async {
+    final sentAtMs = DateTime.now().millisecondsSinceEpoch;
     final response = await _sendWithRelayFallback(
       label: path,
       urlBuilder: () => Uri.parse('${_baseUrlForPath(path)}/$path'),
       send: (url) =>
           http.get(url, headers: _headers()).timeout(const Duration(seconds: 8)),
+    );
+    final receivedAtMs = DateTime.now().millisecondsSinceEpoch;
+    _recordServerClockFromResponse(
+      response,
+      sentAtMs: sentAtMs,
+      receivedAtMs: receivedAtMs,
     );
     if (response.statusCode == 404) return null;
     if (response.statusCode != 200) {
@@ -366,6 +482,7 @@ class InutilFirestoreService {
     bool merge = true,
   }) async {
     final body = jsonEncode(_encodeFields(data));
+    final sentAtMs = DateTime.now().millisecondsSinceEpoch;
     final response = await _sendWithRelayFallback(
       label: 'PATCH $path',
       urlBuilder: () => buildPatchUri(path, data.keys, merge: merge),
@@ -373,7 +490,19 @@ class InutilFirestoreService {
           .patch(url, headers: _headers(), body: body)
           .timeout(const Duration(seconds: 8)),
     );
+    final receivedAtMs = DateTime.now().millisecondsSinceEpoch;
     if (response.statusCode >= 200 && response.statusCode < 300) {
+      Map<String, dynamic>? decoded;
+      try {
+        final raw = jsonDecode(response.body);
+        if (raw is Map<String, dynamic>) decoded = raw;
+      } catch (_) {}
+      _recordServerClockFromResponse(
+        response,
+        sentAtMs: sentAtMs,
+        receivedAtMs: receivedAtMs,
+        decodedBody: decoded,
+      );
       return true;
     }
     debugPrint(

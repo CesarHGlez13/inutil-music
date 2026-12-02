@@ -475,10 +475,11 @@ class ListeningRoomService extends ChangeNotifier {
            deleteDocument ?? InutilFirestoreService.instance.deleteDocument,
        _currentUidProvider = currentUid,
        _currentDisplayNameProvider = currentDisplayName,
-       _clock = clock ?? DateTime.now;
+       _clock = clock ?? (() => InutilFirestoreService.instance.serverNow());
 
   static const _alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  static const Duration _pollInterval = Duration(milliseconds: 1200);
+  static const Duration _steadyPollInterval = Duration(milliseconds: 1200);
+  static const Duration _transitionPollInterval = Duration(milliseconds: 450);
   static const int _maxReactions = 20;
   static const int _maxMessages = 40;
   static const int _maxMissingPollsBeforeClose = 3;
@@ -495,6 +496,8 @@ class ListeningRoomService extends ChangeNotifier {
   String? _lastError;
   bool _busy = false;
   Timer? _pollTimer;
+  Duration _activePollInterval = _steadyPollInterval;
+  bool _pollInFlight = false;
   int _lastHeartbeatMs = 0;
   int _consecutiveMissingPolls = 0;
   Future<void> _queueMutationTail = Future<void>.value();
@@ -506,8 +509,36 @@ class ListeningRoomService extends ChangeNotifier {
   bool get isInRoom => _room != null;
   bool get isBusy => _busy;
   String? get lastError => _lastError;
+  DateTime serverNow() => _clock();
   List<ListeningRoomReaction> get recentBurstReactions =>
       List<ListeningRoomReaction>.unmodifiable(_recentBurstReactions);
+
+  /// Chooses fast 450 ms polling for guests around track transitions (last 8 s
+  /// of a song, first 6 s of a new song, or while paused/buffering) and steady
+  /// 1200 ms polling mid-song to balance near-WebSocket responsiveness with
+  /// minimal Firestore read load.
+  @visibleForTesting
+  static Duration recommendedPollIntervalFor(
+    ListeningRoomState? state, {
+    required bool isGuest,
+    required DateTime now,
+  }) {
+    if (!isGuest || state == null || state.currentTrack == null) {
+      return _steadyPollInterval;
+    }
+    if (!state.isPlaying) {
+      return _transitionPollInterval;
+    }
+    final estPosMs = state.estimatedPositionMsAt(now);
+    final durationMs = state.currentTrack!.durationMs;
+    if (estPosMs < 6000) {
+      return _transitionPollInterval;
+    }
+    if (durationMs > 12000 && durationMs - estPosMs <= 8000) {
+      return _transitionPollInterval;
+    }
+    return _steadyPollInterval;
+  }
 
   String? get myUid {
     final override = _currentUidProvider?.call();
@@ -1012,7 +1043,8 @@ class ListeningRoomService extends ChangeNotifier {
 
   Future<void> pollNow() async {
     final current = _room;
-    if (current == null) return;
+    if (current == null || _pollInFlight) return;
+    _pollInFlight = true;
     try {
       final fetched = await _fetchLatestState(current.code);
       if (fetched == null) {
@@ -1041,6 +1073,7 @@ class ListeningRoomService extends ChangeNotifier {
       }
       _room = fetched;
       _ingestReactions(fetched.reactions);
+      _refreshAdaptivePollInterval(now);
 
       final nowMs = now.millisecondsSinceEpoch;
       if (uid != null && nowMs - _lastHeartbeatMs >= 30000) {
@@ -1068,6 +1101,8 @@ class ListeningRoomService extends ChangeNotifier {
       notifyListeners();
     } catch (error) {
       debugPrint('ListeningRoom poll error: $error');
+    } finally {
+      _pollInFlight = false;
     }
   }
 
@@ -1113,12 +1148,37 @@ class ListeningRoomService extends ChangeNotifier {
 
   void _startPolling() {
     _stopPolling();
-    _pollTimer = Timer.periodic(_pollInterval, (_) => unawaited(pollNow()));
+    _activePollInterval = recommendedPollIntervalFor(
+      _room,
+      isGuest: isGuest,
+      now: _clock(),
+    );
+    _pollTimer = Timer.periodic(
+      _activePollInterval,
+      (_) => unawaited(pollNow()),
+    );
+  }
+
+  void _refreshAdaptivePollInterval(DateTime now) {
+    if (_pollTimer == null) return;
+    final desired = recommendedPollIntervalFor(
+      _room,
+      isGuest: isGuest,
+      now: now,
+    );
+    if (desired == _activePollInterval) return;
+    _activePollInterval = desired;
+    _pollTimer?.cancel();
+    _pollTimer = Timer.periodic(
+      _activePollInterval,
+      (_) => unawaited(pollNow()),
+    );
   }
 
   void _stopPolling() {
     _pollTimer?.cancel();
     _pollTimer = null;
+    _activePollInterval = _steadyPollInterval;
   }
 
   @override

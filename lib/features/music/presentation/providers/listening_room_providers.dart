@@ -118,22 +118,23 @@ ListeningRoomGuestSyncPlan computeListeningRoomPostLoadSync({
     );
   }
   // Natural track change: keep 0:00 intro intact; gently nudge speed if
-  // buffering left this device a couple of seconds behind.
-  if (targetMs >= 1500) {
-    return ListeningRoomGuestSyncPlan(playbackSpeed: baseSpeed * 1.06);
+  // buffering left this device slightly behind.
+  if (targetMs >= 1400) {
+    return ListeningRoomGuestSyncPlan(playbackSpeed: baseSpeed * 1.07);
   }
-  if (targetMs >= 700) {
-    return ListeningRoomGuestSyncPlan(playbackSpeed: baseSpeed * 1.03);
+  if (targetMs >= 500) {
+    return ListeningRoomGuestSyncPlan(playbackSpeed: baseSpeed * 1.04);
   }
   return ListeningRoomGuestSyncPlan(playbackSpeed: baseSpeed);
 }
 
-/// Decides ongoing drift correction during playback:
+/// Decides ongoing drift correction during playback (using the shared NTP-like
+/// server clock so phone clock skew is eliminated):
 /// - Explicit host seek (bumped `seekVersion`, `|drift| >= 1.8 s`) or huge
 ///   network stall drift (`|drift| >= 10 s`): clean direct seek + reset speed.
-/// - Natural small/medium drift (`0.7 s – 9.9 s`): imperceptible pitch-preserved
-///   time-stretch (`1.03x–1.06x` / `0.94x–0.97x`) so audio NEVER jumps or cuts.
-/// - Within `±450 ms`: restore [baseSpeed] cleanly (hysteresis dead-band).
+/// - Natural small/medium drift (`0.5 s – 9.9 s`): imperceptible pitch-preserved
+///   time-stretch (`1.04x–1.07x` / `0.93x–0.96x`) so audio NEVER jumps or cuts.
+/// - Within `±250 ms`: restore [baseSpeed] cleanly (tight hysteresis dead-band).
 @visibleForTesting
 ListeningRoomGuestSyncPlan computeListeningRoomOngoingSync({
   required int localMs,
@@ -160,16 +161,16 @@ ListeningRoomGuestSyncPlan computeListeningRoomOngoingSync({
   }
 
   double desiredSpeed = currentSpeed;
-  if (absDrift <= 450) {
+  if (absDrift <= 250) {
     desiredSpeed = baseSpeed;
-  } else if (driftMs >= 1500) {
-    desiredSpeed = baseSpeed * 1.06;
-  } else if (driftMs >= 700) {
-    desiredSpeed = baseSpeed * 1.03;
-  } else if (driftMs <= -1500) {
-    desiredSpeed = baseSpeed * 0.94;
-  } else if (driftMs <= -700) {
-    desiredSpeed = baseSpeed * 0.97;
+  } else if (driftMs >= 1400) {
+    desiredSpeed = baseSpeed * 1.07;
+  } else if (driftMs >= 500) {
+    desiredSpeed = baseSpeed * 1.04;
+  } else if (driftMs <= -1400) {
+    desiredSpeed = baseSpeed * 0.93;
+  } else if (driftMs <= -500) {
+    desiredSpeed = baseSpeed * 0.96;
   }
 
   final clamped = clampPlaybackSpeed(desiredSpeed);
@@ -419,35 +420,51 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
         }
         lastGuestAttemptAt = now;
         final isInitialJoin = !hasSyncedFirstTrackInSession;
+        final preLoadTargetMs = room.estimatedPositionMsAt(service.serverNow());
+        // Mute briefly ONLY when we know we will immediately pause (host still
+        // loading) or jump straight into mid-song on initial join, eliminating
+        // any audible 0:00 blip before the seek/pause lands.
+        final silentHandoff =
+            !room.isPlaying || (isInitialJoin && preLoadTargetMs >= 3000);
+        final savedVolume = (localSnap?.volume ?? 1.0).clamp(0.0, 1.0);
         await applyGuestSpeed(userBaseSpeed());
-        await playerCtrl.playRemote(
-          remoteTrack.toTrackInfo(),
-          queueSourceId: 'listening-room:${room.code}',
-        );
-        // Mark track synced only after playRemote succeeds so transient errors
-        // can retry cleanly on the next poll.
-        lastGuestTrackId = remoteCanonicalId;
-        hasSyncedFirstTrackInSession = true;
-        final latestRoom = service.room ?? room;
-        lastObservedSeekVersion = latestRoom.seekVersion;
-        final postLoadTargetMs = latestRoom.estimatedPositionMsAt(
-          DateTime.now(),
-        );
-        if (!latestRoom.isPlaying) {
-          await playerCtrl.pause();
-          await restoreGuestBaseSpeed();
-        } else {
-          final plan = computeListeningRoomPostLoadSync(
-            isInitialJoin: isInitialJoin,
-            targetMs: postLoadTargetMs,
-            baseSpeed: userBaseSpeed(),
+        if (silentHandoff && savedVolume > 0.01) {
+          await playerCtrl.setVolume(0.0);
+        }
+        try {
+          await playerCtrl.playRemote(
+            remoteTrack.toTrackInfo(),
+            queueSourceId: 'listening-room:${room.code}',
           );
-          if (plan.seekToMs != null) {
-            lastGuestSeekAt = DateTime.now();
-            await playerCtrl.seek(Duration(milliseconds: plan.seekToMs!));
+          // Mark track synced only after playRemote succeeds so transient errors
+          // can retry cleanly on the next poll.
+          lastGuestTrackId = remoteCanonicalId;
+          hasSyncedFirstTrackInSession = true;
+          final latestRoom = service.room ?? room;
+          lastObservedSeekVersion = latestRoom.seekVersion;
+          final postLoadTargetMs = latestRoom.estimatedPositionMsAt(
+            service.serverNow(),
+          );
+          if (!latestRoom.isPlaying) {
+            await playerCtrl.pause();
+            await restoreGuestBaseSpeed();
+          } else {
+            final plan = computeListeningRoomPostLoadSync(
+              isInitialJoin: isInitialJoin,
+              targetMs: postLoadTargetMs,
+              baseSpeed: userBaseSpeed(),
+            );
+            if (plan.seekToMs != null) {
+              lastGuestSeekAt = DateTime.now();
+              await playerCtrl.seek(Duration(milliseconds: plan.seekToMs!));
+            }
+            if (plan.playbackSpeed != null) {
+              await applyGuestSpeed(plan.playbackSpeed!);
+            }
           }
-          if (plan.playbackSpeed != null) {
-            await applyGuestSpeed(plan.playbackSpeed!);
+        } finally {
+          if (silentHandoff && savedVolume > 0.01) {
+            await playerCtrl.setVolume(savedVolume);
           }
         }
         return;
@@ -476,7 +493,7 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
             room.seekVersion > lastObservedSeekVersion!;
         lastObservedSeekVersion = room.seekVersion;
 
-        final targetPosMs = room.estimatedPositionMsAt(DateTime.now());
+        final targetPosMs = room.estimatedPositionMsAt(service.serverNow());
         final localPosMs = localSnap.position.inMilliseconds;
         final now = DateTime.now();
         final canHardSeek =
