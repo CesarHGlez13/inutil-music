@@ -33,6 +33,9 @@ final class InnerTubePlayerResponseParser {
       responseHasDrm: responseHasDrm,
     );
     final details = _asMap(payload['videoDetails']);
+    final playerConfig = _asMap(payload['playerConfig']);
+    final audioConfig = _asMap(playerConfig?['audioConfig']);
+    final loudnessDb = _parseLoudnessDb(audioConfig?['loudnessDb']);
 
     return InnerTubeParsedPlayerResponse(
       clientId: normalizedClientId,
@@ -46,12 +49,24 @@ final class InnerTubePlayerResponseParser {
       adaptiveFormats: adaptiveFormats,
       hlsManifestUri: _httpUri(streamingData?['hlsManifestUrl']),
       dashManifestUri: _httpUri(streamingData?['dashManifestUrl']),
+      loudnessDb: loudnessDb,
       hasDrm:
           responseHasDrm ||
           formats.any((format) => format.isDrm) ||
           adaptiveFormats.any((format) => format.isDrm),
       isLive: _boolean(details?['isLiveContent']) ?? false,
     );
+  }
+
+  double? _parseLoudnessDb(Object? raw) {
+    final double? parsed = switch (raw) {
+      num value => value.toDouble(),
+      String value => double.tryParse(value.trim()),
+      _ => null,
+    };
+    if (parsed == null || !parsed.isFinite) return null;
+    if (parsed < -40.0 || parsed > 24.0) return null;
+    return parsed;
   }
 
   InnerTubePlayabilityStatus _parsePlayability(Map<dynamic, dynamic>? value) {

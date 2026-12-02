@@ -133,6 +133,16 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   int _seekRequestId = 0;
   final _PlaybackOptionsSyncCoordinator _playbackOptionsSync =
       _PlaybackOptionsSyncCoordinator();
+  final SessionSkipFeedbackTracker _sessionSkipFeedback =
+      SessionSkipFeedbackTracker();
+
+  bool _isAutoplayRadioSourceId(String? sourceId) {
+    if (sourceId == null || sourceId.isEmpty) return false;
+    return sourceId.startsWith('personalized-home:') ||
+        sourceId.startsWith('home-') ||
+        sourceId.startsWith('related:') ||
+        sourceId.startsWith('radio:');
+  }
   final _RemoteQueueEntryIdentityCoordinator _remoteQueueEntries =
       _RemoteQueueEntryIdentityCoordinator();
   final RemotePlaybackRetryCoordinator _remoteRetry =
@@ -1912,6 +1922,19 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
             current.remoteQueueEntryId ?? _remoteQueueEntryId(_queueIndex),
           )
           .withRemoteTrack(currentRemote);
+    }
+
+    if (_isAutoplayRadioSourceId(sourceId) && nextIndex + 1 < nextQueue.length) {
+      final prefix = nextQueue.sublist(0, nextIndex + 1);
+      final filteredUpcoming = _sessionSkipFeedback.filterUpcomingCandidates(
+        nextQueue.sublist(nextIndex + 1),
+        titleOf: (item) => item.remote?.title ?? item.local?.title ?? '',
+        artistOf: (item) => item.remote?.artist ?? item.local?.artist ?? '',
+      );
+      nextQueue
+        ..clear()
+        ..addAll(prefix)
+        ..addAll(filteredUpcoming);
     }
 
     _queue = List<_QueueItem>.unmodifiable(nextQueue);
@@ -4511,6 +4534,54 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     }
     if (_queue.isEmpty) {
       return;
+    }
+
+    // Record real-time session skip / engagement signal so radio autoplay
+    // adapts immediately to the user's current mood (Spotify-style loop).
+    final currentSnap = state.value;
+    final currentTitle = currentSnap?.title?.trim() ?? '';
+    final currentArtist = currentSnap?.artist?.trim() ?? '';
+    if (currentSnap != null &&
+        currentTitle.isNotEmpty &&
+        currentArtist.isNotEmpty) {
+      if (!automatic) {
+        final quickSkipped = _sessionSkipFeedback.recordManualSkip(
+          title: currentTitle,
+          artist: currentArtist,
+          position: currentSnap.position,
+          duration: currentSnap.duration,
+        );
+        if (quickSkipped &&
+            !_shuffleEnabled &&
+            _isAutoplayRadioSourceId(_activeLocalQueueSourceId) &&
+            _queueIndex >= 0 &&
+            _queueIndex + 1 < _queue.length) {
+          final prefix = _queue.sublist(0, _queueIndex + 1);
+          final filteredUpcoming = _sessionSkipFeedback.filterUpcomingCandidates(
+            _queue.sublist(_queueIndex + 1),
+            titleOf: (item) => item.remote?.title ?? item.local?.title ?? '',
+            artistOf: (item) => item.remote?.artist ?? item.local?.artist ?? '',
+          );
+          if (filteredUpcoming.length != _queue.length - prefix.length) {
+            _queue = List<_QueueItem>.unmodifiable(<_QueueItem>[
+              ...prefix,
+              ...filteredUpcoming,
+            ]);
+          }
+        }
+        if (!quickSkipped &&
+            currentSnap.position >= const Duration(seconds: 45)) {
+          _sessionSkipFeedback.recordEngagedListen(
+            title: currentTitle,
+            artist: currentArtist,
+          );
+        }
+      } else {
+        _sessionSkipFeedback.recordEngagedListen(
+          title: currentTitle,
+          artist: currentArtist,
+        );
+      }
     }
 
     final waitsForRecommendationGrowth = _shuffleEnabled

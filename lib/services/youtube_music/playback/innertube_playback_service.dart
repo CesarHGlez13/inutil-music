@@ -52,6 +52,7 @@ final class InnerTubeResolvedAudio {
     required this.expiresAt,
     required this.resolutionElapsed,
     required this.probe,
+    this.loudnessDb,
   });
 
   final String videoId;
@@ -62,6 +63,7 @@ final class InnerTubeResolvedAudio {
   final DateTime expiresAt;
   final Duration resolutionElapsed;
   final InnerTubeStreamProbe probe;
+  final double? loudnessDb;
 
   String get attemptKey => '${profile.key}:${format.itag}';
 
@@ -683,6 +685,7 @@ class InnerTubePlaybackService {
             ),
             resolutionElapsed: totalStopwatch.elapsed,
             probe: probe,
+            loudnessDb: response.loudnessDb,
           );
         } on InnerTubeStreamValidationException catch (error) {
           // Modern Web GVS enforcement can bind the token either to videoId or
@@ -724,6 +727,7 @@ class InnerTubePlaybackService {
             ),
             resolutionElapsed: totalStopwatch.elapsed,
             probe: probe,
+            loudnessDb: response.loudnessDb,
           );
         }
       } catch (error) {

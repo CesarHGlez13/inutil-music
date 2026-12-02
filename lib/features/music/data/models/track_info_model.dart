@@ -19,6 +19,7 @@ class TrackInfoModel extends TrackInfo {
     super.streamSampleRate,
     super.streamChannels,
     super.streamClientProfileKey,
+    super.streamLoudnessDb,
     super.extractor,
     super.album,
     super.albumBrowseId,
@@ -79,6 +80,7 @@ class TrackInfoModel extends TrackInfo {
           _positiveIntValue((selectedFormat ?? json)['audio_channels']) ??
           _positiveIntValue((selectedFormat ?? json)['audioChannels']),
       streamClientProfileKey: _stringValue(json['stream_client_profile_key']),
+      streamLoudnessDb: _doubleValue(json['stream_loudness_db']),
       extractor:
           _stringValue(json['extractor']) ??
           _stringValue(json['extractor_key']) ??
@@ -122,6 +124,7 @@ class TrackInfoModel extends TrackInfo {
       'stream_sample_rate': streamSampleRate,
       'stream_channels': streamChannels,
       'stream_client_profile_key': streamClientProfileKey,
+      'stream_loudness_db': streamLoudnessDb,
       'extractor': extractor,
       'album': album,
       'album_browse_id': albumBrowseId,
@@ -479,5 +482,15 @@ class TrackInfoModel extends TrackInfo {
     if (value is num && !value.isFinite) return null;
     final parsed = _intValue(value);
     return parsed != null && parsed > 0 ? parsed : null;
+  }
+
+  static double? _doubleValue(Object? value) {
+    if (value == null) return null;
+    final parsed = switch (value) {
+      num n => n.toDouble(),
+      String s => double.tryParse(s.trim()),
+      _ => null,
+    };
+    return parsed != null && parsed.isFinite ? parsed : null;
   }
 }

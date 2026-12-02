@@ -219,6 +219,7 @@ final class InnerTubeParsedPlayerResponse {
     this.expiresIn,
     this.hlsManifestUri,
     this.dashManifestUri,
+    this.loudnessDb,
     this.hasDrm = false,
     this.isLive = false,
   }) : formats = List<InnerTubeAudioFormat>.unmodifiable(formats),
@@ -241,6 +242,10 @@ final class InnerTubeParsedPlayerResponse {
   final List<InnerTubeAudioFormat> audioFormats;
   final Uri? hlsManifestUri;
   final Uri? dashManifestUri;
+  /// Loudness relative to -14 LUFS reported by InnerTube
+  /// (`playerConfig.audioConfig.loudnessDb`), used for Spotify/YTM-style
+  /// per-track volume normalization.
+  final double? loudnessDb;
   final bool hasDrm;
   final bool isLive;
 

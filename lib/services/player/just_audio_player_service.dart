@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:developer' as developer;
 import 'dart:io';
+import 'dart:math' as math;
 
 import 'package:audio_service/audio_service.dart';
 import 'package:flutter/widgets.dart';
@@ -14,6 +15,20 @@ import 'crossfade_transition.dart';
 import 'notification_artwork_service.dart';
 import 'playback_network_pressure.dart';
 import 'player_service.dart';
+
+/// Computes a Spotify/YouTube Music-style per-track volume normalization
+/// multiplier from InnerTube's `loudnessDb` (dB relative to -14 LUFS).
+///
+/// Only attenuates loud tracks (`loudnessDb > 0.5`) down to a safe floor of
+/// `0.42` (~-7.5 dB) so quiet live/acoustic tracks never clip digitally.
+@visibleForTesting
+double computeTrackLoudnessGain(double? loudnessDb) {
+  if (loudnessDb == null || !loudnessDb.isFinite || loudnessDb <= 0.5) {
+    return 1.0;
+  }
+  final linear = math.pow(10.0, -loudnessDb / 20.0).toDouble();
+  return linear.clamp(0.42, 1.0);
+}
 
 typedef JustAudioOperationDeadline = Future<void> Function(Duration duration);
 typedef JustAudioPlayerFactory = AudioPlayer Function();
@@ -179,7 +194,8 @@ class JustAudioPlayerService
           return;
         }
         final physical = volume.clamp(0, 1).toDouble();
-        if ((physical - _masterVolume).abs() <= 0.001) {
+        if ((physical - _effectivePrimaryVolume).abs() <= 0.001 ||
+            (physical - _masterVolume).abs() <= 0.001) {
           _emit(_snapshot.copyWith(volume: _masterVolume));
         }
       }),
@@ -472,7 +488,21 @@ class JustAudioPlayerService
 
   PlayerSnapshot _snapshot = const PlayerSnapshot(status: PlayerStatus.idle);
   double _masterVolume = 1;
+  double _trackNormalizationGain = 1;
   int _playbackGeneration = 0;
+
+  double get _effectivePrimaryVolume =>
+      (_masterVolume * _trackNormalizationGain).clamp(0.0, 1.0);
+
+  double _incomingCrossfadeGain(CrossfadePlaybackSource? source) {
+    if (source is RemoteCrossfadePlaybackSource) {
+      return computeTrackLoudnessGain(source.source.track.streamLoudnessDb);
+    }
+    return 1.0;
+  }
+
+  double _effectiveIncomingVolume(CrossfadePlaybackSource? source) =>
+      (_masterVolume * _incomingCrossfadeGain(source)).clamp(0.0, 1.0);
   bool _playWhenReady = false;
   bool _playbackExplicitlySuppressed = false;
   bool _lastPrimaryPlaying = false;
@@ -1181,8 +1211,9 @@ class JustAudioPlayerService
           await _writeCrossfadeVolumes(
             outgoing: outgoing,
             incoming: incoming,
-            outgoingVolume: _crossfadePrimaryGain * _masterVolume,
-            incomingVolume: _crossfadeIncomingGain * _masterVolume,
+            outgoingVolume: _crossfadePrimaryGain * _effectivePrimaryVolume,
+            incomingVolume:
+                _crossfadeIncomingGain * _effectiveIncomingVolume(prepared),
           );
         },
       );
@@ -1560,7 +1591,7 @@ class JustAudioPlayerService
       try {
         // A ramp tick may already be queued when cancellation wins. Restore
         // through the same lane so this write is guaranteed to be last.
-        await _writePrimaryCrossfadeVolume(_masterVolume);
+        await _writePrimaryCrossfadeVolume(_effectivePrimaryVolume);
       } catch (_) {
         // The next explicit load restores the logical master volume.
       }
@@ -1689,12 +1720,11 @@ class JustAudioPlayerService
           }
           _crossfadePrimaryGain = gains.outgoing;
           _crossfadeIncomingGain = gains.incoming;
-          final master = _masterVolume;
           await _writeCrossfadeVolumes(
             outgoing: outgoing,
             incoming: incoming,
-            outgoingVolume: gains.outgoing * master,
-            incomingVolume: gains.incoming * master,
+            outgoingVolume: gains.outgoing * _effectivePrimaryVolume,
+            incomingVolume: gains.incoming * _effectiveIncomingVolume(source),
           );
         },
       );
@@ -1926,11 +1956,13 @@ class JustAudioPlayerService
         // swap: no seek, reload, or same-track settle is allowed at this seam.
         _crossfadePrimaryGain = 0;
         _crossfadeIncomingGain = 1;
+        final promotedNormalizationGain = _incomingCrossfadeGain(source);
         await _writeCrossfadeVolumes(
           outgoing: outgoing,
           incoming: incoming,
           outgoingVolume: 0,
-          incomingVolume: _masterVolume,
+          incomingVolume:
+              (_masterVolume * promotedNormalizationGain).clamp(0.0, 1.0),
         );
         if (!_isCrossfadeCurrent(generation) ||
             !identical(outgoing, _player) ||
@@ -1962,6 +1994,7 @@ class JustAudioPlayerService
 
         _player = incoming;
         _crossfadePlayer = outgoing;
+        _trackNormalizationGain = promotedNormalizationGain;
         _adoptCrossfadeLoadPlan(plan, source);
         _crossfadeRamp = null;
         _preparedCrossfadeSource = null;
@@ -2261,6 +2294,13 @@ class JustAudioPlayerService
           name: 'InutilPlayback',
         );
         await _applyPlaybackOptions();
+        if (generation != _playbackGeneration) {
+          return;
+        }
+        _trackNormalizationGain = computeTrackLoudnessGain(
+          track.streamLoudnessDb,
+        );
+        await _player.setVolume(_effectivePrimaryVolume);
         if (generation != _playbackGeneration) {
           return;
         }
@@ -2590,6 +2630,11 @@ class JustAudioPlayerService
         if (generation != _playbackGeneration) {
           return;
         }
+        _trackNormalizationGain = 1.0;
+        await _player.setVolume(_effectivePrimaryVolume);
+        if (generation != _playbackGeneration) {
+          return;
+        }
         _localQueueIds = [track.id];
         _localQueueTracks = [track];
         _nativeLocalQueueLoaded = false;
@@ -2658,6 +2703,11 @@ class JustAudioPlayerService
           return;
         }
         await _applyPlaybackOptions();
+        if (generation != _playbackGeneration) {
+          return;
+        }
+        _trackNormalizationGain = 1.0;
+        await _player.setVolume(_effectivePrimaryVolume);
         if (generation != _playbackGeneration) {
           return;
         }
@@ -3005,12 +3055,14 @@ class JustAudioPlayerService
       await _writeCrossfadeVolumes(
         outgoing: outgoing,
         incoming: incoming,
-        outgoingVolume: _crossfadePrimaryGain * normalized,
-        incomingVolume: _crossfadeIncomingGain * normalized,
+        outgoingVolume: _crossfadePrimaryGain * _effectivePrimaryVolume,
+        incomingVolume:
+            _crossfadeIncomingGain *
+            _effectiveIncomingVolume(_preparedCrossfadeSource),
       );
       return;
     }
-    await _player.setVolume(normalized);
+    await _player.setVolume(_effectivePrimaryVolume);
   }
 
   @override

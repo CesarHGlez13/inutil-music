@@ -19,6 +19,7 @@ class TrackInfo {
     this.streamSampleRate,
     this.streamChannels,
     this.streamClientProfileKey,
+    this.streamLoudnessDb,
     this.extractor,
     this.album,
     this.albumBrowseId,
@@ -57,6 +58,9 @@ class TrackInfo {
 
   /// Exact InnerTube client profile that produced [streamUrl].
   final String? streamClientProfileKey;
+
+  /// Loudness relative to -14 LUFS reported by InnerTube (`loudnessDb`).
+  final double? streamLoudnessDb;
   final String? extractor;
   final String? album;
   final String? albumBrowseId;
@@ -109,6 +113,7 @@ class TrackInfo {
     int? streamSampleRate,
     int? streamChannels,
     String? streamClientProfileKey,
+    double? streamLoudnessDb,
     String? extractor,
     String? album,
     String? albumBrowseId,
@@ -137,6 +142,7 @@ class TrackInfo {
       streamChannels: streamChannels ?? this.streamChannels,
       streamClientProfileKey:
           streamClientProfileKey ?? this.streamClientProfileKey,
+      streamLoudnessDb: streamLoudnessDb ?? this.streamLoudnessDb,
       extractor: extractor ?? this.extractor,
       album: album ?? this.album,
       albumBrowseId: albumBrowseId ?? this.albumBrowseId,

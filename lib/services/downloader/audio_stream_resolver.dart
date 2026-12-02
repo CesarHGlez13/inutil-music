@@ -101,6 +101,7 @@ class AudioStreamResolution {
     this.sampleRate,
     this.channels,
     this.clientProfileKey,
+    this.loudnessDb,
     this.expiresAt,
   });
 
@@ -140,6 +141,9 @@ class AudioStreamResolution {
   /// Exact InnerTube client profile that produced the signed media URL.
   final String? clientProfileKey;
 
+  /// Loudness relative to -14 LUFS reported by InnerTube (`loudnessDb`).
+  final double? loudnessDb;
+
   /// Last instant at which the signed URL and any bound token may be reused.
   final DateTime? expiresAt;
 
@@ -163,6 +167,7 @@ class AudioStreamResolution {
       sampleRate: sampleRate,
       channels: channels,
       clientProfileKey: clientProfileKey,
+      loudnessDb: loudnessDb,
       expiresAt: expiresAt,
     );
   }
@@ -186,6 +191,7 @@ class AudioStreamResolution {
       sampleRate: track.streamSampleRate,
       channels: track.streamChannels,
       clientProfileKey: track.streamClientProfileKey,
+      loudnessDb: track.streamLoudnessDb,
     );
   }
 

@@ -55,6 +55,7 @@ import '../widgets/experience_personalizing_screen.dart';
 import '../widgets/hum_search_sheet.dart';
 import '../widgets/taste_onboarding_sheet.dart';
 import '../widgets/inutil_account_dialog.dart';
+import '../widgets/inutil_spotify_import_dialog.dart';
 import '../widgets/desktop_now_playing_rail.dart';
 import '../widgets/inutil_connect_sheet.dart';
 import '../widgets/inutil_support_popup.dart';
@@ -4684,11 +4685,16 @@ class _HomeViewState extends ConsumerState<_HomeView> {
               ),
             ),
             const SizedBox(width: 6),
+            const _HomeToolsHubButton(),
+            const SizedBox(width: 6),
             KeyedSubtree(
               key: InutixGuideAnchors.accountButton,
               child: _headerActionPill(
                 key: const ValueKey('home-themes-studio-button'),
-                tooltip: 'Temas, Formas y Efectos',
+                tooltip: strings.choose(
+                  'Temas, formas y efectos',
+                  'Themes, shapes & effects',
+                ),
                 onPressed: () => showInutixMiniPlayerStudioSheet(context),
                 child: Icon(
                   Icons.palette_outlined,
@@ -4708,7 +4714,7 @@ class _HomeViewState extends ConsumerState<_HomeView> {
         slivers: [
           SliverToBoxAdapter(
             child: Padding(
-              padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
+              padding: const EdgeInsets.fromLTRB(4, 2, 4, 12),
               child: _HomeFilterPills(
                 selected: _filter,
                 strings: strings,
@@ -4717,12 +4723,6 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                   setState(() => _filter = next);
                 },
               ),
-            ),
-          ),
-          const SliverToBoxAdapter(
-            child: Padding(
-              padding: EdgeInsets.fromLTRB(4, 0, 4, 12),
-              child: _HomeSmartToolsStrip(),
             ),
           ),
           if (showQuickGrid)
@@ -5003,8 +5003,12 @@ class _HomeFilterPills extends StatelessWidget {
   }
 }
 
-class _HomeSmartToolsStrip extends ConsumerWidget {
-  const _HomeSmartToolsStrip();
+/// Compact 1-tap header button replacing the former second chip row on Home
+/// so music starts higher on screen (Spotify/Apple Music hierarchy) while
+/// keeping Time Machine, Echo Memory, Algorithm Control, Listening Rooms, and
+/// 1-tap Spotify playlist import immediately accessible.
+class _HomeToolsHubButton extends ConsumerWidget {
+  const _HomeToolsHubButton();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -5012,121 +5016,300 @@ class _HomeSmartToolsStrip extends ConsumerWidget {
     final isDark = theme.brightness == Brightness.dark;
     final colors = theme.colorScheme;
     final visual = appVisualThemeFor(context);
-    final chipRadius = appChipRadiusFor(context);
-    final spanish = ref.watch(appStringsProvider).language != 'en';
+    final strings = ref.watch(appStringsProvider);
     final algorithmControl = ref.watch(
       settingsControllerProvider.select(
         (s) => s.asData?.value.algorithmControl,
       ),
     );
-    final activeRoomCode = ref.watch(
-      listeningRoomStateProvider.select((s) => s.asData?.value?.code),
-    ) ?? ref.read(listeningRoomServiceProvider).room?.code;
+    final activeRoomCode =
+        ref.watch(
+          listeningRoomStateProvider.select((s) => s.asData?.value?.code),
+        ) ??
+        ref.read(listeningRoomServiceProvider).room?.code;
     final isNoAlgorithm = algorithmControl?.algorithmDisabled == true;
+    final hasActiveBadge = activeRoomCode != null || isNoAlgorithm;
 
-    Widget buildTool({
-      required String keyName,
-      required IconData icon,
-      required String label,
-      required VoidCallback onTap,
-      Color? highlightColor,
-    }) {
-      final highlighted = highlightColor != null;
-      final iconColor = highlighted
-          ? highlightColor
-          : (isDark ? Colors.white.withValues(alpha: 0.72) : colors.onSurfaceVariant);
-      return InkWell(
-        key: ValueKey(keyName),
-        borderRadius: BorderRadius.circular(chipRadius),
-        onTap: onTap,
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 12),
-          alignment: Alignment.center,
-          decoration: BoxDecoration(
-            color: highlighted
-                ? highlightColor.withValues(alpha: 0.14)
-                : (isDark ? visual.surfaceDark : colors.surfaceContainerLow),
-            borderRadius: BorderRadius.circular(chipRadius),
-            border: Border.all(
-              color: highlighted
-                  ? highlightColor.withValues(alpha: 0.45)
-                  : Colors.white.withValues(alpha: isDark ? 0.07 : 0.12),
-              width: 0.8,
-            ),
-          ),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, size: 15, color: iconColor),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
-                  fontSize: 12,
-                  fontWeight: FontWeight.w600,
-                  color: isDark
-                      ? Colors.white.withValues(alpha: 0.86)
+    return KeyedSubtree(
+      key: InutixGuideAnchors.timeMachineChip,
+      child: SizedBox.square(
+        dimension: 35,
+        child: Stack(
+          clipBehavior: Clip.none,
+          children: [
+            Material(
+              color: hasActiveBadge
+                  ? visual.primaryAccent.withValues(alpha: 0.16)
+                  : (isDark
+                        ? visual.chipDark
+                        : colors.onSurface.withValues(alpha: 0.065)),
+              shape: const CircleBorder(),
+              child: IconButton(
+                key: const ValueKey('home-tools-hub-button'),
+                tooltip: strings.choose(
+                  'Explorar herramientas e importar',
+                  'Tools & Spotify import',
+                ),
+                onPressed: () => _HomeToolsHubSheet.show(context, ref),
+                padding: EdgeInsets.zero,
+                iconSize: 18,
+                icon: Icon(
+                  Icons.auto_awesome_mosaic_outlined,
+                  color: hasActiveBadge
+                      ? visual.primaryAccent
                       : colors.onSurface.withValues(alpha: 0.90),
                 ),
               ),
-            ],
+            ),
+            if (hasActiveBadge)
+              Positioned(
+                top: 2,
+                right: 2,
+                child: IgnorePointer(
+                  child: Container(
+                    width: 7,
+                    height: 7,
+                    decoration: BoxDecoration(
+                      color: visual.primaryAccent,
+                      shape: BoxShape.circle,
+                    ),
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _HomeToolsHubSheet extends ConsumerWidget {
+  const _HomeToolsHubSheet({required this.hostRef});
+
+  final WidgetRef hostRef;
+
+  static Future<void> show(BuildContext context, WidgetRef ref) {
+    HapticFeedback.selectionClick();
+    return showModalBottomSheet<void>(
+      context: context,
+      isScrollControlled: true,
+      backgroundColor: Colors.transparent,
+      builder: (_) => _HomeToolsHubSheet(hostRef: ref),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final colors = theme.colorScheme;
+    final visual = appVisualThemeFor(context);
+    final strings = ref.watch(appStringsProvider);
+    final spanish = strings.language != 'en';
+    final algorithmControl = ref.watch(
+      settingsControllerProvider.select(
+        (s) => s.asData?.value.algorithmControl,
+      ),
+    );
+    final activeRoomCode =
+        ref.watch(
+          listeningRoomStateProvider.select((s) => s.asData?.value?.code),
+        ) ??
+        ref.read(listeningRoomServiceProvider).room?.code;
+    final isNoAlgorithm = algorithmControl?.algorithmDisabled == true;
+
+    Widget tile({
+      required String keyName,
+      required IconData icon,
+      required String title,
+      required String subtitle,
+      required VoidCallback onTap,
+      bool highlighted = false,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: highlighted
+              ? visual.primaryAccent.withValues(alpha: 0.14)
+              : (isDark
+                    ? visual.surfaceElevatedDark
+                    : colors.surfaceContainerHighest.withValues(alpha: 0.65)),
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: ValueKey(keyName),
+            onTap: onTap,
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              child: Row(
+                children: [
+                  Container(
+                    width: 40,
+                    height: 40,
+                    decoration: BoxDecoration(
+                      color: highlighted
+                          ? visual.primaryAccent.withValues(alpha: 0.22)
+                          : colors.onSurface.withValues(alpha: 0.08),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    alignment: Alignment.center,
+                    child: Icon(
+                      icon,
+                      size: 20,
+                      color: highlighted
+                          ? visual.primaryAccent
+                          : colors.onSurface,
+                    ),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          title,
+                          style: theme.textTheme.titleSmall?.copyWith(
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  Icon(
+                    Icons.chevron_right_rounded,
+                    color: colors.onSurfaceVariant,
+                  ),
+                ],
+              ),
+            ),
           ),
         ),
       );
     }
 
-    return SizedBox(
-      height: 32,
-      child: ListView(
-        scrollDirection: Axis.horizontal,
-        padding: const EdgeInsets.symmetric(horizontal: 2),
-        children: [
-          KeyedSubtree(
-            key: InutixGuideAnchors.timeMachineChip,
-            child: buildTool(
-              keyName: 'home-tool-time-machine',
-              icon: Icons.history_toggle_off_rounded,
-              label: spanish ? 'Máquina del Tiempo' : 'Time Machine',
-              onTap: () => TimeMachineSheet.show(context),
-            ),
+    return Container(
+      decoration: BoxDecoration(
+        color: isDark ? visual.surfaceDark : colors.surface,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: SafeArea(
+        top: false,
+        child: Padding(
+          padding: const EdgeInsets.fromLTRB(18, 12, 18, 18),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Center(
+                child: Container(
+                  width: 38,
+                  height: 4,
+                  decoration: BoxDecoration(
+                    color: colors.onSurface.withValues(alpha: 0.22),
+                    borderRadius: BorderRadius.circular(2),
+                  ),
+                ),
+              ),
+              const SizedBox(height: 16),
+              Text(
+                spanish ? 'Tu universo Inutix' : 'Your Inutix hub',
+                style: theme.textTheme.titleMedium?.copyWith(
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 14),
+              tile(
+                keyName: 'home-hub-spotify-import',
+                icon: Icons.download_for_offline_rounded,
+                title: spanish
+                    ? 'Importar playlist de Spotify'
+                    : 'Import Spotify playlist',
+                subtitle: spanish
+                    ? 'Pega el enlace público de una playlist o álbum y tráelo en segundos'
+                    : 'Paste a public playlist or album link and import in seconds',
+                highlighted: true,
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  final parentCtx = nav.context;
+                  nav.pop();
+                  unawaited(showInutilSpotifyImportDialog(parentCtx, hostRef));
+                },
+              ),
+              tile(
+                keyName: 'home-tool-time-machine',
+                icon: Icons.history_toggle_off_rounded,
+                title: spanish ? 'Máquina del Tiempo' : 'Time Machine',
+                subtitle: spanish
+                    ? 'Revive lo que escuchabas en otras fechas y momentos'
+                    : 'Revisit what you played on past dates',
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  final parentCtx = nav.context;
+                  nav.pop();
+                  unawaited(TimeMachineSheet.show(parentCtx));
+                },
+              ),
+              tile(
+                keyName: 'home-tool-echo-memory',
+                icon: Icons.auto_stories_rounded,
+                title: 'Echo Memory',
+                subtitle: spanish
+                    ? 'Tus notas y recuerdos guardados en cada canción'
+                    : 'Your personal notes and memories saved on tracks',
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  final parentCtx = nav.context;
+                  nav.pop();
+                  unawaited(EchoMemoriesGallerySheet.show(parentCtx));
+                },
+              ),
+              tile(
+                keyName: 'home-tool-algorithm',
+                icon: Icons.tune_rounded,
+                title: isNoAlgorithm
+                    ? (spanish ? 'Sin algoritmo (activo)' : 'No algorithm (on)')
+                    : (spanish ? 'Control del algoritmo' : 'Algorithm control'),
+                subtitle: spanish
+                    ? 'Ajusta cuánto descubres o apaga recomendaciones'
+                    : 'Tune discovery or switch off recommendations',
+                highlighted: isNoAlgorithm,
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  final parentCtx = nav.context;
+                  nav.pop();
+                  unawaited(AlgorithmControlSettingsView.showSheet(parentCtx));
+                },
+              ),
+              tile(
+                keyName: 'home-tool-listening-rooms',
+                icon: Icons.groups_rounded,
+                title: activeRoomCode != null
+                    ? '${spanish ? 'Sala en vivo' : 'Live room'} · $activeRoomCode'
+                    : (spanish ? 'Salas en vivo' : 'Listening Rooms'),
+                subtitle: spanish
+                    ? 'Escucha música sincronizada con amigos en tiempo real'
+                    : 'Listen together with friends in real time',
+                highlighted: activeRoomCode != null,
+                onTap: () {
+                  final nav = Navigator.of(context);
+                  final parentCtx = nav.context;
+                  nav.pop();
+                  unawaited(ListeningRoomSheet.show(parentCtx));
+                },
+              ),
+            ],
           ),
-          const SizedBox(width: 8),
-          KeyedSubtree(
-            key: InutixGuideAnchors.echoMemoryChip,
-            child: buildTool(
-              keyName: 'home-tool-echo-memory',
-              icon: Icons.auto_stories_rounded,
-              label: 'Echo Memory',
-              onTap: () => EchoMemoriesGallerySheet.show(context),
-            ),
-          ),
-          const SizedBox(width: 8),
-          KeyedSubtree(
-            key: InutixGuideAnchors.algorithmChip,
-            child: buildTool(
-              keyName: 'home-tool-algorithm',
-              icon: Icons.tune_rounded,
-              label: isNoAlgorithm
-                  ? (spanish ? 'Sin algoritmo' : 'No algorithm')
-                  : (spanish ? 'Algoritmo' : 'Algorithm'),
-              highlightColor: isNoAlgorithm ? visual.primaryAccent : null,
-              onTap: () => AlgorithmControlSettingsView.showSheet(context),
-            ),
-          ),
-          const SizedBox(width: 8),
-          KeyedSubtree(
-            key: InutixGuideAnchors.listeningRoomsChip,
-            child: buildTool(
-              keyName: 'home-tool-listening-rooms',
-              icon: Icons.groups_rounded,
-              label: activeRoomCode != null
-                  ? '${spanish ? 'Sala' : 'Room'} · $activeRoomCode'
-                  : (spanish ? 'Salas en vivo' : 'Listening Rooms'),
-              highlightColor: activeRoomCode != null ? visual.primaryAccent : null,
-              onTap: () => ListeningRoomSheet.show(context),
-            ),
-          ),
-        ],
+        ),
       ),
     );
   }

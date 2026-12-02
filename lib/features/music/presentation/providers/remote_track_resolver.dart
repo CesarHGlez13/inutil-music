@@ -73,6 +73,9 @@ TrackInfo _mergeTrackInfo(TrackInfo base, TrackInfo resolved) {
     streamClientProfileKey: hasResolvedTransport
         ? resolved.streamClientProfileKey
         : base.streamClientProfileKey,
+    streamLoudnessDb: hasResolvedTransport
+        ? resolved.streamLoudnessDb
+        : resolved.streamLoudnessDb ?? base.streamLoudnessDb,
     extractor: resolved.extractor ?? base.extractor,
     album: preserveMusicMetadata
         ? _preferredOptionalText(base.album, resolved.album)
@@ -340,6 +343,7 @@ class RemoteTrackResolver {
       streamSampleRate: resolution.sampleRate,
       streamChannels: resolution.channels,
       streamClientProfileKey: resolution.clientProfileKey,
+      streamLoudnessDb: resolution.loudnessDb,
       httpHeaders: resolution.httpHeaders,
     );
   }
@@ -593,6 +597,7 @@ class RemoteTrackResolver {
       streamSampleRate: track.streamSampleRate,
       streamChannels: track.streamChannels,
       streamClientProfileKey: track.streamClientProfileKey,
+      streamLoudnessDb: track.streamLoudnessDb,
       extractor: track.extractor,
       album: track.album,
       albumBrowseId: track.albumBrowseId,
