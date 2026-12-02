@@ -43,6 +43,8 @@ import '../../../../services/audio_sources/audio_source_policy.dart';
 import '../../../../services/audio_sources/audio_format_details.dart';
 import '../../../../services/live/tiktok_live_command_service.dart';
 import '../../../../services/lyrics/lyrics_service.dart';
+import '../../../../services/media_vault/inutix_media_vault_client.dart';
+import '../../../../services/visual_track_identity.dart';
 import '../../../../services/lyrics/better_lyrics_service.dart';
 import '../../../../services/lyrics/fallback_lyrics_service.dart';
 import '../../../../services/lyrics/youlyplus_lyrics_service.dart';
@@ -2807,13 +2809,30 @@ HomeRecommendationSection _mergeRecommendedArtistSections(
   );
 }
 
+/// Combines personalized and YouTube Music Home sections with Spotify-grade
+/// global deduplication (by both `videoId` and normalized `title|artist`
+/// canonical identity) and intra-shelf artist diversity on discovery rows.
+@visibleForTesting
+List<HomeRecommendationSection> combineHomeRecommendationSectionsForTest(
+  List<HomeRecommendationSection> personalized,
+  List<HomeRecommendationSection> youtubeMusic, {
+  HomeRecommendationSection? historyArtistSection,
+  bool hasQualifiedArtistHistory = false,
+}) => _combineHomeRecommendationSections(
+  personalized,
+  youtubeMusic,
+  historyArtistSection: historyArtistSection,
+  hasQualifiedArtistHistory: hasQualifiedArtistHistory,
+);
+
 List<HomeRecommendationSection> _combineHomeRecommendationSections(
   List<HomeRecommendationSection> personalized,
   List<HomeRecommendationSection> youtubeMusic, {
   HomeRecommendationSection? historyArtistSection,
   bool hasQualifiedArtistHistory = false,
 }) {
-  final seenTracks = <String>{};
+  final seenTrackIds = <String>{};
+  final seenTrackCanonical = <String>{};
   final seenCollections = <String>{};
   final seenArtists = <String>{};
   final combined = <HomeRecommendationSection>[];
@@ -2856,12 +2875,20 @@ List<HomeRecommendationSection> _combineHomeRecommendationSections(
   );
   orderedSections.addAll(regularYouTubeSections);
   for (final section in orderedSections) {
-    final items = <HomeRecommendationItem>[];
+    final deduped = <HomeRecommendationItem>[];
     for (final item in section.items) {
       final isNew = switch (item) {
-        HomeRecommendationTrackItem(:final track) => seenTracks.add(
-          track.id.trim(),
-        ),
+        HomeRecommendationTrackItem(:final track) => () {
+          final id = track.id.trim();
+          final canonical = canonicalVisualTrackKey(track.title, track.artist);
+          if (id.isNotEmpty && seenTrackIds.contains(id)) return false;
+          if (canonical.isNotEmpty && seenTrackCanonical.contains(canonical)) {
+            return false;
+          }
+          if (id.isNotEmpty) seenTrackIds.add(id);
+          if (canonical.isNotEmpty) seenTrackCanonical.add(canonical);
+          return true;
+        }(),
         HomeRecommendationCollectionItem(:final collection) =>
           seenCollections.add(collection.browseId.trim()),
         HomeRecommendationArtistItem(:final artist) => seenArtists.add(
@@ -2869,12 +2896,15 @@ List<HomeRecommendationSection> _combineHomeRecommendationSections(
         ),
       };
       if (isNew) {
-        items.add(item);
+        deduped.add(item);
       }
     }
-    if (items.isEmpty) {
+    if (deduped.isEmpty) {
       continue;
     }
+    final items = section.isContinueListening
+        ? deduped
+        : _diversifyDiscoveryShelfItems(deduped);
     combined.add(
       HomeRecommendationSection.items(
         title: section.title,
@@ -2885,6 +2915,64 @@ List<HomeRecommendationSection> _combineHomeRecommendationSections(
     );
   }
   return List<HomeRecommendationSection>.unmodifiable(combined);
+}
+
+/// Applies Spotify-style intra-shelf artist diversity to discovery rows:
+/// prevents back-to-back tracks from the same primary artist when at least 3
+/// distinct artists are present, and caps each artist at 2 entries in a row
+/// before appending any remaining overflow tracks.
+List<HomeRecommendationItem> _diversifyDiscoveryShelfItems(
+  List<HomeRecommendationItem> items,
+) {
+  if (items.length < 4) return items;
+  if (!items.every((item) => item is HomeRecommendationTrackItem)) {
+    return items;
+  }
+
+  String artistOf(HomeRecommendationItem item) {
+    final track = (item as HomeRecommendationTrackItem).track;
+    return normalVisualText(primaryVisualArtist(track.artist));
+  }
+
+  final distinctArtists = items
+      .map(artistOf)
+      .where((a) => a.isNotEmpty)
+      .toSet();
+  if (distinctArtists.length < 3) return items;
+
+  final remaining = List<HomeRecommendationItem>.from(items);
+  final result = <HomeRecommendationItem>[];
+  final counts = <String, int>{};
+  String lastArtist = '';
+
+  while (remaining.isNotEmpty) {
+    // Prefer an artist different from the immediately preceding card with < 2 uses.
+    var pickIdx = remaining.indexWhere((item) {
+      final a = artistOf(item);
+      return a.isNotEmpty && a != lastArtist && (counts[a] ?? 0) < 2;
+    });
+    // Fallback: any artist with < 2 uses.
+    if (pickIdx < 0) {
+      pickIdx = remaining.indexWhere((item) {
+        final a = artistOf(item);
+        return (counts[a] ?? 0) < 2;
+      });
+    }
+    if (pickIdx < 0) {
+      // Remaining tracks exceed the 2-per-artist cap; stop early if we already
+      // have a healthy diverse shelf (>= 6 tracks), otherwise append cleanly.
+      if (result.length >= 6) break;
+      pickIdx = 0;
+    }
+    final picked = remaining.removeAt(pickIdx);
+    final a = artistOf(picked);
+    result.add(picked);
+    if (a.isNotEmpty) {
+      counts[a] = (counts[a] ?? 0) + 1;
+      lastArtist = a;
+    }
+  }
+  return result;
 }
 
 /// Keeps a recently closed remote detail page warm long enough for normal

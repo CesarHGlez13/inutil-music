@@ -13,6 +13,7 @@ import '../../../../core/utils/image_source.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
 import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
 import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
+import '../../../../services/media_vault/inutix_media_vault_client.dart';
 import '../../../../services/player/fragmented_artwork_mp4.dart';
 import '../../../../services/player/playback_network_pressure.dart';
 import '../../../../services/smart_cache/smart_cache_models.dart';
@@ -26,53 +27,255 @@ import '../providers/music_providers.dart';
 import '../providers/playback_visual_cache_provider.dart';
 import '../providers/smart_cache_provider.dart';
 import '../providers/spotify_canvas_provider.dart';
+import '../providers/taste_profile_provider.dart';
 import 'source_image.dart';
 import 'spotify_canvas_video.dart';
 import 'track_change_transition.dart';
 
 enum _OfficialMiniCanvasKind { spotifyCanvas, appleAnimated }
 
-class _MiniCanvasCandidate {
-  const _MiniCanvasCandidate({
+@visibleForTesting
+class HomeTunedCandidate {
+  const HomeTunedCandidate({
     required this.key,
+    required this.artistKey,
     required this.title,
     required this.artist,
     required this.album,
     required this.duration,
     required this.coverSource,
+    this.videoId = '',
     this.coverFallbackSource,
     this.localTrack,
     this.remoteTrack,
+    this.isDiscovery = false,
   });
 
   final String key;
+  final String artistKey;
   final String title;
   final String artist;
   final String album;
   final Duration duration;
+  final String videoId;
   final String? coverSource;
   final String? coverFallbackSource;
   final LocalTrack? localTrack;
   final TrackInfo? remoteTrack;
+  final bool isDiscovery;
+}
+
+/// Spotify/Apple-style candidate selection for "En tu sintonía":
+/// - Balances exploration (recommended discovery tracks, ~60%) with
+///   exploitation (familiar favorites from history, ~40%).
+/// - Enforces intra-shelf artist diversity (max 1 track per primary artist in
+///   the primary pass so a single artist never dominates the shelf).
+/// - Avoids duplicating the currently playing track and the top items of
+///   "Seguir escuchando" directly underneath when other candidates exist.
+/// - Returns empty when fewer than [minItemsToShow] unique tracks exist so the
+///   shelf never renders an awkward lone card next to empty black space.
+@visibleForTesting
+List<HomeTunedCandidate> selectTunedToYouCandidates({
+  required List<LocalTrack> historyTracks,
+  required List<HomeRecommendationSection> recommendations,
+  String currentlyPlayingKey = '',
+  int maxItems = 8,
+  int minItemsToShow = 3,
+}) {
+  final continueListeningTopKeys = <String>{};
+  final discoveryPool = <HomeTunedCandidate>[];
+  final familiarPool = <HomeTunedCandidate>[];
+  final seenInPools = <String>{};
+
+  HomeTunedCandidate? fromRemote(TrackInfo track, {required bool isDiscovery}) {
+    final key = canonicalVisualTrackKey(track.title, track.artist);
+    final artistKey = normalVisualText(primaryVisualArtist(track.artist));
+    if (key.isEmpty || artistKey.isEmpty) return null;
+    final rawCover = track.thumbnailUrl ?? track.catalogThumbnailUrl;
+    final upgraded = highResolutionGoogleArtworkSource(rawCover) ?? rawCover;
+    return HomeTunedCandidate(
+      key: key,
+      artistKey: artistKey,
+      title: track.title,
+      artist: track.artist,
+      album: track.album ?? '',
+      duration: track.duration ?? Duration.zero,
+      videoId: track.id,
+      coverSource: upgraded,
+      coverFallbackSource: track.catalogThumbnailUrl ?? track.thumbnailUrl,
+      remoteTrack: track,
+      isDiscovery: isDiscovery,
+    );
+  }
+
+  HomeTunedCandidate? fromLocal(LocalTrack track) {
+    final key = canonicalVisualTrackKey(track.title, track.artist);
+    final artistKey = normalVisualText(primaryVisualArtist(track.artist));
+    if (key.isEmpty || artistKey.isEmpty) return null;
+    final rawCover = track.thumbnailPath?.trim().isNotEmpty == true
+        ? track.thumbnailPath
+        : (track.thumbnailUrl ?? track.catalogThumbnailUrl);
+    final upgraded = highResolutionGoogleArtworkSource(rawCover) ?? rawCover;
+    return HomeTunedCandidate(
+      key: key,
+      artistKey: artistKey,
+      title: track.title,
+      artist: track.artist,
+      album: track.album ?? '',
+      duration: track.duration ?? Duration.zero,
+      videoId: track.id,
+      coverSource: upgraded,
+      coverFallbackSource: track.thumbnailUrl ?? track.catalogThumbnailUrl,
+      localTrack: track,
+      isDiscovery: false,
+    );
+  }
+
+  // 1. Record the first 4 items of "Seguir escuchando" so "En tu sintonía"
+  //    right above it does not repeat the exact same covers.
+  for (final section in recommendations) {
+    if (!section.isContinueListening) continue;
+    var count = 0;
+    for (final item in section.items) {
+      if (item is! HomeRecommendationTrackItem) continue;
+      final k = canonicalVisualTrackKey(item.track.title, item.track.artist);
+      if (k.isNotEmpty) {
+        if (count < 4) {
+          continueListeningTopKeys.add(k);
+        }
+        count++;
+        if (seenInPools.add(k)) {
+          final cand = fromRemote(item.track, isDiscovery: false);
+          if (cand != null) familiarPool.add(cand);
+        }
+      }
+    }
+  }
+
+  // 2. Discovery / affinity pool from non-continueListening sections.
+  for (final section in recommendations) {
+    if (section.isContinueListening) continue;
+    for (final item in section.items) {
+      if (item is! HomeRecommendationTrackItem) continue;
+      final cand = fromRemote(item.track, isDiscovery: true);
+      if (cand != null && seenInPools.add(cand.key)) {
+        discoveryPool.add(cand);
+      }
+    }
+  }
+
+  // 3. Familiar favorites from local listening history (newest first, skip the
+  //    most recent 2 if we already have plenty of discovery tracks).
+  for (final track in historyTracks) {
+    final cand = fromLocal(track);
+    if (cand != null && seenInPools.add(cand.key)) {
+      familiarPool.add(cand);
+    }
+  }
+
+  // Build interleaved ordering: ~60% discovery / 40% familiar (D, D, F, D, F...).
+  final interleaved = <HomeTunedCandidate>[];
+  var di = 0;
+  var fi = 0;
+  var slot = 0;
+  while (di < discoveryPool.length || fi < familiarPool.length) {
+    final preferDiscovery = (slot % 5) != 2 && (slot % 5) != 4;
+    if (preferDiscovery && di < discoveryPool.length) {
+      interleaved.add(discoveryPool[di++]);
+    } else if (fi < familiarPool.length) {
+      interleaved.add(familiarPool[fi++]);
+    } else if (di < discoveryPool.length) {
+      interleaved.add(discoveryPool[di++]);
+    }
+    slot++;
+  }
+
+  final selected = <HomeTunedCandidate>[];
+  final selectedKeys = <String>{};
+  final artistCounts = <String, int>{};
+
+  void fillPass({
+    required int maxPerArtist,
+    required bool allowContinueListeningOverlap,
+    required bool allowCurrentlyPlaying,
+  }) {
+    for (final cand in interleaved) {
+      if (selected.length >= maxItems) return;
+      if (selectedKeys.contains(cand.key)) continue;
+      if (!allowCurrentlyPlaying &&
+          currentlyPlayingKey.isNotEmpty &&
+          cand.key == currentlyPlayingKey) {
+        continue;
+      }
+      if (!allowContinueListeningOverlap &&
+          continueListeningTopKeys.contains(cand.key)) {
+        continue;
+      }
+      final currentArtistCount = artistCounts[cand.artistKey] ?? 0;
+      if (currentArtistCount >= maxPerArtist) continue;
+      selected.add(cand);
+      selectedKeys.add(cand.key);
+      artistCounts[cand.artistKey] = currentArtistCount + 1;
+    }
+  }
+
+  // Pass 1 (ideal Spotify balance): 1 track per artist, no overlap with top of
+  // "Seguir escuchando", and exclude the song already playing right now.
+  fillPass(
+    maxPerArtist: 1,
+    allowContinueListeningOverlap: false,
+    allowCurrentlyPlaying: false,
+  );
+  // Pass 2: allow overlap with "Seguir escuchando", still max 1 per artist.
+  fillPass(
+    maxPerArtist: 1,
+    allowContinueListeningOverlap: true,
+    allowCurrentlyPlaying: false,
+  );
+  // Pass 3: if catalog has few distinct artists, allow up to 2 per artist.
+  fillPass(
+    maxPerArtist: 2,
+    allowContinueListeningOverlap: true,
+    allowCurrentlyPlaying: false,
+  );
+  // Pass 4: last resort only if still below minItemsToShow, allow current track.
+  if (selected.length < minItemsToShow) {
+    fillPass(
+      maxPerArtist: 2,
+      allowContinueListeningOverlap: true,
+      allowCurrentlyPlaying: true,
+    );
+  }
+
+  if (selected.length < minItemsToShow) {
+    return const <HomeTunedCandidate>[];
+  }
+  return List<HomeTunedCandidate>.unmodifiable(selected);
 }
 
 class _ResolvedMiniCanvas {
   const _ResolvedMiniCanvas({
     required this.candidate,
-    required this.remoteUrl,
-    required this.kind,
+    this.remoteUrl,
+    this.kind,
     this.localFileUri,
   });
 
-  final _MiniCanvasCandidate candidate;
-  final Uri remoteUrl;
-  final _OfficialMiniCanvasKind kind;
+  final HomeTunedCandidate candidate;
+  final Uri? remoteUrl;
+  final _OfficialMiniCanvasKind? kind;
   final Uri? localFileUri;
 
-  _ResolvedMiniCanvas copyWith({Uri? localFileUri}) => _ResolvedMiniCanvas(
+  bool get hasOfficialVideo => remoteUrl != null;
+
+  _ResolvedMiniCanvas copyWith({
+    Uri? remoteUrl,
+    _OfficialMiniCanvasKind? kind,
+    Uri? localFileUri,
+  }) => _ResolvedMiniCanvas(
     candidate: candidate,
-    remoteUrl: remoteUrl,
-    kind: kind,
+    remoteUrl: remoteUrl ?? this.remoteUrl,
+    kind: kind ?? this.kind,
     localFileUri: localFileUri ?? this.localFileUri,
   );
 }
@@ -85,24 +288,26 @@ class _CachedMiniCanvasLookup {
   final DateTime expiresAt;
 }
 
-/// Spotify-style vertical Mini Canvas shelf for the Home feed.
+/// Spotify/Apple-style "En tu sintonía" vertical highlight shelf for Home.
 ///
-/// Strictly displays ONLY tracks that genuinely have an official looping
-/// visual asset (official Spotify Canvas or official Apple Music studio
-/// animated artwork). Never falls back to YouTube videos or synthetic motion,
-/// respects Smart Cache Wi-Fi / data saver policies, and plays at most one
-/// hardware video decoder at a time (the currently focused card).
+/// Always renders a full, artist-diverse shelf (3–8 crisp HD vertical cards)
+/// immediately without leaving empty black space, then progressively upgrades
+/// cards with official looping video assets (Inutix Media Vault -> Smart Cache
+/// -> Apple Music Animated Artwork) while keeping at most one hardware video
+/// decoder active on the currently focused card.
 class HomeMiniCanvasShelf extends ConsumerStatefulWidget {
   const HomeMiniCanvasShelf({
     super.key,
     required this.historyTracks,
     required this.recommendations,
     required this.onOpenPlayer,
+    this.currentlyPlayingKey = '',
   });
 
   final List<LocalTrack> historyTracks;
   final List<HomeRecommendationSection> recommendations;
   final VoidCallback onOpenPlayer;
+  final String currentlyPlayingKey;
 
   @override
   ConsumerState<HomeMiniCanvasShelf> createState() =>
@@ -110,11 +315,12 @@ class HomeMiniCanvasShelf extends ConsumerStatefulWidget {
 }
 
 class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
-  static const int _maxCandidatesToProbe = 10;
-  static const int _maxShelfItems = 6;
+  static const int _maxShelfItems = 8;
+  static const int _minShelfItems = 3;
   static const int _probeBatchSize = 2;
   static const int _maxVideoBytes = 14 * 1024 * 1024;
-  static const Duration _startupProbeDelay = Duration(milliseconds: 1200);
+  static const Duration _startupProbeDelay = Duration(milliseconds: 900);
+  static const Duration _pressureRetryDelay = Duration(seconds: 4);
   static const double _cardWidth = 152.0;
   static const double _cardHeight = 242.0;
   static const double _cardGap = 12.0;
@@ -142,20 +348,19 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
   int _focusedIndex = 0;
   String? _preparingUrl;
   Timer? _probeDelayTimer;
+  Timer? _pressureRetryTimer;
 
   @override
   void initState() {
     super.initState();
     _scrollController.addListener(_onScroll);
-    WidgetsBinding.instance.addPostFrameCallback((_) {
-      if (mounted) _scheduleProbeIfNeeded();
-    });
+    _syncCandidatesAndScheduleProbe(isInit: true);
   }
 
   @override
   void didUpdateWidget(covariant HomeMiniCanvasShelf oldWidget) {
     super.didUpdateWidget(oldWidget);
-    _scheduleProbeIfNeeded();
+    _syncCandidatesAndScheduleProbe(isInit: false);
   }
 
   @override
@@ -163,6 +368,8 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     _probeGeneration++;
     _probeDelayTimer?.cancel();
     _probeDelayTimer = null;
+    _pressureRetryTimer?.cancel();
+    _pressureRetryTimer = null;
     _scrollController.removeListener(_onScroll);
     _scrollController.dispose();
     super.dispose();
@@ -180,111 +387,78 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     }
   }
 
-  List<_MiniCanvasCandidate> _collectCandidates() {
-    final result = <_MiniCanvasCandidate>[];
-    final seenTrackKeys = <String>{};
-
-    bool addCandidate(_MiniCanvasCandidate candidate) {
-      if (result.length >= _maxCandidatesToProbe) return false;
-      if (candidate.key.isEmpty || !seenTrackKeys.add(candidate.key)) {
-        return false;
-      }
-      result.add(candidate);
-      return true;
-    }
-
-    String canonicalKey(String title, String artist) {
-      final t = normalVisualText(
-        withoutFeaturedTitle(cleanVisualTrackTitle(title)),
-      );
-      final a = normalVisualText(primaryVisualArtist(artist));
-      if (t.isEmpty || a.isEmpty) return '';
-      return '$t|$a';
-    }
-
-    // Gather remote track items from recommendations (skipping duplicates).
-    final remoteTracks = <TrackInfo>[];
-    for (final section in widget.recommendations) {
-      for (final item in section.items) {
-        if (item is HomeRecommendationTrackItem) {
-          remoteTracks.add(item.track);
-        }
-      }
-    }
-
-    // Interleave recent history and recommended tracks so the shelf features
-    // both familiar favorites and fresh official loops from Home.
-    var hi = 0;
-    var ri = 0;
-    while (result.length < _maxCandidatesToProbe &&
-        (hi < widget.historyTracks.length || ri < remoteTracks.length)) {
-      if (hi < widget.historyTracks.length) {
-        final track = widget.historyTracks[hi++];
-        final rawCover = track.thumbnailPath?.trim().isNotEmpty == true
-            ? track.thumbnailPath
-            : (track.thumbnailUrl ?? track.catalogThumbnailUrl);
-        final upgraded =
-            highResolutionGoogleArtworkSource(rawCover) ?? rawCover;
-        addCandidate(
-          _MiniCanvasCandidate(
-            key: canonicalKey(track.title, track.artist),
-            title: track.title,
-            artist: track.artist,
-            album: track.album ?? '',
-            duration: track.duration ?? Duration.zero,
-            coverSource: upgraded,
-            coverFallbackSource: track.thumbnailUrl ?? track.catalogThumbnailUrl,
-            localTrack: track,
-          ),
-        );
-      }
-      if (ri < remoteTracks.length && result.length < _maxCandidatesToProbe) {
-        final track = remoteTracks[ri++];
-        final rawCover = track.thumbnailUrl ?? track.catalogThumbnailUrl;
-        final upgraded =
-            highResolutionGoogleArtworkSource(rawCover) ?? rawCover;
-        addCandidate(
-          _MiniCanvasCandidate(
-            key: canonicalKey(track.title, track.artist),
-            title: track.title,
-            artist: track.artist,
-            album: track.album ?? '',
-            duration: track.duration ?? Duration.zero,
-            coverSource: upgraded,
-            coverFallbackSource: track.catalogThumbnailUrl ?? track.thumbnailUrl,
-            remoteTrack: track,
-          ),
-        );
-      }
-    }
-
-    return result;
-  }
-
-  void _scheduleProbeIfNeeded() {
-    if (AppPlatform.isFlutterTest || !AppPlatform.supportsRemoteArtworkVideo) {
-      return;
-    }
-    final candidates = _collectCandidates();
-    if (candidates.isEmpty) return;
+  void _syncCandidatesAndScheduleProbe({required bool isInit}) {
+    final candidates = selectTunedToYouCandidates(
+      historyTracks: widget.historyTracks,
+      recommendations: widget.recommendations,
+      currentlyPlayingKey: widget.currentlyPlayingKey,
+      maxItems: _maxShelfItems,
+      minItemsToShow: _minShelfItems,
+    );
     final signature = candidates.map((c) => c.key).join(',');
     if (signature == _candidateSignature) return;
     _candidateSignature = signature;
+
+    final now = DateTime.now();
+    final initialItems = candidates.map((cand) {
+      final cached = _lookupCache[cand.key];
+      if (cached != null &&
+          cached.expiresAt.isAfter(now) &&
+          cached.url != null &&
+          cached.kind != null) {
+        final localUri = cached.url!.scheme == 'file'
+            ? cached.url
+            : _localFileCache[cached.url.toString()];
+        return _ResolvedMiniCanvas(
+          candidate: cand,
+          remoteUrl: cached.url,
+          kind: cached.kind,
+          localFileUri: localUri,
+        );
+      }
+      return _ResolvedMiniCanvas(candidate: cand);
+    }).toList(growable: false);
+
+    if (isInit) {
+      _items
+        ..clear()
+        ..addAll(initialItems);
+      _focusedIndex = 0;
+    } else if (mounted) {
+      setState(() {
+        _items
+          ..clear()
+          ..addAll(initialItems);
+        if (_focusedIndex >= _items.length) {
+          _focusedIndex = 0;
+        }
+      });
+    }
+
+    if (candidates.isEmpty ||
+        AppPlatform.isFlutterTest ||
+        !AppPlatform.supportsRemoteArtworkVideo) {
+      return;
+    }
+
     final gen = ++_probeGeneration;
     _probeDelayTimer?.cancel();
+    _pressureRetryTimer?.cancel();
     // Defer network probing slightly after Home mounts so initial frame render,
     // scroll responsiveness, and any starting audio stream keep 100% priority.
     _probeDelayTimer = Timer(_startupProbeDelay, () {
       if (!mounted || gen != _probeGeneration) return;
-      unawaited(_probeOfficialCanvas(candidates, gen));
+      unawaited(_probeOfficialCanvas(candidates, gen, allowPressureRetry: true));
     });
   }
 
   Future<void> _probeOfficialCanvas(
-    List<_MiniCanvasCandidate> candidates,
-    int gen,
-  ) async {
+    List<HomeTunedCandidate> candidates,
+    int gen, {
+    required bool allowPressureRetry,
+  }) async {
     final smartCache = ref.read(inutixSmartCacheProvider);
+    final mediaVault = ref.read(inutixMediaVaultClientProvider);
     final spotifyResolver = ref.read(spotifyCanvasResolverProvider);
     final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
     // Audio-first priority: while audio is starting or its buffer headroom is
@@ -299,16 +473,41 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     }
     if (!mounted || gen != _probeGeneration) return;
 
-    final resolved = <_ResolvedMiniCanvas>[];
+    // 0. Batch-resolve all shelf tracks from the private Inutix Media Vault in
+    //    ONE HTTP call (instant 0 ms no-op if unauthenticated or circuit open).
+    Map<String, MediaVaultVisualEntry> vaultBatch = const {};
+    if (networkAllowsVideo &&
+        !PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) {
+      try {
+        vaultBatch = await mediaVault.resolveBatch(
+          candidates
+              .map(
+                (c) => MediaVaultTrackQuery(
+                  title: c.title,
+                  artist: c.artist,
+                  album: c.album,
+                  videoId: c.videoId,
+                ),
+              )
+              .toList(growable: false),
+          mode: 'canvas',
+        );
+      } catch (_) {}
+    }
+    if (!mounted || gen != _probeGeneration) return;
+
+    var deferredByAudioPressure = false;
     final seenVideoUrls = <String>{};
 
     for (var i = 0; i < candidates.length; i += _probeBatchSize) {
       if (!mounted || gen != _probeGeneration) return;
-      if (resolved.length >= _maxShelfItems) break;
 
-      final allowRemoteLookup =
-          networkAllowsVideo &&
-          !PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals;
+      final underPressure =
+          PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals;
+      if (underPressure) {
+        deferredByAudioPressure = true;
+      }
+      final allowRemoteLookup = networkAllowsVideo && !underPressure;
       final batch = candidates.sublist(
         i,
         (i + _probeBatchSize).clamp(0, candidates.length),
@@ -317,6 +516,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
         batch.map(
           (candidate) => _resolveSingleOfficial(
             candidate,
+            vaultEntry: vaultBatch[candidate.key],
             spotifyResolver: spotifyResolver,
             appleResolver: appleResolver,
             smartCache: smartCache,
@@ -326,32 +526,42 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
       );
       if (!mounted || gen != _probeGeneration) return;
 
-      var addedAny = false;
+      var updatedAny = false;
       for (final match in batchResults) {
-        if (match == null) continue;
+        if (match == null || match.remoteUrl == null) continue;
         final urlKey = match.remoteUrl.toString();
         if (!seenVideoUrls.add(urlKey)) continue;
-        resolved.add(match);
-        addedAny = true;
-        if (resolved.length >= _maxShelfItems) break;
+        final idx = _items.indexWhere(
+          (item) => item.candidate.key == match.candidate.key,
+        );
+        if (idx >= 0) {
+          _items[idx] = match;
+          updatedAny = true;
+        }
       }
 
-      if (addedAny) {
-        setState(() {
-          _items
-            ..clear()
-            ..addAll(resolved);
-          if (_focusedIndex >= _items.length) {
-            _focusedIndex = 0;
-          }
-        });
+      if (updatedAny && mounted) {
+        setState(() {});
         _ensureLocalVideoForIndex(_focusedIndex);
       }
+    }
+
+    // If audio startup pressure skipped remote probes (e.g. song at 0:05),
+    // schedule ONE gentle retry once the audio buffer stabilizes.
+    if (deferredByAudioPressure && allowPressureRetry && networkAllowsVideo) {
+      _pressureRetryTimer?.cancel();
+      _pressureRetryTimer = Timer(_pressureRetryDelay, () {
+        if (!mounted || gen != _probeGeneration) return;
+        unawaited(
+          _probeOfficialCanvas(candidates, gen, allowPressureRetry: false),
+        );
+      });
     }
   }
 
   Future<_ResolvedMiniCanvas?> _resolveSingleOfficial(
-    _MiniCanvasCandidate candidate, {
+    HomeTunedCandidate candidate, {
+    required MediaVaultVisualEntry? vaultEntry,
     required SpotifyCanvasResolver spotifyResolver,
     required AppleAnimatedArtworkResolver appleResolver,
     required InutixSmartCacheService smartCache,
@@ -375,6 +585,37 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
         kind: cachedKind,
         localFileUri: localUri,
       );
+    }
+
+    // 0. Private Inutix Media Vault batch hit (Canvas or Apple Animated).
+    if (vaultEntry != null && vaultEntry.found) {
+      final vaultCanvas = vaultEntry.canvas?.url;
+      final vaultAnimated = vaultEntry.videoUrlForMode(
+        canvasMode: false,
+        animatedMode: true,
+      );
+      final pickedUrl = vaultCanvas ?? vaultAnimated;
+      if (pickedUrl != null) {
+        final kind = vaultCanvas != null
+            ? _OfficialMiniCanvasKind.spotifyCanvas
+            : _OfficialMiniCanvasKind.appleAnimated;
+        final localUri = await _existingLocalFileUri(
+          candidate.key,
+          pickedUrl,
+          smartCache,
+        );
+        _lookupCache[candidate.key] = _CachedMiniCanvasLookup(
+          pickedUrl,
+          kind,
+          now.add(const Duration(hours: 2)),
+        );
+        return _ResolvedMiniCanvas(
+          candidate: candidate,
+          remoteUrl: pickedUrl,
+          kind: kind,
+          localFileUri: localUri,
+        );
+      }
     }
 
     // 1. Official Spotify Canvas (Smart Cache instant hit or Media Vault).
@@ -505,17 +746,20 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
   void _ensureLocalVideoForIndex(int index) {
     if (index < 0 || index >= _items.length) return;
     final item = _items[index];
-    if (item.localFileUri != null) return;
-    final urlKey = item.remoteUrl.toString();
+    final remoteUrl = item.remoteUrl;
+    if (remoteUrl == null || item.localFileUri != null) return;
+    final urlKey = remoteUrl.toString();
     if (_failedVideoDownloads.contains(urlKey) || _preparingUrl == urlKey) {
       return;
     }
     _preparingUrl = urlKey;
-    unawaited(_downloadAndRepairMiniCanvas(item));
+    unawaited(_downloadAndRepairMiniCanvas(item, remoteUrl));
   }
 
-  Future<void> _downloadAndRepairMiniCanvas(_ResolvedMiniCanvas item) async {
-    final url = item.remoteUrl;
+  Future<void> _downloadAndRepairMiniCanvas(
+    _ResolvedMiniCanvas item,
+    Uri url,
+  ) async {
     final urlKey = url.toString();
     try {
       final smartCache = ref.read(inutixSmartCacheProvider);
@@ -592,7 +836,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     if (!mounted) return;
     var changed = false;
     for (var i = 0; i < _items.length; i++) {
-      if (_items[i].remoteUrl.toString() == urlKey &&
+      if (_items[i].remoteUrl?.toString() == urlKey &&
           _items[i].localFileUri != localFileUri) {
         _items[i] = _items[i].copyWith(localFileUri: localFileUri);
         changed = true;
@@ -645,7 +889,8 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     HapticFeedback.selectionClick();
     final candidate = item.candidate;
     final localUri = item.localFileUri;
-    if (localUri != null && localUri.scheme == 'file') {
+    final remoteUrl = item.remoteUrl;
+    if (localUri != null && remoteUrl != null && localUri.scheme == 'file') {
       final file = File.fromUri(localUri);
       final trackId = candidate.localTrack?.id ?? candidate.remoteTrack?.id;
       final visualId = playbackVisualIdentity(
@@ -659,7 +904,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
           .read(playbackVisualCacheProvider)
           .seedLocalVideo(
             trackKey: visualId,
-            sourceUrl: item.remoteUrl,
+            sourceUrl: remoteUrl,
             file: file,
           );
     }
@@ -686,9 +931,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
 
   @override
   Widget build(BuildContext context) {
-    if (AppPlatform.isFlutterTest ||
-        !AppPlatform.supportsRemoteArtworkVideo ||
-        _items.isEmpty) {
+    if (_items.length < _minShelfItems) {
       return const SizedBox.shrink();
     }
 

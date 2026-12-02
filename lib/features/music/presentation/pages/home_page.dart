@@ -27,6 +27,7 @@ import '../../../../core/utils/image_source.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../platform_channels/android_app_activation_channel.dart';
 import '../../../../platform_channels/android_external_audio_channel.dart';
+import '../../../../services/media_vault/inutix_media_vault_client.dart';
 import '../../../../services/recommendations/personalized_releases_service.dart';
 import '../../../../services/recommendations/recommendation_feed_models.dart';
 import '../../../../services/sharing/inutil_track_link.dart';
@@ -4457,21 +4458,36 @@ class _HomeViewState extends ConsumerState<_HomeView> {
   List<HomeRecommendationSection> _applyFilter(
     List<HomeRecommendationSection> sections,
   ) {
+    List<HomeRecommendationSection> projectItems(
+      bool Function(HomeRecommendationItem item) predicate,
+    ) {
+      final out = <HomeRecommendationSection>[];
+      for (final section in sections) {
+        final kept = section.items.where(predicate).toList(growable: false);
+        if (kept.isEmpty) continue;
+        out.add(
+          HomeRecommendationSection.items(
+            title: section.title,
+            queueSourceId: section.queueSourceId,
+            personalizedKind: section.personalizedKind,
+            items: kept,
+          ),
+        );
+      }
+      return out;
+    }
+
     return switch (_filter) {
       _HomeFeedFilter.all => sections,
       _HomeFeedFilter.releases => const <HomeRecommendationSection>[],
       _HomeFeedFilter.recent =>
         sections.where((s) => s.isContinueListening).toList(growable: false),
-      _HomeFeedFilter.collections =>
-        sections
-            .where(
-              (s) => s.items.any((i) => i is HomeRecommendationCollectionItem),
-            )
-            .toList(growable: false),
-      _HomeFeedFilter.artists =>
-        sections
-            .where((s) => s.items.any((i) => i is HomeRecommendationArtistItem))
-            .toList(growable: false),
+      _HomeFeedFilter.collections => projectItems(
+        (item) => item is HomeRecommendationCollectionItem,
+      ),
+      _HomeFeedFilter.artists => projectItems(
+        (item) => item is HomeRecommendationArtistItem,
+      ),
     };
   }
 
@@ -4535,16 +4551,37 @@ class _HomeViewState extends ConsumerState<_HomeView> {
             ...baseRecommendations,
           ];
     final filteredRecommendations = _applyFilter(recommendations);
+    final currentlyPlayingKey = ref.watch(
+      playerControllerProvider.select((state) {
+        final snap = state.value;
+        final title = snap?.title?.trim() ?? '';
+        final artist = snap?.artist?.trim() ?? '';
+        if (title.isEmpty || artist.isEmpty) return '';
+        return canonicalVisualTrackKey(title, artist);
+      }),
+    );
     final hasPersonalizedContinue = recommendations.any(
       (section) => section.isContinueListening,
     );
+    final quickGridTracks = _dedupeQuickAccessTracks(
+      historyTracks,
+      columns: compactViewport ? 2 : 3,
+      maxItems: 6,
+    );
     final showQuickGrid =
-        hasHistory &&
+        quickGridTracks.length >= 2 &&
         (_filter == _HomeFeedFilter.all || _filter == _HomeFeedFilter.recent);
     final showLegacyHistory =
         hasHistory &&
         !hasPersonalizedContinue &&
         (_filter == _HomeFeedFilter.all || _filter == _HomeFeedFilter.recent);
+    final showEmptyFilteredState =
+        !recommendationsState.isLoading &&
+        _filter != _HomeFeedFilter.all &&
+        _filter != _HomeFeedFilter.releases &&
+        filteredRecommendations.isEmpty &&
+        !showQuickGrid &&
+        !showLegacyHistory;
     final localTrackIndex = ref.watch(localTrackIndexProvider);
     final userName = _resolveUserName();
     final userInitial = (userName != null && userName.trim().isNotEmpty)
@@ -4624,7 +4661,10 @@ class _HomeViewState extends ConsumerState<_HomeView> {
               key: InutixGuideAnchors.voiceSearchButton,
               child: AnimatedVoiceSearchButton(
                 key: const ValueKey('home-voice-search-button'),
-                tooltip: 'Buscar canción por voz o tarareo',
+                tooltip: strings.choose(
+                  'Escuchar canción o buscar por voz',
+                  'Identify song or voice search',
+                ),
                 compact: true,
                 accentColor: effectiveBrandAccent,
                 onPressed: _openVoiceAndHumSearch,
@@ -4671,6 +4711,7 @@ class _HomeViewState extends ConsumerState<_HomeView> {
               padding: const EdgeInsets.fromLTRB(4, 2, 4, 8),
               child: _HomeFilterPills(
                 selected: _filter,
+                strings: strings,
                 onSelected: (next) {
                   HapticFeedback.selectionClick();
                   setState(() => _filter = next);
@@ -4689,7 +4730,7 @@ class _HomeViewState extends ConsumerState<_HomeView> {
               child: Padding(
                 padding: const EdgeInsets.only(bottom: 16),
                 child: _HomeQuickAccessGrid(
-                  tracks: historyTracks.take(6).toList(growable: false),
+                  tracks: quickGridTracks,
                   onTrackSelected: (track) {
                     final playFuture = ref
                         .read(playerControllerProvider.notifier)
@@ -4707,6 +4748,7 @@ class _HomeViewState extends ConsumerState<_HomeView> {
               child: HomeMiniCanvasShelf(
                 historyTracks: historyTracks,
                 recommendations: recommendations,
+                currentlyPlayingKey: currentlyPlayingKey,
                 onOpenPlayer: widget.onOpenPlayer,
               ),
             ),
@@ -4786,7 +4828,8 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                       widget.onAddRemoteTracksToPlaylist,
                 ),
               ),
-            if (sectionIndex == 0 &&
+            if (_filter == _HomeFeedFilter.all &&
+                sectionIndex == 0 &&
                 !AppPlatform.isFlutterTest &&
                 (historyTracks.isNotEmpty ||
                     filteredRecommendations[0].items.isNotEmpty))
@@ -4798,6 +4841,57 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 ),
               ),
           ],
+          if (showEmptyFilteredState)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 28,
+                ),
+                child: Center(
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.library_music_outlined,
+                        size: 36,
+                        color: colors.onSurfaceVariant.withValues(alpha: 0.72),
+                      ),
+                      const SizedBox(height: 10),
+                      Text(
+                        strings.choose(
+                          'Aún no hay elementos en esta sección',
+                          'Nothing in this section yet',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.titleSmall?.copyWith(
+                          fontWeight: FontWeight.w700,
+                        ),
+                      ),
+                      const SizedBox(height: 6),
+                      Text(
+                        strings.choose(
+                          'Escucha un par de canciones más para llenar esta vista personalizada.',
+                          'Listen to a few more tracks to populate this personalized view.',
+                        ),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: colors.onSurfaceVariant,
+                        ),
+                      ),
+                      const SizedBox(height: 14),
+                      FilledButton.tonal(
+                        onPressed: () {
+                          HapticFeedback.selectionClick();
+                          setState(() => _filter = _HomeFeedFilter.all);
+                        },
+                        child: Text(strings.choose('Ver todo', 'Show all')),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
           SliverToBoxAdapter(
             child: SizedBox(
               key: const ValueKey('home-scroll-bottom-reserve'),
@@ -4810,18 +4904,48 @@ class _HomeViewState extends ConsumerState<_HomeView> {
   }
 }
 
+/// Deduplicates local listening history by canonical `title|artist` identity
+/// and trims to symmetrical rows (e.g. 2, 4, or 6 on 2-column mobile) just
+/// like Spotify's top Quick Picks shortcut grid.
+List<LocalTrack> _dedupeQuickAccessTracks(
+  List<LocalTrack> historyTracks, {
+  required int columns,
+  int maxItems = 6,
+}) {
+  final unique = <LocalTrack>[];
+  final seen = <String>{};
+  for (final track in historyTracks) {
+    final key = canonicalVisualTrackKey(track.title, track.artist);
+    final dedupeKey = key.isNotEmpty ? key : track.id.trim();
+    if (dedupeKey.isEmpty || !seen.add(dedupeKey)) continue;
+    unique.add(track);
+    if (unique.length >= maxItems) break;
+  }
+  if (unique.length < columns) return const <LocalTrack>[];
+  final completeRowsCount = (unique.length ~/ columns) * columns;
+  return unique.take(completeRowsCount).toList(growable: false);
+}
+
 class _HomeFilterPills extends StatelessWidget {
-  const _HomeFilterPills({required this.selected, required this.onSelected});
+  const _HomeFilterPills({
+    required this.selected,
+    required this.strings,
+    required this.onSelected,
+  });
 
   final _HomeFeedFilter selected;
+  final AppStrings strings;
   final ValueChanged<_HomeFeedFilter> onSelected;
 
-  static const _items = <(_HomeFeedFilter, String)>[
-    (_HomeFeedFilter.all, 'Todo'),
-    (_HomeFeedFilter.releases, 'Estrenos'),
-    (_HomeFeedFilter.recent, 'Recientes'),
-    (_HomeFeedFilter.collections, 'Álbumes y Mixes'),
-    (_HomeFeedFilter.artists, 'Artistas'),
+  List<(_HomeFeedFilter, String)> _items() => <(_HomeFeedFilter, String)>[
+    (_HomeFeedFilter.all, strings.choose('Todo', 'All')),
+    (_HomeFeedFilter.releases, strings.choose('Estrenos', 'Releases')),
+    (_HomeFeedFilter.recent, strings.choose('Recientes', 'Recent')),
+    (
+      _HomeFeedFilter.collections,
+      strings.choose('Álbumes y Mixes', 'Albums & Mixes'),
+    ),
+    (_HomeFeedFilter.artists, strings.choose('Artistas', 'Artists')),
   ];
 
   @override
@@ -4840,15 +4964,16 @@ class _HomeFilterPills extends StatelessWidget {
     final inactiveText = isDark
         ? const Color(0xFFF2F2F5)
         : theme.colorScheme.onSurface;
+    final items = _items();
     return SizedBox(
       height: 34,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 2),
-        itemCount: _items.length,
+        itemCount: items.length,
         separatorBuilder: (_, _) => const SizedBox(width: 8),
         itemBuilder: (context, index) {
-          final (filter, label) = _items[index];
+          final (filter, label) = items[index];
           final active = filter == selected;
           return GestureDetector(
             key: ValueKey('home-filter-pill-${filter.name}'),
