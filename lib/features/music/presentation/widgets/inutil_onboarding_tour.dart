@@ -22,15 +22,25 @@ class InutilOnboardingTour extends StatefulWidget {
   final int inactivityDays;
 
   static const String prefsKey = 'inutil_onboarding_completed_v1';
+  static const String expressTourV264PrefsKey =
+      'inutil_onboarding_express_v2_6_4_done';
 
   static Future<bool> shouldShow() async {
     final prefs = await SharedPreferences.getInstance();
     return prefs.getBool(prefsKey) != true;
   }
 
+  /// True once per install so users upgrading from older versions also see the
+  /// remodeled 60 fps 6-step Express Interactive Tour after v2.6.4 onboarding.
+  static Future<bool> shouldShowExpressV264() async {
+    final prefs = await SharedPreferences.getInstance();
+    return prefs.getBool(expressTourV264PrefsKey) != true;
+  }
+
   static Future<void> markCompleted() async {
     final prefs = await SharedPreferences.getInstance();
     await prefs.setBool(prefsKey, true);
+    await prefs.setBool(expressTourV264PrefsKey, true);
   }
 
   static Future<void> show(

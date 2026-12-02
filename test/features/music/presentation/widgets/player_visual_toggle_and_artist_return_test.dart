@@ -399,12 +399,13 @@ void main() {
       trackTransitionsEnabled: true,
       disableAnimations: false,
     );
-    final syntheticPlan = AnimatedCoverVisualEngine.plan(noOfficialAnimated);
-    expect(syntheticPlan.isPendingResolution, isFalse);
-    expect(syntheticPlan.animateStillArtwork, isTrue);
-    expect(syntheticPlan.depthEnabled, isTrue);
-    expect(syntheticPlan.showAmbientAura, isTrue);
-    expect(syntheticPlan.motionScale, greaterThanOrEqualTo(2.0));
+    final hdFallbackPlan = AnimatedCoverVisualEngine.plan(noOfficialAnimated);
+    expect(hdFallbackPlan.isPendingResolution, isFalse);
+    // Synthetic Ken Burns motion is disabled: tracks without an official Apple
+    // or Media Vault animated video stay on crisp static HD cover art + aura.
+    expect(hdFallbackPlan.animateStillArtwork, isFalse);
+    expect(hdFallbackPlan.depthEnabled, isFalse);
+    expect(hdFallbackPlan.showAmbientAura, isTrue);
 
     final pendingHd = PlayerVisualBackdropRequest(
       engineKind: PlayerVisualEngineKind.hdCover,

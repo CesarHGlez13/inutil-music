@@ -1279,24 +1279,33 @@ class _HomePageState extends ConsumerState<HomePage>
     //    so Home and Trends are already tailored BEFORE the interactive Tour.
     if (!AppPlatform.isFlutterTest) {
       final profile = await ref.read(tasteProfileProvider.notifier).loadNow();
-      if (!mounted || !_appForeground || !_rootRouteVisible) return;
+      if (!mounted || !_appForeground) return;
       if (profile.shouldPromptOnboarding) {
         final saved = await TasteOnboardingSheet.show(context);
-        if (!mounted || !_appForeground || !_rootRouteVisible) return;
+        if (!mounted || !_appForeground) return;
         if (saved) {
           // 2. Bounded <= 4 s personalization + Lote 1 preload (Wi-Fi) or
           //    Lite mode (< 2 s on cellular), handing Lote 2 silently to
           //    background during the Express Tour.
           await ExperiencePersonalizingScreen.show(context);
-          if (!mounted || !_appForeground || !_rootRouteVisible) return;
+          if (!mounted || !_appForeground) return;
         }
+        // Let the popped route settle so HomePage anchors measure cleanly
+        // before spotlighting the Express Tour (do NOT bail out on a stale
+        // `_rootRouteVisible == false` frame right after Navigator.pop).
+        await Future<void>.delayed(const Duration(milliseconds: 280));
+        if (!mounted || !_appForeground) return;
       }
     }
 
-    // 3. Remodeled Express Interactive Tour (6 high-impact steps) over the
-    //    already-populated Home while Lote 2 finishes silently at concurrency=1.
-    final showTour = await InutilOnboardingTour.shouldShow();
-    if (!mounted || !_appForeground || !_rootRouteVisible) return;
+    // 3. Remodeled Express Interactive Tour (6 high-impact steps, 60 fps) over
+    //    the already-populated Home while Lote 2 finishes silently at
+    //    concurrency=1. Shown on fresh installs AND once for upgraded users who
+    //    have not seen the remodeled v2.6.4 Express Tour yet.
+    final showTour = await InutilOnboardingTour.shouldShow() ||
+        (!AppPlatform.isFlutterTest &&
+            await InutilOnboardingTour.shouldShowExpressV264());
+    if (!mounted || !_appForeground) return;
     if (showTour) {
       await InutilOnboardingTour.show(
         context,

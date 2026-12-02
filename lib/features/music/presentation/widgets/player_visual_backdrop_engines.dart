@@ -191,12 +191,14 @@ abstract final class CanvasVisualEngine {
       videoUrl: null,
       artworkSource: request.artworkSource,
       artworkFallbackSource: request.artworkFallbackSource,
-      animateStillArtwork: true,
-      depthEnabled: true,
-      motionScale: 2.15,
-      zoomDuration: const Duration(seconds: 11),
-      panDuration: const Duration(seconds: 13),
-      depthDuration: const Duration(seconds: 15),
+      // Never synthesize fake Ken Burns motion on static covers: only real
+      // official Canvas / Apple Animated videos animate; otherwise stay crisp HD.
+      animateStillArtwork: false,
+      depthEnabled: false,
+      motionScale: 1.0,
+      zoomDuration: AnimatedArtworkMotion.defaultZoomDuration,
+      panDuration: AnimatedArtworkMotion.defaultPanDuration,
+      depthDuration: AnimatedArtworkMotion.defaultDepthDuration,
       showAmbientAura: true,
     );
   }
@@ -274,8 +276,8 @@ abstract final class AnimatedCoverVisualEngine {
         showAmbientAura: true,
       );
     }
-    // No official Apple animated cover exists for this track -> bring the
-    // decoded 1280px cover to life with smooth breathing zoom + pan + 3D depth.
+    // No official Apple / API animated cover exists for this track -> render
+    // the crisp decoded 1280px HD cover cleanly with zero synthetic motion.
     return VisualEngineScenePlan(
       sceneKey:
           'animated|hd|${request.trackIdentity}|${request.artworkSource ?? ''}',
@@ -284,12 +286,12 @@ abstract final class AnimatedCoverVisualEngine {
       videoUrl: null,
       artworkSource: request.artworkSource,
       artworkFallbackSource: request.artworkFallbackSource,
-      animateStillArtwork: true,
-      depthEnabled: true,
-      motionScale: 2.35,
-      zoomDuration: const Duration(seconds: 8),
-      panDuration: const Duration(seconds: 9),
-      depthDuration: const Duration(seconds: 11),
+      animateStillArtwork: false,
+      depthEnabled: false,
+      motionScale: 1.0,
+      zoomDuration: AnimatedArtworkMotion.defaultZoomDuration,
+      panDuration: AnimatedArtworkMotion.defaultPanDuration,
+      depthDuration: AnimatedArtworkMotion.defaultDepthDuration,
       showAmbientAura: true,
     );
   }

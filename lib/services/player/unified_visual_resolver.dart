@@ -168,14 +168,25 @@ class UnifiedVisualResolver {
           preferVertical: preferVertical,
         ),
       );
+      // If Canvas is not cached locally yet, immediately promote an already-
+      // cached official Apple Animated Cover on Frame 0 so playback starts
+      // alive with zero wait and zero mid-song jump.
+      if (applePeek.known && applePeek.url != null) {
+        final d = UnifiedVisualDecision(
+          trackKey: trackKey,
+          mode: mode,
+          winner: UnifiedVisualWinner.animatedCover,
+          videoUrl: applePeek.url,
+          fromCache: true,
+        );
+        _remember(slotKey, d);
+        return d;
+      }
       if (spotifyPeek.known && previewPeek.known && applePeek.known) {
         final d = UnifiedVisualDecision(
           trackKey: trackKey,
           mode: mode,
-          winner: applePeek.url != null
-              ? UnifiedVisualWinner.animatedCover
-              : UnifiedVisualWinner.hdCover,
-          videoUrl: applePeek.url,
+          winner: UnifiedVisualWinner.hdCover,
           fromCache: true,
         );
         _remember(slotKey, d);

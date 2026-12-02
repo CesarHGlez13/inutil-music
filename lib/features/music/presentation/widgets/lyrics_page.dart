@@ -26,7 +26,6 @@ import '../providers/music_providers.dart';
 import '../providers/playback_visual_cache_provider.dart';
 import '../providers/spotify_canvas_provider.dart';
 import '../providers/video_preview_provider.dart';
-import 'animated_artwork_motion.dart';
 import 'lyrics_animation_transition.dart';
 import 'lyrics_line_layout.dart';
 import 'lyrics_share_preview.dart';
@@ -4484,23 +4483,13 @@ class _LyricsCanvasBackground extends ConsumerWidget {
     if (artworkSource?.trim().isNotEmpty == true) {
       return Opacity(
         opacity: 0.46,
-        child: AnimatedArtworkMotion(
+        child: SourceImage(
           key: ValueKey('lyrics-canvas-artwork-$visualIdentity'),
-          enabled: !disableAnimations,
-          isPlaying: isPlaying,
-          identity: visualIdentity,
-          borderRadius: BorderRadius.zero,
-          depthEnabled: false,
-          motionScale: 1.85,
-          zoomDuration: const Duration(seconds: 18),
-          panDuration: const Duration(seconds: 22),
-          child: SourceImage(
-            source: artworkSource,
-            fallbackSource: artworkFallback,
-            fit: BoxFit.cover,
-            cacheWidth: 960,
-            fallback: const SizedBox.shrink(),
-          ),
+          source: artworkSource,
+          fallbackSource: artworkFallback,
+          fit: BoxFit.cover,
+          cacheWidth: 960,
+          fallback: const SizedBox.shrink(),
         ),
       );
     }

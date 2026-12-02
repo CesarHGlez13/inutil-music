@@ -21,7 +21,6 @@ import '../providers/moment_clip_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_artwork_provider.dart';
 import '../providers/playback_visual_cache_provider.dart';
-import 'animated_artwork_motion.dart';
 import 'source_image.dart';
 import 'spotify_canvas_video.dart';
 
@@ -1323,8 +1322,6 @@ class _MomentLivePreviewCard extends StatelessWidget {
               );
               final coverHeight = framing.height;
               final topOffset = framing.topOffset;
-              final animateCover =
-                  visualStyle == MomentVisualStyle.animatedCover;
               final coverImage = SourceImage(
                 source: artworkSource,
                 fallbackSource: artworkFallbackSource,
@@ -1354,24 +1351,10 @@ class _MomentLivePreviewCard extends StatelessWidget {
                         stops: [0.0, 0.07, 0.83, 1.0],
                       ).createShader(bounds),
                       child: ClipRect(
-                        child: animateCover
-                            ? AnimatedArtworkMotion(
-                                key: const ValueKey('moment-animated-cover'),
-                                enabled: true,
-                                isPlaying: isPlayingVideo,
-                                identity: '$title|$artist',
-                                depthEnabled: true,
-                                cinematicBackdrop: true,
-                                motionScale: 2.35,
-                                zoomDuration: const Duration(seconds: 8),
-                                panDuration: const Duration(seconds: 9),
-                                depthDuration: const Duration(seconds: 11),
-                                child: coverImage,
-                              )
-                            : KeyedSubtree(
-                                key: const ValueKey('moment-static-cover'),
-                                child: coverImage,
-                              ),
+                        child: KeyedSubtree(
+                          key: const ValueKey('moment-static-cover'),
+                          child: coverImage,
+                        ),
                       ),
                     ),
                   ),

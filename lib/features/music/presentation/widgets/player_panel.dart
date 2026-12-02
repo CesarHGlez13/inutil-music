@@ -1016,24 +1016,31 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
 
     // Priority 2: Official Apple Animated Artwork.
     // - In explicit Animated Cover mode (`appleAnimatedArtworkEnabled`): primary.
-    // - In Canvas mode (`spotifyCanvasEnabled`, production only): strict fallback
-    //   ONLY AFTER Priority 1a (Spotify Canvas) AND Priority 1b (Video Preview)
-    //   are BOTH confirmed null — never shown BEFORE Canvas!
+    // - In Canvas mode (`spotifyCanvasEnabled`, production only):
+    //   1) If Canvas is not cached yet, immediately peek already-cached official
+    //      Apple Animated Artwork on Frame 0 so playback starts alive in 0 ms.
+    //   2) Remote Apple lookup still only runs after Priority 1a (Spotify Canvas)
+    //      and Priority 1b (Video Preview) are confirmed null.
+    final canvasHasCachedVideo =
+        spotifyCanvasUrl != null || fallbackVideoPreviewUrl != null;
     final canvasConfirmedMissing =
         !AppPlatform.isFlutterTest &&
         widget.spotifyCanvasEnabled &&
         !widget.appleAnimatedArtworkEnabled &&
         remoteArtworkAllowed &&
-        spotifyCanvasUrl == null &&
+        !canvasHasCachedVideo &&
         !spotifyCanvasPending &&
-        fallbackVideoPreviewUrl == null &&
         !videoPreviewPending;
+    final wantsAppleAnimatedPeek =
+        !AppPlatform.isFlutterTest &&
+        remoteArtworkAllowed &&
+        ((widget.appleAnimatedArtworkEnabled && !widget.spotifyCanvasEnabled) ||
+            (widget.spotifyCanvasEnabled && !canvasHasCachedVideo));
     final wantsAppleAnimatedArtwork =
         remoteArtworkAllowed &&
         ((widget.appleAnimatedArtworkEnabled && !widget.spotifyCanvasEnabled) ||
             canvasConfirmedMissing);
-    final appleArtworkPeek =
-        !AppPlatform.isFlutterTest && wantsAppleAnimatedArtwork
+    final appleArtworkPeek = wantsAppleAnimatedPeek
         ? appleResolver.peekCached(appleArtworkTrack)
         : (known: false, url: null);
     final appleArtworkAsync =
@@ -1058,7 +1065,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         ? appleArtworkUrl
         : (spotifyCanvasUrl ?? fallbackVideoPreviewUrl ?? appleArtworkUrl);
     final primaryCanvasPending =
-        spotifyCanvasPending || videoPreviewPending || appleArtworkPending;
+        resolvedCanvasUrl == null &&
+        (spotifyCanvasPending || videoPreviewPending || appleArtworkPending);
     // Official Apple Music animated covers are seamless 5-10s loops starting at
     // frame 0; skipping 8s rejected almost every official motion loop on
     // Android (`Artwork clip is shorter than its intro`). Play from 0:00.
@@ -2981,7 +2989,7 @@ class _ExpandedArtworkHeroImagery extends StatelessWidget {
               height: imageRect.height,
               child: ClipRect(
                 child: AnimatedArtworkMotion(
-                  enabled: animatedArtworkEnabled,
+                  enabled: false,
                   isPlaying: isPlaying,
                   identity: identity,
                   borderRadius: BorderRadius.zero,
@@ -3279,7 +3287,7 @@ class _PlayerArtworkSurface extends StatelessWidget {
             clipBehavior: Clip.none,
             children: [
               AnimatedArtworkMotion(
-                enabled: animatedArtworkEnabled,
+                enabled: false,
                 isPlaying: isPlaying,
                 identity: identity,
                 borderRadius: BorderRadius.circular(borderRadius),

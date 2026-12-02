@@ -381,6 +381,7 @@ void main() {
         find.byKey(const ValueKey('inutix-live-spotlight-tour')),
         findsNothing,
       );
+      expect(await InutilOnboardingTour.shouldShowExpressV264(), isFalse);
     },
   );
 }

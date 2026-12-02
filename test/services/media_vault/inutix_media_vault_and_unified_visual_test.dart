@@ -327,5 +327,71 @@ void main() {
         slowCompleter.complete(null);
       },
     );
+
+    test(
+      'promotes already-cached Apple Animated Cover on Frame 0 in canvas mode when Canvas is not cached yet',
+      () async {
+        final vault = InutixMediaVaultClient(
+          baseUrls: const <String>[],
+          bearerTokenProvider: () => '',
+        );
+        final apple = AppleAnimatedArtworkResolver(
+          fetchJson: (uri) async {
+            if (uri.host == 'artwork.m8tec.top') {
+              return <String, dynamic>{
+                'artist': 'Bad Bunny',
+                'album': 'DtMF Album',
+                'url_tall': 'https://mvod.itunes.apple.com/dtmf_anim.m3u8',
+              };
+            }
+            return null;
+          },
+          fetchText: (uri) async {
+            if (uri.path.endsWith('dtmf_anim.m3u8')) {
+              return '#EXTM3U\n'
+                  '#EXT-X-STREAM-INF:BANDWIDTH=2400000,RESOLUTION=720x960,CODECS="avc1.640028"\n'
+                  'dtmf_720p.m3u8\n';
+            }
+            return '#EXTM3U\n#EXT-X-MAP:URI="dtmf_720p.mp4"\n';
+          },
+          persistToDisk: false,
+        );
+
+        // Pre-populate Apple animated cache as if already cached on device.
+        await apple.resolve(
+          const AppleAnimatedArtworkTrack(
+            title: 'DtMF',
+            artist: 'Bad Bunny',
+            album: 'DtMF Album',
+            duration: Duration.zero,
+            preferVertical: true,
+          ),
+        );
+
+        final resolver = UnifiedVisualResolver(
+          mediaVault: vault,
+          spotifyCanvas: SpotifyCanvasResolver(fetchJson: (_) async => null),
+          videoPreview: VideoPreviewResolver(
+            fetchJson: (_) async => null,
+            persistToDisk: false,
+          ),
+          appleAnimated: apple,
+        );
+
+        final frame0 = resolver.peekCached(
+          title: 'DtMF',
+          artist: 'Bad Bunny',
+          album: 'DtMF Album',
+          mode: UnifiedVisualMode.canvas,
+        );
+        expect(frame0, isNotNull);
+        expect(frame0!.winner, UnifiedVisualWinner.animatedCover);
+        expect(frame0.fromCache, isTrue);
+        expect(
+          frame0.videoUrl.toString(),
+          'https://mvod.itunes.apple.com/dtmf_720p.mp4',
+        );
+      },
+    );
   });
 }
