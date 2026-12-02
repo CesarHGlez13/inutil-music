@@ -286,12 +286,16 @@ class _RemoteCollectionDetailPageState
                       ? visibleTracks.length
                       : null,
                   playLabel: strings.play,
+                  shuffleLabel: strings.choose('Aleatorio', 'Shuffle'),
                   addToPlaylistLabel: strings.addToPlaylist,
                   songsLabel: strings.collectionSongCount,
                   songCountLabel: widget.songCountLabel,
                   canPlay: visibleTracks.isNotEmpty,
                   onPlay: () =>
                       _play(context, visibleTracks.first, visibleTracks),
+                  onShufflePlay: visibleTracks.length >= 2
+                      ? () => _playShuffled(context, visibleTracks)
+                      : null,
                   addingToPlaylist: _addingToPlaylist,
                   onAddToPlaylist: visibleTracks.isEmpty
                       ? null
@@ -523,6 +527,26 @@ class _RemoteCollectionDetailPageState
     );
   }
 
+  void _playShuffled(BuildContext context, List<TrackInfo> tracks) {
+    if (tracks.isEmpty) return;
+    final messenger = ScaffoldMessenger.maybeOf(context);
+    final playbackError = ref.read(appStringsProvider).playbackError;
+    final playback = ref
+        .read(playerControllerProvider.notifier)
+        .playRemoteShuffled(
+          tracks,
+          queueSourceId: widget.queueSourceId,
+        );
+    widget.onOpenPlayer();
+    unawaited(
+      playback.catchError((Object error, StackTrace stackTrace) {
+        messenger
+          ?..hideCurrentSnackBar()
+          ..showSnackBar(SnackBar(content: Text(playbackError)));
+      }),
+    );
+  }
+
   void _openPlayer(BuildContext context) {
     widget.onOpenPlayer();
   }
@@ -537,10 +561,12 @@ class _CollectionHeader extends StatelessWidget {
     required this.fallbackIcon,
     required this.trackCount,
     required this.playLabel,
+    required this.shuffleLabel,
     required this.addToPlaylistLabel,
     required this.songsLabel,
     required this.canPlay,
     required this.onPlay,
+    this.onShufflePlay,
     required this.onAddToPlaylist,
     this.addingToPlaylist = false,
     this.songCountLabel,
@@ -557,10 +583,12 @@ class _CollectionHeader extends StatelessWidget {
   final IconData fallbackIcon;
   final int? trackCount;
   final String playLabel;
+  final String shuffleLabel;
   final String addToPlaylistLabel;
   final String Function(int count) songsLabel;
   final bool canPlay;
   final VoidCallback onPlay;
+  final VoidCallback? onShufflePlay;
   final VoidCallback? onAddToPlaylist;
   final bool addingToPlaylist;
   final String? songCountLabel;
@@ -655,6 +683,14 @@ class _CollectionHeader extends StatelessWidget {
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: Text(playLabel),
                 ),
+                if (onShufflePlay != null)
+                  FilledButton.tonalIcon(
+                    key: const ValueKey('remote-collection-shuffle'),
+                    onPressed: canPlay ? onShufflePlay : null,
+                    style: actionStyle,
+                    icon: const Icon(Icons.shuffle_rounded),
+                    label: Text(shuffleLabel),
+                  ),
                 if (onAddToPlaylist != null)
                   FilledButton.tonalIcon(
                     key: const ValueKey('remote-collection-add-to-playlist'),

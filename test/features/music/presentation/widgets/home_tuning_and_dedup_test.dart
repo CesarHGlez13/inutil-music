@@ -219,4 +219,36 @@ void main() {
     expect(find.text('DtMF'), findsOneWidget);
     expect(find.text('LALA'), findsOneWidget);
   });
+
+  test(
+    'buildTunedToYouPlaybackQueue builds full mixed local+remote queue for En tu sintonía',
+    () {
+      final history = [_local('h1', 'Gardenias 87', 'José Madero')];
+      final discoverySection = HomeRecommendationSection.items(
+        title: 'Descubrimiento',
+        queueSourceId: 'personalized-home:discovery',
+        personalizedKind: PersonalizedSectionKind.discovery,
+        items: [
+          HomeRecommendationTrackItem(_remote('r1', 'DtMF', 'Bad Bunny')),
+          HomeRecommendationTrackItem(_remote('r2', 'LALA', 'Myke Towers')),
+          HomeRecommendationTrackItem(_remote('r3', 'Luna', 'Feid')),
+        ],
+      );
+      final candidates = selectTunedToYouCandidates(
+        historyTracks: history,
+        recommendations: [discoverySection],
+      );
+      expect(candidates.length, 4);
+
+      final built = buildTunedToYouPlaybackQueue(
+        candidates: candidates,
+        tapped: candidates[1],
+      );
+      expect(built, isNotNull);
+      expect(built!.queue.length, 4);
+      expect(built.selected.track.title, candidates[1].title);
+      expect(built.queue.any((item) => item.localTrack != null), isTrue);
+      expect(built.queue.any((item) => item.localTrack == null), isTrue);
+    },
+  );
 }

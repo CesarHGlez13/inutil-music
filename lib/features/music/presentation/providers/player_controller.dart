@@ -141,7 +141,14 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     return sourceId.startsWith('personalized-home:') ||
         sourceId.startsWith('home-') ||
         sourceId.startsWith('related:') ||
-        sourceId.startsWith('radio:');
+        sourceId.startsWith('radio:') ||
+        sourceId.startsWith('search-radio:') ||
+        sourceId.startsWith('voice-search:') ||
+        sourceId.startsWith('shared-link:') ||
+        sourceId.startsWith('auto-radio:') ||
+        sourceId.startsWith('echo-radio:') ||
+        sourceId.startsWith('version-radio:') ||
+        sourceId.startsWith('featured-hero:');
   }
   final _RemoteQueueEntryIdentityCoordinator _remoteQueueEntries =
       _RemoteQueueEntryIdentityCoordinator();
@@ -1518,6 +1525,27 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     initialQueueIndex: initialQueueIndex,
   );
 
+  /// Starts [queue] in shuffled mode from a random track (Spotify/Apple Music
+  /// "Shuffle Play" action for albums, playlists, and artist pages).
+  Future<void> playRemoteShuffled(
+    List<TrackInfo> queue, {
+    String? queueSourceId,
+  }) async {
+    if (queue.isEmpty) return;
+    final startIndex = queue.length == 1
+        ? 0
+        : math.Random().nextInt(queue.length);
+    if (!_shuffleEnabled) {
+      setShuffleEnabled(true);
+    }
+    await _startRemoteQueue(
+      queue[startIndex],
+      queue: queue,
+      queueSourceId: queueSourceId,
+      initialQueueIndex: startIndex,
+    );
+  }
+
   /// Exporta una ventana compacta (hasta 30 pistas alrededor de `_queueIndex`)
   /// para transferir la cola completa a otro equipo Connect y que Siguiente /
   /// Anterior funcionen igual que en Spotify.
@@ -1589,6 +1617,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     List<TrackInfo>? queue,
     String? queueSourceId,
     int? initialQueueIndex,
+    bool allowAutoplayRadio = true,
   }) async {
     if (!_ensurePlaybackAuthorized(online: true)) return;
     _prepareQueueSourceTransition(queueSourceId);
@@ -1599,8 +1628,6 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _remoteQueueEntries.beginGeneration();
     _useNativeLocalQueue = true;
     _activeLocalQueueSourceId = null;
-    _activeRemoteQueueSourceId = queueSourceId;
-    _previousRemoteTrackForCache = previousRemoteTrack;
     final normalizedQueue = queue == null || queue.isEmpty
         ? <TrackInfo>[track]
         : List<TrackInfo>.of(queue);
@@ -1622,6 +1649,21 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       normalizedQueue.map(_remoteQueueEntries.newRemoteItem),
     );
     final activeTrack = _queue[_queueIndex].remote ?? track;
+    final candidateSourceId = (queueSourceId?.trim().isNotEmpty ?? false)
+        ? queueSourceId!.trim()
+        : (allowAutoplayRadio && !isLiveQueueActive
+              ? 'auto-radio:${activeTrack.id.isNotEmpty ? activeTrack.id : activeTrack.url}'
+              : null);
+    _previousRemoteTrackForCache = previousRemoteTrack;
+    final configuredAutoRadio = _configureDefaultRemoteRadioExtension(
+      sourceId: candidateSourceId,
+      activeTrack: activeTrack,
+      normalizedQueue: normalizedQueue,
+      allowAutoplayRadio: allowAutoplayRadio,
+    );
+    _activeRemoteQueueSourceId = configuredAutoRadio
+        ? candidateSourceId
+        : queueSourceId;
     _resetShuffleHistory();
     _publishPlaybackQueue();
 
@@ -1674,6 +1716,72 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     }
 
     await _playRemoteTrack(activeTrack);
+    // For single-track entry points (Voice/Hum, Shared links, Singles, Echo
+    // Memory, Track Versions, etc.), warm the related radio right away so Next
+    // and Shuffle never hit a 1-song dead end. For multi-track albums/playlists,
+    // wait until the user reaches the end (Spotify Autoplay / Apple Infinity).
+    if (configuredAutoRadio && normalizedQueue.length <= 1) {
+      unawaited(_maybeExtendRecommendationQueue());
+    }
+  }
+
+  bool _configureDefaultRemoteRadioExtension({
+    required String? sourceId,
+    required TrackInfo activeTrack,
+    required List<TrackInfo> normalizedQueue,
+    required bool allowAutoplayRadio,
+  }) {
+    if (!allowAutoplayRadio ||
+        sourceId == null ||
+        sourceId.isEmpty ||
+        isLiveQueueActive ||
+        sourceId.startsWith('tiktok-live')) {
+      return false;
+    }
+    final algorithmControl = ref
+        .read(settingsControllerProvider)
+        .asData
+        ?.value
+        .algorithmControl;
+    if (algorithmControl?.algorithmDisabled == true) {
+      return false;
+    }
+    final service = ref.read(youtubeMusicSearchProvider);
+    if (service is! YouTubeMusicRelated) {
+      return false;
+    }
+    // Keep unit tests deterministic: never make live network radio requests
+    // using the default production InnerTubeSearchService during flutter test.
+    if (Platform.environment.containsKey('FLUTTER_TEST') &&
+        service is InnerTubeSearchService) {
+      return false;
+    }
+    final initialItems = normalizedQueue
+        .map((t) => RecommendationPlaybackItem(track: t))
+        .toList(growable: false);
+    final seedTrack = normalizedQueue.length <= 1
+        ? activeTrack
+        : normalizedQueue.last;
+    final seedVideoId =
+        relatedRadioVideoId(RecommendationPlaybackItem(track: seedTrack)) ??
+        relatedRadioVideoId(RecommendationPlaybackItem(track: activeTrack));
+    final extender = seedVideoId != null
+        ? buildRelatedRadioQueueExtender(
+            related: service as YouTubeMusicRelated,
+            seedVideoId: seedVideoId,
+            initialQueue: initialItems,
+          )
+        : buildMetadataRelatedRadioQueueExtender(
+            search: service,
+            related: service as YouTubeMusicRelated,
+            selected: RecommendationPlaybackItem(track: activeTrack),
+            initialQueue: initialItems,
+          );
+    _recommendationExtension.configure(
+      sourceId: sourceId,
+      extender: extender,
+    );
+    return true;
   }
 
   /// Starts a recommendation shelf without splitting downloaded and remote
@@ -3732,6 +3840,61 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       }
     }
 
+    final effectiveFallback = fallbackQueue ?? const <LocalTrack>[];
+    if (effectiveFallback.length <= 1) {
+      final algorithmControl = ref
+          .read(settingsControllerProvider)
+          .asData
+          ?.value
+          .algorithmControl;
+      final service = ref.read(youtubeMusicSearchProvider);
+      final canAttachRadio =
+          algorithmControl?.algorithmDisabled != true &&
+          service is YouTubeMusicRelated &&
+          !(Platform.environment.containsKey('FLUTTER_TEST') &&
+              service is InnerTubeSearchService);
+      if (canAttachRadio) {
+        final remoteCatalog =
+            _catalogTrackForDownload(track) ??
+            TrackInfo(
+              id: track.sourceId?.trim().isNotEmpty == true
+                  ? track.sourceId!.trim()
+                  : track.id,
+              title: track.title,
+              artist: track.artist,
+              url: track.sourceUrl ?? '',
+              album: track.album,
+              thumbnailUrl: track.thumbnailUrl,
+              duration: track.duration,
+            );
+        final selected = RecommendationPlaybackItem(
+          track: remoteCatalog,
+          localTrack: track,
+        );
+        final initialQueue = <RecommendationPlaybackItem>[selected];
+        final seedVideoId = relatedRadioVideoId(selected);
+        final extender = seedVideoId != null
+            ? buildRelatedRadioQueueExtender(
+                related: service as YouTubeMusicRelated,
+                seedVideoId: seedVideoId,
+                initialQueue: initialQueue,
+              )
+            : buildMetadataRelatedRadioQueueExtender(
+                search: service,
+                related: service as YouTubeMusicRelated,
+                selected: selected,
+                initialQueue: initialQueue,
+              );
+        await playRecommendation(
+          selected,
+          queue: initialQueue,
+          queueSourceId: 'home-history:${track.id}',
+          queueExtender: extender,
+        );
+        return;
+      }
+    }
+
     await playLocal(track, queue: fallbackQueue);
   }
 
@@ -4868,9 +5031,15 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _resetQueueNavigation();
     _shuffleEnabled = enabled;
     _resetShuffleHistory();
+    if (enabled) {
+      _ensureShufflePlan();
+    }
     _publishPlaybackQueue();
     _syncPlaybackOptions();
     _remotePrefetch.invalidate();
+    if (enabled && _queue.length <= _recommendationQueueExtensionThreshold + 1) {
+      unawaited(_maybeExtendRecommendationQueue(atQueueEnd: _queue.length <= 1));
+    }
     unawaited(_warmUpcomingRemoteTracks(_playRequestId));
     unawaited(_stageLocalCrossfade());
   }

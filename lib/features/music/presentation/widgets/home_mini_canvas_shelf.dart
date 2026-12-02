@@ -20,11 +20,13 @@ import '../../../../services/smart_cache/smart_cache_models.dart';
 import '../../../../services/smart_cache/smart_cache_service.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import '../../../../services/visual_track_identity.dart';
+import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../domain/entities/local_track.dart';
 import '../../domain/entities/track_info.dart';
 import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_visual_cache_provider.dart';
+import '../providers/player/related_radio_queue_extender.dart';
 import '../providers/smart_cache_provider.dart';
 import '../providers/spotify_canvas_provider.dart';
 import '../providers/taste_profile_provider.dart';
@@ -251,6 +253,65 @@ List<HomeTunedCandidate> selectTunedToYouCandidates({
     return const <HomeTunedCandidate>[];
   }
   return List<HomeTunedCandidate>.unmodifiable(selected);
+}
+
+/// Builds the unified playback queue (mixed local + remote) for "En tu sintonía"
+/// so tapping any card immediately enables Next, Previous, and Shuffle across
+/// every card in the shelf before infinite related radio appends more songs.
+@visibleForTesting
+({
+  RecommendationPlaybackItem selected,
+  List<RecommendationPlaybackItem> queue,
+})?
+buildTunedToYouPlaybackQueue({
+  required List<HomeTunedCandidate> candidates,
+  required HomeTunedCandidate tapped,
+}) {
+  RecommendationPlaybackItem? toPlaybackItem(HomeTunedCandidate c) {
+    final local = c.localTrack;
+    final remote = c.remoteTrack;
+    if (local == null && remote == null) return null;
+    final track =
+        remote ??
+        TrackInfo(
+          id: local!.sourceId?.trim().isNotEmpty == true
+              ? local.sourceId!.trim()
+              : (c.videoId.isNotEmpty ? c.videoId : local.id),
+          title: local.title,
+          artist: local.artist,
+          url: local.sourceUrl?.trim().isNotEmpty == true
+              ? local.sourceUrl!.trim()
+              : (c.videoId.isNotEmpty
+                    ? 'https://music.youtube.com/watch?v=${c.videoId}'
+                    : ''),
+          album: local.album,
+          thumbnailUrl: c.coverSource ?? local.thumbnailUrl,
+          duration: local.duration,
+        );
+    return RecommendationPlaybackItem(
+      track: track,
+      localTrack: local,
+      logicalEntryId: 'tuned:${c.key}',
+    );
+  }
+
+  final queue = <RecommendationPlaybackItem>[];
+  RecommendationPlaybackItem? selected;
+  for (final c in candidates) {
+    final entry = toPlaybackItem(c);
+    if (entry == null) continue;
+    queue.add(entry);
+    if (c.key == tapped.key && selected == null) {
+      selected = entry;
+    }
+  }
+  if (selected == null) {
+    final fallback = toPlaybackItem(tapped);
+    if (fallback == null) return null;
+    selected = fallback;
+    queue.insert(0, fallback);
+  }
+  return (selected: selected, queue: List<RecommendationPlaybackItem>.unmodifiable(queue));
 }
 
 class _ResolvedMiniCanvas {
@@ -909,24 +970,55 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
           );
     }
     final notifier = ref.read(playerControllerProvider.notifier);
-    if (candidate.localTrack != null) {
-      final playFuture = notifier.playFromHistory(
-        candidate.localTrack!,
-        fallbackQueue: widget.historyTracks,
-      );
-      widget.onOpenPlayer();
-      unawaited(playFuture);
-      return;
+    final shelfCandidates = _items
+        .map((entry) => entry.candidate)
+        .toList(growable: false);
+    final built = buildTunedToYouPlaybackQueue(
+      candidates: shelfCandidates,
+      tapped: candidate,
+    );
+    if (built == null) return;
+
+    RecommendationQueueExtender? queueExtender;
+    final service = ref.read(youtubeMusicSearchProvider);
+    if (service is YouTubeMusicRelated) {
+      String? seedVideoId = relatedRadioVideoId(built.selected);
+      if (seedVideoId == null) {
+        for (final entry in built.queue) {
+          final found = relatedRadioVideoId(entry);
+          if (found != null) {
+            seedVideoId = found;
+            break;
+          }
+        }
+      }
+      if (seedVideoId != null) {
+        queueExtender = buildRelatedRadioQueueExtender(
+          related: service as YouTubeMusicRelated,
+          seedVideoId: seedVideoId,
+          initialQueue: built.queue,
+        );
+      } else {
+        queueExtender = buildMetadataRelatedRadioQueueExtender(
+          search: service,
+          related: service as YouTubeMusicRelated,
+          selected: built.selected,
+          initialQueue: built.queue,
+        );
+      }
     }
-    final remote = candidate.remoteTrack;
-    if (remote != null) {
-      final playFuture = notifier.playRemote(
-        remote,
-        queueSourceId: 'home-mini-canvas:${remote.id}',
-      );
-      widget.onOpenPlayer();
-      unawaited(playFuture);
-    }
+
+    final sourceKey = candidate.videoId.isNotEmpty
+        ? candidate.videoId
+        : (candidate.remoteTrack?.id ?? candidate.localTrack?.id ?? candidate.key);
+    final playFuture = notifier.playRecommendation(
+      built.selected,
+      queue: built.queue,
+      queueSourceId: 'home-mini-canvas:$sourceKey',
+      queueExtender: queueExtender,
+    );
+    widget.onOpenPlayer();
+    unawaited(playFuture);
   }
 
   @override

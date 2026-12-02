@@ -135,6 +135,7 @@ import 'player/catalog_playlist_playback.dart';
 import 'player/playback_identity.dart';
 import 'player/recommendation_playback_item.dart';
 import 'player/recommendation_queue_extension_coordinator.dart';
+import 'player/related_radio_queue_extender.dart';
 import 'player/remote_playback_source_factory.dart';
 import 'player/remote_prefetch_coordinator.dart';
 import 'player/remote_playback_retry_coordinator.dart';

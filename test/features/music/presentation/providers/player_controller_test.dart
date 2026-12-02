@@ -21,6 +21,7 @@ import 'package:inutil_music/services/media_session/desktop_media_session.dart';
 import 'package:inutil_music/services/player/player_service.dart';
 import 'package:inutil_music/services/storage/local_database_service.dart';
 import 'package:inutil_music/services/storage/local_library_reconciler.dart';
+import 'package:inutil_music/services/youtube_music/innertube_search_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart' show Override;
@@ -6187,6 +6188,312 @@ void main() {
       expect(snap.status, PlayerStatus.playing);
       expect(player.playedRemote.last.id, 'xqaoUZy7iaA');
     },
+  );
+
+  group('Universal Autoplay Radio & Shuffle', () {
+    test(
+      'single-track playRemote auto-attaches related radio so Next advances and Shuffle works',
+      () async {
+        final player = _FakePlayerService();
+        final fakeRelated = _FakeAutoRadioService(
+          radioSongs: [
+            InnerTubeSong(
+              videoId: 'radTrack002',
+              title: 'Radio Track 2',
+              artists: const ['Artist B'],
+              duration: const Duration(minutes: 3),
+            ),
+            InnerTubeSong(
+              videoId: 'radTrack003',
+              title: 'Radio Track 3',
+              artists: const ['Artist C'],
+              duration: const Duration(minutes: 3),
+            ),
+            InnerTubeSong(
+              videoId: 'radTrack004',
+              title: 'Radio Track 4',
+              artists: const ['Artist D'],
+              duration: const Duration(minutes: 3),
+            ),
+          ],
+        );
+        final container = _container(
+          player,
+          extraOverrides: [
+            youtubeMusicSearchProvider.overrideWithValue(fakeRelated),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(playerControllerProvider.future);
+        final controller = container.read(playerControllerProvider.notifier);
+
+        const seed = TrackInfo(
+          id: 'seedTrack01',
+          title: 'Gardenias 87',
+          artist: 'José Madero',
+          url: 'https://music.youtube.com/watch?v=seedTrack01',
+          streamUrl: 'https://audio.example/seedTrack01.m4a',
+        );
+        await controller.playRemote(
+          seed,
+          queueSourceId: 'voice-search:seedTrack01',
+        );
+        await _waitUntil(
+          () => container.read(playbackQueueProvider).entries.length >= 4,
+        );
+
+        final queueAfterWarmup = container.read(playbackQueueProvider);
+        expect(queueAfterWarmup.entries.length, 4);
+
+        // Next must advance to a different track, never repeat seedTrack01.
+        await controller.playNext();
+        await _flushCompletion();
+        expect(
+          container.read(playerControllerProvider).value?.trackId,
+          isNot('seedTrack01'),
+        );
+
+        // Toggling shuffle must produce real upcoming indices immediately.
+        controller.toggleShuffle();
+        await _flushCompletion();
+        final shuffledSnap = container.read(playerControllerProvider).value!;
+        expect(shuffledSnap.shuffleEnabled, isTrue);
+        expect(container.read(playbackQueueProvider).upcomingIndices, isNotEmpty);
+      },
+    );
+
+    test(
+      'multi-track album playRemote stays clean initially and extends into radio at queue end',
+      () async {
+        final player = _FakePlayerService();
+        final fakeRelated = _FakeAutoRadioService(
+          radioSongs: [
+            InnerTubeSong(
+              videoId: 'autoAfter01',
+              title: 'Autoplay Followup',
+              artists: const ['Related Artist'],
+              duration: const Duration(minutes: 3),
+            ),
+          ],
+        );
+        final container = _container(
+          player,
+          extraOverrides: [
+            youtubeMusicSearchProvider.overrideWithValue(fakeRelated),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(playerControllerProvider.future);
+        final controller = container.read(playerControllerProvider.notifier);
+
+        const album = [
+          TrackInfo(
+            id: 'albTrack001',
+            title: 'Track 1',
+            artist: 'Album Artist',
+            url: 'https://music.youtube.com/watch?v=albTrack001',
+            streamUrl: 'https://audio.example/albTrack001.m4a',
+          ),
+          TrackInfo(
+            id: 'albTrack002',
+            title: 'Track 2',
+            artist: 'Album Artist',
+            url: 'https://music.youtube.com/watch?v=albTrack002',
+            streamUrl: 'https://audio.example/albTrack002.m4a',
+          ),
+        ];
+        await controller.playRemote(
+          album.first,
+          queue: album,
+          queueSourceId: 'album:test',
+        );
+        await _flushCompletion();
+        // Album is not polluted while still on track 1.
+        expect(container.read(playbackQueueProvider).entries.length, 2);
+
+        // Advance to Track 2, then press Next at album end -> Autoplay extends!
+        await controller.playNext();
+        await _flushCompletion();
+        await controller.playNext();
+        await _flushCompletion();
+        expect(
+          container.read(playerControllerProvider).value?.trackId,
+          'autoAfter01',
+        );
+      },
+    );
+
+    test(
+      'playRemoteShuffled enables shuffle and prepares balanced upcoming tracks',
+      () async {
+        final player = _FakePlayerService();
+        final container = _container(player);
+        addTearDown(container.dispose);
+        await container.read(playerControllerProvider.future);
+        final controller = container.read(playerControllerProvider.notifier);
+
+        const tracks = [
+          TrackInfo(
+            id: 'shufTrack01',
+            title: 'One',
+            artist: 'Artist 1',
+            url: 'https://music.youtube.com/watch?v=shufTrack01',
+            streamUrl: 'https://audio.example/shufTrack01.m4a',
+          ),
+          TrackInfo(
+            id: 'shufTrack02',
+            title: 'Two',
+            artist: 'Artist 2',
+            url: 'https://music.youtube.com/watch?v=shufTrack02',
+            streamUrl: 'https://audio.example/shufTrack02.m4a',
+          ),
+          TrackInfo(
+            id: 'shufTrack03',
+            title: 'Three',
+            artist: 'Artist 3',
+            url: 'https://music.youtube.com/watch?v=shufTrack03',
+            streamUrl: 'https://audio.example/shufTrack03.m4a',
+          ),
+        ];
+
+        await controller.playRemoteShuffled(tracks, queueSourceId: 'album:shuf');
+        await _flushCompletion();
+        final snap = container.read(playerControllerProvider).value!;
+        expect(snap.shuffleEnabled, isTrue);
+        final queueState = container.read(playbackQueueProvider);
+        expect(queueState.entries.length, 3);
+        expect(queueState.upcomingIndices, isNotEmpty);
+      },
+    );
+
+    test(
+      'toggling shuffle on a slow-loading 1-track radio seed wakes extension and Next advances',
+      () async {
+        final player = _FakePlayerService();
+        final gate = Completer<void>();
+        final fakeRelated = _DelayedAutoRadioService(
+          gate: gate.future,
+          radioSongs: [
+            InnerTubeSong(
+              videoId: 'slowRad0002',
+              title: 'Delayed Radio 2',
+              artists: const ['Artist X'],
+              duration: const Duration(minutes: 3),
+            ),
+            InnerTubeSong(
+              videoId: 'slowRad0003',
+              title: 'Delayed Radio 3',
+              artists: const ['Artist Y'],
+              duration: const Duration(minutes: 3),
+            ),
+          ],
+        );
+        final container = _container(
+          player,
+          extraOverrides: [
+            youtubeMusicSearchProvider.overrideWithValue(fakeRelated),
+          ],
+        );
+        addTearDown(container.dispose);
+        await container.read(playerControllerProvider.future);
+        final controller = container.read(playerControllerProvider.notifier);
+
+        const seed = TrackInfo(
+          id: 'slowSeed001',
+          title: 'Single Seed',
+          artist: 'Artist S',
+          url: 'https://music.youtube.com/watch?v=slowSeed001',
+          streamUrl: 'https://audio.example/slowSeed001.m4a',
+        );
+        await controller.playRemote(
+          seed,
+          queueSourceId: 'home-mini-canvas:slowSeed001',
+        );
+        // Radio has not resolved yet -> queue length is still 1.
+        expect(container.read(playbackQueueProvider).entries.length, 1);
+
+        // User toggles Shuffle and hits Next immediately while radio is in flight.
+        controller.toggleShuffle();
+        final nextFuture = controller.playNext();
+        gate.complete();
+        await nextFuture;
+        await _flushCompletion();
+
+        expect(
+          container.read(playerControllerProvider).value?.shuffleEnabled,
+          isTrue,
+        );
+        expect(
+          container.read(playerControllerProvider).value?.trackId,
+          isNot('slowSeed001'),
+        );
+      },
+    );
+  });
+}
+
+class _DelayedAutoRadioService extends _FakeAutoRadioService {
+  const _DelayedAutoRadioService({
+    required this.gate,
+    required super.radioSongs,
+  });
+
+  final Future<void> gate;
+
+  @override
+  Future<InnerTubeNextPage> getNext(
+    String videoId, {
+    bool radio = false,
+    int limit = innerTubeDetailResultLimit,
+  }) async {
+    await gate;
+    return super.getNext(videoId, radio: radio, limit: limit);
+  }
+}
+
+class _FakeAutoRadioService
+    implements YouTubeMusicSearch, YouTubeMusicRelated {
+  const _FakeAutoRadioService({required this.radioSongs});
+
+  final List<InnerTubeSong> radioSongs;
+
+  @override
+  Future<List<InnerTubeSong>> searchSongs(String query, {int limit = 20}) async =>
+      radioSongs;
+
+  @override
+  Future<InnerTubeNextPage> getNext(
+    String videoId, {
+    bool radio = false,
+    int limit = innerTubeDetailResultLimit,
+  }) async => InnerTubeNextPage(songs: radioSongs);
+
+  @override
+  Future<InnerTubeNextPage> getNextContinuation(
+    String continuation, {
+    int limit = innerTubeDetailResultLimit,
+  }) async => InnerTubeNextPage(songs: const []);
+
+  @override
+  Future<InnerTubeRelatedPage> getRelated(
+    String browseId, {
+    int limit = 20,
+  }) async => InnerTubeRelatedPage(
+    songs: const [],
+    albums: const [],
+    collections: const [],
+    artists: const [],
+  );
+
+  @override
+  Future<InnerTubeRelatedPage> getRelatedContinuation(
+    String continuation, {
+    int limit = 20,
+  }) async => InnerTubeRelatedPage(
+    songs: const [],
+    albums: const [],
+    collections: const [],
+    artists: const [],
   );
 }
 
