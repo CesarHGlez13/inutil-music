@@ -414,5 +414,136 @@ void main() {
         <String>['t1', 't2', 't3'],
       );
     });
+
+    test(
+      'sincronización suave: al entrar salta al punto actual, al cambiar de canción NO corta la intro y alcanza suavemente por velocidad',
+      () {
+        // 1. Nuevo miembro entra a media canción -> salta directo al segundo 75.
+        final joinPlan = computeListeningRoomPostLoadSync(
+          isInitialJoin: true,
+          targetMs: 75000,
+        );
+        expect(joinPlan.seekToMs, 75000);
+        expect(joinPlan.playbackSpeed, 1.0);
+
+        // 2. Cambio de canción estando ya en la sala (3.8 s de retraso de carga)
+        //    -> NO hace seek brusco (no corta la intro), solo aplica 1.06x suave.
+        final trackChangePlan = computeListeningRoomPostLoadSync(
+          isInitialJoin: false,
+          targetMs: 3800,
+        );
+        expect(trackChangePlan.seekToMs, isNull);
+        expect(trackChangePlan.playbackSpeed, closeTo(1.06, 0.001));
+
+        // 3. Durante reproducción: desfase natural de 3.2 s -> catch-up suave sin salto.
+        final catchUp = computeListeningRoomOngoingSync(
+          localMs: 10000,
+          targetMs: 13200,
+          explicitHostSeek: false,
+          baseSpeed: 1.0,
+          currentSpeed: 1.0,
+          canHardSeek: true,
+        );
+        expect(catchUp.seekToMs, isNull);
+        expect(catchUp.playbackSpeed, closeTo(1.06, 0.001));
+
+        // 4. Al acercarse dentro de ±450 ms -> vuelve a 1.0x sin oscilar.
+        final settled = computeListeningRoomOngoingSync(
+          localMs: 52000,
+          targetMs: 52300,
+          explicitHostSeek: false,
+          baseSpeed: 1.0,
+          currentSpeed: 1.06,
+          canHardSeek: true,
+        );
+        expect(settled.seekToMs, isNull);
+        expect(settled.playbackSpeed, closeTo(1.0, 0.001));
+
+        // 5. Seek explícito del anfitrión -> salto directo + restablece 1.0x.
+        final hostSeek = computeListeningRoomOngoingSync(
+          localMs: 20000,
+          targetMs: 24000,
+          explicitHostSeek: true,
+          baseSpeed: 1.0,
+          currentSpeed: 1.06,
+          canHardSeek: false,
+        );
+        expect(hostSeek.seekToMs, 24000);
+        expect(hostSeek.playbackSpeed, closeTo(1.0, 0.001));
+
+        // 6. Desfase masivo por microcorte de red (>= 10 s) -> salto directo.
+        final outageRecovery = computeListeningRoomOngoingSync(
+          localMs: 30000,
+          targetMs: 44000,
+          explicitHostSeek: false,
+          baseSpeed: 1.0,
+          currentSpeed: 1.06,
+          canHardSeek: true,
+        );
+        expect(outageRecovery.seekToMs, 44000);
+        expect(outageRecovery.playbackSpeed, closeTo(1.0, 0.001));
+      },
+    );
+
+    test('publishHostPlayback incrementa seekVersion solo en seek explícito y propaga nextTrack', () async {
+      final store = <String, Map<String, dynamic>>{};
+      final now = DateTime(2026, 12, 2, 15, 0, 0);
+
+      Future<Map<String, dynamic>?> getter(String path) async => store[path];
+      Future<bool> setter(String path, Map<String, dynamic> data) async {
+        final existing = Map<String, dynamic>.from(store[path] ?? const {});
+        existing.addAll(data);
+        store[path] = existing;
+        return true;
+      }
+
+      final host = ListeningRoomService(
+        getDocument: getter,
+        setDocument: setter,
+        deleteDocument: (path) async => store.remove(path) != null,
+        currentUid: () => 'uid_host',
+        currentDisplayName: () => 'Cesar',
+        clock: () => now,
+      );
+      addTearDown(host.dispose);
+
+      expect(await host.createRoom(name: 'Sala Sync'), isTrue);
+      expect(host.room!.seekVersion, 0);
+
+      await host.publishHostPlayback(
+        track: const ListeningRoomTrack(
+          trackId: 't1',
+          title: 'Actual',
+          artist: 'Artista 1',
+        ),
+        nextTrack: const ListeningRoomTrack(
+          trackId: 't2',
+          title: 'Siguiente',
+          artist: 'Artista 2',
+        ),
+        positionMs: 500,
+        isPlaying: true,
+        isExplicitSeek: false,
+      );
+      expect(host.room!.seekVersion, 0);
+      expect(host.room!.nextTrack?.trackId, 't2');
+
+      await host.publishHostPlayback(
+        track: const ListeningRoomTrack(
+          trackId: 't1',
+          title: 'Actual',
+          artist: 'Artista 1',
+        ),
+        positionMs: 65000,
+        isPlaying: true,
+        isExplicitSeek: true,
+      );
+      expect(host.room!.seekVersion, 1);
+      final parsed = ListeningRoomState.fromFirestoreJson(
+        store['listening_rooms/${host.room!.code}'],
+      );
+      expect(parsed?.seekVersion, 1);
+      expect(parsed?.nextTrack?.trackId, 't2');
+    });
   });
 }

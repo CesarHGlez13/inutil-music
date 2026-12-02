@@ -291,9 +291,11 @@ class ListeningRoomState {
     required this.hostName,
     this.allowGuestQueue = true,
     this.currentTrack,
+    this.nextTrack,
     this.positionMs = 0,
     this.isPlaying = false,
     this.playbackUpdatedAtMs = 0,
+    this.seekVersion = 0,
     this.members = const <ListeningRoomMember>[],
     this.queue = const <ListeningRoomQueueItem>[],
     this.reactions = const <ListeningRoomReaction>[],
@@ -307,9 +309,11 @@ class ListeningRoomState {
   final String hostName;
   final bool allowGuestQueue;
   final ListeningRoomTrack? currentTrack;
+  final ListeningRoomTrack? nextTrack;
   final int positionMs;
   final bool isPlaying;
   final int playbackUpdatedAtMs;
+  final int seekVersion;
   final List<ListeningRoomMember> members;
   final List<ListeningRoomQueueItem> queue;
   final List<ListeningRoomReaction> reactions;
@@ -387,9 +391,11 @@ class ListeningRoomState {
     'hostName': hostName,
     'allowGuestQueue': allowGuestQueue,
     if (currentTrack != null) 'currentTrack': currentTrack!.toJson(),
+    if (nextTrack != null) 'nextTrack': nextTrack!.toJson(),
     'positionMs': positionMs,
     'isPlaying': isPlaying,
     'playbackUpdatedAtMs': playbackUpdatedAtMs,
+    'seekVersion': seekVersion,
     'members': members.map((m) => m.toJson()).toList(growable: false),
     'queue': queue.map((q) => q.toJson()).toList(growable: false),
     'reactions': reactions.map((r) => r.toJson()).toList(growable: false),
@@ -430,9 +436,11 @@ class ListeningRoomState {
       hostName: resolvedHostName,
       allowGuestQueue: json['allowGuestQueue'] != false,
       currentTrack: ListeningRoomTrack.fromJson(json['currentTrack']),
+      nextTrack: ListeningRoomTrack.fromJson(json['nextTrack']),
       positionMs: (json['positionMs'] as num?)?.toInt() ?? 0,
       isPlaying: json['isPlaying'] == true,
       playbackUpdatedAtMs: (json['playbackUpdatedAtMs'] as num?)?.toInt() ?? 0,
+      seekVersion: (json['seekVersion'] as num?)?.toInt() ?? 0,
       members: parsedMembers,
       queue: (json['queue'] as List? ?? const [])
           .map(ListeningRoomQueueItem.fromJson)
@@ -470,7 +478,7 @@ class ListeningRoomService extends ChangeNotifier {
        _clock = clock ?? DateTime.now;
 
   static const _alphabet = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
-  static const Duration _pollInterval = Duration(milliseconds: 2000);
+  static const Duration _pollInterval = Duration(milliseconds: 1200);
   static const int _maxReactions = 20;
   static const int _maxMessages = 40;
   static const int _maxMissingPollsBeforeClose = 3;
@@ -716,9 +724,11 @@ class ListeningRoomService extends ChangeNotifier {
         hostName: parsed.hostName,
         allowGuestQueue: parsed.allowGuestQueue,
         currentTrack: parsed.currentTrack,
+        nextTrack: parsed.nextTrack,
         positionMs: parsed.positionMs,
         isPlaying: parsed.isPlaying,
         playbackUpdatedAtMs: parsed.playbackUpdatedAtMs,
+        seekVersion: parsed.seekVersion,
         members: updatedMembers,
         queue: parsed.queue,
         reactions: parsed.reactions,
@@ -746,17 +756,24 @@ class ListeningRoomService extends ChangeNotifier {
     required ListeningRoomTrack? track,
     required int positionMs,
     required bool isPlaying,
+    ListeningRoomTrack? nextTrack,
+    bool isExplicitSeek = false,
   }) async {
     final current = _room;
     if (current == null || !isHost) return;
     final nowMs = _clock().millisecondsSinceEpoch;
+    final nextSeekVersion = isExplicitSeek
+        ? current.seekVersion + 1
+        : current.seekVersion;
     final payload = <String, dynamic>{
       'code': current.code,
       'hostUid': current.hostUid,
       if (track != null) 'currentTrack': track.toJson(),
+      if (nextTrack != null) 'nextTrack': nextTrack.toJson(),
       'positionMs': positionMs.clamp(0, 1 << 30),
       'isPlaying': isPlaying,
       'playbackUpdatedAtMs': nowMs,
+      'seekVersion': nextSeekVersion,
     };
     final ok = await _setDocument(_docPath(current.code), payload);
     if (ok && _room != null && _room!.code == current.code) {
@@ -767,9 +784,11 @@ class ListeningRoomService extends ChangeNotifier {
         hostName: _room!.hostName,
         allowGuestQueue: _room!.allowGuestQueue,
         currentTrack: track ?? _room!.currentTrack,
+        nextTrack: nextTrack ?? _room!.nextTrack,
         positionMs: positionMs.clamp(0, 1 << 30),
         isPlaying: isPlaying,
         playbackUpdatedAtMs: nowMs,
+        seekVersion: nextSeekVersion,
         members: _room!.members,
         queue: _room!.queue,
         reactions: _room!.reactions,

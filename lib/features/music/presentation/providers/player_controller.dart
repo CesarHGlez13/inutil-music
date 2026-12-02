@@ -1735,7 +1735,8 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         sourceId == null ||
         sourceId.isEmpty ||
         isLiveQueueActive ||
-        sourceId.startsWith('tiktok-live')) {
+        sourceId.startsWith('tiktok-live') ||
+        sourceId.startsWith('listening-room:')) {
       return false;
     }
     final algorithmControl = ref

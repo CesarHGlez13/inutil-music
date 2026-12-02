@@ -71,12 +71,121 @@ String canonicalListeningRoomTrackId({
   return '';
 }
 
+/// Sync action planned for a Listening Room guest player.
+@immutable
+class ListeningRoomGuestSyncPlan {
+  const ListeningRoomGuestSyncPlan({
+    this.seekToMs,
+    this.playbackSpeed,
+  });
+
+  /// Non-null when a direct seek is truly required (initial join mid-song,
+  /// explicit host seek, or huge outage drift >= 10 s).
+  final int? seekToMs;
+
+  /// Non-null when smooth, pitch-preserved micro-speed catchup (or restoration
+  /// back to base speed) should be applied instead of a jarring audio jump.
+  final double? playbackSpeed;
+}
+
+/// Decides how a guest should align right after loading a track:
+/// - **Initial join** into a room already mid-song (`targetMs >= 3000`): seek
+///   immediately so the new member jumps straight to where everyone is.
+/// - **Track change** while already in the room: NEVER chop the intro if the
+///   host started near the beginning (`targetMs < 12000`). Let the guest hear
+///   the clean intro from `0:00` and glide smoothly into sync via micro-speed.
+/// - Only hard-seek on a track change when `targetMs >= 12000` (e.g. host
+///   jumped straight into the middle or guest recovered from an outage).
+@visibleForTesting
+ListeningRoomGuestSyncPlan computeListeningRoomPostLoadSync({
+  required bool isInitialJoin,
+  required int targetMs,
+  double baseSpeed = 1.0,
+}) {
+  if (isInitialJoin) {
+    if (targetMs >= 3000) {
+      return ListeningRoomGuestSyncPlan(
+        seekToMs: targetMs,
+        playbackSpeed: baseSpeed,
+      );
+    }
+    return ListeningRoomGuestSyncPlan(playbackSpeed: baseSpeed);
+  }
+  if (targetMs >= 12000) {
+    return ListeningRoomGuestSyncPlan(
+      seekToMs: targetMs,
+      playbackSpeed: baseSpeed,
+    );
+  }
+  // Natural track change: keep 0:00 intro intact; gently nudge speed if
+  // buffering left this device a couple of seconds behind.
+  if (targetMs >= 1500) {
+    return ListeningRoomGuestSyncPlan(playbackSpeed: baseSpeed * 1.06);
+  }
+  if (targetMs >= 700) {
+    return ListeningRoomGuestSyncPlan(playbackSpeed: baseSpeed * 1.03);
+  }
+  return ListeningRoomGuestSyncPlan(playbackSpeed: baseSpeed);
+}
+
+/// Decides ongoing drift correction during playback:
+/// - Explicit host seek (bumped `seekVersion`, `|drift| >= 1.8 s`) or huge
+///   network stall drift (`|drift| >= 10 s`): clean direct seek + reset speed.
+/// - Natural small/medium drift (`0.7 s – 9.9 s`): imperceptible pitch-preserved
+///   time-stretch (`1.03x–1.06x` / `0.94x–0.97x`) so audio NEVER jumps or cuts.
+/// - Within `±450 ms`: restore [baseSpeed] cleanly (hysteresis dead-band).
+@visibleForTesting
+ListeningRoomGuestSyncPlan computeListeningRoomOngoingSync({
+  required int localMs,
+  required int targetMs,
+  required bool explicitHostSeek,
+  required double baseSpeed,
+  required double currentSpeed,
+  required bool canHardSeek,
+}) {
+  final driftMs = targetMs - localMs;
+  final absDrift = driftMs.abs();
+
+  if (explicitHostSeek && absDrift >= 1800) {
+    return ListeningRoomGuestSyncPlan(
+      seekToMs: targetMs,
+      playbackSpeed: baseSpeed,
+    );
+  }
+  if (canHardSeek && absDrift >= 10000) {
+    return ListeningRoomGuestSyncPlan(
+      seekToMs: targetMs,
+      playbackSpeed: baseSpeed,
+    );
+  }
+
+  double desiredSpeed = currentSpeed;
+  if (absDrift <= 450) {
+    desiredSpeed = baseSpeed;
+  } else if (driftMs >= 1500) {
+    desiredSpeed = baseSpeed * 1.06;
+  } else if (driftMs >= 700) {
+    desiredSpeed = baseSpeed * 1.03;
+  } else if (driftMs <= -1500) {
+    desiredSpeed = baseSpeed * 0.94;
+  } else if (driftMs <= -700) {
+    desiredSpeed = baseSpeed * 0.97;
+  }
+
+  final clamped = clampPlaybackSpeed(desiredSpeed);
+  if ((clamped - currentSpeed).abs() >= 0.005) {
+    return ListeningRoomGuestSyncPlan(playbackSpeed: clamped);
+  }
+  return const ListeningRoomGuestSyncPlan();
+}
+
 /// Keeps the active [PlayerController] synchronized with the active Listening
 /// Room (publishes playback and auto-advances collaborative queue when Host;
-/// follows track/play/pause/position with drift compensation when Guest).
+/// follows track/play/pause/position with smooth drift compensation when Guest).
 final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
   final service = ref.watch(listeningRoomServiceProvider);
   String? lastPublishedTrackId;
+  String? lastPublishedNextTrackId;
   bool? lastPublishedPlaying;
   int lastPublishedPosMs = 0;
   DateTime lastPublishAt = DateTime.fromMillisecondsSinceEpoch(0);
@@ -85,9 +194,60 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
   bool hostAutoAdvanceBusy = false;
 
   String? lastGuestTrackId;
+  String? lastPrewarmedTrackId;
+  int? lastObservedSeekVersion;
+  bool hasSyncedFirstTrackInSession = false;
+  double appliedGuestSpeed = 1.0;
   DateTime? lastGuestAttemptAt;
   DateTime? lastGuestSeekAt;
   bool guestSyncBusy = false;
+
+  double userBaseSpeed() {
+    final speed =
+        ref.read(settingsControllerProvider).asData?.value.playbackSpeed ?? 1.0;
+    return clampPlaybackSpeed(speed);
+  }
+
+  Future<void> applyGuestSpeed(double speed) async {
+    final normalized = clampPlaybackSpeed(speed);
+    if ((appliedGuestSpeed - normalized).abs() < 0.005) return;
+    appliedGuestSpeed = normalized;
+    final playerService = ref.read(playerServiceProvider);
+    if (playerService is PlaybackSpeedCapablePlayer) {
+      try {
+        await (playerService as PlaybackSpeedCapablePlayer).setPlaybackSpeed(
+          normalized,
+        );
+      } catch (error) {
+        debugPrint('ListeningRoom smooth speed sync failed: $error');
+      }
+    }
+  }
+
+  Future<void> restoreGuestBaseSpeed() => applyGuestSpeed(userBaseSpeed());
+
+  void maybePrewarmUpcomingTrack(ListeningRoomState room) {
+    final upcoming = room.sortedQueue.isNotEmpty
+        ? room.sortedQueue.first.track
+        : room.nextTrack;
+    if (upcoming == null || !upcoming.isValid) return;
+    final upcomingId = canonicalListeningRoomTrackId(
+      sourceUrl: upcoming.url,
+      rawTrackId: upcoming.trackId,
+    );
+    if (upcomingId.isEmpty ||
+        upcomingId == lastPrewarmedTrackId ||
+        upcomingId == lastGuestTrackId) {
+      return;
+    }
+    lastPrewarmedTrackId = upcomingId;
+    unawaited(
+      ref
+          .read(remoteTrackResolverProvider)
+          .resolve(upcoming.toTrackInfo())
+          .then<void>((_) {}, onError: (_) {}),
+    );
+  }
 
   Future<void> maybeAutoAdvanceCollaborativeQueue(
     String finishedTrackId,
@@ -147,18 +307,59 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
 
     final trackChanged = canonicalId != lastPublishedTrackId;
     final playStateChanged = isPlaying != lastPublishedPlaying;
+    // Compare against expected timeline progression so normal 1x playback never
+    // triggers a false manual-seek event on guests.
+    final elapsedSincePublishMs = now.difference(lastPublishAt).inMilliseconds;
+    final expectedPosMs =
+        lastPublishedPosMs +
+        (lastPublishedPlaying == true && elapsedSincePublishMs > 0
+            ? elapsedSincePublishMs
+            : 0);
     final manualSeek =
         !trackChanged &&
-        (posMs - lastPublishedPosMs).abs() > 2000 &&
-        now.difference(lastPublishAt) >= const Duration(milliseconds: 800);
+        lastPublishAt.millisecondsSinceEpoch > 0 &&
+        (posMs - expectedPosMs).abs() > 2500 &&
+        elapsedSincePublishMs >= 600;
     final heartbeatDue =
         isPlaying && now.difference(lastPublishAt) >= const Duration(seconds: 4);
 
-    if (!trackChanged && !playStateChanged && !manualSeek && !heartbeatDue) {
+    // Advertise the host's upcoming track so guests pre-warm its audio stream
+    // before the current song ends (near-zero transition delay).
+    final collaborativeNext = service.room?.sortedQueue.isNotEmpty == true
+        ? service.room!.sortedQueue.first.track
+        : null;
+    ListeningRoomTrack? upcomingNext = collaborativeNext;
+    if (upcomingNext == null) {
+      final hostUpcoming = ref
+          .read(playerControllerProvider.notifier)
+          .upcomingRemoteTracksForPrefetch(maxTracks: 1);
+      if (hostUpcoming.isNotEmpty) {
+        upcomingNext = ListeningRoomTrack.fromTrackInfo(hostUpcoming.first);
+      }
+    }
+    final upcomingNextId = upcomingNext == null
+        ? null
+        : canonicalListeningRoomTrackId(
+            sourceUrl: upcomingNext.url,
+            rawTrackId: upcomingNext.trackId,
+          );
+    final nextTrackChanged =
+        upcomingNextId != null &&
+        upcomingNextId.isNotEmpty &&
+        upcomingNextId != lastPublishedNextTrackId;
+
+    if (!trackChanged &&
+        !playStateChanged &&
+        !manualSeek &&
+        !heartbeatDue &&
+        !nextTrackChanged) {
       return;
     }
 
     lastPublishedTrackId = canonicalId;
+    if (upcomingNextId != null && upcomingNextId.isNotEmpty) {
+      lastPublishedNextTrackId = upcomingNextId;
+    }
     lastPublishedPlaying = isPlaying;
     lastPublishedPosMs = posMs;
     lastPublishAt = now;
@@ -179,8 +380,10 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
     unawaited(
       service.publishHostPlayback(
         track: track,
+        nextTrack: upcomingNext,
         positionMs: posMs,
         isPlaying: isPlaying,
+        isExplicitSeek: manualSeek,
       ),
     );
   });
@@ -191,6 +394,8 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
     final room = service.room;
     final remoteTrack = room?.currentTrack;
     if (room == null || remoteTrack == null || !remoteTrack.isValid) return;
+
+    maybePrewarmUpcomingTrack(room);
 
     guestSyncBusy = true;
     try {
@@ -213,18 +418,37 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
           return;
         }
         lastGuestAttemptAt = now;
-        await playerCtrl.playRemote(remoteTrack.toTrackInfo());
+        final isInitialJoin = !hasSyncedFirstTrackInSession;
+        await applyGuestSpeed(userBaseSpeed());
+        await playerCtrl.playRemote(
+          remoteTrack.toTrackInfo(),
+          queueSourceId: 'listening-room:${room.code}',
+        );
         // Mark track synced only after playRemote succeeds so transient errors
         // can retry cleanly on the next poll.
         lastGuestTrackId = remoteCanonicalId;
+        hasSyncedFirstTrackInSession = true;
         final latestRoom = service.room ?? room;
+        lastObservedSeekVersion = latestRoom.seekVersion;
         final postLoadTargetMs = latestRoom.estimatedPositionMsAt(
           DateTime.now(),
         );
         if (!latestRoom.isPlaying) {
           await playerCtrl.pause();
-        } else if (postLoadTargetMs > 2500) {
-          await playerCtrl.seek(Duration(milliseconds: postLoadTargetMs));
+          await restoreGuestBaseSpeed();
+        } else {
+          final plan = computeListeningRoomPostLoadSync(
+            isInitialJoin: isInitialJoin,
+            targetMs: postLoadTargetMs,
+            baseSpeed: userBaseSpeed(),
+          );
+          if (plan.seekToMs != null) {
+            lastGuestSeekAt = DateTime.now();
+            await playerCtrl.seek(Duration(milliseconds: plan.seekToMs!));
+          }
+          if (plan.playbackSpeed != null) {
+            await applyGuestSpeed(plan.playbackSpeed!);
+          }
         }
         return;
       }
@@ -239,20 +463,40 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
           await playerCtrl.resume();
         } else if (!room.isPlaying && localPlaying) {
           await playerCtrl.pause();
+          await restoreGuestBaseSpeed();
+          return;
         }
+        if (!room.isPlaying) {
+          await restoreGuestBaseSpeed();
+          return;
+        }
+
+        final explicitHostSeek =
+            lastObservedSeekVersion != null &&
+            room.seekVersion > lastObservedSeekVersion!;
+        lastObservedSeekVersion = room.seekVersion;
+
         final targetPosMs = room.estimatedPositionMsAt(DateTime.now());
         final localPosMs = localSnap.position.inMilliseconds;
         final now = DateTime.now();
-        final canSeek = lastGuestSeekAt == null ||
-            now.difference(lastGuestSeekAt!) >= const Duration(seconds: 4);
-        if (canSeek &&
-            ListeningRoomState.shouldResyncPosition(
-              localMs: localPosMs,
-              targetMs: targetPosMs,
-              thresholdMs: 3500,
-            )) {
+        final canHardSeek =
+            lastGuestSeekAt == null ||
+            now.difference(lastGuestSeekAt!) >= const Duration(seconds: 5);
+
+        final plan = computeListeningRoomOngoingSync(
+          localMs: localPosMs,
+          targetMs: targetPosMs,
+          explicitHostSeek: explicitHostSeek,
+          baseSpeed: userBaseSpeed(),
+          currentSpeed: appliedGuestSpeed,
+          canHardSeek: canHardSeek,
+        );
+        if (plan.seekToMs != null) {
           lastGuestSeekAt = now;
-          await playerCtrl.seek(Duration(milliseconds: targetPosMs));
+          await playerCtrl.seek(Duration(milliseconds: plan.seekToMs!));
+        }
+        if (plan.playbackSpeed != null) {
+          await applyGuestSpeed(plan.playbackSpeed!);
         }
       }
     } catch (error) {
@@ -270,11 +514,19 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
       unawaited(applyGuestSync());
     } else if (!service.isInRoom) {
       lastPublishedTrackId = null;
+      lastPublishedNextTrackId = null;
       lastPublishedPlaying = null;
       lastAutoAdvancedTrackId = null;
       lastGuestTrackId = null;
+      lastPrewarmedTrackId = null;
+      lastObservedSeekVersion = null;
+      hasSyncedFirstTrackInSession = false;
       lastGuestAttemptAt = null;
       lastGuestSeekAt = null;
+      unawaited(restoreGuestBaseSpeed());
+    } else {
+      // Became host -> ensure normal speed.
+      unawaited(restoreGuestBaseSpeed());
     }
   }
 
@@ -282,5 +534,6 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
   ref.onDispose(() {
     service.removeListener(onRoomChanged);
     InutilPlaybackSyncService.instance.setListeningRoomGuestMode(false);
+    unawaited(restoreGuestBaseSpeed());
   });
 });
