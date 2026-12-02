@@ -33,14 +33,14 @@ class AudioSearchOutcome {
   final String? matchedVia;
 }
 
-/// Servicio de reconocimiento acústico y búsqueda por voz/letra:
+/// Servicio de reconocimiento acústico y búsqueda por voz/letra 100 % in-app:
 /// 1) **Escuchar canción (Shazam acústico nativo):** captura PCM 16 kHz mono
-///    real con `AudioRecord`, extrae landmarks locales y consulta Shazam
-///    sin API keys, luego resuelve el track reproducible en InnerTube.
-/// 2) **Cantar o decir:** `SpeechRecognizer` nativo (esperando permiso y
-///    `onResults`) combinado con búsqueda por fragmentos de letra en
-///    `lrclib.net` + InnerTube.
-/// 3) **Tarareo puro sin letra:** acceso directo a Google Hum-to-Search nativo.
+///    real con `AudioRecord` (sin supresión de ruido vocal), realiza sondeos
+///    progresivos en vivo sin cortar la grabación y resuelve el track en
+///    InnerTube sin salir de Inutix Music.
+/// 2) **Cantar o decir:** `SpeechRecognizer` nativo con transcripción parcial
+///    en tiempo real combinado con búsqueda de letras en `lrclib.net` +
+///    InnerTube.
 class InnertubeAudioSearchService {
   InnertubeAudioSearchService({
     InnerTubeSearchService? searchService,
@@ -82,6 +82,27 @@ class InnertubeAudioSearchService {
     }
   }
 
+  /// Toma una instantánea del PCM acumulado SIN detener el micrófono y ejecuta
+  /// un sondeo progresivo contra Shazam. Retorna `null` si aún no hay
+  /// coincidencia (para que el sheet siga escuchando sin cortes).
+  Future<AudioSearchOutcome?> peekMusicListeningAndRecognize() async {
+    Uint8List pcmBytes;
+    try {
+      final raw = await _channel.invokeMethod<Uint8List>('peekAudioCapturePcm');
+      pcmBytes = raw ?? Uint8List(0);
+    } catch (_) {
+      return null;
+    }
+    if (pcmBytes.length < 48000) {
+      return null;
+    }
+    final match = await _acousticRecognizer.recognizePcm16k(pcmBytes);
+    if (match == null) {
+      return null;
+    }
+    return _resolveShazamMatch(match);
+  }
+
   /// Detiene la captura PCM, calcula la huella acústica Shazam en isolate y
   /// resuelve la canción en InnerTube para reproducirla dentro de Inutix Music.
   Future<AudioSearchOutcome> stopMusicListeningAndRecognize() async {
@@ -102,7 +123,12 @@ class InnertubeAudioSearchService {
     if (match == null) {
       return const AudioSearchOutcome(tracks: []);
     }
+    return _resolveShazamMatch(match);
+  }
 
+  Future<AudioSearchOutcome> _resolveShazamMatch(
+    ShazamRecognitionMatch match,
+  ) async {
     final label = match.artist.isNotEmpty
         ? '${match.title} — ${match.artist}'
         : match.title;
@@ -137,6 +163,16 @@ class InnertubeAudioSearchService {
     }
   }
 
+  /// Obtiene la transcripción parcial más reciente sin detener la escucha.
+  Future<String> peekVoicePartial() async {
+    try {
+      final partial = await _channel.invokeMethod<String>('peekVoicePartial');
+      return (partial ?? '').trim();
+    } catch (_) {
+      return '';
+    }
+  }
+
   /// Detiene el reconocimiento de voz y busca tanto por texto directo en
   /// InnerTube como por fragmentos de letra cantada en `lrclib.net`.
   Future<List<TrackInfo>> stopListeningAndSearch() async {
@@ -157,16 +193,6 @@ class InnertubeAudioSearchService {
     try {
       await _channel.invokeMethod<bool>('cancelAudioSearch');
     } catch (_) {}
-  }
-
-  /// Lanza Google Hum-to-Search nativo en Android para tarareo melódico sin letra.
-  Future<bool> launchGoogleHumSearch() async {
-    try {
-      final ok = await _channel.invokeMethod<bool>('launchGoogleHumSearch');
-      return ok ?? false;
-    } catch (_) {
-      return false;
-    }
   }
 
   /// Stream de amplitud real del micrófono (0.0 a 1.0) vía EventChannel nativo,

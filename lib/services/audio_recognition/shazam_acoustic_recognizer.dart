@@ -32,19 +32,87 @@ class ShazamAcousticRecognizer {
 
   final HttpClient? _externalClient;
 
+  /// Computes the DC-removed RMS amplitude of 16 kHz mono s16le PCM bytes.
+  static double computeRms(Uint8List pcmBytes) {
+    final totalSamples = pcmBytes.length ~/ 2;
+    if (totalSamples == 0) return 0.0;
+    final bd = ByteData.sublistView(pcmBytes);
+    var sum = 0.0;
+    for (var i = 0; i < totalSamples; i++) {
+      sum += bd.getInt16(i * 2, Endian.little).toDouble();
+    }
+    final mean = sum / totalSamples;
+    var sumSq = 0.0;
+    for (var i = 0; i < totalSamples; i++) {
+      final d = bd.getInt16(i * 2, Endian.little).toDouble() - mean;
+      sumSq += d * d;
+    }
+    return math.sqrt(sumSq / totalSamples);
+  }
+
   /// Generates a Shazam `data:audio/vnd.shazam.sig;base64,...` URI from raw
   /// 16 kHz mono s16le PCM bytes. Runs synchronously (call via [Isolate.run]).
+  ///
+  /// Applies real-world phone-microphone conditioning before FFT:
+  /// - Trims the initial 0.35 s finger-tap transient when audio exceeds 2.5 s.
+  /// - Caps analysis to the latest 9.0 s window so payloads stay compact.
+  /// - Removes DC offset and applies automatic RMS gain normalization
+  ///   (up to 24x, targeting RMS 6000) so quiet distant speakers match reliably.
   static ({String uri, int sampleMs}) buildSignatureFromPcm16k(
     Uint8List pcmBytes,
   ) {
-    final sampleCount = pcmBytes.length ~/ 2;
+    final totalSamples = pcmBytes.length ~/ 2;
+    if (totalSamples < 16000) {
+      return (uri: '', sampleMs: 0);
+    }
+
+    const trimLeadSamples = 5600; // 0.35 s @ 16 kHz
+    const maxWindowSamples = 144000; // 9.0 s @ 16 kHz
+
+    var startSample = 0;
+    if (totalSamples > maxWindowSamples) {
+      startSample = totalSamples - maxWindowSamples;
+    } else if (totalSamples > 40000) {
+      startSample = trimLeadSamples;
+    }
+    final sampleCount = totalSamples - startSample;
     if (sampleCount < 16000) {
       return (uri: '', sampleMs: 0);
     }
+
     final bd = ByteData.sublistView(pcmBytes);
     final samples = Float64List(sampleCount);
+    var sum = 0.0;
     for (var i = 0; i < sampleCount; i++) {
-      samples[i] = bd.getInt16(i * 2, Endian.little).toDouble();
+      final v = bd.getInt16((startSample + i) * 2, Endian.little).toDouble();
+      samples[i] = v;
+      sum += v;
+    }
+
+    // DC offset removal + RMS measurement.
+    final mean = sum / sampleCount;
+    var sumSq = 0.0;
+    for (var i = 0; i < sampleCount; i++) {
+      final centered = samples[i] - mean;
+      samples[i] = centered;
+      sumSq += centered * centered;
+    }
+    final rms = math.sqrt(sumSq / sampleCount);
+    if (rms < 25.0) {
+      // Pure silence / muted mic — avoid wasting a network call.
+      return (uri: '', sampleMs: sampleCount ~/ 16);
+    }
+
+    // Automatic gain normalization for quiet phone-mic captures (-24 dB to 0 dB).
+    const targetRms = 6000.0;
+    final gain = (targetRms / rms).clamp(1.0, 24.0);
+    if (gain > 1.01) {
+      for (var i = 0; i < sampleCount; i++) {
+        final scaled = samples[i] * gain;
+        samples[i] = scaled > 32767.0
+            ? 32767.0
+            : (scaled < -32768.0 ? -32768.0 : scaled);
+      }
     }
 
     // Hanning window matching numpy.hanning(2050)[1:-1]

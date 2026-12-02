@@ -5,12 +5,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_ui.dart';
+import '../../../../services/player/player_service.dart';
 import '../../../../services/youtube_music/search/innertube_audio_search_service.dart';
 import '../../domain/entities/track_info.dart';
+import '../providers/music_providers.dart';
 
 enum AudioSearchMode {
-  /// Captures real 16 kHz PCM audio and matches via acoustic fingerprinting
-  /// (Shazam) — ideal when a song is playing nearby.
+  /// Captures real 16 kHz PCM audio and matches via progressive acoustic
+  /// fingerprinting (Shazam) — ideal when a song is playing nearby.
   music,
 
   /// Captures voice/sung lyrics via Android SpeechRecognizer and matches via
@@ -18,7 +20,7 @@ enum AudioSearchMode {
   voiceOrLyrics,
 }
 
-/// Abre la hoja modal de reconocimiento acústico (canción sonando, voz/letra o Google Hum).
+/// Abre la hoja modal de reconocimiento acústico y por voz 100 % dentro de Inutix Music.
 Future<TrackInfo?> showHumSearchSheet(
   BuildContext context, {
   InnertubeAudioSearchService? audioService,
@@ -37,10 +39,10 @@ Future<TrackInfo?> showHumSearchSheet(
   );
 }
 
-/// Hoja interactiva con ondas reales del micrófono para:
-/// - **Escuchar canción** (huella acústica Shazam real en 7 s, sin API keys),
-/// - **Cantar o decir** (voz + búsqueda de fragmentos de letra en `lrclib.net`),
-/// - **Tararear sin letra** (acceso directo a Google Hum-to-Search en Android).
+/// Hoja interactiva con ondas reales del micrófono 100 % in-app:
+/// - **Escuchar canción** (escucha continua de 15 s con sondeos progresivos
+///   Shazam a los 4 s, 7.5 s, 11 s y 15 s; se detiene al instante al acertar),
+/// - **Cantar o decir** (voz + transcripción en vivo + letras en `lrclib.net`).
 class HumSearchSheet extends ConsumerStatefulWidget {
   const HumSearchSheet({
     this.audioService,
@@ -61,23 +63,32 @@ class HumSearchSheet extends ConsumerStatefulWidget {
 
 class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
     with SingleTickerProviderStateMixin {
+  static const List<int> _progressiveProbeMs = <int>[4000, 7500, 11000];
+
   late final AnimationController _waveController;
   late final InnertubeAudioSearchService _service;
   StreamSubscription<double>? _ampSub;
 
   late AudioSearchMode _mode;
   double _currentAmplitude = 0.25;
+  double _peakAmplitude = 0.0;
   bool _isListening = true;
   bool _isSearching = false;
+  bool _probeInFlight = false;
+  int _probeAttempt = 0;
+  int _sessionToken = 0;
   String? _errorMessage;
   String? _recognizedBanner;
+  String _livePartialTranscript = '';
   List<TrackInfo> _results = [];
   Timer? _listeningWindowTimer;
   Timer? _countdownTimer;
-  int _secondsLeft = 7;
+  Timer? _voicePartialTimer;
+  final List<Timer> _probeTimers = <Timer>[];
+  int _secondsLeft = 15;
   int _elapsedSeconds = 0;
 
-  int get _windowSeconds => _mode == AudioSearchMode.music ? 7 : 10;
+  int get _windowSeconds => _mode == AudioSearchMode.music ? 15 : 14;
 
   @override
   void initState() {
@@ -93,14 +104,38 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
       _results = widget.initialTracks!;
       _isListening = false;
     } else {
+      _pauseActivePlaybackIfNeeded();
       unawaited(_startListeningCycle());
     }
   }
 
-  Future<void> _switchMode(AudioSearchMode nextMode) async {
-    if (_mode == nextMode && _isListening) return;
+  /// Pausa la reproducción de Inutix Music si está activa para evitar que el
+  /// micrófono capture nuestra propia salida de audio.
+  void _pauseActivePlaybackIfNeeded() {
+    try {
+      if (ref.exists(playerControllerProvider)) {
+        final snap = ref.read(playerControllerProvider).value;
+        if (snap?.status == PlayerStatus.playing) {
+          unawaited(ref.read(playerControllerProvider.notifier).pause());
+        }
+      }
+    } catch (_) {}
+  }
+
+  void _cancelTimers() {
     _listeningWindowTimer?.cancel();
     _countdownTimer?.cancel();
+    _voicePartialTimer?.cancel();
+    for (final t in _probeTimers) {
+      t.cancel();
+    }
+    _probeTimers.clear();
+  }
+
+  Future<void> _switchMode(AudioSearchMode nextMode) async {
+    if (_mode == nextMode && _isListening) return;
+    _sessionToken++;
+    _cancelTimers();
     await _ampSub?.cancel();
     await _service.cancel();
     if (!mounted) return;
@@ -109,6 +144,9 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
       _results = [];
       _errorMessage = null;
       _recognizedBanner = null;
+      _livePartialTranscript = '';
+      _probeInFlight = false;
+      _probeAttempt = 0;
       _isSearching = false;
       _isListening = true;
     });
@@ -116,8 +154,8 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
   }
 
   Future<void> _startListeningCycle() async {
-    _listeningWindowTimer?.cancel();
-    _countdownTimer?.cancel();
+    final token = ++_sessionToken;
+    _cancelTimers();
     await _ampSub?.cancel();
 
     final window = _windowSeconds;
@@ -125,10 +163,14 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
       setState(() {
         _secondsLeft = window;
         _elapsedSeconds = 0;
+        _peakAmplitude = 0.0;
+        _probeInFlight = false;
+        _probeAttempt = 0;
         _isListening = true;
         _isSearching = false;
         _errorMessage = null;
         _recognizedBanner = null;
+        _livePartialTranscript = '';
         _currentAmplitude = 0.22;
       });
     }
@@ -147,7 +189,7 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
       startErr = 'No se pudo iniciar el micrófono.';
     }
 
-    if (!mounted) return;
+    if (!mounted || token != _sessionToken) return;
     if (!started) {
       setState(() {
         _isListening = false;
@@ -162,7 +204,10 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
     }
 
     _ampSub = _service.amplitudeStream.listen((amp) {
-      if (mounted && _isListening) {
+      if (mounted && _isListening && token == _sessionToken) {
+        if (amp > _peakAmplitude) {
+          _peakAmplitude = amp;
+        }
         setState(() {
           _currentAmplitude = (_currentAmplitude * 0.45) + (amp * 0.55);
         });
@@ -170,7 +215,7 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
     });
 
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted || !_isListening) {
+      if (!mounted || !_isListening || token != _sessionToken) {
         timer.cancel();
         return;
       }
@@ -182,29 +227,104 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
       });
     });
 
+    if (_mode == AudioSearchMode.music) {
+      for (var i = 0; i < _progressiveProbeMs.length; i++) {
+        final attempt = i + 1;
+        final delayMs = _progressiveProbeMs[i];
+        _probeTimers.add(
+          Timer(Duration(milliseconds: delayMs), () {
+            unawaited(_runProgressiveMusicProbe(token, attempt));
+          }),
+        );
+      }
+    } else {
+      _voicePartialTimer = Timer.periodic(
+        const Duration(milliseconds: 600),
+        (timer) {
+          if (!mounted || !_isListening || token != _sessionToken) {
+            timer.cancel();
+            return;
+          }
+          unawaited(_pollVoicePartial(token));
+        },
+      );
+    }
+
     _listeningWindowTimer = Timer(Duration(seconds: window), () {
-      if (mounted && _isListening) {
+      if (mounted && _isListening && token == _sessionToken) {
         unawaited(_finishListening());
       }
     });
   }
 
+  Future<void> _pollVoicePartial(int token) async {
+    final partial = await _service.peekVoicePartial();
+    if (!mounted || !_isListening || token != _sessionToken) return;
+    if (partial.isNotEmpty && partial != _livePartialTranscript) {
+      setState(() {
+        _livePartialTranscript = partial;
+      });
+    }
+  }
+
+  Future<void> _runProgressiveMusicProbe(int token, int attempt) async {
+    if (!mounted ||
+        !_isListening ||
+        token != _sessionToken ||
+        _probeInFlight) {
+      return;
+    }
+    _probeInFlight = true;
+    setState(() {
+      _probeAttempt = attempt;
+    });
+
+    try {
+      final outcome = await _service.peekMusicListeningAndRecognize();
+      if (!mounted || !_isListening || token != _sessionToken) return;
+      if (outcome != null && outcome.tracks.isNotEmpty) {
+        _sessionToken++;
+        _cancelTimers();
+        unawaited(_service.cancel());
+        final sub = _ampSub;
+        _ampSub = null;
+        if (sub != null) {
+          unawaited(sub.cancel());
+        }
+        if (!mounted) return;
+        setState(() {
+          _isListening = false;
+          _isSearching = false;
+          _probeInFlight = false;
+          _results = outcome.tracks;
+          _recognizedBanner = outcome.recognizedLabel;
+          _errorMessage = null;
+        });
+      }
+    } catch (_) {
+      // Keep listening for the next progressive probe or final attempt.
+    } finally {
+      _probeInFlight = false;
+    }
+  }
+
   Future<void> _finishListening() async {
     if (!_isListening) return;
-    _listeningWindowTimer?.cancel();
-    _countdownTimer?.cancel();
+    final token = ++_sessionToken;
+    _cancelTimers();
     await _ampSub?.cancel();
     if (!mounted) return;
     setState(() {
       _isListening = false;
       _isSearching = true;
+      _probeInFlight = false;
       _errorMessage = null;
     });
 
     try {
       if (_mode == AudioSearchMode.music) {
         final outcome = await _service.stopMusicListeningAndRecognize();
-        if (!mounted) return;
+        if (!mounted || token != _sessionToken) return;
         setState(() {
           _isSearching = false;
           _results = outcome.tracks;
@@ -212,28 +332,26 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
           if (outcome.tracks.isEmpty) {
             _errorMessage = outcome.recognizedLabel != null
                 ? 'Identificamos "${outcome.recognizedLabel}", pero no pudimos abrirla en el catálogo.'
-                : 'No detectamos una canción clara. Acerca el celular a la bocina o cambia a "Cantar o decir".';
+                : 'No logramos identificar la canción en estos 15 s. Acerca el celular a la bocina o cambia a "Cantar o decir".';
           }
         });
       } else {
         final found = await _service.stopListeningAndSearch();
-        if (!mounted) return;
-        final heard = _service.lastRecognizedQuery;
+        if (!mounted || token != _sessionToken) return;
+        final heard = _service.lastRecognizedQuery ?? _livePartialTranscript;
         setState(() {
           _isSearching = false;
           _results = found;
-          _recognizedBanner = (heard != null && heard.isNotEmpty)
-              ? 'Escuchamos: "$heard"'
-              : null;
+          _recognizedBanner = heard.isNotEmpty ? 'Escuchamos: "$heard"' : null;
           if (found.isEmpty) {
-            _errorMessage = (heard != null && heard.isNotEmpty)
+            _errorMessage = heard.isNotEmpty
                 ? 'Escuchamos "$heard", pero no hubo coincidencia exacta. Intenta cantar una frase del coro.'
                 : 'No escuchamos palabras claras. Di el título, canta un fragmento de la letra o usa "Escuchar canción".';
           }
         });
       }
     } catch (_) {
-      if (!mounted) return;
+      if (!mounted || token != _sessionToken) return;
       setState(() {
         _isSearching = false;
         _errorMessage = 'Ocurrió un error al procesar el audio.';
@@ -241,24 +359,10 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
     }
   }
 
-  Future<void> _openGoogleHum() async {
-    await _service.cancel();
-    final ok = await _service.launchGoogleHumSearch();
-    if (!mounted) return;
-    if (ok) {
-      Navigator.of(context).pop();
-    } else {
-      setState(() {
-        _errorMessage =
-            'Google Sound Search no está instalado en este dispositivo. Usa "Escuchar canción" o "Cantar o decir".';
-      });
-    }
-  }
-
   @override
   void dispose() {
-    _listeningWindowTimer?.cancel();
-    _countdownTimer?.cancel();
+    _sessionToken++;
+    _cancelTimers();
     _ampSub?.cancel();
     unawaited(_service.cancel());
     _waveController.dispose();
@@ -288,15 +392,23 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
 
     final statusLine = _isListening
         ? (_mode == AudioSearchMode.music
-              ? 'Escuchando música real ($_secondsLeft s)...'
+              ? (_probeAttempt > 0
+                    ? 'Escuchando música ($_secondsLeft s) · Analizando ($_probeAttempt/4)...'
+                    : 'Escuchando música real ($_secondsLeft s)...')
               : 'Escuchando tu voz o letra ($_secondsLeft s)...')
         : _isSearching
         ? (_mode == AudioSearchMode.music
-              ? 'Analizando huella acústica...'
+              ? 'Analizando huella acústica (intento final)...'
               : 'Buscando coincidencia por voz y letra...')
         : _results.isNotEmpty
         ? (_recognizedBanner ?? 'Coincidencias encontradas')
         : 'Listo para escuchar';
+
+    final showLowVolumeHint =
+        _isListening &&
+        _mode == AudioSearchMode.music &&
+        _elapsedSeconds >= 3 &&
+        _peakAmplitude < 0.16;
 
     final canFinishEarly =
         _mode == AudioSearchMode.voiceOrLyrics || _elapsedSeconds >= 3;
@@ -408,6 +520,52 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
                   ),
                 ),
               ),
+              if (showLowVolumeHint) ...[
+                const SizedBox(height: 6),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Text(
+                    'Señal baja — acerca el celular un poco más a la bocina',
+                    textAlign: TextAlign.center,
+                    style: TextStyle(
+                      color: accent,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+              ],
+              if (_isListening &&
+                  _mode == AudioSearchMode.voiceOrLyrics &&
+                  _livePartialTranscript.isNotEmpty) ...[
+                const SizedBox(height: 10),
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 24),
+                  child: Container(
+                    key: const ValueKey('voice-live-partial'),
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 14,
+                      vertical: 8,
+                    ),
+                    decoration: BoxDecoration(
+                      color: fg.withValues(alpha: 0.06),
+                      borderRadius: BorderRadius.circular(chipRadius),
+                      border: Border.all(color: fg.withValues(alpha: 0.10)),
+                    ),
+                    child: Text(
+                      '«$_livePartialTranscript»',
+                      textAlign: TextAlign.center,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w600,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
               const SizedBox(height: 20),
               if (_isListening || _isSearching)
                 SizedBox(
@@ -578,21 +736,7 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
                     },
                   ),
                 ),
-              const SizedBox(height: 10),
-              TextButton.icon(
-                key: const ValueKey('audio-google-hum-button'),
-                onPressed: _openGoogleHum,
-                icon: Icon(Icons.music_note_rounded, size: 16, color: mutedFg),
-                label: Text(
-                  '¿Solo tarareas sin letra? Abrir Google Hum',
-                  style: TextStyle(
-                    color: mutedFg,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-              ),
-              const SizedBox(height: 12),
+              const SizedBox(height: 20),
             ],
           ),
         ),

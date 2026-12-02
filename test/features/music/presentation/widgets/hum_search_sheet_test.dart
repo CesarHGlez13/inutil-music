@@ -10,13 +10,14 @@ import 'package:inutil_music/services/youtube_music/search/innertube_audio_searc
 class _FakeAudioSearchService extends InnertubeAudioSearchService {
   _FakeAudioSearchService({
     this.startMusicOk = true,
-    this.startVoiceOk = true,
-    this.musicOutcome = const AudioSearchOutcome(tracks: []),
+    this.peekOutcome,
+    this.livePartial = '',
   });
 
   final bool startMusicOk;
-  final bool startVoiceOk;
-  final AudioSearchOutcome musicOutcome;
+  final AudioSearchOutcome? peekOutcome;
+  final String livePartial;
+  int peekCalls = 0;
   bool cancelled = false;
 
   @override
@@ -26,11 +27,20 @@ class _FakeAudioSearchService extends InnertubeAudioSearchService {
   Future<bool> startMusicListening() async => startMusicOk;
 
   @override
-  Future<AudioSearchOutcome> stopMusicListeningAndRecognize() async =>
-      musicOutcome;
+  Future<AudioSearchOutcome?> peekMusicListeningAndRecognize() async {
+    peekCalls++;
+    return peekOutcome;
+  }
 
   @override
-  Future<bool> startListening() async => startVoiceOk;
+  Future<AudioSearchOutcome> stopMusicListeningAndRecognize() async =>
+      const AudioSearchOutcome(tracks: []);
+
+  @override
+  Future<bool> startListening() async => true;
+
+  @override
+  Future<String> peekVoicePartial() async => livePartial;
 
   @override
   Future<List<TrackInfo>> stopListeningAndSearch() async => const [];
@@ -43,7 +53,7 @@ class _FakeAudioSearchService extends InnertubeAudioSearchService {
 
 void main() {
   testWidgets(
-    'HumSearchSheet shows both modes, live waveform and Google Hum button',
+    'HumSearchSheet stays 100% in-app without Google Hum button',
     (WidgetTester tester) async {
       final fake = _FakeAudioSearchService();
       await tester.pumpWidget(
@@ -59,7 +69,7 @@ void main() {
       expect(find.byKey(const ValueKey('audio-mode-voice')), findsOneWidget);
       expect(
         find.byKey(const ValueKey('audio-google-hum-button')),
-        findsOneWidget,
+        findsNothing,
       );
       expect(
         find.byKey(const ValueKey('hum-waveform-visualizer')),
@@ -69,6 +79,72 @@ void main() {
         find.text('Acerca el celular a la canción que suena'),
         findsOneWidget,
       );
+    },
+  );
+
+  testWidgets(
+    'HumSearchSheet stops listening immediately on first progressive match',
+    (WidgetTester tester) async {
+      const matchedTrack = TrackInfo(
+        id: 'vid_x100to',
+        title: 'un x100to',
+        artist: 'Grupo Frontera & Bad Bunny',
+        url: 'https://youtube.com/watch?v=vid_x100to',
+        duration: Duration(minutes: 3, seconds: 14),
+      );
+      final fake = _FakeAudioSearchService(
+        peekOutcome: const AudioSearchOutcome(
+          tracks: [matchedTrack],
+          recognizedLabel: 'un x100to — Grupo Frontera & Bad Bunny',
+          matchedVia: 'shazam',
+        ),
+      );
+
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(body: HumSearchSheet(audioService: fake)),
+          ),
+        ),
+      );
+      await tester.pump();
+
+      // Advance to the 4 s progressive probe without waiting the full 15 s.
+      await tester.pump(const Duration(milliseconds: 4100));
+      await tester.pump();
+      await tester.pump();
+
+      expect(fake.peekCalls, 1);
+      expect(fake.cancelled, isTrue);
+      expect(find.text('un x100to'), findsOneWidget);
+      expect(find.text('Grupo Frontera & Bad Bunny'), findsOneWidget);
+    },
+  );
+
+  testWidgets(
+    'HumSearchSheet displays live partial transcript in voice mode',
+    (WidgetTester tester) async {
+      final fake = _FakeAudioSearchService(
+        livePartial: 'me queda un porciento',
+      );
+      await tester.pumpWidget(
+        ProviderScope(
+          child: MaterialApp(
+            home: Scaffold(
+              body: HumSearchSheet(
+                audioService: fake,
+                initialMode: AudioSearchMode.voiceOrLyrics,
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 650));
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('voice-live-partial')), findsOneWidget);
+      expect(find.text('«me queda un porciento»'), findsOneWidget);
     },
   );
 

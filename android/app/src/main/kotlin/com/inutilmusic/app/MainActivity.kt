@@ -228,10 +228,11 @@ class MainActivity : AudioServiceActivity() {
             when (call.method) {
                 "startListening" -> startVoiceRecognition(result)
                 "stopListeningAndGetQuery" -> stopVoiceRecognition(result)
+                "peekVoicePartial" -> result.success(lastRecognizedSpeech ?: "")
                 "startAudioCapture" -> startPcmAudioCapture(result)
+                "peekAudioCapturePcm" -> peekPcmAudioCapture(result)
                 "stopAudioCaptureAndGetPcm" -> stopPcmAudioCapture(result)
                 "cancelAudioSearch" -> cancelAllAudioSearch(result)
-                "launchGoogleHumSearch" -> launchGoogleHumSearch(result)
                 else -> result.notImplemented()
             }
         }
@@ -1259,19 +1260,40 @@ class MainActivity : AudioServiceActivity() {
                         return@ensureMicPermission
                     }
                     val bufBytes = maxOf(minBuf * 2, 4096)
-                    val rec = AudioRecord(
-                        MediaRecorder.AudioSource.MIC,
-                        sampleRate,
-                        AudioFormat.CHANNEL_IN_MONO,
-                        AudioFormat.ENCODING_PCM_16BIT,
-                        bufBytes,
-                    )
-                    if (rec.state != AudioRecord.STATE_INITIALIZED) {
-                        rec.release()
+                    // Prefer UNPROCESSED (API 24+) so Android voice noise-suppression
+                    // does NOT erase background music before acoustic fingerprinting.
+                    val preferredSources = buildList {
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                            add(MediaRecorder.AudioSource.UNPROCESSED)
+                        }
+                        add(MediaRecorder.AudioSource.VOICE_RECOGNITION)
+                        add(MediaRecorder.AudioSource.MIC)
+                    }
+                    var rec: AudioRecord? = null
+                    for (src in preferredSources) {
+                        val candidate = try {
+                            AudioRecord(
+                                src,
+                                sampleRate,
+                                AudioFormat.CHANNEL_IN_MONO,
+                                AudioFormat.ENCODING_PCM_16BIT,
+                                bufBytes,
+                            )
+                        } catch (_: Throwable) {
+                            null
+                        }
+                        if (candidate != null && candidate.state == AudioRecord.STATE_INITIALIZED) {
+                            rec = candidate
+                            break
+                        } else {
+                            candidate?.release()
+                        }
+                    }
+                    if (rec == null) {
                         result.error("mic_init_failed", "No se pudo inicializar el micrófono.", null)
                         return@ensureMicPermission
                     }
-                    val baos = ByteArrayOutputStream(sampleRate * 2 * 10)
+                    val baos = ByteArrayOutputStream(sampleRate * 2 * 18)
                     pcmAudioRecord = rec
                     pcmBufferStream = baos
                     pcmRecordingActive.set(true)
@@ -1280,7 +1302,7 @@ class MainActivity : AudioServiceActivity() {
                     pcmRecordThread = thread(start = true, name = "inutix-pcm-capture") {
                         val shortBuf = ShortArray(1024)
                         val byteBuf = ByteArray(shortBuf.size * 2)
-                        val maxBytes = sampleRate * 2 * 12 // cap at 12 seconds
+                        val maxBytes = sampleRate * 2 * 18 // up to 18s continuous capture
                         try {
                             while (pcmRecordingActive.get()) {
                                 val read = rec.read(shortBuf, 0, shortBuf.size)
@@ -1297,8 +1319,8 @@ class MainActivity : AudioServiceActivity() {
                                             baos.write(byteBuf, 0, read * 2)
                                         }
                                     }
-                                    val rms = sqrt(sumSq / read.toDouble()) / 12000.0
-                                    emitAudioAmplitude(min(1.0, 0.12 + rms * 1.4))
+                                    val rms = sqrt(sumSq / read.toDouble()) / 7000.0
+                                    emitAudioAmplitude(min(1.0, 0.10 + rms * 1.5))
                                 } else if (read < 0) {
                                     break
                                 }
@@ -1343,6 +1365,20 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun peekPcmAudioCapture(result: MethodChannel.Result) {
+        thread(start = true, name = "inutix-pcm-peek") {
+            val baos = pcmBufferStream
+            val bytes = if (baos != null) {
+                synchronized(baos) { baos.toByteArray() }
+            } else {
+                ByteArray(0)
+            }
+            mainHandler.post {
+                result.success(bytes)
+            }
+        }
+    }
+
     private fun stopPcmAudioCapture(result: MethodChannel.Result) {
         thread(start = true, name = "inutix-pcm-stop") {
             val bytes = stopPcmCaptureInternal()
@@ -1367,24 +1403,6 @@ class MainActivity : AudioServiceActivity() {
             }
             speechRecognizer = null
             result.success(true)
-        }
-    }
-
-    private fun launchGoogleHumSearch(result: MethodChannel.Result) {
-        mainHandler.post {
-            try {
-                val intent = Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH").apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                if (intent.resolveActivity(packageManager) != null) {
-                    startActivity(intent)
-                    result.success(true)
-                } else {
-                    result.success(false)
-                }
-            } catch (_: Throwable) {
-                result.success(false)
-            }
         }
     }
 
