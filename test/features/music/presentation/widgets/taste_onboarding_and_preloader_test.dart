@@ -4,7 +4,9 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/features/music/domain/entities/track_info.dart';
+import 'package:inutil_music/features/music/presentation/providers/music_providers.dart';
 import 'package:inutil_music/features/music/presentation/providers/taste_profile_provider.dart';
+import 'package:inutil_music/features/music/presentation/widgets/source_image.dart';
 import 'package:inutil_music/features/music/presentation/widgets/taste_onboarding_sheet.dart';
 import 'package:inutil_music/services/animated_artwork/apple_animated_artwork_resolver.dart';
 import 'package:inutil_music/services/media_vault/inutix_media_vault_client.dart';
@@ -16,9 +18,32 @@ import 'package:inutil_music/services/smart_cache/smart_cache_store.dart';
 import 'package:inutil_music/services/smart_cache/wifi_experience_preloader.dart';
 import 'package:inutil_music/services/spotify_canvas/spotify_canvas_resolver.dart';
 import 'package:inutil_music/services/video_preview/video_preview_resolver.dart';
+import 'package:inutil_music/services/youtube_music/innertube_models.dart';
+import 'package:inutil_music/services/youtube_music/innertube_search_service.dart';
 import 'package:path/path.dart' as p;
 import 'package:shared_preferences/shared_preferences.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
+
+class _FakeArtistSearch implements YouTubeMusicSearch, YouTubeMusicArtistSearch {
+  final List<String> lookedUpArtists = <String>[];
+
+  @override
+  Future<List<InnerTubeArtist>> searchArtists(String query, {int limit = 20}) async {
+    lookedUpArtists.add(query);
+    return <InnerTubeArtist>[
+      InnerTubeArtist(
+        browseId: 'UC_${query.hashCode}',
+        name: query,
+        thumbnailUrl: 'https://lh3.googleusercontent.com/artist_${query.hashCode}=w120-h120-l90-rj',
+      ),
+    ];
+  }
+
+  @override
+  Future<List<InnerTubeSong>> searchSongs(String query, {int limit = 20}) async {
+    return const <InnerTubeSong>[];
+  }
+}
 
 void main() {
   setUpAll(() {
@@ -135,6 +160,64 @@ void main() {
           containsAll(<String>['urbano', 'pop', 'rock_alt']),
         );
         expect(savedProfile.artists, contains('Bad Bunny'));
+      },
+    );
+
+    testWidgets(
+      'hydrates real artist portrait photos into floating bubbles with zero overflow on narrow screens',
+      (tester) async {
+        tester.view.physicalSize = const Size(1080, 2340);
+        tester.view.devicePixelRatio = 3.0; // 360x780 logical dp
+        addTearDown(() {
+          tester.view.resetPhysicalSize();
+          tester.view.resetDevicePixelRatio();
+          TasteOnboardingSheet.allowPhotoHydrationInTests = false;
+          TasteOnboardingSheet.clearArtistPhotoCacheForTesting();
+        });
+
+        TasteOnboardingSheet.clearArtistPhotoCacheForTesting();
+        TasteOnboardingSheet.allowPhotoHydrationInTests = true;
+
+        final fakeSearch = _FakeArtistSearch();
+        final container = ProviderContainer(
+          overrides: [
+            youtubeMusicSearchProvider.overrideWithValue(fakeSearch),
+          ],
+        );
+        addTearDown(container.dispose);
+
+        await tester.pumpWidget(
+          UncontrolledProviderScope(
+            container: container,
+            child: MaterialApp(
+              theme: ThemeData.dark(useMaterial3: true),
+              home: const TasteOnboardingSheet(),
+            ),
+          ),
+        );
+        await tester.pump();
+
+        // Pick 3 genres -> starts background artist portrait hydration right away.
+        await tester.tap(find.byKey(const ValueKey('taste-genre-regional_mx')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('taste-genre-urbano')));
+        await tester.pump();
+        await tester.tap(find.byKey(const ValueKey('taste-genre-pop')));
+        await tester.pump();
+
+        // Advance to Step 2 (floating artist bubbles).
+        await tester.tap(find.byKey(const ValueKey('taste-onboarding-next')));
+        await tester.pumpAndSettle();
+
+        expect(find.byKey(const ValueKey('taste-artist-step')), findsOneWidget);
+        expect(fakeSearch.lookedUpArtists, isNotEmpty);
+        // Real portrait SourceImage widgets are mounted inside the circular bubbles.
+        expect(find.byType(SourceImage), findsWidgets);
+
+        // Selecting a floating bubble works cleanly.
+        await tester.tap(find.byKey(const ValueKey('taste-artist-Peso Pluma')));
+        await tester.pumpAndSettle();
+        expect(find.text('1 artistas · 3 géneros'), findsOneWidget);
       },
     );
   });

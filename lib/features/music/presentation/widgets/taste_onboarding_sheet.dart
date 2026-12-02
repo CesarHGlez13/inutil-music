@@ -1,11 +1,14 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_ui.dart';
+import '../../../../core/utils/image_source.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../providers/music_providers.dart';
 import '../providers/taste_profile_provider.dart';
@@ -15,10 +18,12 @@ class _ArtistCandidate {
   const _ArtistCandidate({
     required this.name,
     this.thumbnailUrl,
+    this.accentColor,
   });
 
   final String name;
   final String? thumbnailUrl;
+  final Color? accentColor;
 }
 
 /// Visual two-step musical taste picker (Genres -> Artists) aligned with
@@ -30,6 +35,15 @@ class TasteOnboardingSheet extends ConsumerStatefulWidget {
     this.isEditingExisting = false,
     super.key,
   });
+
+  @visibleForTesting
+  static bool allowPhotoHydrationInTests = false;
+
+  @visibleForTesting
+  static void clearArtistPhotoCacheForTesting() {
+    _TasteOnboardingSheetState._artistPhotoCache.clear();
+    _TasteOnboardingSheetState._inFlightPhotoKeys.clear();
+  }
 
   final bool isEditingExisting;
 
@@ -71,15 +85,23 @@ class TasteOnboardingSheet extends ConsumerStatefulWidget {
       _TasteOnboardingSheetState();
 }
 
-class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet> {
+class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet>
+    with SingleTickerProviderStateMixin {
   static const int _minGenrePicks = 3;
+  static const int _maxConcurrentPhotoLookups = 4;
 
+  /// Session-wide cache of resolved artist photo URLs (`lowercase name -> url`).
+  static final Map<String, String?> _artistPhotoCache = <String, String?>{};
+  static final Set<String> _inFlightPhotoKeys = <String>{};
+
+  late final AnimationController _floatCtrl;
   int _step = 0; // 0 = Genres, 1 = Artists
   final Set<String> _selectedGenres = <String>{};
   final Set<String> _selectedArtists = <String>{};
   final TextEditingController _artistSearchCtrl = TextEditingController();
   Timer? _searchDebounce;
   int _searchSeq = 0;
+  int _photoHydrationGen = 0;
   bool _searchingArtists = false;
   bool _saving = false;
   List<_ArtistCandidate> _liveArtistResults = const <_ArtistCandidate>[];
@@ -87,16 +109,38 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet> {
   @override
   void initState() {
     super.initState();
+    _floatCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 7600),
+    );
+    if (!AppPlatform.isFlutterTest) {
+      _floatCtrl.repeat();
+    }
     final existing = ref.read(tasteProfileProvider);
     _selectedGenres.addAll(existing.genres);
     _selectedArtists.addAll(existing.artists);
+    if (_selectedGenres.isNotEmpty) {
+      WidgetsBinding.instance.addPostFrameCallback((_) {
+        if (mounted) unawaited(_hydrateSuggestedArtistPhotos());
+      });
+    }
   }
 
   @override
   void dispose() {
+    _photoHydrationGen++;
     _searchDebounce?.cancel();
     _artistSearchCtrl.dispose();
+    _floatCtrl.dispose();
     super.dispose();
+  }
+
+  static String? _upgradeArtistThumb(String? raw) {
+    final trimmed = raw?.trim();
+    if (trimmed == null || trimmed.isEmpty) return null;
+    return sizedGoogleArtworkSource(trimmed, 320) ??
+        highResolutionGoogleArtworkSource(trimmed) ??
+        trimmed;
   }
 
   List<_ArtistCandidate> _suggestedArtistsForSelectedGenres() {
@@ -107,12 +151,105 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet> {
         : kInutixTasteGenres.take(4);
     for (final g in sourceGenres) {
       for (final name in g.suggestedArtists) {
-        if (seen.add(name.toLowerCase())) {
-          out.add(_ArtistCandidate(name: name));
+        final key = name.toLowerCase();
+        if (seen.add(key)) {
+          out.add(
+            _ArtistCandidate(
+              name: name,
+              thumbnailUrl: _artistPhotoCache[key],
+              accentColor: g.accentColor,
+            ),
+          );
         }
       }
     }
     return out;
+  }
+
+  /// Resolves real artist profile photos in bounded parallel batches (`4` at a
+  /// time) so Step 2 bubbles display crisp artist portraits instead of plain
+  /// initials. Triggered early when genres are picked in Step 1.
+  Future<void> _hydrateSuggestedArtistPhotos() async {
+    if (AppPlatform.isFlutterTest &&
+        !TasteOnboardingSheet.allowPhotoHydrationInTests) {
+      return;
+    }
+    final gen = ++_photoHydrationGen;
+    final search = ref.read(youtubeMusicSearchProvider);
+    final artistSearch = search is YouTubeMusicArtistSearch
+        ? search as YouTubeMusicArtistSearch
+        : null;
+
+    final pending = _suggestedArtistsForSelectedGenres()
+        .map((a) => a.name)
+        .where((name) {
+          final key = name.toLowerCase();
+          return !_artistPhotoCache.containsKey(key) &&
+              !_inFlightPhotoKeys.contains(key);
+        })
+        .toList(growable: false);
+    if (pending.isEmpty) return;
+
+    var cursor = 0;
+    Future<void> worker() async {
+      while (mounted && gen == _photoHydrationGen) {
+        if (cursor >= pending.length) return;
+        final name = pending[cursor++];
+        final key = name.toLowerCase();
+        if (_artistPhotoCache.containsKey(key) ||
+            !_inFlightPhotoKeys.add(key)) {
+          continue;
+        }
+        String? resolvedUrl;
+        try {
+          if (artistSearch != null) {
+            final artists = await artistSearch
+                .searchArtists(name, limit: 3)
+                .timeout(const Duration(seconds: 4));
+            if (artists.isNotEmpty) {
+              // Prefer exact name match with a valid thumbnail.
+              final exact = artists.where(
+                (a) =>
+                    a.name.trim().toLowerCase() == key &&
+                    (a.thumbnailUrl?.trim().isNotEmpty ?? false),
+              );
+              final candidate = exact.isNotEmpty
+                  ? exact.first
+                  : artists.firstWhere(
+                      (a) => a.thumbnailUrl?.trim().isNotEmpty ?? false,
+                      orElse: () => artists.first,
+                    );
+              resolvedUrl = _upgradeArtistThumb(candidate.thumbnailUrl);
+            }
+          }
+          if (resolvedUrl == null) {
+            final songs = await search
+                .searchSongs(name, limit: 1)
+                .timeout(const Duration(seconds: 3));
+            if (songs.isNotEmpty) {
+              resolvedUrl = _upgradeArtistThumb(songs.first.thumbnailUrl);
+            }
+          }
+        } catch (_) {
+          // Best-effort photo lookup: keep initial fallback on offline/error.
+        } finally {
+          _inFlightPhotoKeys.remove(key);
+        }
+
+        if (resolvedUrl != null && resolvedUrl.isNotEmpty) {
+          _artistPhotoCache[key] = resolvedUrl;
+          if (mounted) {
+            setState(() {});
+          }
+        }
+      }
+    }
+
+    final workers = List<Future<void>>.generate(
+      math.min(_maxConcurrentPhotoLookups, pending.length),
+      (_) => worker(),
+    );
+    await Future.wait<void>(workers);
   }
 
   void _onArtistQueryChanged(String raw) {
@@ -144,12 +281,16 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet> {
       if (!mounted || seq != _searchSeq) return;
       setState(() {
         _liveArtistResults = results
-            .map(
-              (a) => _ArtistCandidate(
+            .map((a) {
+              final upgraded = _upgradeArtistThumb(a.thumbnailUrl);
+              if (upgraded != null) {
+                _artistPhotoCache[a.name.trim().toLowerCase()] = upgraded;
+              }
+              return _ArtistCandidate(
                 name: a.name,
-                thumbnailUrl: a.thumbnailUrl,
-              ),
-            )
+                thumbnailUrl: upgraded,
+              );
+            })
             .toList(growable: false);
       });
     } catch (_) {
@@ -418,63 +559,73 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet> {
                             : (spanish
                                   ? '${_selectedArtists.length} artistas · ${_selectedGenres.length} géneros'
                                   : '${_selectedArtists.length} artists · ${_selectedGenres.length} genres'),
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
                         style: theme.textTheme.bodySmall?.copyWith(
                           color: colors.onSurfaceVariant,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    FilledButton(
-                      key: ValueKey(
-                        _step == 0
-                            ? 'taste-onboarding-next'
-                            : 'taste-onboarding-finish',
-                      ),
-                      onPressed: _saving
-                          ? null
-                          : (_step == 0
-                                ? (canAdvanceGenres
-                                      ? () {
-                                          HapticFeedback.selectionClick();
-                                          setState(() => _step = 1);
-                                        }
-                                      : null)
-                                : (canConfirm ? _finish : null)),
-                      style: FilledButton.styleFrom(
-                        backgroundColor: accent,
-                        foregroundColor: ctaFg,
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 22,
-                          vertical: 14,
+                    const SizedBox(width: 10),
+                    Flexible(
+                      flex: 0,
+                      child: FilledButton(
+                        key: ValueKey(
+                          _step == 0
+                              ? 'taste-onboarding-next'
+                              : 'taste-onboarding-finish',
                         ),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(chipRadius),
+                        onPressed: _saving
+                            ? null
+                            : (_step == 0
+                                  ? (canAdvanceGenres
+                                        ? () {
+                                            HapticFeedback.selectionClick();
+                                            setState(() => _step = 1);
+                                            unawaited(
+                                              _hydrateSuggestedArtistPhotos(),
+                                            );
+                                          }
+                                        : null)
+                                  : (canConfirm ? _finish : null)),
+                        style: FilledButton.styleFrom(
+                          backgroundColor: accent,
+                          foregroundColor: ctaFg,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 18,
+                            vertical: 13,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(chipRadius),
+                          ),
                         ),
+                        child: _saving
+                            ? SizedBox.square(
+                                dimension: 18,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: ctaFg,
+                                ),
+                              )
+                            : Text(
+                                _step == 0
+                                    ? (spanish ? 'Continuar' : 'Continue')
+                                    : (widget.isEditingExisting
+                                          ? (spanish
+                                                ? 'Guardar gustos'
+                                                : 'Save taste')
+                                          : (spanish
+                                                ? 'Personalizar Inutix'
+                                                : 'Personalize Inutix')),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 13.5,
+                                ),
+                              ),
                       ),
-                      child: _saving
-                          ? SizedBox.square(
-                              dimension: 18,
-                              child: CircularProgressIndicator(
-                                strokeWidth: 2,
-                                color: ctaFg,
-                              ),
-                            )
-                          : Text(
-                              _step == 0
-                                  ? (spanish ? 'Continuar' : 'Continue')
-                                  : (widget.isEditingExisting
-                                        ? (spanish
-                                              ? 'Guardar gustos'
-                                              : 'Save taste')
-                                        : (spanish
-                                              ? 'Personalizar Inutix'
-                                              : 'Personalize Inutix')),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                              ),
-                            ),
                     ),
                   ],
                 ),
@@ -535,6 +686,9 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet> {
                     _selectedGenres.add(genre.id);
                   }
                 });
+                if (!selected) {
+                  unawaited(_hydrateSuggestedArtistPhotos());
+                }
               },
               child: Container(
                 padding: const EdgeInsets.symmetric(
@@ -690,25 +844,30 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet> {
                   .toList(growable: false),
             ),
           ),
-        const SizedBox(height: 8),
+        const SizedBox(height: 6),
         Expanded(
           child: GridView.builder(
-            padding: const EdgeInsets.fromLTRB(16, 4, 16, 20),
+            padding: const EdgeInsets.fromLTRB(14, 6, 14, 28),
             gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
               crossAxisCount: 3,
-              mainAxisSpacing: 12,
-              crossAxisSpacing: 10,
-              childAspectRatio: 0.88,
+              mainAxisSpacing: 8,
+              crossAxisSpacing: 6,
+              mainAxisExtent: 158,
             ),
             itemCount: candidates.length,
             itemBuilder: (context, index) {
               final artist = candidates[index];
               final selected = _selectedArtists.contains(artist.name);
-              final initial = artist.name.isNotEmpty
-                  ? artist.name[0].toUpperCase()
-                  : '♪';
-              return GestureDetector(
+              return _FloatingArtistBubble(
                 key: ValueKey('taste-artist-${artist.name}'),
+                artist: artist,
+                index: index,
+                selected: selected,
+                floatAnimation: _floatCtrl,
+                cardSurface: cardSurface,
+                accent: accent,
+                isDark: isDark,
+                colors: colors,
                 onTap: () {
                   HapticFeedback.selectionClick();
                   setState(() {
@@ -719,95 +878,6 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet> {
                     }
                   });
                 },
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    AnimatedContainer(
-                      duration: const Duration(milliseconds: 180),
-                      padding: const EdgeInsets.all(3),
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        border: Border.all(
-                          color: selected
-                              ? accent
-                              : colors.outlineVariant.withValues(
-                                  alpha: isDark ? 0.28 : 0.45,
-                                ),
-                          width: selected ? 2.4 : 1.0,
-                        ),
-                      ),
-                      child: Stack(
-                        alignment: Alignment.center,
-                        children: [
-                          ClipOval(
-                            child: SizedBox.square(
-                              dimension: 68,
-                              child: artist.thumbnailUrl != null &&
-                                      artist.thumbnailUrl!.trim().isNotEmpty
-                                  ? SourceImage(
-                                      source: artist.thumbnailUrl,
-                                      fit: BoxFit.cover,
-                                      cacheWidth: 180,
-                                      fallback: _ArtistInitialCircle(
-                                        initial: initial,
-                                        surface: cardSurface,
-                                        accent: accent,
-                                      ),
-                                    )
-                                  : _ArtistInitialCircle(
-                                      initial: initial,
-                                      surface: cardSurface,
-                                      accent: accent,
-                                    ),
-                            ),
-                          ),
-                          if (selected)
-                            Positioned(
-                              right: 0,
-                              bottom: 0,
-                              child: Container(
-                                width: 22,
-                                height: 22,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: accent,
-                                  border: Border.all(
-                                    color: isDark
-                                        ? Colors.black
-                                        : Colors.white,
-                                    width: 1.6,
-                                  ),
-                                ),
-                                child: Icon(
-                                  Icons.check_rounded,
-                                  size: 14,
-                                  color: accent.computeLuminance() > 0.36
-                                      ? const Color(0xFF0A0A0A)
-                                      : Colors.white,
-                                ),
-                              ),
-                            ),
-                        ],
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      artist.name,
-                      maxLines: 2,
-                      textAlign: TextAlign.center,
-                      overflow: TextOverflow.ellipsis,
-                      style: Theme.of(context).textTheme.bodySmall?.copyWith(
-                        fontWeight: selected
-                            ? FontWeight.w800
-                            : FontWeight.w600,
-                        color: selected
-                            ? accent
-                            : AppColors.contentTitleFor(context),
-                        height: 1.15,
-                      ),
-                    ),
-                  ],
-                ),
               );
             },
           ),
@@ -817,27 +887,229 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet> {
   }
 }
 
+/// Editorial floating artist bubble inspired by Apple Music's onboarding:
+/// displays the artist's real portrait inside a circular bubble with subtle,
+/// staggered organic drift driven by a single shared [AnimationController]
+/// (`child:` memoized so image widgets never rebuild per frame).
+class _FloatingArtistBubble extends StatelessWidget {
+  const _FloatingArtistBubble({
+    super.key,
+    required this.artist,
+    required this.index,
+    required this.selected,
+    required this.floatAnimation,
+    required this.cardSurface,
+    required this.accent,
+    required this.isDark,
+    required this.colors,
+    required this.onTap,
+  });
+
+  final _ArtistCandidate artist;
+  final int index;
+  final bool selected;
+  final Animation<double> floatAnimation;
+  final Color cardSurface;
+  final Color accent;
+  final bool isDark;
+  final ColorScheme colors;
+  final VoidCallback onTap;
+
+  static const List<double> _diameterPattern = <double>[
+    80,
+    88,
+    76,
+    86,
+    78,
+    84,
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    final initial = artist.name.isNotEmpty
+        ? artist.name[0].toUpperCase()
+        : '♪';
+    final bubbleTone = artist.accentColor ?? accent;
+    final diameter = _diameterPattern[index % _diameterPattern.length];
+    final col = index % 3;
+    // Gentle honeycomb stagger: center column sits slightly lower.
+    final baseTopOffset = col == 1 ? 14.0 : (col == 2 ? 4.0 : 0.0);
+    final phase = (index * 1.17) % (math.pi * 2);
+    final ampX = 2.2 + (index % 3) * 0.5;
+    final ampY = 3.2 + (index % 2) * 0.9;
+    final hasPhoto =
+        artist.thumbnailUrl != null && artist.thumbnailUrl!.trim().isNotEmpty;
+
+    final staticContent = GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Padding(
+        padding: EdgeInsets.only(top: baseTopOffset),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            AnimatedScale(
+              scale: selected ? 1.08 : 1.0,
+              duration: const Duration(milliseconds: 240),
+              curve: Curves.easeOutBack,
+              child: AnimatedContainer(
+                duration: const Duration(milliseconds: 200),
+                padding: const EdgeInsets.all(3),
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  border: Border.all(
+                    color: selected
+                        ? accent
+                        : colors.outlineVariant.withValues(
+                            alpha: isDark ? 0.30 : 0.45,
+                          ),
+                    width: selected ? 2.5 : 1.0,
+                  ),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: (selected ? accent : Colors.black).withValues(
+                        alpha: selected
+                            ? (isDark ? 0.30 : 0.24)
+                            : (isDark ? 0.34 : 0.12),
+                      ),
+                      blurRadius: selected ? 16 : 10,
+                      offset: const Offset(0, 4),
+                    ),
+                  ],
+                ),
+                child: Stack(
+                  alignment: Alignment.center,
+                  children: [
+                    ClipOval(
+                      child: SizedBox.square(
+                        dimension: diameter,
+                        child: AnimatedSwitcher(
+                          duration: const Duration(milliseconds: 280),
+                          switchInCurve: Curves.easeOut,
+                          child: hasPhoto
+                              ? SourceImage(
+                                  key: ValueKey(artist.thumbnailUrl),
+                                  source: artist.thumbnailUrl,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 240,
+                                  fallback: _ArtistInitialCircle(
+                                    initial: initial,
+                                    surface: cardSurface,
+                                    accent: bubbleTone,
+                                    isDark: isDark,
+                                  ),
+                                )
+                              : _ArtistInitialCircle(
+                                  key: ValueKey('init-$initial'),
+                                  initial: initial,
+                                  surface: cardSurface,
+                                  accent: bubbleTone,
+                                  isDark: isDark,
+                                ),
+                        ),
+                      ),
+                    ),
+                    if (selected)
+                      Positioned(
+                        right: 1,
+                        bottom: 1,
+                        child: Container(
+                          width: 24,
+                          height: 24,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: accent,
+                            border: Border.all(
+                              color: isDark ? Colors.black : Colors.white,
+                              width: 1.8,
+                            ),
+                          ),
+                          child: Icon(
+                            Icons.check_rounded,
+                            size: 14,
+                            color: accent.computeLuminance() > 0.36
+                                ? const Color(0xFF0A0A0A)
+                                : Colors.white,
+                          ),
+                        ),
+                      ),
+                  ],
+                ),
+              ),
+            ),
+            const SizedBox(height: 7),
+            Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 2),
+              child: Text(
+                artist.name,
+                maxLines: 2,
+                textAlign: TextAlign.center,
+                overflow: TextOverflow.ellipsis,
+                style: Theme.of(context).textTheme.bodySmall?.copyWith(
+                  fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+                  color: selected ? accent : AppColors.contentTitleFor(context),
+                  height: 1.15,
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+
+    return RepaintBoundary(
+      child: AnimatedBuilder(
+        animation: floatAnimation,
+        builder: (_, child) {
+          final angle = floatAnimation.value * math.pi * 2;
+          final dx = math.cos(angle + phase) * ampX;
+          final dy = math.sin(angle + phase * 1.15) * ampY;
+          return Transform.translate(offset: Offset(dx, dy), child: child);
+        },
+        child: staticContent,
+      ),
+    );
+  }
+}
+
 class _ArtistInitialCircle extends StatelessWidget {
   const _ArtistInitialCircle({
+    super.key,
     required this.initial,
     required this.surface,
     required this.accent,
+    required this.isDark,
   });
 
   final String initial;
   final Color surface;
   final Color accent;
+  final bool isDark;
 
   @override
   Widget build(BuildContext context) {
-    return ColoredBox(
-      color: surface,
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            Color.alphaBlend(
+              accent.withValues(alpha: isDark ? 0.26 : 0.20),
+              surface,
+            ),
+            surface,
+          ],
+        ),
+      ),
       child: Center(
         child: Text(
           initial,
           style: TextStyle(
-            color: accent,
-            fontSize: 24,
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.92)
+                : accent.withValues(alpha: 0.95),
+            fontSize: 26,
             fontWeight: FontWeight.w900,
           ),
         ),
