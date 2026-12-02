@@ -99,7 +99,11 @@ class UnifiedVisualResolver {
     }
 
     if (mode == UnifiedVisualMode.hdCover) {
-      final vaultHit = mediaVault.peekCached(title: title, artist: artist);
+      final vaultHit = mediaVault.peekCached(
+        title: title,
+        artist: artist,
+        album: album,
+      );
       return UnifiedVisualDecision(
         trackKey: trackKey,
         mode: mode,
@@ -114,7 +118,11 @@ class UnifiedVisualResolver {
     if (mem != null) return mem;
 
     // 1. Check Media Vault RAM cache first (single authoritative answer).
-    final vaultPeek = mediaVault.peekCached(title: title, artist: artist);
+    final vaultPeek = mediaVault.peekCached(
+      title: title,
+      artist: artist,
+      album: album,
+    );
     if (vaultPeek.known && vaultPeek.entry != null) {
       final decision = _decisionFromVault(
         trackKey: trackKey,
@@ -326,6 +334,7 @@ class UnifiedVisualResolver {
         .resolveVisual(
           title: title,
           artist: artist,
+          album: album,
           videoId: videoId ?? '',
         )
         .catchError((_) => null);

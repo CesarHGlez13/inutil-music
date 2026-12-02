@@ -130,11 +130,11 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
     _TourStep(
       accent: const Color(0xFFB4C2D6),
       background: const Color(0xFF14161A),
-      eyebrow: 'BÚSQUEDA Y TARAREO',
-      title: 'Encuentra canciones\npor texto, voz o tarareo',
+      eyebrow: 'BÚSQUEDA Y RECONOCIMIENTO',
+      title: 'Encuentra canciones\npor texto, voz o audio',
       body:
           'Escribe un artista, canción o álbum en Buscar, o toca el micrófono en '
-          'Inicio para tararear una melodía e identificarla al instante.',
+          'Inicio para identificar la canción que suena o cantar un pedazo de la letra.',
       demo: (_) => const _SearchDemo(accent: Color(0xFFB4C2D6)),
     ),
     _TourStep(

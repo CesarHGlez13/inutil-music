@@ -434,10 +434,10 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
           )
         else if (tracks.isNotEmpty) ...[
           if (videoClips.isNotEmpty) ...[
-            const SliverToBoxAdapter(
+            SliverToBoxAdapter(
               child: _SectionTitle(
-                key: ValueKey('artist-video-previews-title'),
-                title: 'Video Previews',
+                key: const ValueKey('artist-video-previews-title'),
+                title: strings.choose('Avances en video', 'Video previews'),
               ),
             ),
             SliverToBoxAdapter(

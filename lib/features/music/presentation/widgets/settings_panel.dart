@@ -2405,13 +2405,13 @@ class _PlayerVisualModeCard extends StatelessWidget {
 
     final activeSubtitle = isCanvas
         ? strings.choose(
-            'Videos Canvas en bucle a pantalla completa · movimiento automático si el tema no tiene Canvas',
-            'Full-screen looping Canvas videos · automatic cover motion when no Canvas exists',
+            'Videos Canvas en bucle a pantalla completa · usa portada animada o portada HD limpia si no existe Canvas',
+            'Full-screen looping Canvas videos · falls back cleanly to animated or crisp HD cover when no Canvas exists',
           )
         : isAnimated
         ? strings.choose(
-            'Portadas animadas oficiales de Apple Music (y movimiento cinematográfico si no existe video) · respeta ahorro de datos y caché Wi-Fi',
-            'Official Apple Music animated covers (with automatic cinematic motion fallback) · honors data saver & Wi-Fi cache',
+            'Portadas animadas oficiales por álbum · portada HD estática limpia si el álbum no tiene animación',
+            'Official album animated covers · crisp static HD cover when the album has no animated artwork',
           )
         : strings.playerCoverNormalHdDescription;
 
@@ -3053,16 +3053,22 @@ class _AppearanceSettings extends StatelessWidget {
           ),
           const SizedBox(height: appSectionGap),
           _SettingsSectionPanel(
-            title: 'Apariencia y Superficies',
+            title: strings.choose(
+              'Apariencia y superficies',
+              'Appearance & surfaces',
+            ),
             children: [
               _SettingsEntryCard(
                 key: const ValueKey('appearance-themes-studio-selector'),
                 icon: Icons.palette_outlined,
-                title: 'Temas, Superficies y Mini Reproductor',
+                title: strings.choose(
+                  'Temas, superficies y mini reproductor',
+                  'Themes, surfaces & mini player',
+                ),
                 subtitle:
                     '${appVisualThemeFor(context).displayName} · ${switch (surfaceBackgroundMode) {
-                      SurfaceBackgroundMode.accent => 'Sólido',
-                      SurfaceBackgroundMode.transparent => 'Traslúcido',
+                      SurfaceBackgroundMode.accent => strings.choose('Sólido', 'Solid'),
+                      SurfaceBackgroundMode.transparent => strings.choose('Traslúcido', 'Translucent'),
                       SurfaceBackgroundMode.liquidGlass => 'Liquid Glass',
                     }} · ${Theme.of(context).extension<AppShapeTheme>()?.style.displayName ?? 'Editorial'}',
                 onTap: () => showInutixMiniPlayerStudioSheet(context),

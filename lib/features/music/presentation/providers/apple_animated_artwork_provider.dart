@@ -1,6 +1,7 @@
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
+import 'taste_profile_provider.dart';
 
 /// Shared singleton [AppleAnimatedArtworkResolver] across PlayerPanel,
 /// HomeMiniCanvasShelf, and InutixSmartCache so all three share the exact same
@@ -21,13 +22,34 @@ typedef AppleAnimatedArtworkQuery = ({
   bool preferVertical,
 });
 
+/// Lookup key for album-level animated artwork (shared across all tracks of an
+/// album and rendered directly on album detail headers).
+typedef AlbumAnimatedArtworkQuery = ({String album, String artist});
+
 /// Duration-free, album-free lookup key for Apple/iTunes 1200x1200 high-res
 /// cover upgrades.
 typedef AppleHighResCoverQuery = ({String title, String artist});
 
 final appleAnimatedArtworkUrlProvider = FutureProvider.autoDispose
-    .family<Uri?, AppleAnimatedArtworkQuery>(
-      (ref, query) => ref
+    .family<Uri?, AppleAnimatedArtworkQuery>((ref, query) async {
+      // 1. Private Inutix Media Vault first (supports track_key + album_key).
+      //    Fast 0 ms no-op when unauthenticated or circuit-open.
+      final vault = ref.read(inutixMediaVaultClientProvider);
+      try {
+        final vaultEntry = await vault.resolveVisual(
+          title: query.title,
+          artist: query.artist,
+          album: query.album,
+        );
+        final vaultUrl = vaultEntry?.videoUrlForMode(
+          canvasMode: false,
+          animatedMode: true,
+        );
+        if (vaultUrl != null) return vaultUrl;
+      } catch (_) {}
+
+      // 2. Fallback to live Apple Music animated artwork resolver (m8tec/boidu).
+      return ref
           .read(appleAnimatedArtworkResolverProvider)
           .resolve(
             AppleAnimatedArtworkTrack(
@@ -37,12 +59,55 @@ final appleAnimatedArtworkUrlProvider = FutureProvider.autoDispose
               duration: Duration.zero,
               preferVertical: query.preferVertical,
             ),
-          ),
-    );
+          );
+    });
+
+/// Resolves an album's animated cover: queries Inutix Media Vault by
+/// `album_key` (`album|primary_artist`) first, falling back to live Apple
+/// Music animated artwork when the Vault has no entry yet.
+final albumAnimatedArtworkUrlProvider = FutureProvider.autoDispose
+    .family<Uri?, AlbumAnimatedArtworkQuery>((ref, query) async {
+      final album = query.album.trim();
+      final artist = query.artist.trim();
+      if (album.isEmpty || artist.isEmpty) return null;
+
+      final vault = ref.read(inutixMediaVaultClientProvider);
+      try {
+        final vaultEntry = await vault.resolveAlbumVisual(
+          album: album,
+          artist: artist,
+        );
+        final vaultUrl = vaultEntry?.videoUrlForMode(
+          canvasMode: false,
+          animatedMode: true,
+        );
+        if (vaultUrl != null) return vaultUrl;
+      } catch (_) {}
+
+      return ref
+          .read(appleAnimatedArtworkResolverProvider)
+          .resolve(
+            AppleAnimatedArtworkTrack(
+              title: album,
+              artist: artist,
+              album: album,
+              duration: Duration.zero,
+              preferVertical: false,
+            ),
+          );
+    });
 
 final appleHighResCoverUrlProvider = FutureProvider.autoDispose
-    .family<String?, AppleHighResCoverQuery>(
-      (ref, query) => ref
+    .family<String?, AppleHighResCoverQuery>((ref, query) async {
+      final vault = ref.read(inutixMediaVaultClientProvider);
+      final cachedVault = vault.peekCached(
+        title: query.title,
+        artist: query.artist,
+      );
+      final vaultCover = cachedVault.entry?.bestCoverUrl?.toString();
+      if (vaultCover != null && vaultCover.isNotEmpty) return vaultCover;
+
+      return ref
           .read(appleAnimatedArtworkResolverProvider)
           .resolveHighResCover(
             AppleAnimatedArtworkTrack(
@@ -52,5 +117,5 @@ final appleHighResCoverUrlProvider = FutureProvider.autoDispose
               duration: Duration.zero,
               preferVertical: false,
             ),
-          ),
-    );
+          );
+    });

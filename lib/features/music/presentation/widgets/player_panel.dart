@@ -9,7 +9,6 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/services.dart';
 
-import '../../../../core/constants/app_constants.dart';
 import '../../../../core/firebase/firebase_sync_providers.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
@@ -57,7 +56,6 @@ import 'artwork_fade_gradients.dart';
 import 'audio_routing_menus.dart';
 import 'echo_memory_sheet.dart';
 import 'favorite_star_badge.dart';
-import 'generative_mesh_canvas.dart';
 import 'inutil_audio_effects_sheet.dart';
 import 'inutil_connect_sheet.dart';
 import 'inutil_sleep_timer_sheet.dart';
@@ -82,96 +80,15 @@ import 'track_library_quick_sheet.dart';
 import 'track_change_transition.dart';
 import 'track_versions_sheet.dart';
 import 'uniform_playback_slider_track_shape.dart';
-import 'wavy_playback_seek_bar.dart';
 
 export 'artwork_fade_gradients.dart';
 
 part 'spotify_fullscreen_canvas_player.dart';
 
-double _playerMetadataFontSize(BuildContext context, double fontSize) {
-  final size = MediaQuery.sizeOf(context);
-  final narrow = ((430 - size.width) / 110).clamp(0.0, 1.0);
-  final short = ((760 - size.height) / 192).clamp(0.0, 1.0);
-  // Compact layouts already reclaim spacing and artwork area. Ease the text
-  // down by at most 6% as well, while preserving the user's text scaler.
-  return fontSize * (1 - 0.06 * math.max(narrow, short));
-}
-
-double _playerControlsHorizontalInset(bool landscape) => landscape ? 6 : 8;
-
-/// Balance the visible progress line and utility row, accounting for the
-/// slider's touch area and any time labels below it. Reuse the existing space
-/// so compact players keep their artwork and controls within the viewport.
-({double before, double after}) _playerTransportSpacing({
-  required double before,
-  required double after,
-  required double timelineTail,
-}) {
-  final total = before + after;
-  final balancedBefore = math.max(0.0, (total - timelineTail) / 2);
-  return (before: balancedBefore, after: total - balancedBefore);
-}
-
 double _playerTopSafeInset(BuildContext context) =>
     AppPlatform.isMobileTargetPlatform(Theme.of(context).platform)
     ? MediaQuery.paddingOf(context).top
     : 0;
-
-double _playerControlsCompactness(
-  BoxConstraints constraints, {
-  required bool mobileLandscape,
-  required double systemBottomInset,
-}) {
-  final landscapePadding = constraints.maxWidth >= 760 ? 16.0 : 12.0;
-  if (mobileLandscape &&
-      (constraints.maxWidth - landscapePadding * 2 < 800 ||
-          constraints.maxHeight < 430)) {
-    return 1;
-  }
-  final height = ((760 - (constraints.maxHeight - systemBottomInset)) / 240)
-      .clamp(0.0, 1.0);
-  final width = ((430 - constraints.maxWidth) / 96).clamp(0.0, 1.0);
-  return math.max(height, width);
-}
-
-({double buttonSize, double iconSize}) _playerUtilitySizes(
-  BuildContext context,
-) {
-  final viewport = MediaQuery.sizeOf(context);
-  final compactness = _playerControlsCompactness(
-    BoxConstraints.tight(viewport),
-    mobileLandscape:
-        AppPlatform.isMobileTargetPlatform(Theme.of(context).platform) &&
-        viewport.width > viewport.height,
-    systemBottomInset: math.max(
-      MediaQuery.viewPaddingOf(context).bottom,
-      MediaQuery.paddingOf(context).bottom,
-    ),
-  );
-  return (
-    buttonSize: lerpDouble(52, 48, compactness)!,
-    iconSize: lerpDouble(27, 24, compactness)!,
-  );
-}
-
-double _playerTitleFontSize(BuildContext context, double compactness) {
-  final desktop = AppPlatform.isDesktop &&
-      !AppPlatform.isMobileTargetPlatform(Theme.of(context).platform);
-  // Desktop gets larger title (28px roomy → 24px at minimum) while mobile
-  // keeps the original 24→21 range.
-  final roomy = desktop ? 28.0 : 24.0;
-  final compact = desktop ? 24.0 : 21.0;
-  return _playerMetadataFontSize(context, lerpDouble(roomy, compact, compactness)!);
-}
-
-double _playerArtistFontSize(BuildContext context, double compactness) {
-  final desktop = AppPlatform.isDesktop &&
-      !AppPlatform.isMobileTargetPlatform(Theme.of(context).platform);
-  // Desktop gets larger artist (19px roomy → 17px at minimum).
-  final roomy = desktop ? 19.0 : 18.0;
-  final compact = desktop ? 17.0 : 16.0;
-  return _playerMetadataFontSize(context, lerpDouble(roomy, compact, compactness)!);
-}
 
 enum _RemoteArtworkKind { none, spotifyCanvas, appleAnimatedArtwork }
 
@@ -433,7 +350,6 @@ class PlayerPanel extends ConsumerStatefulWidget {
 
 class _PlayerPanelState extends ConsumerState<PlayerPanel>
     with WidgetsBindingObserver {
-  static const _mobileArtworkExtentCeiling = 400.0;
   final GlobalKey<_SpotifyFullscreenCanvasPlayerState> _lyricsPlayerKey =
       GlobalKey<_SpotifyFullscreenCanvasPlayerState>();
 
@@ -1760,76 +1676,12 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     );
     unawaited(SystemChannels.textInput.invokeMethod<void>('TextInput.hide'));
   }
-
-  double _artworkExtent(
-    BoxConstraints constraints, {
-    required bool stackedDesktop,
-    required bool wide,
-    required bool mobile,
-    required double compactness,
-    required double mobileFrameCompactness,
-  }) {
-    late final double regularExtent;
-    if (stackedDesktop) {
-      regularExtent = math
-          .min(
-            math.min(constraints.maxWidth, 520.0) - 16,
-            constraints.maxHeight * 0.48,
-          )
-          .clamp(240.0, 420.0)
-          .toDouble();
-    } else if (wide) {
-      regularExtent = math
-          .min(constraints.maxWidth * 0.42, constraints.maxHeight * 0.74)
-          .clamp(320.0, 520.0)
-          .toDouble();
-    } else {
-      regularExtent = math
-          .min(
-            constraints.maxWidth - (mobile ? 8 : 16),
-            // The single-line title frees a little vertical room. On compact
-            // phones give a little of that recovered budget back to the cover
-            // while the lower controls tighten their own gaps below.
-            constraints.maxHeight *
-                (mobile
-                    ? lerpDouble(0.50, 0.52, mobileFrameCompactness)!
-                    : 0.56),
-          )
-          .clamp(mobile ? 180.0 : 210.0, _mobileArtworkExtentCeiling)
-          .toDouble();
-    }
-
-    final compactExtent = math
-        .min(constraints.maxWidth * 0.31, constraints.maxHeight * 0.4)
-        .clamp(170.0, 220.0)
-        .toDouble();
-    return lerpDouble(regularExtent, compactExtent, compactness)!;
-  }
 }
-
-// Start the cover's transparent guard under the system bar so its visible
-// upper blend meets the bar while the backdrop continues behind it.
-double _expandedArtworkHeroTop({required double systemTopInset}) =>
-    math.max(0.0, systemTopInset - 24);
 
 Rect _expandedArtworkHeroImageRect(double width, {double top = 0}) {
   final overscan = (width * 0.035).clamp(10.0, 18.0).toDouble();
   final extent = width + (overscan * 2);
   return Rect.fromLTWH(-overscan, top, extent, extent);
-}
-
-double _expandedArtworkHeroHeight(
-  BoxConstraints constraints, {
-  required double top,
-}) {
-  final width = constraints.maxWidth;
-  // Keep a short blurred fringe below the square cover. A longer tail repeats
-  // too much of the image beneath the title and makes it look duplicated.
-  final blurredTail = (width * 0.32).clamp(106.0, 138.0).toDouble();
-  return math.min(
-    width + blurredTail,
-    math.max(0.0, constraints.maxHeight - top),
-  );
 }
 
 class _AppleMusicTimeline extends ConsumerStatefulWidget {
@@ -1838,8 +1690,6 @@ class _AppleMusicTimeline extends ConsumerStatefulWidget {
     this.compact = false,
     this.trackHeight = appleMusicSliderTrackHeight,
     this.sliderHeight,
-    this.activeTrackColor,
-    this.labelsAbove = false,
     this.showThumb = false,
     this.sliderKey = const ValueKey('apple-player-linear-seek'),
   });
@@ -1848,8 +1698,6 @@ class _AppleMusicTimeline extends ConsumerStatefulWidget {
   final bool compact;
   final double trackHeight;
   final double? sliderHeight;
-  final Color? activeTrackColor;
-  final bool labelsAbove;
   final bool showThumb;
   final Key sliderKey;
 
@@ -1900,7 +1748,6 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
     final canSeek = durationMilliseconds > 0;
     final foreground = AppColors.playbackControlForegroundFor(context);
     final secondary = AppColors.playbackSecondaryControlForegroundFor(context);
-    final activeTrackColor = widget.activeTrackColor;
     final labelStyle = Theme.of(context).textTheme.labelMedium?.copyWith(
       color: secondary,
       fontWeight: FontWeight.w700,
@@ -1937,12 +1784,9 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
             data: SliderTheme.of(context).copyWith(
               trackHeight: widget.trackHeight,
               trackShape: const UniformPlaybackSliderTrackShape(),
-              activeTrackColor:
-                  activeTrackColor ?? foreground.withValues(alpha: 0.88),
+              activeTrackColor: foreground.withValues(alpha: 0.88),
               inactiveTrackColor: foreground.withValues(alpha: 0.28),
-              disabledActiveTrackColor:
-                  activeTrackColor?.withValues(alpha: 0.38) ??
-                  foreground.withValues(alpha: 0.3),
+              disabledActiveTrackColor: foreground.withValues(alpha: 0.3),
               disabledInactiveTrackColor: foreground.withValues(alpha: 0.18),
               thumbShape: widget.showThumb
                   ? const RoundSliderThumbShape(
@@ -1952,7 +1796,7 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
                       pressedElevation: 0,
                     )
                   : SliderComponentShape.noThumb,
-              thumbColor: activeTrackColor ?? foreground,
+              thumbColor: foreground,
               disabledThumbColor: foreground.withValues(alpha: 0.3),
               overlayShape: SliderComponentShape.noOverlay,
             ),
@@ -1988,9 +1832,7 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
 
     return Column(
       key: const ValueKey('apple-player-timeline'),
-      children: [
-        if (widget.labelsAbove) ...[labels, slider] else ...[slider, labels],
-      ],
+      children: [slider, labels],
     );
   }
 }
@@ -2703,40 +2545,6 @@ class _MobilePlaybackQueuePage extends ConsumerWidget {
   }
 }
 
-class _ExpandedArtworkPlaceholder extends StatelessWidget {
-  const _ExpandedArtworkPlaceholder({
-    required this.maxExtent,
-    required this.isFavorite,
-  });
-
-  final double maxExtent;
-  final bool isFavorite;
-
-  @override
-  Widget build(BuildContext context) {
-    return ConstrainedBox(
-      key: const ValueKey('player-large-artwork'),
-      constraints: BoxConstraints(maxWidth: maxExtent, maxHeight: maxExtent),
-      child: AspectRatio(
-        aspectRatio: 1,
-        child: _ArtworkAudioQualityOverlay(
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (isFavorite)
-                const Positioned(
-                  top: 6,
-                  right: 6,
-                  child: FavoriteStarBadge(iconSize: 26),
-                ),
-            ],
-          ),
-        ),
-      ),
-    );
-  }
-}
-
 class _ExpandedArtworkHero extends StatefulWidget {
   const _ExpandedArtworkHero({
     required this.url,
@@ -3044,7 +2852,6 @@ class _LargeArtwork extends StatefulWidget {
     required this.isFavorite,
     required this.shadowCompactness,
     required this.shadowHorizontalClearance,
-    this.borderRadius = appArtworkRadius,
   });
 
   final String? url;
@@ -3063,7 +2870,6 @@ class _LargeArtwork extends StatefulWidget {
   final bool isFavorite;
   final double shadowCompactness;
   final double shadowHorizontalClearance;
-  final double borderRadius;
 
   @override
   State<_LargeArtwork> createState() => _LargeArtworkState();
@@ -3101,7 +2907,7 @@ class _LargeArtworkState extends State<_LargeArtwork> {
     final source = _normalizedSource(widget.url);
     final expanded =
         widget.artworkStyle == PlayerArtworkStyle.expanded && source != null;
-    final borderRadius = expanded ? 0.0 : widget.borderRadius;
+    final borderRadius = expanded ? 0.0 : appArtworkRadius;
     final transitionDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : const Duration(milliseconds: 420);
@@ -3470,281 +3276,6 @@ class _ExpandedPlayerArtworkVisual extends StatelessWidget {
   }
 }
 
-class _PlayerControls extends ConsumerWidget {
-  const _PlayerControls({
-    required this.snapshot,
-    required this.trackTransitionsEnabled,
-    required this.hasTrack,
-    required this.isFavorite,
-    required this.savedTrackId,
-    required this.hasError,
-    required this.errorText,
-    required this.compact,
-    required this.compactness,
-    required this.metadataCompactness,
-    required this.spacingCompactness,
-    this.landscape = false,
-    required this.maxWidth,
-    required this.onOpenLyrics,
-    required this.onOpenArtist,
-    required this.onOpenAlbum,
-    required this.onOpenSearch,
-    required this.queueVisible,
-    required this.onToggleQueue,
-    required this.strings,
-  });
-
-  final PlayerSnapshot snapshot;
-  final bool trackTransitionsEnabled;
-  final bool hasTrack;
-  final bool isFavorite;
-  final String? savedTrackId;
-  final bool hasError;
-  final String? errorText;
-  final bool compact;
-  final double compactness;
-  final double metadataCompactness;
-  final double spacingCompactness;
-  final bool landscape;
-  final double maxWidth;
-  final VoidCallback onOpenLyrics;
-  final VoidCallback? onOpenArtist;
-  final VoidCallback? onOpenAlbum;
-  final VoidCallback? onOpenSearch;
-  final bool queueVisible;
-  final VoidCallback onToggleQueue;
-  final AppStrings strings;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final isPlaying = snapshot.status == PlayerStatus.playing;
-    final mobile = AppPlatform.isMobileTargetPlatform(
-      Theme.of(context).platform,
-    );
-    final titleStyle = Theme.of(context).textTheme.titleLarge?.copyWith(
-      fontSize: _playerTitleFontSize(context, metadataCompactness),
-      fontWeight: FontWeight.w800,
-      color: AppColors.playbackTitleFor(context),
-    );
-    final artistStyle = Theme.of(context).textTheme.titleMedium?.copyWith(
-      fontSize: _playerArtistFontSize(context, metadataCompactness),
-      fontWeight: FontWeight.w600,
-      color: AppColors.contentSubtitleFor(context),
-    );
-    final titleArtistGap = lerpDouble(6, 4, spacingCompactness)!;
-    final transportSpacing = _playerTransportSpacing(
-      before: mobile
-          ? lerpDouble(18, 2, spacingCompactness)!
-          : lerpDouble(compact ? 18 : 28, 12, compactness)!,
-      after: landscape ? 0 : lerpDouble(10, 6, spacingCompactness)!,
-      timelineTail: 24,
-    );
-    final visualIdentity = playbackVisualIdentity(
-      trackId: snapshot.trackId,
-      sourceUrl: snapshot.sourceUrl,
-      title: snapshot.title,
-      artist: snapshot.artist,
-      thumbnailUrl: snapshot.thumbnailUrl,
-    );
-
-    Widget metadata() {
-      if (landscape) {
-        return SizedBox(
-          width: double.infinity,
-          child: Row(
-            crossAxisAlignment: CrossAxisAlignment.center,
-            children: [
-              Expanded(
-                child: Column(
-                  mainAxisSize: MainAxisSize.min,
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    MarqueeText(
-                      key: const ValueKey('player-track-title'),
-                      snapshot.title ?? strings.noPlayback,
-                      style: titleStyle,
-                    ),
-                    const SizedBox(height: 1),
-                    InkWell(
-                      key: const ValueKey('player-track-artist-action'),
-                      borderRadius: BorderRadius.circular(8),
-                      onTap: onOpenArtist,
-                      child: Text(
-                        key: const ValueKey('player-track-artist'),
-                        snapshot.artist ?? AppConstants.appName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: artistStyle,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              if (!snapshot.isExternal) ...[
-                _PlayerFavoriteButton(
-                  snapshot: snapshot,
-                  isFavorite: isFavorite,
-                  savedTrackId: savedTrackId,
-                  strings: strings,
-                ),
-                _PlayerMenu(
-                  snapshot: snapshot,
-                  savedTrackId: savedTrackId,
-                  isFavorite: isFavorite,
-                  onOpenSearch: onOpenSearch,
-                  onOpenArtist: onOpenArtist,
-                  onOpenAlbum: onOpenAlbum,
-                  strings: strings,
-                ),
-              ],
-            ],
-          ),
-        );
-      }
-      return SizedBox(
-        width: double.infinity,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            MarqueeText(
-              key: const ValueKey('player-track-title'),
-              snapshot.title ?? strings.noPlayback,
-              style: titleStyle,
-            ),
-            SizedBox(
-              key: const ValueKey('player-title-artist-gap'),
-              height: titleArtistGap,
-            ),
-            Row(
-              crossAxisAlignment: CrossAxisAlignment.center,
-              children: [
-                Expanded(
-                  child: InkWell(
-                    key: const ValueKey('player-track-artist-action'),
-                    borderRadius: BorderRadius.circular(8),
-                    onTap: onOpenArtist,
-                    child: Padding(
-                      padding: const EdgeInsets.symmetric(vertical: 3),
-                      child: Text(
-                        key: const ValueKey('player-track-artist'),
-                        snapshot.artist ?? AppConstants.appName,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: artistStyle,
-                      ),
-                    ),
-                  ),
-                ),
-                if (!snapshot.isExternal) ...[
-                  _PlayerFavoriteButton(
-                    snapshot: snapshot,
-                    isFavorite: isFavorite,
-                    savedTrackId: savedTrackId,
-                    strings: strings,
-                  ),
-                  _PlayerMenu(
-                    snapshot: snapshot,
-                    savedTrackId: savedTrackId,
-                    isFavorite: isFavorite,
-                    onOpenSearch: onOpenSearch,
-                    onOpenArtist: onOpenArtist,
-                    onOpenAlbum: onOpenAlbum,
-                    strings: strings,
-                  ),
-                ],
-              ],
-            ),
-          ],
-        ),
-      );
-    }
-
-    // The Android body is bottom-aligned so its playback actions stay close to
-    // the system inset. Reserve one title line while the real text metrics are
-    // measured; long titles now slide horizontally instead of wrapping.
-    final stableMetadata = mobile && !landscape
-        ? SizedBox(
-            key: const ValueKey('player-stable-metadata'),
-            width: double.infinity,
-            child: Stack(
-              alignment: Alignment.topLeft,
-              children: [
-                ExcludeSemantics(
-                  child: Opacity(
-                    opacity: 0,
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text('A', maxLines: 1, style: titleStyle),
-                        SizedBox(height: titleArtistGap),
-                        Text('A', maxLines: 1, style: artistStyle),
-                      ],
-                    ),
-                  ),
-                ),
-                metadata(),
-              ],
-            ),
-          )
-        : metadata();
-
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxWidth: maxWidth),
-      child: Padding(
-        key: const ValueKey('inutil-player-controls-inset'),
-        padding: EdgeInsets.symmetric(
-          horizontal: _playerControlsHorizontalInset(landscape),
-        ),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            TrackChangeTransition(
-              switcherKey: const ValueKey('player-metadata-track-transition'),
-              identity: visualIdentity,
-              enabled: trackTransitionsEnabled,
-              alignment: Alignment.topLeft,
-              child: stableMetadata,
-            ),
-            SizedBox(
-              height: landscape
-                  ? 0
-                  : mobile
-                  ? lerpDouble(22, 7, spacingCompactness)
-                  : lerpDouble(compact ? 22 : 36, 14, compactness),
-            ),
-            _Timeline(
-              spacingCompactness: spacingCompactness,
-              landscape: landscape,
-            ),
-            SizedBox(height: transportSpacing.before),
-            _PlaybackButtons(
-              snapshot: snapshot,
-              hasTrack: hasTrack,
-              isPlaying: isPlaying,
-              compact: compact,
-              compactness: compactness,
-              utilityGap: transportSpacing.after,
-              landscape: landscape,
-              onOpenLyrics: onOpenLyrics,
-              queueVisible: queueVisible,
-              onToggleQueue: onToggleQueue,
-              strings: strings,
-            ),
-            if (hasError) ...[
-              SizedBox(height: lerpDouble(18, 10, compactness)),
-              PlayerErrorMessage(
-                key: const ValueKey('player-error-message'),
-                message: errorText ?? strings.playbackError,
-              ),
-            ],
-          ],
-        ),
-      ),
-    );
-  }
-}
-
 /// Compact error surface used by the full player.
 ///
 /// Keeping it separate also makes the three-line Android error contract easy
@@ -3765,83 +3296,6 @@ class PlayerErrorMessage extends StatelessWidget {
         fontWeight: FontWeight.w700,
       ),
     );
-  }
-}
-
-class _PlayerFavoriteButton extends ConsumerWidget {
-  const _PlayerFavoriteButton({
-    required this.snapshot,
-    required this.isFavorite,
-    required this.savedTrackId,
-    required this.strings,
-    this.appleStyle = false,
-    this.compact = false,
-  });
-
-  final PlayerSnapshot snapshot;
-  final bool isFavorite;
-  final String? savedTrackId;
-  final AppStrings strings;
-  final bool appleStyle;
-  final bool compact;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final hasIdentity =
-        (snapshot.trackId?.trim().isNotEmpty ?? false) ||
-        (snapshot.sourceUrl?.trim().isNotEmpty ?? false);
-    final activeColor = Theme.of(context).colorScheme.primary;
-    final inactiveColor = AppColors.playbackSecondaryControlForegroundFor(
-      context,
-    );
-    final appleIcon = PlayerActionSurface(
-      key: const ValueKey('apple-player-favorite-surface'),
-      child: SizedBox.square(
-        dimension: compact ? 36 : 40,
-        child: Center(
-          child: Icon(
-            isFavorite ? Icons.favorite_rounded : Icons.favorite_border_rounded,
-          ),
-        ),
-      ),
-    );
-    final button = IconButton(
-      key: const ValueKey('player-favorite-control'),
-      tooltip: isFavorite
-          ? strings.removeFromFavorites
-          : strings.addToFavorites,
-      color: isFavorite ? activeColor : inactiveColor,
-      disabledColor: inactiveColor.withValues(alpha: 0.38),
-      constraints: BoxConstraints.tightFor(
-        width: compact ? 40 : 48,
-        height: compact ? 40 : 48,
-      ),
-      padding: EdgeInsets.zero,
-      iconSize: appleStyle ? (compact ? 20 : 22) : 30,
-      icon: appleStyle
-          ? appleIcon
-          : Icon(
-              isFavorite
-                  ? Icons.favorite_rounded
-                  : Icons.favorite_border_rounded,
-            ),
-      onPressed: !snapshot.isExternal && hasIdentity
-          ? () => unawaited(
-              _toggleFavoriteForSnapshot(
-                context: context,
-                ref: ref,
-                snapshot: snapshot,
-                isFavorite: isFavorite,
-                savedTrackId: savedTrackId,
-                strings: strings,
-              ),
-            )
-          : null,
-    );
-    if (!appleStyle) {
-      return button;
-    }
-    return button;
   }
 }
 
@@ -4248,381 +3702,6 @@ Future<void> _shareTrack({
   }
 }
 
-class _PlaybackButtons extends ConsumerWidget {
-  const _PlaybackButtons({
-    required this.snapshot,
-    required this.hasTrack,
-    required this.isPlaying,
-    required this.compact,
-    required this.compactness,
-    required this.utilityGap,
-    this.landscape = false,
-    required this.onOpenLyrics,
-    required this.queueVisible,
-    required this.onToggleQueue,
-    required this.strings,
-  });
-
-  final PlayerSnapshot snapshot;
-  final bool hasTrack;
-  final bool isPlaying;
-  final bool compact;
-  final double compactness;
-  final double utilityGap;
-  final bool landscape;
-  final VoidCallback onOpenLyrics;
-  final bool queueVisible;
-  final VoidCallback onToggleQueue;
-  final AppStrings strings;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final activeColor = Theme.of(context).colorScheme.primary;
-    final controlColor = AppColors.playbackControlForegroundFor(context);
-    final inactiveColor = AppColors.playbackSecondaryControlForegroundFor(
-      context,
-    );
-    return LayoutBuilder(
-      key: const ValueKey('player-playback-controls'),
-      builder: (context, constraints) {
-        final width = constraints.maxWidth.isFinite
-            ? constraints.maxWidth
-            : MediaQuery.sizeOf(context).width;
-        final mobile = AppPlatform.isMobileTargetPlatform(
-          Theme.of(context).platform,
-        );
-        // Include the shared controls inset when choosing the compact row,
-        // so 384/390 dp phones retain their evenly spaced transport controls.
-        final mobileSizingWidth = math.min(
-          width,
-          math.max(0.0, MediaQuery.sizeOf(context).width - 40.0),
-        );
-        final sizingWidth = mobile ? mobileSizingWidth : width;
-        final narrowSizing = sizingWidth < 360;
-        final tightlyPacked = width < (mobile ? 340 : 360);
-        final veryNarrow = sizingWidth < 300;
-        final tightLandscape = landscape && width < 340;
-        // Keep five 48 dp targets after adding the shared horizontal inset.
-        // On narrow portrait phones, reclaim the extra transport growth
-        // instead of letting FittedBox shrink every hit area below 48 dp.
-        final compactPortraitTransport = mobile && !landscape && width < 280;
-        final roomy = sizingWidth >= 420 || !compact;
-        final regularSmallButtonSize = (sizingWidth * 0.105).clamp(
-          48.0,
-          compact ? 52.0 : 56.0,
-        );
-        final compactSmallButtonSize = (sizingWidth * 0.09).clamp(48.0, 50.0);
-        final smallButtonSize = lerpDouble(
-          regularSmallButtonSize,
-          compactSmallButtonSize,
-          compactness,
-        )!;
-        final regularSideButtonSize = (sizingWidth * 0.145).clamp(
-          roomy ? 56.0 : 44.0,
-          compact ? 62.0 : 72.0,
-        );
-        final compactSideButtonSize = (sizingWidth * 0.115).clamp(48.0, 54.0);
-        final sideButtonSize = lerpDouble(
-          regularSideButtonSize,
-          compactSideButtonSize,
-          compactness,
-        )!;
-        final regularPlaySize = (sizingWidth * 0.22).clamp(
-          roomy ? 74.0 : 64.0,
-          compact ? 88.0 : 104.0,
-        );
-        final compactPlaySize = (sizingWidth * 0.17).clamp(68.0, 78.0);
-        final playSize = lerpDouble(
-          regularPlaySize,
-          compactPlaySize,
-          compactness,
-        )!;
-        final secondarySideButtonSize = (sideButtonSize - 4.0).clamp(
-          48.0,
-          66.0,
-        );
-        final secondarySideIconSize = (secondarySideButtonSize * 0.72).clamp(
-          28.0,
-          50.0,
-        );
-        final secondaryControlSize = mobile && !veryNarrow
-            ? narrowSizing
-                  ? 50.0
-                  : (secondarySideButtonSize + 2.0).clamp(50.0, 68.0)
-            : narrowSizing
-            ? smallButtonSize.clamp(48.0, 50.0)
-            : secondarySideButtonSize;
-        final secondaryControlIconSize = mobile && !veryNarrow
-            ? narrowSizing
-                  ? 34.0
-                  : (secondarySideIconSize + 2.0).clamp(30.0, 52.0)
-            : narrowSizing
-            ? (secondaryControlSize * 0.68).clamp(28.0, 34.0)
-            : secondarySideIconSize;
-        final sideButtonGrowth = mobile && !veryNarrow ? 6.0 : 4.0;
-        final largerSideButtonSize = tightLandscape || compactPortraitTransport
-            ? 48.0
-            : (sideButtonSize + sideButtonGrowth).clamp(52.0, 76.0);
-        final largerSideIconSize = tightLandscape
-            ? 38.0
-            : (largerSideButtonSize * 0.84).clamp(38.0, 58.0);
-        final enlargedPlaySize = tightLandscape
-            ? 68.0
-            : compactPortraitTransport
-            ? 64.0
-            : (playSize + 6.0).clamp(
-                roomy ? 84.0 : 76.0,
-                compact ? 94.0 : 116.0,
-              );
-        final enlargedPlayIconSize = tightLandscape
-            ? (isPlaying ? 54.0 : 60.0)
-            : mobile
-            ? isPlaying
-                  ? (enlargedPlaySize * 0.80).clamp(58.0, 76.0)
-                  : (enlargedPlaySize * 0.92).clamp(68.0, 88.0)
-            : isPlaying
-            ? (enlargedPlaySize * 0.76).clamp(56.0, 88.0)
-            : (enlargedPlaySize * 0.88).clamp(64.0, 104.0);
-        final centerGap = tightLandscape
-            ? 0.0
-            : veryNarrow
-            ? 2.0
-            : tightlyPacked
-            ? 6.0
-            : (width * 0.04).clamp(12.0, 34.0);
-        final edgeGap = tightLandscape
-            ? 0.0
-            : veryNarrow
-            ? 0.0
-            : tightlyPacked
-            ? 6.0
-            : (width * 0.025).clamp(10.0, 18.0);
-        final shuffleButton = _ControlButton(
-          key: const ValueKey('player-shuffle-control'),
-          size: secondaryControlSize,
-          tooltip: snapshot.shuffleEnabled
-              ? strings.deactivateShuffle
-              : strings.activateShuffle,
-          iconSize: secondaryControlIconSize,
-          color: snapshot.shuffleEnabled ? activeColor : inactiveColor,
-          icon: Icons.shuffle_rounded,
-          onPressed: hasTrack
-              ? () =>
-                    ref.read(playerControllerProvider.notifier).toggleShuffle()
-              : null,
-        );
-        final repeatButton = _ControlButton(
-          key: const ValueKey('player-repeat-control'),
-          size: secondaryControlSize,
-          tooltip: switch (snapshot.repeatMode) {
-            PlaybackRepeatMode.off => strings.repeatQueue,
-            PlaybackRepeatMode.all => strings.repeatOne,
-            PlaybackRepeatMode.one => strings.disableRepeat,
-          },
-          iconSize: secondaryControlIconSize,
-          color: snapshot.repeatMode == PlaybackRepeatMode.off
-              ? inactiveColor
-              : activeColor,
-          icon: snapshot.repeatMode == PlaybackRepeatMode.one
-              ? Icons.repeat_one_rounded
-              : Icons.repeat_rounded,
-          onPressed: hasTrack
-              ? () => ref
-                    .read(playerControllerProvider.notifier)
-                    .cycleRepeatMode()
-              : null,
-        );
-        final previousButton = _ControlButton(
-          key: const ValueKey('player-previous-control'),
-          size: largerSideButtonSize,
-          tooltip: strings.previous,
-          iconSize: largerSideIconSize,
-          color: controlColor,
-          icon: Icons.skip_previous_rounded,
-          onPressed: hasTrack
-              ? () => ref.read(playerControllerProvider.notifier).playPrevious()
-              : null,
-        );
-        final primaryButton = SizedBox(
-          width: enlargedPlaySize,
-          height: enlargedPlaySize,
-          child: IconButton(
-            key: const ValueKey('player-primary-control'),
-            tooltip: isPlaying ? strings.pause : strings.play,
-            style: IconButton.styleFrom(
-              backgroundColor: Colors.transparent,
-              disabledBackgroundColor: Colors.transparent,
-            ),
-            color: controlColor,
-            disabledColor: controlColor.withValues(alpha: 0.38),
-            padding: EdgeInsets.zero,
-            constraints: BoxConstraints.tight(Size.square(enlargedPlaySize)),
-            iconSize: enlargedPlayIconSize,
-            icon: Transform.translate(
-              offset: isPlaying ? Offset.zero : Offset(mobile ? 1.25 : 1.5, 0),
-              transformHitTests: false,
-              child: Icon(
-                isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              ),
-            ),
-            onPressed: hasTrack
-                ? () => ref
-                      .read(playerControllerProvider.notifier)
-                      .togglePlayPause()
-                : null,
-          ),
-        );
-        final nextButton = _ControlButton(
-          key: const ValueKey('player-next-control'),
-          size: largerSideButtonSize,
-          tooltip: strings.next,
-          iconSize: largerSideIconSize,
-          color: controlColor,
-          icon: Icons.skip_next_rounded,
-          onPressed: hasTrack
-              ? () => ref.read(playerControllerProvider.notifier).playNext()
-              : null,
-        );
-        final centerButtons = Row(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            previousButton,
-            SizedBox(width: centerGap),
-            primaryButton,
-            SizedBox(width: centerGap),
-            nextButton,
-          ],
-        );
-        final utilitySizes = _playerUtilitySizes(context);
-        return Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Center(
-              child: FittedBox(
-                fit: BoxFit.scaleDown,
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    shuffleButton,
-                    SizedBox(width: edgeGap),
-                    centerButtons,
-                    SizedBox(width: edgeGap),
-                    repeatButton,
-                  ],
-                ),
-              ),
-            ),
-            SizedBox(height: utilityGap),
-            _PlayerUtilityControls(
-              snapshot: snapshot,
-              hasTrack: hasTrack,
-              queueVisible: queueVisible,
-              onToggleQueue: onToggleQueue,
-              onOpenLyrics: onOpenLyrics,
-              strings: strings,
-              size: utilitySizes.buttonSize,
-              iconSize: utilitySizes.iconSize,
-              color: controlColor,
-            ),
-          ],
-        );
-      },
-    );
-  }
-}
-
-class _PlayerUtilityControls extends ConsumerWidget {
-  const _PlayerUtilityControls({
-    required this.snapshot,
-    required this.hasTrack,
-    required this.queueVisible,
-    required this.onToggleQueue,
-    required this.onOpenLyrics,
-    required this.strings,
-    required this.size,
-    required this.iconSize,
-    required this.color,
-    this.showCapsule = true,
-  });
-
-  final PlayerSnapshot snapshot;
-  final bool hasTrack;
-  final bool queueVisible;
-  final VoidCallback onToggleQueue;
-  final VoidCallback onOpenLyrics;
-  final AppStrings strings;
-  final double size;
-  final double iconSize;
-  final Color color;
-  final bool showCapsule;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final controls = LayoutBuilder(
-      key: const ValueKey('player-utility-controls'),
-      builder: (context, constraints) {
-        final buttonSize = math.max(
-          0.0,
-          math.min(size, (constraints.maxWidth - 8) / 4),
-        );
-        final utilityIconSize = math.min(iconSize, buttonSize * 0.7);
-        final mobile = AppPlatform.isMobileTargetPlatform(
-          Theme.of(context).platform,
-        );
-        return Row(
-          mainAxisAlignment: MainAxisAlignment.spaceBetween,
-          children: [
-            _ControlButton(
-              key: const ValueKey('player-lyrics-control'),
-              size: buttonSize,
-              tooltip: strings.lyrics,
-              iconSize: utilityIconSize,
-              color: color,
-              icon: Icons.format_quote_rounded,
-              customIcon: const PlayerLyricsIcon(),
-              onPressed: hasTrack ? onOpenLyrics : null,
-            ),
-            _VolumeButton(
-              key: const ValueKey('player-volume-control'),
-              snapshot: snapshot,
-              size: buttonSize,
-              tooltip: strings.volume,
-              iconSize: utilityIconSize * appVolumeIconScale,
-              color: color,
-            ),
-            _ControlButton(
-              key: const ValueKey('player-audio-output-control'),
-              size: buttonSize,
-              tooltip: mobile ? strings.audioOutput : strings.playerAudioOutput,
-              iconSize: utilityIconSize,
-              color: color,
-              icon: Icons.speaker_rounded,
-              onPressed: () => unawaited(showAudioOutputPicker(context, ref)),
-            ),
-            _ControlButton(
-              key: const ValueKey('player-queue-toggle'),
-              size: buttonSize,
-              tooltip: strings.playbackQueue,
-              iconSize: utilityIconSize,
-              color: queueVisible
-                  ? Theme.of(context).colorScheme.primary
-                  : color,
-              icon: Icons.format_list_bulleted_rounded,
-              onPressed: onToggleQueue,
-            ),
-          ],
-        );
-      },
-    );
-    return showCapsule
-        ? PlayerControlsCapsule(
-            key: const ValueKey('player-utility-capsule'),
-            child: controls,
-          )
-        : controls;
-  }
-}
-
 class _VolumeButton extends ConsumerStatefulWidget {
   const _VolumeButton({
     required this.snapshot,
@@ -4630,7 +3709,6 @@ class _VolumeButton extends ConsumerStatefulWidget {
     required this.tooltip,
     required this.iconSize,
     required this.color,
-    super.key,
   });
 
   final PlayerSnapshot snapshot;
@@ -4878,8 +3956,6 @@ class _ControlButton extends StatelessWidget {
     required this.color,
     required this.icon,
     required this.onPressed,
-    this.customIcon,
-    super.key,
   });
 
   final double size;
@@ -4888,7 +3964,6 @@ class _ControlButton extends StatelessWidget {
   final Color color;
   final IconData icon;
   final VoidCallback? onPressed;
-  final Widget? customIcon;
 
   @override
   Widget build(BuildContext context) {
@@ -4901,7 +3976,7 @@ class _ControlButton extends StatelessWidget {
         constraints: BoxConstraints.tight(Size.square(size)),
         iconSize: iconSize,
         color: color,
-        icon: customIcon ?? Icon(icon),
+        icon: Icon(icon),
         onPressed: onPressed,
       ),
     );
@@ -4917,7 +3992,6 @@ class _PlayerMenu extends ConsumerWidget {
     required this.onOpenArtist,
     required this.onOpenAlbum,
     required this.strings,
-    this.appleStyle = false,
     this.compact = false,
   });
 
@@ -4928,7 +4002,6 @@ class _PlayerMenu extends ConsumerWidget {
   final VoidCallback? onOpenArtist;
   final VoidCallback? onOpenAlbum;
   final AppStrings strings;
-  final bool appleStyle;
   final bool compact;
 
   @override
@@ -4956,31 +4029,14 @@ class _PlayerMenu extends ConsumerWidget {
         ref.watch(momentClipExportServiceProvider).isSupported &&
         snapshot.trackId != null;
     Widget buildButton(BuildContext actionContext) {
-      final appleIcon = PlayerActionSurface(
-        key: const ValueKey('apple-player-menu-surface'),
-        child: SizedBox.square(
-          dimension: compact ? 36 : 40,
-          child: Center(
-            child: Icon(Icons.more_horiz_rounded, size: compact ? 20 : 22),
-          ),
-        ),
-      );
       return Theme(
         data: playbackTheme,
         child: IconButton(
           key: const ValueKey('player-menu-control'),
           tooltip: strings.moreOptions,
           padding: EdgeInsets.zero,
-          style: appleStyle
-              ? IconButton.styleFrom(
-                  fixedSize: Size.square(compact ? 40 : 48),
-                  padding: EdgeInsets.zero,
-                )
-              : null,
           color: playbackIconColor,
-          icon: appleStyle
-              ? appleIcon
-              : const Icon(Icons.more_vert_rounded, size: 34),
+          icon: const Icon(Icons.more_vert_rounded, size: 34),
           onPressed: snapshot.trackId == null
               ? null
               : () async {
@@ -5882,87 +4938,6 @@ class _PlaybackTimelineLabels extends StatelessWidget {
       return Column(children: [clocks, const _PlaybackTimelineQuality()]);
     },
   );
-}
-
-class _Timeline extends ConsumerWidget {
-  const _Timeline({required this.spacingCompactness, this.landscape = false});
-
-  final double spacingCompactness;
-  final bool landscape;
-
-  @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final timelineVisible = TickerMode.valuesOf(context).enabled;
-    final timeline = ref.watch(
-      playerControllerProvider.select((player) {
-        if (!timelineVisible) {
-          return (position: Duration.zero, duration: null, isPlaying: false);
-        }
-        final snapshot = player.value;
-        return (
-          position: snapshot?.position ?? Duration.zero,
-          duration: snapshot?.duration,
-          isPlaying: snapshot?.status == PlayerStatus.playing,
-        );
-      }),
-    );
-    final position = timeline.position;
-    final duration = timeline.duration;
-    final artworkColor = timelineVisible
-        ? ref.watch(playbackArtworkColorProvider)
-        : null;
-    final progressColor = playbackWaveColorFor(context, artworkColor);
-    final positionLabel = formatDuration(position);
-    final durationLabel = formatDuration(duration);
-    final labelStyle = DefaultTextStyle.of(context).style.merge(
-      TextStyle(
-        fontWeight: FontWeight.w900,
-        color: AppColors.contentSubtitleFor(context),
-        height: landscape ? 1 : null,
-      ),
-    );
-    return Column(
-      key: const ValueKey('player-timeline'),
-      children: [
-        _PlaybackTimelineLabels(
-          positionLabel: positionLabel,
-          durationLabel: durationLabel,
-          labelStyle: labelStyle,
-          positionKey: const ValueKey('player-position'),
-          durationKey: const ValueKey('player-duration'),
-        ),
-        // En el marco apaisado compacto (≤268 dp de alto) la columna de
-        // controles medía 237 dp y el marco le daba 236:
-        // `A RenderFlex overflowed by 1.00 pixels on the bottom`, medido en
-        // `test/features/music/presentation/widgets/player_controls_favorites_test.dart`
-        // («inutilMusic fits a compact landscape frame after system insets»,
-        // marco 537×268 con inset inferior de 24). Estaba verde en el commit
-        // base del fork `640348e` y se rompió en `9c38523`, cuando la píldora
-        // `PlayerControlsCapsule` añadió `vertical: 2` de padding y un
-        // `Border.all(width: 0.85)` a la fila de utilidades (+5.7 dp de alto
-        // en la rama apaisada). Se recortan 2 dp del hueco entre las etiquetas
-        // de tiempo y la barra —solo en apaisado, donde las etiquetas ya van
-        // pegadas— para que la columna mida 235 y quepa con holgura. La barra
-        // sigue midiendo 48 dp de objetivo táctil y en vertical el hueco
-        // conserva intacta su curva `lerpDouble(6, 4, compactness)`.
-        SizedBox(height: landscape ? 2 : lerpDouble(6, 4, spacingCompactness)),
-        SizedBox(
-          height: 48,
-          child: WavyPlaybackSeekBar(
-            position: position,
-            duration: duration,
-            isPlaying: timeline.isPlaying,
-            waveColor: progressColor,
-            colorAnimationKey: const ValueKey(
-              'player-progress-color-animation',
-            ),
-            onSeek: (next) =>
-                ref.read(playerControllerProvider.notifier).seek(next),
-          ),
-        ),
-      ],
-    );
-  }
 }
 
 ({TrackInfo track, Uri? preparedUri})? _audibleRemoteAudioFormat(

@@ -211,6 +211,76 @@ void main() {
       expect(trends.length, 1);
       expect(trends.first.title, 'LALA');
     });
+
+    test(
+      'shares album animated cover across sibling album tracks on Frame 0 and supports resolveAlbumVisual',
+      () async {
+        var getCalls = 0;
+        final client = InutixMediaVaultClient(
+          baseUrls: const <String>['https://api.inutix.com'],
+          bearerTokenProvider: () => 'test-token',
+          httpGet: (uri, headers, timeout) async {
+            getCalls++;
+            expect(uri.path, '/v1/media/resolve');
+            expect(uri.queryParameters['album'], 'Un Verano Sin Ti');
+            expect(uri.queryParameters['artist'], 'Bad Bunny');
+            return (
+              statusCode: 200,
+              body: jsonEncode(<String, dynamic>{
+                'found': true,
+                'canonicalKey': 'moscow mule|bad bunny',
+                'title': 'Moscow Mule',
+                'artist': 'Bad Bunny',
+                'album': 'Un Verano Sin Ti',
+                'winner': 'animated',
+                'animated': <String, dynamic>{
+                  'sha256': 'uvst_anim_01',
+                  'mimeType': 'video/mp4',
+                  'bytes': 1250000,
+                  'width': 720,
+                  'height': 960,
+                  'sourceKind': 'apple_animated',
+                  'url': '/v1/media/blob/animated/uvst_anim_01',
+                },
+              }),
+            );
+          },
+        );
+
+        expect(
+          canonicalVisualAlbumKey('Un Verano Sin Ti', 'Bad Bunny & Chencho'),
+          'un verano sin ti|bad bunny',
+        );
+
+        final first = await client.resolveVisual(
+          title: 'Moscow Mule',
+          artist: 'Bad Bunny',
+          album: 'Un Verano Sin Ti',
+        );
+        expect(first?.animated?.sha256, 'uvst_anim_01');
+        expect(getCalls, 1);
+
+        // Sibling track from the same album hits Frame-0 RAM album cache with 0 HTTP calls!
+        final siblingPeek = client.peekCached(
+          title: 'Tití Me Preguntó',
+          artist: 'Bad Bunny',
+          album: 'Un Verano Sin Ti',
+        );
+        expect(siblingPeek.known, isTrue);
+        expect(
+          siblingPeek.entry?.animated?.url.toString(),
+          'https://api.inutix.com/v1/media/blob/animated/uvst_anim_01',
+        );
+
+        // Album detail header also hits the same cached entry with 0 extra HTTP calls.
+        final albumEntry = await client.resolveAlbumVisual(
+          album: 'Un Verano Sin Ti',
+          artist: 'Bad Bunny',
+        );
+        expect(albumEntry?.animated?.sha256, 'uvst_anim_01');
+        expect(getCalls, 1);
+      },
+    );
   });
 
   group('UnifiedVisualResolver (Single-Decision Cascade)', () {

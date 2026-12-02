@@ -220,15 +220,14 @@ class QueueNavigationState<T> {
   QueueNavigationState({
     math.Random? random,
     this.lookAheadDepth = 3,
-    String Function(T item)? artistKeyOf,
-  }) : _random = random ?? math.Random(),
-       _artistKeyOf = artistKeyOf;
+    this.artistKeyOf,
+  }) : _random = random ?? math.Random();
 
   static const int _maxShuffleHistory = 250;
 
   final math.Random _random;
   final int lookAheadDepth;
-  final String Function(T item)? _artistKeyOf;
+  final String Function(T item)? artistKeyOf;
 
   List<T> _items = <T>[];
   int _currentIndex = -1;
@@ -440,7 +439,7 @@ class QueueNavigationState<T> {
   }
 
   String _artistKeyAt(int index) {
-    final extractor = _artistKeyOf;
+    final extractor = artistKeyOf;
     if (extractor == null || index < 0 || index >= _items.length) {
       return '';
     }
@@ -448,7 +447,7 @@ class QueueNavigationState<T> {
   }
 
   int _pickBalancedShuffleCandidate(List<int> candidates) {
-    if (candidates.length <= 1 || _artistKeyOf == null) {
+    if (candidates.length <= 1 || artistKeyOf == null) {
       return candidates[_random.nextInt(candidates.length)];
     }
     // Anchor on the immediately preceding track in the upcoming plan (or

@@ -183,13 +183,23 @@ class MediaVaultTrackQuery {
   String get canonicalKey => canonicalVisualTrackKey(title, artist);
 }
 
-/// Computes the canonical key shared byte-for-byte with
+/// Computes the canonical track key shared byte-for-byte with
 /// `inutix_media_vault/identity.py` (`HANDOFF_CONTRACT.md`).
 String canonicalVisualTrackKey(String title, String artist) {
   final t = normalVisualText(withoutFeaturedTitle(cleanVisualTrackTitle(title)));
   final a = normalVisualText(primaryVisualArtist(artist));
   if (t.isEmpty || a.isEmpty) return '';
   return '$t|$a';
+}
+
+/// Computes the canonical album key (`album|primary_artist`) so all tracks
+/// belonging to the same album—and album detail pages—share 1 single animated
+/// cover blob (`SHA-256`) on the Media Vault server without duplication.
+String canonicalVisualAlbumKey(String album, String artist) {
+  final al = normalVisualText(cleanVisualTrackTitle(album));
+  final a = normalVisualText(primaryVisualArtist(artist));
+  if (al.isEmpty || a.isEmpty) return '';
+  return '$al|$a';
 }
 
 typedef VaultHttpGet =
@@ -225,13 +235,14 @@ class InutixMediaVaultClient {
     DateTime Function()? clock,
     this.requestTimeout = const Duration(milliseconds: 1800),
     this.circuitCooldown = const Duration(minutes: 5),
-  }) : _baseUrls = baseUrls ?? _defaultBaseUrls(),
+  }) : _explicitBaseUrls = baseUrls,
        _bearerTokenProvider = bearerTokenProvider ?? _defaultTokenProvider,
        _httpGet = httpGet ?? _defaultHttpGet,
        _httpPost = httpPost ?? _defaultHttpPost,
        _clock = clock ?? DateTime.now;
 
   static const int _maxCacheEntries = 300;
+  static const int _maxAlbumCacheEntries = 180;
   static const Duration _hitTtl = Duration(minutes: 30);
   static const Duration _missTtl = Duration(minutes: 5);
   static const int _failuresToTripCircuit = 2;
@@ -245,16 +256,17 @@ class InutixMediaVaultClient {
       ..maxConnectionsPerHost = 4);
   }
 
-  static List<String> _defaultBaseUrls() {
-    final urls = <String>[];
-    final cloud = FirebaseConfig.cloudRelayHost.trim();
-    if (cloud.isNotEmpty) {
-      urls.add(cloud.startsWith('http') ? cloud : 'https://$cloud');
-    }
-    final backup = FirebaseConfig.backupRelayHost.trim();
-    if (backup.isNotEmpty) {
-      final resolved = backup.startsWith('http') ? backup : 'https://$backup';
-      if (!urls.contains(resolved)) urls.add(resolved);
+  /// Resolves active Media Vault hosts dynamically so builds without explicit
+  /// `--dart-define=FB_CLOUD_RELAY_HOST` still reach `api.inutix.com` and
+  /// `backup.inutix.com` as soon as an authenticated Inutix session is present.
+  List<String> _effectiveBaseUrls() {
+    final explicit = _explicitBaseUrls;
+    if (explicit != null) return explicit;
+
+    final urls = List<String>.from(FirebaseConfig.mediaVaultBaseUrls);
+    if (urls.isEmpty && _bearerTokenProvider().trim().isNotEmpty) {
+      urls.add('https://api.inutix.com');
+      urls.add('https://backup.inutix.com');
     }
     return urls;
   }
@@ -263,7 +275,7 @@ class InutixMediaVaultClient {
     return FirebaseConfig.activeSessionTokenProvider?.call().trim() ?? '';
   }
 
-  final List<String> _baseUrls;
+  final List<String>? _explicitBaseUrls;
   final String Function() _bearerTokenProvider;
   final VaultHttpGet _httpGet;
   final VaultHttpPost _httpPost;
@@ -273,6 +285,8 @@ class InutixMediaVaultClient {
 
   final Map<String, ({MediaVaultVisualEntry? entry, DateTime expiresAt})>
   _cache = {};
+  final Map<String, ({MediaVaultVisualEntry? entry, DateTime expiresAt})>
+  _albumCache = {};
   final Map<String, Future<MediaVaultVisualEntry?>> _inFlight = {};
 
   int _consecutiveFailures = 0;
@@ -295,20 +309,71 @@ class InutixMediaVaultClient {
     _circuitOpenUntil = null;
   }
 
-  /// Synchronous Frame-0 cache peek.
+  /// Synchronous Frame-0 cache peek (checks exact track key first, then falls
+  /// back to the shared album animated cover cache when [album] is provided).
   ({bool known, MediaVaultVisualEntry? entry}) peekCached({
     required String title,
     required String artist,
+    String album = '',
   }) {
+    final now = _clock();
     final key = canonicalVisualTrackKey(title, artist);
     if (key.isEmpty) return (known: true, entry: null);
     final cached = _cache[key];
+    if (cached != null) {
+      if (cached.expiresAt.isAfter(now)) {
+        if (cached.entry != null) {
+          return (known: true, entry: cached.entry);
+        }
+        // Track itself had no Canvas/entry; check if its album already has a
+        // cached animated cover so sibling album tracks still hit Frame 0.
+        final albumHit = _peekAlbumCachedEntry(album, artist, now);
+        if (albumHit != null) {
+          return (known: true, entry: albumHit);
+        }
+        return (known: true, entry: null);
+      }
+      _cache.remove(key);
+    }
+    final albumHit = _peekAlbumCachedEntry(album, artist, now);
+    if (albumHit != null) {
+      return (known: true, entry: albumHit);
+    }
+    return (known: false, entry: null);
+  }
+
+  /// Synchronous Frame-0 cache peek for an album detail page (`album|artist`).
+  ({bool known, MediaVaultVisualEntry? entry}) peekAlbumCached({
+    required String album,
+    required String artist,
+  }) {
+    final key = canonicalVisualAlbumKey(album, artist);
+    if (key.isEmpty) return (known: true, entry: null);
+    final cached = _albumCache[key];
     if (cached == null) return (known: false, entry: null);
     if (cached.expiresAt.isAfter(_clock())) {
       return (known: true, entry: cached.entry);
     }
-    _cache.remove(key);
+    _albumCache.remove(key);
     return (known: false, entry: null);
+  }
+
+  MediaVaultVisualEntry? _peekAlbumCachedEntry(
+    String album,
+    String artist,
+    DateTime now,
+  ) {
+    final albumKey = canonicalVisualAlbumKey(album, artist);
+    if (albumKey.isEmpty) return null;
+    final cached = _albumCache[albumKey];
+    if (cached == null) return null;
+    if (!cached.expiresAt.isAfter(now)) {
+      _albumCache.remove(albumKey);
+      return null;
+    }
+    final entry = cached.entry;
+    if (entry == null) return null;
+    return entry.animated != null ? entry : null;
   }
 
   Map<String, String> _headers() {
@@ -320,25 +385,30 @@ class InutixMediaVaultClient {
     };
   }
 
-  /// Resolves a single track via `GET /v1/media/resolve`.
+  /// Resolves a single track via `GET /v1/media/resolve`, passing [album] so
+  /// the server can fall back to the shared album animated cover (`album_key`).
   Future<MediaVaultVisualEntry?> resolveVisual({
     required String title,
     required String artist,
+    String album = '',
     String videoId = '',
   }) async {
+    final baseUrls = _effectiveBaseUrls();
     final key = canonicalVisualTrackKey(title, artist);
-    if (key.isEmpty || _baseUrls.isEmpty || isCircuitOpen) return null;
+    if (key.isEmpty || baseUrls.isEmpty || isCircuitOpen) return null;
 
-    final peek = peekCached(title: title, artist: artist);
+    final peek = peekCached(title: title, artist: artist, album: album);
     if (peek.known) return peek.entry;
 
     final pending = _inFlight[key];
     if (pending != null) return pending;
 
     final future = _fetchSingle(
+      baseUrls: baseUrls,
       canonicalKey: key,
       title: title,
       artist: artist,
+      album: album,
       videoId: videoId,
     );
     _inFlight[key] = future;
@@ -349,10 +419,43 @@ class InutixMediaVaultClient {
     }
   }
 
+  /// Resolves an album's animated cover / HD art directly via
+  /// `GET /v1/media/resolve?album=...&artist=...&kind=album`.
+  Future<MediaVaultVisualEntry?> resolveAlbumVisual({
+    required String album,
+    required String artist,
+  }) async {
+    final baseUrls = _effectiveBaseUrls();
+    final albumKey = canonicalVisualAlbumKey(album, artist);
+    if (albumKey.isEmpty || baseUrls.isEmpty || isCircuitOpen) return null;
+
+    final peek = peekAlbumCached(album: album, artist: artist);
+    if (peek.known) return peek.entry;
+
+    final flightKey = 'album:$albumKey';
+    final pending = _inFlight[flightKey];
+    if (pending != null) return pending;
+
+    final future = _fetchAlbum(
+      baseUrls: baseUrls,
+      albumKey: albumKey,
+      album: album,
+      artist: artist,
+    );
+    _inFlight[flightKey] = future;
+    try {
+      return await future;
+    } finally {
+      _inFlight.remove(flightKey);
+    }
+  }
+
   Future<MediaVaultVisualEntry?> _fetchSingle({
+    required List<String> baseUrls,
     required String canonicalKey,
     required String title,
     required String artist,
+    required String album,
     required String videoId,
   }) async {
     final headers = _headers();
@@ -361,7 +464,7 @@ class InutixMediaVaultClient {
     }
 
     var allInfraFailed = true;
-    for (final baseStr in _baseUrls) {
+    for (final baseStr in baseUrls) {
       final base = Uri.tryParse(baseStr);
       if (base == null) continue;
       final uri = base.replace(
@@ -370,6 +473,7 @@ class InutixMediaVaultClient {
           if (videoId.trim().isNotEmpty) 'videoId': videoId.trim(),
           'title': title.trim(),
           'artist': artist.trim(),
+          if (album.trim().isNotEmpty) 'album': album.trim(),
         },
       );
       final resp = await _httpGet(uri, headers, requestTimeout);
@@ -381,6 +485,11 @@ class InutixMediaVaultClient {
         final entry = MediaVaultVisualEntry.fromJson(decoded, baseUri: base);
         if (entry != null && entry.found) {
           _storeCache(canonicalKey, entry, _hitTtl);
+          _indexEntryAlbumIfAnimated(
+            entry,
+            fallbackAlbum: album,
+            fallbackArtist: artist,
+          );
           return entry;
         }
         _storeCache(canonicalKey, null, _missTtl);
@@ -412,6 +521,66 @@ class InutixMediaVaultClient {
     return null;
   }
 
+  Future<MediaVaultVisualEntry?> _fetchAlbum({
+    required List<String> baseUrls,
+    required String albumKey,
+    required String album,
+    required String artist,
+  }) async {
+    final headers = _headers();
+    if (!headers.containsKey('Authorization')) {
+      return null;
+    }
+
+    var allInfraFailed = true;
+    for (final baseStr in baseUrls) {
+      final base = Uri.tryParse(baseStr);
+      if (base == null) continue;
+      final uri = base.replace(
+        path: '/v1/media/resolve',
+        queryParameters: <String, String>{
+          'kind': 'album',
+          'album': album.trim(),
+          'artist': artist.trim(),
+        },
+      );
+      final resp = await _httpGet(uri, headers, requestTimeout);
+      if (resp == null) continue;
+
+      if (resp.statusCode == 200) {
+        _recordSuccess();
+        final decoded = _tryDecodeJson(resp.body);
+        final entry = MediaVaultVisualEntry.fromJson(decoded, baseUri: base);
+        if (entry != null && entry.found) {
+          _storeAlbumCache(albumKey, entry, _hitTtl);
+          return entry;
+        }
+        _storeAlbumCache(albumKey, null, _missTtl);
+        return null;
+      }
+
+      if (resp.statusCode == 404) {
+        final decoded = _tryDecodeJson(resp.body);
+        if (decoded is Map && decoded.containsKey('found')) {
+          _recordSuccess();
+          _storeAlbumCache(albumKey, null, _missTtl);
+          return null;
+        }
+        continue;
+      }
+
+      if (resp.statusCode == 401) {
+        allInfraFailed = true;
+        break;
+      }
+    }
+
+    if (allInfraFailed) {
+      _recordInfraFailure();
+    }
+    return null;
+  }
+
   /// Resolves up to 25 tracks in 1 HTTP call via `POST /v1/media/resolve-batch`.
   /// Falls back gracefully to an empty map if the server has not yet deployed
   /// the batch endpoint or is unreachable.
@@ -419,7 +588,8 @@ class InutixMediaVaultClient {
     List<MediaVaultTrackQuery> queries, {
     String mode = 'canvas',
   }) async {
-    if (queries.isEmpty || _baseUrls.isEmpty || isCircuitOpen) {
+    final baseUrls = _effectiveBaseUrls();
+    if (queries.isEmpty || baseUrls.isEmpty || isCircuitOpen) {
       return const <String, MediaVaultVisualEntry>{};
     }
 
@@ -430,7 +600,11 @@ class InutixMediaVaultClient {
     for (final q in queries) {
       final key = q.canonicalKey;
       if (key.isEmpty || !seen.add(key)) continue;
-      final peek = peekCached(title: q.title, artist: q.artist);
+      final peek = peekCached(
+        title: q.title,
+        artist: q.artist,
+        album: q.album,
+      );
       if (peek.known) {
         if (peek.entry != null) results[key] = peek.entry!;
       } else {
@@ -461,7 +635,7 @@ class InutixMediaVaultClient {
           .toList(growable: false),
     });
 
-    for (final baseStr in _baseUrls) {
+    for (final baseStr in baseUrls) {
       final base = Uri.tryParse(baseStr);
       if (base == null) continue;
       final uri = base.replace(path: '/v1/media/resolve-batch');
@@ -477,6 +651,7 @@ class InutixMediaVaultClient {
             if (entry == null || entry.canonicalKey.isEmpty) continue;
             if (entry.found) {
               _storeCache(entry.canonicalKey, entry, _hitTtl);
+              _indexEntryAlbumIfAnimated(entry);
               results[entry.canonicalKey] = entry;
             } else {
               _storeCache(entry.canonicalKey, null, _missTtl);
@@ -503,7 +678,8 @@ class InutixMediaVaultClient {
     List<String> genres = const <String>[],
     int limit = 20,
   }) async {
-    if (_baseUrls.isEmpty || isCircuitOpen) {
+    final baseUrls = _effectiveBaseUrls();
+    if (baseUrls.isEmpty || isCircuitOpen) {
       return const <MediaVaultVisualEntry>[];
     }
     final headers = _headers();
@@ -515,7 +691,7 @@ class InutixMediaVaultClient {
       'limit': limit.clamp(1, 40).toString(),
       if (genres.isNotEmpty) 'genres': genres.join(','),
     };
-    for (final baseStr in _baseUrls) {
+    for (final baseStr in baseUrls) {
       final base = Uri.tryParse(baseStr);
       if (base == null) continue;
       final uri = base.replace(
@@ -536,6 +712,7 @@ class InutixMediaVaultClient {
             if (entry.canonicalKey.isNotEmpty) {
               _storeCache(entry.canonicalKey, entry, _hitTtl);
             }
+            _indexEntryAlbumIfAnimated(entry);
             list.add(entry);
           }
         }
@@ -548,6 +725,20 @@ class InutixMediaVaultClient {
     return const <MediaVaultVisualEntry>[];
   }
 
+  void _indexEntryAlbumIfAnimated(
+    MediaVaultVisualEntry entry, {
+    String fallbackAlbum = '',
+    String fallbackArtist = '',
+  }) {
+    if (entry.animated == null) return;
+    final album = entry.album.isNotEmpty ? entry.album : fallbackAlbum;
+    final artist = entry.artist.isNotEmpty ? entry.artist : fallbackArtist;
+    final albumKey = canonicalVisualAlbumKey(album, artist);
+    if (albumKey.isNotEmpty) {
+      _storeAlbumCache(albumKey, entry, _hitTtl);
+    }
+  }
+
   void _storeCache(
     String key,
     MediaVaultVisualEntry? entry,
@@ -557,6 +748,17 @@ class InutixMediaVaultClient {
       _cache.remove(_cache.keys.first);
     }
     _cache[key] = (entry: entry, expiresAt: _clock().add(ttl));
+  }
+
+  void _storeAlbumCache(
+    String albumKey,
+    MediaVaultVisualEntry? entry,
+    Duration ttl,
+  ) {
+    if (_albumCache.length >= _maxAlbumCacheEntries) {
+      _albumCache.remove(_albumCache.keys.first);
+    }
+    _albumCache[albumKey] = (entry: entry, expiresAt: _clock().add(ttl));
   }
 
   void _recordSuccess() {

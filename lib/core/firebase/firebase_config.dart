@@ -387,6 +387,31 @@ class FirebaseConfig {
       ? 'http://$emulatorHost:$emulatorAuthPort/securetoken.googleapis.com/v1/token'
       : 'https://securetoken.googleapis.com/v1/token';
 
+  /// Hosts HTTPS activos para el Inutix Media Vault (`api.inutix.com` con
+  /// failover a `backup.inutix.com` cuando hay sesión activa o `--dart-define`).
+  static List<String> get mediaVaultBaseUrls {
+    final urls = <String>[];
+    void addHost(String raw) {
+      final trimmed = raw.trim();
+      if (trimmed.isEmpty) return;
+      final normalized =
+          trimmed.startsWith('http://') || trimmed.startsWith('https://')
+          ? trimmed
+          : 'https://$trimmed';
+      if (!urls.contains(normalized)) urls.add(normalized);
+    }
+
+    final effectiveCloudHost = cloudRelayHost.trim().isNotEmpty
+        ? cloudRelayHost
+        : (_hasInutixSession ? 'api.inutix.com' : '');
+    final effectiveBackupHost = backupRelayHost.trim().isNotEmpty
+        ? backupRelayHost
+        : (_hasInutixSession ? 'backup.inutix.com' : '');
+    addHost(effectiveCloudHost);
+    addHost(effectiveBackupHost);
+    return urls;
+  }
+
   /// Inputs de la decisión de tier, construidos desde el estado de la clase.
   /// Se exponen para telemetría y pruebas: quien quiera saber "¿a qué endpoint
   /// está yendo esta app ahora mismo" lee `dataTier`, no tiene que reimplementar

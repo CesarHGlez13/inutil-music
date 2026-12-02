@@ -12,6 +12,7 @@ import '../../../../core/widgets/painted_glass_button_style.dart';
 import '../../../../services/video_preview/video_preview_resolver.dart';
 import '../../../../services/visual_track_identity.dart';
 import '../../domain/entities/track_info.dart';
+import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/music_providers.dart';
 import '../providers/track_selection_controller.dart';
 import '../providers/video_preview_provider.dart';
@@ -147,6 +148,20 @@ class _RemoteCollectionDetailPageState
         animatedArtworkEnabled &&
         AppPlatform.supportsRemoteArtworkVideo &&
         (resolvedSubtitle.trim().isNotEmpty || resolvedTitle.trim().isNotEmpty);
+    final albumAnimatedUrl =
+        videoPreviewAllowed &&
+            widget.preferCollectionArtworkForTracks &&
+            resolvedTitle.trim().isNotEmpty &&
+            resolvedSubtitle.trim().isNotEmpty
+        ? ref
+              .watch(
+                albumAnimatedArtworkUrlProvider((
+                  album: resolvedTitle,
+                  artist: resolvedSubtitle,
+                )),
+              )
+              .value
+        : null;
     final albumVideoClips = videoPreviewAllowed
         ? (ref
                   .watch(
@@ -257,9 +272,11 @@ class _RemoteCollectionDetailPageState
                   title: resolvedTitle,
                   subtitle: resolvedSubtitle,
                   artworkSource: resolvedArtworkSource,
-                  headerVideoUrl: albumVideoClips.isNotEmpty
-                      ? albumVideoClips.first.videoUrl
-                      : null,
+                  headerVideoUrl:
+                      albumAnimatedUrl ??
+                      (albumVideoClips.isNotEmpty
+                          ? albumVideoClips.first.videoUrl
+                          : null),
                   onOpenVideoPreview: albumVideoClips.isNotEmpty
                       ? () => openVideoReel(0)
                       : null,
@@ -294,7 +311,10 @@ class _RemoteCollectionDetailPageState
                             Padding(
                               padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
                               child: Text(
-                                'Video Previews',
+                                strings.choose(
+                                  'Avances en video',
+                                  'Video previews',
+                                ),
                                 style: Theme.of(context).textTheme.titleMedium
                                     ?.copyWith(
                                       color: AppColors.contentTitleFor(context),

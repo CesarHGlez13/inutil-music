@@ -4,6 +4,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import 'smart_cache_provider.dart';
+import 'taste_profile_provider.dart';
 
 final spotifyCanvasResolverProvider = Provider<SpotifyCanvasResolver>(
   (ref) => SpotifyCanvasResolver(
@@ -26,5 +27,25 @@ final spotifyCanvasUrlProvider = FutureProvider.autoDispose
         await ready.future;
         if (!ref.mounted) return null;
       }
-      return ref.read(spotifyCanvasResolverProvider).resolve(track);
+
+      // 1. Try local Smart Cache first via SpotifyCanvasResolver, then private
+      //    Inutix Media Vault (`canvas` blob), preserving zero-latency offline hits.
+      final resolver = ref.read(spotifyCanvasResolverProvider);
+      final localPeek = resolver.peekCached(track);
+      if (localPeek.known && localPeek.uri != null) {
+        return localPeek.uri;
+      }
+
+      final vault = ref.read(inutixMediaVaultClientProvider);
+      try {
+        final vaultEntry = await vault.resolveVisual(
+          title: track.title,
+          artist: track.artist,
+        );
+        if (vaultEntry?.canvas?.url != null) {
+          return vaultEntry!.canvas!.url;
+        }
+      } catch (_) {}
+
+      return resolver.resolve(track);
     });

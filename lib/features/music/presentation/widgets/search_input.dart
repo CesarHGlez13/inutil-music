@@ -92,6 +92,9 @@ class _SearchInputState extends State<SearchInput> {
   }
 
   void _handleFocusChanged() {
+    if (mounted) {
+      setState(() {});
+    }
     widget.onFocusChanged?.call(_focusNode.hasFocus, _controller.text);
   }
 
@@ -180,7 +183,9 @@ class _SearchInputState extends State<SearchInput> {
                     padding: const EdgeInsets.symmetric(horizontal: 2),
                     child: AnimatedVoiceSearchButton(
                       key: const ValueKey('search-hum-button'),
-                      tooltip: widget.humSearchTooltip ?? 'Di, canta o tararea',
+                      tooltip:
+                          widget.humSearchTooltip ??
+                          'Escuchar canción o buscar por voz',
                       compact: true,
                       onPressed: widget.onHumSearch,
                     ),

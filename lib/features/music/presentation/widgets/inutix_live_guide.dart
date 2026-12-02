@@ -570,12 +570,12 @@ class _InutixLiveSpotlightOverlayState
       section: InutixGuideSection.home,
       accent: const Color(0xFFE4E4E7),
       icon: Icons.mic_rounded,
-      eyebrow: 'VOZ Y TARAREO',
-      title: 'Identifica canciones\ncantando o tarareando',
+      eyebrow: 'ESCUCHAR Y VOZ',
+      title: 'Identifica canciones\nal instante desde la app',
       body:
-          '¿Tienes una melodía en la cabeza? Toca el micrófono, tararea o canta '
-          'unos segundos y la encontramos al instante para reproducirla.',
-      highlights: <String>['Reconocimiento acústico', '1 toque desde Inicio'],
+          'Acerca el celular a la canción que suena o canta un pedazo de la letra '
+          'sin salir de Inutix Music para encontrarla y reproducirla.',
+      highlights: <String>['Reconocimiento acústico', 'Voz y letras en vivo'],
       anchorKey: InutixGuideAnchors.voiceSearchButton,
       fallbackAnchorKey: InutixGuideAnchors.connectButton,
       padding: const EdgeInsets.all(7),

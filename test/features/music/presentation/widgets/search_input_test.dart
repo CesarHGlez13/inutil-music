@@ -21,6 +21,7 @@ void main() {
     );
 
     await tester.enterText(find.byType(TextField), 'camilo');
+    await tester.pump();
     await tester.tap(find.byIcon(Icons.arrow_forward_rounded));
     await tester.pump();
 
