@@ -261,5 +261,11 @@
             <action android:name="android.intent.action.PROCESS_TEXT"/>
             <data android:mimeType="text/plain"/>
         </intent>
+        <intent>
+            <action android:name="android.speech.RecognitionService"/>
+        </intent>
+        <intent>
+            <action android:name="com.google.android.googlequicksearchbox.MUSIC_SEARCH"/>
+        </intent>
     </queries>
 </manifest>

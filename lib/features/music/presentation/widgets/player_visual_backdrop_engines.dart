@@ -390,7 +390,7 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
   static const _slowNetworkBlurDelay = Duration(milliseconds: 300);
   static const _slowNetworkBlurInDuration = Duration(milliseconds: 260);
   static const _slowNetworkBlurOutDuration = Duration(milliseconds: 220);
-  static const _safetyCommitTimeout = Duration(milliseconds: 1800);
+  static const _safetyCommitTimeout = Duration(milliseconds: 1350);
 
   late final AnimationController _transitionController;
   late final AnimationController _waitBlurController;
@@ -402,6 +402,15 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
   int _activeTransitionDirection = 1;
   PlayerVisualTransitionStyle _activeTransitionStyle =
       PlayerVisualTransitionStyle.blurMorph;
+
+  /// Session Visual Lock: once a track commits either its winning video
+  /// (Canvas / Apple Animated Cover) OR falls back to a clean HD still cover
+  /// after [_safetyCommitTimeout], lock that `(trackIdentity, engineKind)` for
+  /// the rest of the song so late network lookups NEVER cause mid-song visual
+  /// swaps (`cover -> animated -> canvas`). Background caches still warm disk
+  /// silently for the next playback.
+  String? _lockedTrackIdentity;
+  PlayerVisualEngineKind? _lockedEngineKind;
 
   Timer? _waitBlurDelayTimer;
   Timer? _safetyCommitTimer;
@@ -530,6 +539,8 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       request: req,
       isReady: true,
     );
+    _lockedTrackIdentity = req.trackIdentity;
+    _lockedEngineKind = req.engineKind;
     _commitStagingSlot();
   }
 
@@ -544,7 +555,17 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       _stagingSlot = null;
       _outgoingSlot = null;
       _activeSlot = null;
+      _lockedTrackIdentity = null;
+      _lockedEngineKind = null;
       return;
+    }
+
+    // Unlock whenever the user switches to a different track OR explicitly
+    // changes the visual engine mode in Settings.
+    if (request.trackIdentity != _lockedTrackIdentity ||
+        request.engineKind != _lockedEngineKind) {
+      _lockedTrackIdentity = null;
+      _lockedEngineKind = null;
     }
 
     // In tests or with animations disabled, commit the latest plan directly
@@ -567,6 +588,19 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
         );
       }
       _transitionController.value = 1.0;
+      return;
+    }
+
+    // 0. Session Visual Lock: this track + mode already committed its single
+    //    definitive visual for this playback. Ignore late resolution arrivals
+    //    (e.g. a remote Canvas or Apple cover arriving 3-5 s into the song)
+    //    and only refresh non-structural playback state (isPlaying/dimOpacity).
+    if (_activeSlot != null &&
+        _lockedTrackIdentity == request.trackIdentity &&
+        _lockedEngineKind == request.engineKind) {
+      _activeSlot!.request = request;
+      _stagingSlot = null;
+      _clearWaitFeedback();
       return;
     }
 
@@ -659,6 +693,17 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
 
     final previous = _activeSlot;
     _activeSlot = incoming;
+
+    // Lock the track as soon as a real video (Canvas or Apple Animated Cover)
+    // OR an explicit non-pending final cover commits, preventing any mid-song
+    // swap (`cover -> animated -> canvas`).
+    if (!incoming.plan.isPendingResolution &&
+        (incoming.plan.videoUrl != null ||
+            incoming.request.engineKind == PlayerVisualEngineKind.hdCover ||
+            incoming.sceneKey.startsWith('fallback|'))) {
+      _lockedTrackIdentity = incoming.request.trackIdentity;
+      _lockedEngineKind = incoming.request.engineKind;
+    }
 
     if (previous == null || !_animationsAllowed) {
       _outgoingSlot = null;

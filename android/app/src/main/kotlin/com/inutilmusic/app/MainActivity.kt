@@ -6,6 +6,9 @@ import android.content.ClipData
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
+import android.media.AudioFormat
+import android.media.AudioRecord
+import android.media.MediaRecorder
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -20,16 +23,22 @@ import android.view.WindowManager
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
+import io.flutter.plugin.common.EventChannel
 import io.flutter.plugin.common.MethodCall
 import io.flutter.plugin.common.MethodChannel
+import java.io.ByteArrayOutputStream
 import java.io.File
 import java.security.MessageDigest
 import java.util.ArrayDeque
+import java.util.Locale
 import java.util.UUID
 import java.util.concurrent.Executors
+import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicLong
 import java.util.zip.ZipFile
 import kotlin.concurrent.thread
+import kotlin.math.min
+import kotlin.math.sqrt
 
 class MainActivity : AudioServiceActivity() {
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -219,9 +228,26 @@ class MainActivity : AudioServiceActivity() {
             when (call.method) {
                 "startListening" -> startVoiceRecognition(result)
                 "stopListeningAndGetQuery" -> stopVoiceRecognition(result)
+                "startAudioCapture" -> startPcmAudioCapture(result)
+                "stopAudioCaptureAndGetPcm" -> stopPcmAudioCapture(result)
+                "cancelAudioSearch" -> cancelAllAudioSearch(result)
+                "launchGoogleHumSearch" -> launchGoogleHumSearch(result)
                 else -> result.notImplemented()
             }
         }
+
+        EventChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            AUDIO_AMPLITUDE_CHANNEL,
+        ).setStreamHandler(object : EventChannel.StreamHandler {
+            override fun onListen(arguments: Any?, events: EventChannel.EventSink?) {
+                audioAmplitudeSink = events
+            }
+
+            override fun onCancel(arguments: Any?) {
+                audioAmplitudeSink = null
+            }
+        })
 
         appActivationChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
@@ -335,12 +361,22 @@ class MainActivity : AudioServiceActivity() {
                 requestExternalAudioPermissionIfNeeded()
                 requestLocalAudioPermissionIfNeeded()
             }
+            AUDIO_SEARCH_PERMISSION_REQUEST -> {
+                val granted =
+                    checkSelfPermission(Manifest.permission.RECORD_AUDIO) ==
+                        PackageManager.PERMISSION_GRANTED
+                val pending = pendingMicPermissionAction
+                pendingMicPermissionAction = null
+                pending?.invoke(granted)
+            }
         }
     }
 
     override fun onDestroy() {
+        stopPcmCaptureInternal()
         speechRecognizer?.destroy()
         speechRecognizer = null
+        audioAmplitudeSink = null
         audioOutputPlugin?.dispose()
         localAudioQualityPlugin?.dispose()
         externalAudioExecutor.shutdownNow()
@@ -1167,58 +1203,282 @@ class MainActivity : AudioServiceActivity() {
 
     private var speechRecognizer: android.speech.SpeechRecognizer? = null
     private var lastRecognizedSpeech: String? = null
+    private var finalRecognizedSpeech: String? = null
     private var voiceRecognitionInFlight = false
+    private var pendingVoiceStopResult: MethodChannel.Result? = null
+    private var pendingVoiceStopTimeout: Runnable? = null
+    private var pendingMicPermissionAction: ((Boolean) -> Unit)? = null
+    @Volatile
+    private var audioAmplitudeSink: EventChannel.EventSink? = null
+
+    private var pcmAudioRecord: AudioRecord? = null
+    private val pcmRecordingActive = AtomicBoolean(false)
+    private var pcmRecordThread: Thread? = null
+    private var pcmBufferStream: ByteArrayOutputStream? = null
+
+    private fun emitAudioAmplitude(level: Double) {
+        val clamped = level.coerceIn(0.05, 1.0)
+        mainHandler.post {
+            try {
+                audioAmplitudeSink?.success(clamped)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun ensureMicPermission(onResolved: (Boolean) -> Unit) {
+        if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED) {
+            onResolved(true)
+            return
+        }
+        pendingMicPermissionAction?.invoke(false)
+        pendingMicPermissionAction = onResolved
+        requestPermissions(
+            arrayOf(Manifest.permission.RECORD_AUDIO),
+            AUDIO_SEARCH_PERMISSION_REQUEST,
+        )
+    }
+
+    private fun startPcmAudioCapture(result: MethodChannel.Result) {
+        mainHandler.post {
+            ensureMicPermission { granted ->
+                if (!granted) {
+                    result.error("permission_denied", "Se requiere permiso de micrófono.", null)
+                    return@ensureMicPermission
+                }
+                try {
+                    stopPcmCaptureInternal()
+                    val sampleRate = 16000
+                    val minBuf = AudioRecord.getMinBufferSize(
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                    )
+                    if (minBuf <= 0) {
+                        result.error("mic_unavailable", "El micrófono no soporta 16 kHz PCM.", null)
+                        return@ensureMicPermission
+                    }
+                    val bufBytes = maxOf(minBuf * 2, 4096)
+                    val rec = AudioRecord(
+                        MediaRecorder.AudioSource.MIC,
+                        sampleRate,
+                        AudioFormat.CHANNEL_IN_MONO,
+                        AudioFormat.ENCODING_PCM_16BIT,
+                        bufBytes,
+                    )
+                    if (rec.state != AudioRecord.STATE_INITIALIZED) {
+                        rec.release()
+                        result.error("mic_init_failed", "No se pudo inicializar el micrófono.", null)
+                        return@ensureMicPermission
+                    }
+                    val baos = ByteArrayOutputStream(sampleRate * 2 * 10)
+                    pcmAudioRecord = rec
+                    pcmBufferStream = baos
+                    pcmRecordingActive.set(true)
+                    rec.startRecording()
+
+                    pcmRecordThread = thread(start = true, name = "inutix-pcm-capture") {
+                        val shortBuf = ShortArray(1024)
+                        val byteBuf = ByteArray(shortBuf.size * 2)
+                        val maxBytes = sampleRate * 2 * 12 // cap at 12 seconds
+                        try {
+                            while (pcmRecordingActive.get()) {
+                                val read = rec.read(shortBuf, 0, shortBuf.size)
+                                if (read > 0) {
+                                    var sumSq = 0.0
+                                    for (i in 0 until read) {
+                                        val s = shortBuf[i].toInt()
+                                        sumSq += (s * s).toDouble()
+                                        byteBuf[i * 2] = (s and 0xFF).toByte()
+                                        byteBuf[i * 2 + 1] = ((s ushr 8) and 0xFF).toByte()
+                                    }
+                                    synchronized(baos) {
+                                        if (baos.size() < maxBytes) {
+                                            baos.write(byteBuf, 0, read * 2)
+                                        }
+                                    }
+                                    val rms = sqrt(sumSq / read.toDouble()) / 12000.0
+                                    emitAudioAmplitude(min(1.0, 0.12 + rms * 1.4))
+                                } else if (read < 0) {
+                                    break
+                                }
+                            }
+                        } catch (e: Throwable) {
+                            Log.w("AudioSearch", "PCM read stopped", e)
+                        }
+                    }
+                    result.success(true)
+                } catch (e: Throwable) {
+                    Log.e("AudioSearch", "Could not start PCM capture", e)
+                    stopPcmCaptureInternal()
+                    result.error("mic_error", e.message ?: "Error al abrir micrófono.", null)
+                }
+            }
+        }
+    }
+
+    private fun stopPcmCaptureInternal(): ByteArray {
+        pcmRecordingActive.set(false)
+        val rec = pcmAudioRecord
+        pcmAudioRecord = null
+        try {
+            rec?.stop()
+        } catch (_: Throwable) {
+        }
+        try {
+            pcmRecordThread?.join(500)
+        } catch (_: Throwable) {
+        }
+        pcmRecordThread = null
+        try {
+            rec?.release()
+        } catch (_: Throwable) {
+        }
+        val baos = pcmBufferStream
+        pcmBufferStream = null
+        return if (baos != null) {
+            synchronized(baos) { baos.toByteArray() }
+        } else {
+            ByteArray(0)
+        }
+    }
+
+    private fun stopPcmAudioCapture(result: MethodChannel.Result) {
+        thread(start = true, name = "inutix-pcm-stop") {
+            val bytes = stopPcmCaptureInternal()
+            mainHandler.post {
+                result.success(bytes)
+            }
+        }
+    }
+
+    private fun cancelAllAudioSearch(result: MethodChannel.Result) {
+        mainHandler.post {
+            stopPcmCaptureInternal()
+            pendingVoiceStopTimeout?.let { mainHandler.removeCallbacks(it) }
+            pendingVoiceStopTimeout = null
+            pendingVoiceStopResult?.success("")
+            pendingVoiceStopResult = null
+            voiceRecognitionInFlight = false
+            try {
+                speechRecognizer?.cancel()
+                speechRecognizer?.destroy()
+            } catch (_: Throwable) {
+            }
+            speechRecognizer = null
+            result.success(true)
+        }
+    }
+
+    private fun launchGoogleHumSearch(result: MethodChannel.Result) {
+        mainHandler.post {
+            try {
+                val intent = Intent("com.google.android.googlequicksearchbox.MUSIC_SEARCH").apply {
+                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                }
+                if (intent.resolveActivity(packageManager) != null) {
+                    startActivity(intent)
+                    result.success(true)
+                } else {
+                    result.success(false)
+                }
+            } catch (_: Throwable) {
+                result.success(false)
+            }
+        }
+    }
+
+    private fun deliverPendingVoiceStop(text: String) {
+        pendingVoiceStopTimeout?.let { mainHandler.removeCallbacks(it) }
+        pendingVoiceStopTimeout = null
+        val pending = pendingVoiceStopResult
+        pendingVoiceStopResult = null
+        pending?.success(text)
+    }
 
     private fun startVoiceRecognition(result: MethodChannel.Result) {
         mainHandler.post {
-            try {
-                if (checkSelfPermission(Manifest.permission.RECORD_AUDIO) != PackageManager.PERMISSION_GRANTED) {
-                    requestPermissions(arrayOf(Manifest.permission.RECORD_AUDIO), 4015)
+            ensureMicPermission { granted ->
+                if (!granted) {
+                    result.error("permission_denied", "Se requiere permiso de micrófono.", null)
+                    return@ensureMicPermission
                 }
-                lastRecognizedSpeech = null
-                speechRecognizer?.destroy()
-                if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
-                    result.success(false)
-                    return@post
-                }
-                speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
-                val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
-                    putExtra(
-                        android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
-                        android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
-                    )
-                    putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-                    putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 5)
-                }
-                speechRecognizer?.setRecognitionListener(object : android.speech.RecognitionListener {
-                    override fun onReadyForSpeech(params: Bundle?) {}
-                    override fun onBeginningOfSpeech() {}
-                    override fun onRmsChanged(rmsdB: Float) {}
-                    override fun onBufferReceived(buffer: ByteArray?) {}
-                    override fun onEndOfSpeech() {}
-                    override fun onError(error: Int) {
-                        Log.d("VoiceSearch", "Speech error code: $error")
+                try {
+                    stopPcmCaptureInternal()
+                    lastRecognizedSpeech = null
+                    finalRecognizedSpeech = null
+                    pendingVoiceStopTimeout?.let { mainHandler.removeCallbacks(it) }
+                    pendingVoiceStopTimeout = null
+                    pendingVoiceStopResult = null
+                    speechRecognizer?.destroy()
+                    if (!android.speech.SpeechRecognizer.isRecognitionAvailable(this)) {
+                        result.error(
+                            "no_speech_service",
+                            "El servicio de voz de Google no está disponible en este dispositivo.",
+                            null,
+                        )
+                        return@ensureMicPermission
                     }
-                    override fun onResults(results: Bundle?) {
-                        val matches = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                        if (!matches.isNullOrEmpty()) {
-                            lastRecognizedSpeech = matches[0]
+                    speechRecognizer = android.speech.SpeechRecognizer.createSpeechRecognizer(this)
+                    val intent = Intent(android.speech.RecognizerIntent.ACTION_RECOGNIZE_SPEECH).apply {
+                        putExtra(
+                            android.speech.RecognizerIntent.EXTRA_LANGUAGE_MODEL,
+                            android.speech.RecognizerIntent.LANGUAGE_MODEL_FREE_FORM,
+                        )
+                        putExtra(
+                            android.speech.RecognizerIntent.EXTRA_LANGUAGE,
+                            Locale.getDefault().toLanguageTag(),
+                        )
+                        putExtra(android.speech.RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
+                        putExtra(android.speech.RecognizerIntent.EXTRA_MAX_RESULTS, 5)
+                        putExtra(
+                            android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS,
+                            2600L,
+                        )
+                        putExtra(
+                            android.speech.RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS,
+                            2200L,
+                        )
+                    }
+                    speechRecognizer?.setRecognitionListener(object : android.speech.RecognitionListener {
+                        override fun onReadyForSpeech(params: Bundle?) {}
+                        override fun onBeginningOfSpeech() {}
+                        override fun onRmsChanged(rmsdB: Float) {
+                            // rmsdB usually spans -2..12 dB
+                            val norm = ((rmsdB + 2f) / 14f).toDouble().coerceIn(0.08, 1.0)
+                            emitAudioAmplitude(norm)
                         }
-                    }
-                    override fun onPartialResults(partialResults: Bundle?) {
-                        val matches = partialResults?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
-                        if (!matches.isNullOrEmpty()) {
-                            lastRecognizedSpeech = matches[0]
+                        override fun onBufferReceived(buffer: ByteArray?) {}
+                        override fun onEndOfSpeech() {}
+                        override fun onError(error: Int) {
+                            Log.d("VoiceSearch", "Speech error code: $error")
+                            voiceRecognitionInFlight = false
+                            deliverPendingVoiceStop(finalRecognizedSpeech ?: lastRecognizedSpeech ?: "")
                         }
-                    }
-                    override fun onEvent(eventType: Int, params: Bundle?) {}
-                })
-                speechRecognizer?.startListening(intent)
-                voiceRecognitionInFlight = true
-                result.success(true)
-            } catch (e: Throwable) {
-                Log.e("VoiceSearch", "Could not start speech recognition", e)
-                result.success(false)
+                        override fun onResults(results: Bundle?) {
+                            voiceRecognitionInFlight = false
+                            val matches = results?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                            if (!matches.isNullOrEmpty()) {
+                                finalRecognizedSpeech = matches[0]
+                                lastRecognizedSpeech = matches[0]
+                            }
+                            deliverPendingVoiceStop(finalRecognizedSpeech ?: lastRecognizedSpeech ?: "")
+                        }
+                        override fun onPartialResults(partialResults: Bundle?) {
+                            val matches = partialResults?.getStringArrayList(android.speech.SpeechRecognizer.RESULTS_RECOGNITION)
+                            if (!matches.isNullOrEmpty() && matches[0].isNotBlank()) {
+                                lastRecognizedSpeech = matches[0]
+                            }
+                        }
+                        override fun onEvent(eventType: Int, params: Bundle?) {}
+                    })
+                    speechRecognizer?.startListening(intent)
+                    voiceRecognitionInFlight = true
+                    result.success(true)
+                } catch (e: Throwable) {
+                    Log.e("VoiceSearch", "Could not start speech recognition", e)
+                    result.error("voice_start_failed", e.message ?: "Error al iniciar voz.", null)
+                }
             }
         }
     }
@@ -1226,13 +1486,26 @@ class MainActivity : AudioServiceActivity() {
     private fun stopVoiceRecognition(result: MethodChannel.Result) {
         mainHandler.post {
             try {
-                if (voiceRecognitionInFlight) {
-                    speechRecognizer?.stopListening()
+                val alreadyFinal = finalRecognizedSpeech
+                if (!alreadyFinal.isNullOrBlank()) {
                     voiceRecognitionInFlight = false
+                    result.success(alreadyFinal)
+                    return@post
                 }
+                if (voiceRecognitionInFlight && speechRecognizer != null) {
+                    pendingVoiceStopResult = result
+                    speechRecognizer?.stopListening()
+                    val timeout = Runnable {
+                        voiceRecognitionInFlight = false
+                        deliverPendingVoiceStop(finalRecognizedSpeech ?: lastRecognizedSpeech ?: "")
+                    }
+                    pendingVoiceStopTimeout = timeout
+                    mainHandler.postDelayed(timeout, 1600L)
+                } else {
+                    result.success(lastRecognizedSpeech ?: "")
+                }
+            } catch (_: Throwable) {
                 result.success(lastRecognizedSpeech ?: "")
-            } catch (e: Throwable) {
-                result.success("")
             }
         }
     }
@@ -1256,6 +1529,7 @@ class MainActivity : AudioServiceActivity() {
         private const val APP_UPDATE_CHANNEL = "inutil_music/app_update"
         private const val LOCAL_AUDIO_CHANNEL = "inutil_music/local_audio"
         private const val AUDIO_RECORDER_CHANNEL = "inutil_music/audio_recorder"
+        private const val AUDIO_AMPLITUDE_CHANNEL = "inutil_music/audio_amplitude"
         private const val AUDIO_SERVICE_NOTIFICATION_CLICK_ACTION =
             "com.ryanheise.audioservice.NOTIFICATION_CLICK"
         private const val APP_ACTIVATION_HOME = "home"
@@ -1265,6 +1539,7 @@ class MainActivity : AudioServiceActivity() {
         private const val FILE_EXPORT_REQUEST = 4011
         private const val EXTERNAL_AUDIO_PERMISSION_REQUEST = 4012
         private const val LOCAL_AUDIO_PERMISSION_REQUEST = 4013
+        private const val AUDIO_SEARCH_PERMISSION_REQUEST = 4015
         private const val MAX_PENDING_EXTERNAL_AUDIO_EVENTS = 8
         private const val TAG = "InutilAndroid"
         private const val EXTERNAL_AUDIO_TAG = "InutilExternalAudio"

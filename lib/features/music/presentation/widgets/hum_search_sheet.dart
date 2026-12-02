@@ -1,16 +1,28 @@
 import 'dart:async';
 import 'dart:math' as math;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
-import '../../domain/entities/track_info.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../services/youtube_music/search/innertube_audio_search_service.dart';
+import '../../domain/entities/track_info.dart';
 
-/// Abre la hoja modal de reconocimiento acústico por voz, canto o tarareo.
+enum AudioSearchMode {
+  /// Captures real 16 kHz PCM audio and matches via acoustic fingerprinting
+  /// (Shazam) — ideal when a song is playing nearby.
+  music,
+
+  /// Captures voice/sung lyrics via Android SpeechRecognizer and matches via
+  /// `lrclib.net` lyrics search + InnerTube.
+  voiceOrLyrics,
+}
+
+/// Abre la hoja modal de reconocimiento acústico (canción sonando, voz/letra o Google Hum).
 Future<TrackInfo?> showHumSearchSheet(
   BuildContext context, {
   InnertubeAudioSearchService? audioService,
+  AudioSearchMode initialMode = AudioSearchMode.music,
 }) {
   return showModalBottomSheet<TrackInfo>(
     context: context,
@@ -19,22 +31,28 @@ Future<TrackInfo?> showHumSearchSheet(
     barrierColor: Colors.black87,
     builder: (ctx) => HumSearchSheet(
       audioService: audioService,
+      initialMode: initialMode,
       onTrackSelected: (track) => Navigator.of(ctx).pop(track),
     ),
   );
 }
 
-/// Hoja interactiva con ondas neón para búsqueda por tarareo/canto/voz.
+/// Hoja interactiva con ondas reales del micrófono para:
+/// - **Escuchar canción** (huella acústica Shazam real en 7 s, sin API keys),
+/// - **Cantar o decir** (voz + búsqueda de fragmentos de letra en `lrclib.net`),
+/// - **Tararear sin letra** (acceso directo a Google Hum-to-Search en Android).
 class HumSearchSheet extends ConsumerStatefulWidget {
   const HumSearchSheet({
     this.audioService,
     this.initialTracks,
+    this.initialMode = AudioSearchMode.music,
     this.onTrackSelected,
     super.key,
   });
 
   final InnertubeAudioSearchService? audioService;
   final List<TrackInfo>? initialTracks;
+  final AudioSearchMode initialMode;
   final ValueChanged<TrackInfo>? onTrackSelected;
 
   @override
@@ -47,60 +65,126 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
   late final InnertubeAudioSearchService _service;
   StreamSubscription<double>? _ampSub;
 
-  double _currentAmplitude = 0.4;
+  late AudioSearchMode _mode;
+  double _currentAmplitude = 0.25;
   bool _isListening = true;
   bool _isSearching = false;
   String? _errorMessage;
+  String? _recognizedBanner;
   List<TrackInfo> _results = [];
   Timer? _listeningWindowTimer;
   Timer? _countdownTimer;
-  int _secondsLeft = 12;
+  int _secondsLeft = 7;
+  int _elapsedSeconds = 0;
+
+  int get _windowSeconds => _mode == AudioSearchMode.music ? 7 : 10;
 
   @override
   void initState() {
     super.initState();
+    _mode = widget.initialMode;
     _service = widget.audioService ?? InnertubeAudioSearchService();
     _waveController = AnimationController(
       vsync: this,
-      duration: const Duration(milliseconds: 1500),
+      duration: const Duration(milliseconds: 1400),
     )..repeat();
 
     if (widget.initialTracks != null && widget.initialTracks!.isNotEmpty) {
       _results = widget.initialTracks!;
       _isListening = false;
     } else {
-      _startListeningCycle();
+      unawaited(_startListeningCycle());
     }
   }
 
-  void _startListeningCycle() {
+  Future<void> _switchMode(AudioSearchMode nextMode) async {
+    if (_mode == nextMode && _isListening) return;
     _listeningWindowTimer?.cancel();
     _countdownTimer?.cancel();
-    _secondsLeft = 12;
-    _ampSub?.cancel();
+    await _ampSub?.cancel();
+    await _service.cancel();
+    if (!mounted) return;
+    setState(() {
+      _mode = nextMode;
+      _results = [];
+      _errorMessage = null;
+      _recognizedBanner = null;
+      _isSearching = false;
+      _isListening = true;
+    });
+    await _startListeningCycle();
+  }
+
+  Future<void> _startListeningCycle() async {
+    _listeningWindowTimer?.cancel();
+    _countdownTimer?.cancel();
+    await _ampSub?.cancel();
+
+    final window = _windowSeconds;
+    if (mounted) {
+      setState(() {
+        _secondsLeft = window;
+        _elapsedSeconds = 0;
+        _isListening = true;
+        _isSearching = false;
+        _errorMessage = null;
+        _recognizedBanner = null;
+        _currentAmplitude = 0.22;
+      });
+    }
+
+    bool started = false;
+    String? startErr;
+    try {
+      if (_mode == AudioSearchMode.music) {
+        started = await _service.startMusicListening();
+      } else {
+        started = await _service.startListening();
+      }
+    } on AudioSearchException catch (e) {
+      startErr = e.message;
+    } catch (_) {
+      startErr = 'No se pudo iniciar el micrófono.';
+    }
+
+    if (!mounted) return;
+    if (!started) {
+      setState(() {
+        _isListening = false;
+        _isSearching = false;
+        _errorMessage =
+            startErr ??
+            (_mode == AudioSearchMode.music
+                ? 'No pudimos acceder al micrófono. Revisa el permiso de audio e intenta de nuevo.'
+                : 'El reconocimiento de voz no está disponible en este momento. Prueba "Escuchar canción".');
+      });
+      return;
+    }
+
     _ampSub = _service.amplitudeStream.listen((amp) {
-      if (mounted) {
-        setState(() => _currentAmplitude = amp);
+      if (mounted && _isListening) {
+        setState(() {
+          _currentAmplitude = (_currentAmplitude * 0.45) + (amp * 0.55);
+        });
       }
     });
-    _service.startListening();
 
     _countdownTimer = Timer.periodic(const Duration(seconds: 1), (timer) {
-      if (!mounted) {
+      if (!mounted || !_isListening) {
         timer.cancel();
         return;
       }
-      if (_secondsLeft > 1) {
-        setState(() => _secondsLeft--);
-      } else {
-        timer.cancel();
-      }
+      setState(() {
+        _elapsedSeconds++;
+        if (_secondsLeft > 1) {
+          _secondsLeft--;
+        }
+      });
     });
 
-    // Ventana automática de 12 segundos para terminar de escuchar e identificar
-    _listeningWindowTimer = Timer(const Duration(seconds: 12), () {
+    _listeningWindowTimer = Timer(Duration(seconds: window), () {
       if (mounted && _isListening) {
-        _finishListening();
+        unawaited(_finishListening());
       }
     });
   }
@@ -109,23 +193,45 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
     if (!_isListening) return;
     _listeningWindowTimer?.cancel();
     _countdownTimer?.cancel();
+    await _ampSub?.cancel();
+    if (!mounted) return;
     setState(() {
       _isListening = false;
       _isSearching = true;
       _errorMessage = null;
     });
-    _ampSub?.cancel();
 
     try {
-      final found = await _service.stopListeningAndSearch();
-      if (!mounted) return;
-      setState(() {
-        _isSearching = false;
-        _results = found;
-        if (found.isEmpty) {
-          _errorMessage = 'No encontramos una coincidencia exacta. Intenta de nuevo cantando más claro.';
-        }
-      });
+      if (_mode == AudioSearchMode.music) {
+        final outcome = await _service.stopMusicListeningAndRecognize();
+        if (!mounted) return;
+        setState(() {
+          _isSearching = false;
+          _results = outcome.tracks;
+          _recognizedBanner = outcome.recognizedLabel;
+          if (outcome.tracks.isEmpty) {
+            _errorMessage = outcome.recognizedLabel != null
+                ? 'Identificamos "${outcome.recognizedLabel}", pero no pudimos abrirla en el catálogo.'
+                : 'No detectamos una canción clara. Acerca el celular a la bocina o cambia a "Cantar o decir".';
+          }
+        });
+      } else {
+        final found = await _service.stopListeningAndSearch();
+        if (!mounted) return;
+        final heard = _service.lastRecognizedQuery;
+        setState(() {
+          _isSearching = false;
+          _results = found;
+          _recognizedBanner = (heard != null && heard.isNotEmpty)
+              ? 'Escuchamos: "$heard"'
+              : null;
+          if (found.isEmpty) {
+            _errorMessage = (heard != null && heard.isNotEmpty)
+                ? 'Escuchamos "$heard", pero no hubo coincidencia exacta. Intenta cantar una frase del coro.'
+                : 'No escuchamos palabras claras. Di el título, canta un fragmento de la letra o usa "Escuchar canción".';
+          }
+        });
+      }
     } catch (_) {
       if (!mounted) return;
       setState(() {
@@ -135,11 +241,26 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
     }
   }
 
+  Future<void> _openGoogleHum() async {
+    await _service.cancel();
+    final ok = await _service.launchGoogleHumSearch();
+    if (!mounted) return;
+    if (ok) {
+      Navigator.of(context).pop();
+    } else {
+      setState(() {
+        _errorMessage =
+            'Google Sound Search no está instalado en este dispositivo. Usa "Escuchar canción" o "Cantar o decir".';
+      });
+    }
+  }
+
   @override
   void dispose() {
     _listeningWindowTimer?.cancel();
     _countdownTimer?.cancel();
     _ampSub?.cancel();
+    unawaited(_service.cancel());
     _waveController.dispose();
     super.dispose();
   }
@@ -161,11 +282,30 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
     final chipRadius = appChipRadiusFor(context);
     final artRadius = appArtworkRadiusFor(context);
 
+    final headline = _mode == AudioSearchMode.music
+        ? 'Acerca el celular a la canción que suena'
+        : 'Di el nombre o canta un pedazo de la letra';
+
+    final statusLine = _isListening
+        ? (_mode == AudioSearchMode.music
+              ? 'Escuchando música real ($_secondsLeft s)...'
+              : 'Escuchando tu voz o letra ($_secondsLeft s)...')
+        : _isSearching
+        ? (_mode == AudioSearchMode.music
+              ? 'Analizando huella acústica...'
+              : 'Buscando coincidencia por voz y letra...')
+        : _results.isNotEmpty
+        ? (_recognizedBanner ?? 'Coincidencias encontradas')
+        : 'Listo para escuchar';
+
+    final canFinishEarly =
+        _mode == AudioSearchMode.voiceOrLyrics || _elapsedSeconds >= 3;
+
     return Material(
       color: Colors.transparent,
       child: Container(
         constraints: BoxConstraints(
-          maxHeight: MediaQuery.of(context).size.height * 0.85,
+          maxHeight: MediaQuery.of(context).size.height * 0.86,
         ),
         decoration: BoxDecoration(
           color: sheetBg,
@@ -193,41 +333,86 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
                   borderRadius: BorderRadius.circular(2),
                 ),
               ),
-              const SizedBox(height: 22),
+              const SizedBox(height: 16),
+              // Mode switcher: Escuchar canción (Shazam) | Cantar o decir (Voz + Letra)
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 20),
+                child: Container(
+                  padding: const EdgeInsets.all(4),
+                  decoration: BoxDecoration(
+                    color: fg.withValues(alpha: 0.06),
+                    borderRadius: BorderRadius.circular(chipRadius),
+                    border: Border.all(color: fg.withValues(alpha: 0.08)),
+                  ),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _ModeTabButton(
+                          key: const ValueKey('audio-mode-music'),
+                          label: 'Escuchar canción',
+                          icon: Icons.graphic_eq_rounded,
+                          selected: _mode == AudioSearchMode.music,
+                          accent: accent,
+                          onAccent: onAccent,
+                          fg: fg,
+                          radius: chipRadius - 2,
+                          onTap: () => _switchMode(AudioSearchMode.music),
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Expanded(
+                        child: _ModeTabButton(
+                          key: const ValueKey('audio-mode-voice'),
+                          label: 'Cantar o decir',
+                          icon: Icons.mic_rounded,
+                          selected: _mode == AudioSearchMode.voiceOrLyrics,
+                          accent: accent,
+                          onAccent: onAccent,
+                          fg: fg,
+                          radius: chipRadius - 2,
+                          onTap: () =>
+                              _switchMode(AudioSearchMode.voiceOrLyrics),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
                 child: Text(
-                  'Di, canta o tararea un fragmento de la canción',
+                  headline,
                   textAlign: TextAlign.center,
                   style: TextStyle(
                     color: fg,
-                    fontSize: 18,
+                    fontSize: 17,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.3,
                     height: 1.3,
                   ),
                 ),
               ),
-              const SizedBox(height: 8),
-              Text(
-                _isListening
-                    ? 'Escuchando tu voz o melodía ($_secondsLeft s)...'
-                    : _isSearching
-                        ? 'Identificando canción...'
-                        : _results.isNotEmpty
-                            ? 'Coincidencias encontradas'
-                            : 'Listo para escuchar',
-                style: TextStyle(
-                  color: mutedFg,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w600,
+              const SizedBox(height: 6),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Text(
+                  statusLine,
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: mutedFg,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 20),
               if (_isListening || _isSearching)
                 SizedBox(
                   key: const ValueKey('hum-waveform-visualizer'),
-                  height: 112,
+                  height: 106,
                   width: double.infinity,
                   child: Padding(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
@@ -236,7 +421,7 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
                       builder: (context, _) => CustomPaint(
                         painter: _NeonWaveformPainter(
                           progress: _waveController.value,
-                          amplitude: _currentAmplitude,
+                          amplitude: _isSearching ? 0.35 : _currentAmplitude,
                           primaryColor: accent,
                           secondaryColor: fg.withValues(alpha: 0.36),
                         ),
@@ -245,12 +430,16 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
                   ),
                 ),
               if (_isListening) ...[
-                const SizedBox(height: 20),
+                const SizedBox(height: 16),
                 FilledButton.icon(
-                  onPressed: _finishListening,
+                  onPressed: canFinishEarly ? _finishListening : null,
                   icon: Icon(Icons.search_rounded, color: onAccent),
                   label: Text(
-                    'Buscar canción',
+                    _mode == AudioSearchMode.music
+                        ? (canFinishEarly
+                              ? 'Identificar ahora'
+                              : 'Escuchando...')
+                        : 'Buscar canción',
                     style: TextStyle(
                       color: onAccent,
                       fontWeight: FontWeight.w700,
@@ -258,9 +447,10 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
                   ),
                   style: FilledButton.styleFrom(
                     backgroundColor: accent,
+                    disabledBackgroundColor: accent.withValues(alpha: 0.38),
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 28,
-                      vertical: 14,
+                      horizontal: 26,
+                      vertical: 13,
                     ),
                     shape: RoundedRectangleBorder(
                       borderRadius: BorderRadius.circular(chipRadius),
@@ -270,24 +460,23 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
                 ),
               ],
               if (_errorMessage != null) ...[
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 32),
+                  padding: const EdgeInsets.symmetric(horizontal: 28),
                   child: Text(
                     _errorMessage!,
                     textAlign: TextAlign.center,
-                    style: TextStyle(color: mutedFg, fontSize: 13),
+                    style: TextStyle(color: mutedFg, fontSize: 13, height: 1.35),
                   ),
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 14),
                 OutlinedButton.icon(
                   onPressed: () {
                     setState(() {
                       _results = [];
-                      _isListening = true;
                       _errorMessage = null;
                     });
-                    _startListeningCycle();
+                    unawaited(_startListeningCycle());
                   },
                   icon: Icon(Icons.refresh_rounded, color: accent),
                   label: Text(
@@ -389,7 +578,21 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
                     },
                   ),
                 ),
-              const SizedBox(height: 24),
+              const SizedBox(height: 10),
+              TextButton.icon(
+                key: const ValueKey('audio-google-hum-button'),
+                onPressed: _openGoogleHum,
+                icon: Icon(Icons.music_note_rounded, size: 16, color: mutedFg),
+                label: Text(
+                  '¿Solo tarareas sin letra? Abrir Google Hum',
+                  style: TextStyle(
+                    color: mutedFg,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w600,
+                  ),
+                ),
+              ),
+              const SizedBox(height: 12),
             ],
           ),
         ),
@@ -398,7 +601,64 @@ class _HumSearchSheetState extends ConsumerState<HumSearchSheet>
   }
 }
 
-/// Visualizador acústico limpio y reactivo sincronizado con el tema activo.
+class _ModeTabButton extends StatelessWidget {
+  const _ModeTabButton({
+    required this.label,
+    required this.icon,
+    required this.selected,
+    required this.accent,
+    required this.onAccent,
+    required this.fg,
+    required this.radius,
+    required this.onTap,
+    super.key,
+  });
+
+  final String label;
+  final IconData icon;
+  final bool selected;
+  final Color accent;
+  final Color onAccent;
+  final Color fg;
+  final double radius;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final textColor = selected ? onAccent : fg.withValues(alpha: 0.72);
+    return Material(
+      color: selected ? accent : Colors.transparent,
+      borderRadius: BorderRadius.circular(radius),
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(radius),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 10, horizontal: 10),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 16, color: textColor),
+              const SizedBox(width: 6),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: textColor,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _NeonWaveformPainter extends CustomPainter {
   const _NeonWaveformPainter({
     required this.progress,
@@ -415,38 +675,65 @@ class _NeonWaveformPainter extends CustomPainter {
   @override
   void paint(Canvas canvas, Size size) {
     final midY = size.height / 2;
-    const barCount = 32;
-    final barWidth = (size.width / (barCount * 2.1)).clamp(2.5, 4.5);
-    final spacing = (size.width - (barCount * barWidth)) / (barCount - 1);
+    final phase = progress * 2 * math.pi;
 
-    for (var i = 0; i < barCount; i++) {
-      final frac = i / (barCount - 1);
-      final envelope = 0.25 + 0.75 * math.sin(frac * math.pi);
-      final x = i * (barWidth + spacing);
-      final phase = (progress * 2 * math.pi) + (i * 0.34);
-      final wave = 0.5 + 0.5 * math.sin(phase);
-      final dynamicHeight =
-          (10.0 + (wave * amplitude * 76.0 * envelope)).clamp(
-            6.0,
-            size.height * 0.86,
-          );
+    void drawWave({
+      required Color color,
+      required double strokeWidth,
+      required double freq,
+      required double speed,
+      required double ampScale,
+      required double phaseOffset,
+    }) {
+      final paint = Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = strokeWidth
+        ..strokeCap = StrokeCap.round;
 
-      final rect = RRect.fromRectAndRadius(
-        Rect.fromCenter(
-          center: Offset(x + (barWidth / 2), midY),
-          width: barWidth,
-          height: dynamicHeight,
-        ),
-        Radius.circular(barWidth / 2),
-      );
-
-      final intensity = (0.35 + 0.65 * envelope * (0.4 + 0.6 * wave)).clamp(
-        0.0,
-        1.0,
-      );
-      final color = Color.lerp(secondaryColor, primaryColor, intensity)!;
-      canvas.drawRRect(rect, Paint()..color = color);
+      final path = Path();
+      const steps = 64;
+      for (var i = 0; i <= steps; i++) {
+        final t = i / steps;
+        final x = t * size.width;
+        final envelope = math.sin(t * math.pi);
+        final y =
+            midY +
+            math.sin((t * freq * math.pi * 2) + (phase * speed) + phaseOffset) *
+                (size.height * 0.40 * amplitude * ampScale * envelope);
+        if (i == 0) {
+          path.moveTo(x, y);
+        } else {
+          path.lineTo(x, y);
+        }
+      }
+      canvas.drawPath(path, paint);
     }
+
+    drawWave(
+      color: secondaryColor,
+      strokeWidth: 2.0,
+      freq: 2.2,
+      speed: 1.0,
+      ampScale: 0.72,
+      phaseOffset: 0.9,
+    );
+    drawWave(
+      color: primaryColor.withValues(alpha: 0.45),
+      strokeWidth: 2.4,
+      freq: 3.1,
+      speed: -1.0,
+      ampScale: 0.88,
+      phaseOffset: 2.1,
+    );
+    drawWave(
+      color: primaryColor,
+      strokeWidth: 3.0,
+      freq: 2.6,
+      speed: 2.0,
+      ampScale: 1.0,
+      phaseOffset: 0.0,
+    );
   }
 
   @override
