@@ -1444,31 +1444,18 @@ class MiniPlayer extends ConsumerWidget {
         ],
       ),
     );
-    final compactControlFill = isDark
-        ? Colors.white.withValues(alpha: 0.13)
-        : Colors.black.withValues(alpha: 0.08);
-    final compactControlBorder = isDark
-        ? Colors.white.withValues(alpha: 0.18)
-        : Colors.black.withValues(alpha: 0.11);
     final primaryControl = SizedBox.square(
       dimension: playControlSize,
       child: IconButton(
         key: const ValueKey('mini-player-primary-control'),
         tooltip: isPlaying ? strings.pause : strings.play,
         style: IconButton.styleFrom(
-          backgroundColor: compactMobile
-              ? compactControlFill
-              : Colors.transparent,
+          backgroundColor: Colors.transparent,
           foregroundColor: AppColors.playbackControlForegroundFor(context),
-          disabledBackgroundColor: compactMobile
-              ? compactControlFill.withValues(alpha: 0.45)
-              : Colors.transparent,
+          disabledBackgroundColor: Colors.transparent,
           disabledForegroundColor: AppColors.playbackControlForegroundFor(
             context,
           ).withValues(alpha: 0.62),
-          side: compactMobile
-              ? BorderSide(color: compactControlBorder, width: 0.85)
-              : null,
           shape: const CircleBorder(),
         ),
         iconSize: playIconSize,
@@ -1479,7 +1466,7 @@ class MiniPlayer extends ConsumerWidget {
                 offset: !isPlaying ? const Offset(1.0, 0) : Offset.zero,
                 child: Icon(
                   isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  size: isPlaying ? 26 : 30,
+                  size: isPlaying ? 30 : 34,
                   color: liquidLightTextColor ?? Colors.white,
                 ),
               )
