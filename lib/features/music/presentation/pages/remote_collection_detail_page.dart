@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/misc.dart';
 
@@ -81,6 +83,31 @@ class _RemoteCollectionDetailPageState
     extends ConsumerState<RemoteCollectionDetailPage> {
   bool _addingToPlaylist = false;
   final _selectionScope = Object();
+  final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<bool> _showStickyHeader = ValueNotifier<bool>(false);
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final next = _scrollController.offset > 240;
+    if (next != _showStickyHeader.value) {
+      _showStickyHeader.value = next;
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_onScroll)
+      ..dispose();
+    _showStickyHeader.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
@@ -265,6 +292,7 @@ class _RemoteCollectionDetailPageState
             ),
           ),
           CustomScrollView(
+            controller: _scrollController,
             scrollCacheExtent: const ScrollCacheExtent.pixels(800),
             slivers: [
               SliverToBoxAdapter(
@@ -417,6 +445,130 @@ class _RemoteCollectionDetailPageState
               ),
             ],
           ),
+          if (!selection.active)
+            Positioned(
+              top: MediaQuery.paddingOf(context).top + 8,
+              left: 60,
+              right: 14,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _showStickyHeader,
+                builder: (context, visible, _) {
+                  final colors = Theme.of(context).colorScheme;
+                  final isDark =
+                      Theme.of(context).brightness == Brightness.dark;
+                  return AnimatedSwitcher(
+                    duration: const Duration(milliseconds: 180),
+                    switchInCurve: Curves.easeOutCubic,
+                    switchOutCurve: Curves.easeInCubic,
+                    transitionBuilder: (child, animation) => FadeTransition(
+                      opacity: animation,
+                      child: SlideTransition(
+                        position: Tween<Offset>(
+                          begin: const Offset(0, -0.25),
+                          end: Offset.zero,
+                        ).animate(animation),
+                        child: child,
+                      ),
+                    ),
+                    child: !visible
+                        ? const SizedBox.shrink()
+                        : ClipRRect(
+                            key: const ValueKey(
+                              'remote-collection-sticky-header',
+                            ),
+                            borderRadius: BorderRadius.circular(999),
+                            child: BackdropFilter(
+                              filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                              child: Container(
+                                height: 44,
+                                padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+                                decoration: BoxDecoration(
+                                  color: isDark
+                                      ? colors.surface.withValues(alpha: 0.72)
+                                      : colors.surface.withValues(alpha: 0.84),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: isDark
+                                        ? Colors.white.withValues(alpha: 0.14)
+                                        : colors.outlineVariant.withValues(
+                                            alpha: 0.45,
+                                          ),
+                                    width: 0.9,
+                                  ),
+                                ),
+                                child: Row(
+                                  children: [
+                                    ClipOval(
+                                      child: SizedBox.square(
+                                        dimension: 32,
+                                        child: SourceImage(
+                                          source: resolvedArtworkSource,
+                                          fit: BoxFit.cover,
+                                          cacheWidth: 96,
+                                          fallback: ColoredBox(
+                                            color:
+                                                colors.surfaceContainerHighest,
+                                            child: Icon(
+                                              widget.fallbackIcon,
+                                              size: 16,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ),
+                                    const SizedBox(width: 10),
+                                    Expanded(
+                                      child: Text(
+                                        resolvedTitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: Theme.of(context)
+                                            .textTheme
+                                            .titleSmall
+                                            ?.copyWith(
+                                              fontWeight: FontWeight.w800,
+                                              letterSpacing: -0.2,
+                                            ),
+                                      ),
+                                    ),
+                                    if (visibleTracks.isNotEmpty) ...[
+                                      const SizedBox(width: 8),
+                                      SizedBox.square(
+                                        dimension: 34,
+                                        child: Material(
+                                          color: colors.primary,
+                                          shape: const CircleBorder(),
+                                          clipBehavior: Clip.antiAlias,
+                                          child: InkWell(
+                                            key: const ValueKey(
+                                              'remote-collection-sticky-play',
+                                            ),
+                                            onTap: () {
+                                              HapticFeedback.selectionClick();
+                                              _play(
+                                                context,
+                                                visibleTracks.first,
+                                                visibleTracks,
+                                              );
+                                            },
+                                            child: Icon(
+                                              Icons.play_arrow_rounded,
+                                              size: 20,
+                                              color: colors.onPrimary,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                  );
+                },
+              ),
+            ),
         ],
       ),
       // This route has its own Scaffold, outside HomePage's shell. Reserve
@@ -613,17 +765,62 @@ class _CollectionHeader extends StatelessWidget {
         final wide = constraints.maxWidth >= 720;
         final artworkSize = wide ? 224.0 : 196.0;
         final artworkCacheWidth = wide ? 640 : 512;
-        final artwork = ClipRRect(
-          key: const ValueKey('remote-collection-artwork'),
-          borderRadius: BorderRadius.circular(12),
-          child: SizedBox.square(
-            dimension: artworkSize,
-            child: ProportionalArtwork(
-              source: artworkSource,
-              cacheWidth: artworkCacheWidth,
-              fallback: ColoredBox(
-                color: const Color(0xFF202520),
-                child: Icon(fallbackIcon, size: 64),
+        final colors = Theme.of(context).colorScheme;
+        final isDark = Theme.of(context).brightness == Brightness.dark;
+        final primaryPlayStyle = FilledButton.styleFrom(
+          backgroundColor: colors.primary,
+          foregroundColor: colors.onPrimary,
+          disabledBackgroundColor: colors.primary.withValues(alpha: 0.35),
+          disabledForegroundColor: colors.onPrimary.withValues(alpha: 0.7),
+          padding: const EdgeInsets.symmetric(horizontal: 20, vertical: 12),
+          shape: const StadiumBorder(),
+          textStyle: const TextStyle(
+            fontWeight: FontWeight.w800,
+            letterSpacing: -0.1,
+          ),
+          elevation: 0,
+        );
+        final artwork = Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(18),
+            boxShadow: [
+              BoxShadow(
+                color: Colors.black.withValues(alpha: isDark ? 0.44 : 0.20),
+                blurRadius: 34,
+                offset: const Offset(0, 14),
+              ),
+            ],
+          ),
+          child: ClipRRect(
+            key: const ValueKey('remote-collection-artwork'),
+            borderRadius: BorderRadius.circular(18),
+            child: SizedBox.square(
+              dimension: artworkSize,
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  ProportionalArtwork(
+                    source: artworkSource,
+                    cacheWidth: artworkCacheWidth,
+                    fallback: ColoredBox(
+                      color: colors.surfaceContainerHighest,
+                      child: Icon(fallbackIcon, size: 64),
+                    ),
+                  ),
+                  IgnorePointer(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(18),
+                        border: Border.all(
+                          color: Colors.white.withValues(
+                            alpha: isDark ? 0.16 : 0.30,
+                          ),
+                          width: 0.9,
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ),
@@ -679,7 +876,7 @@ class _CollectionHeader extends StatelessWidget {
                 FilledButton.icon(
                   key: const ValueKey('remote-collection-play'),
                   onPressed: canPlay ? onPlay : null,
-                  style: actionStyle,
+                  style: primaryPlayStyle,
                   icon: const Icon(Icons.play_arrow_rounded),
                   label: Text(playLabel),
                 ),

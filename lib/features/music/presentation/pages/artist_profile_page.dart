@@ -1,7 +1,9 @@
 import 'dart:async';
+import 'dart:ui' show ImageFilter;
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/platform/app_platform.dart';
@@ -115,6 +117,31 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
   bool _radioBusy = false;
   bool _popularPlaybackBusy = false;
   bool? _subscriptionOverride;
+  final ScrollController _scrollController = ScrollController();
+  final ValueNotifier<bool> _showStickyHeader = ValueNotifier<bool>(false);
+
+  @override
+  void initState() {
+    super.initState();
+    _scrollController.addListener(_onScroll);
+  }
+
+  void _onScroll() {
+    if (!_scrollController.hasClients) return;
+    final next = _scrollController.offset > 260;
+    if (next != _showStickyHeader.value) {
+      _showStickyHeader.value = next;
+    }
+  }
+
+  @override
+  void dispose() {
+    _scrollController
+      ..removeListener(_onScroll)
+      ..dispose();
+    _showStickyHeader.dispose();
+    super.dispose();
+  }
 
   ArtistProfileRequest get _request => (
     artistBrowseId: widget.artistBrowseId,
@@ -348,9 +375,19 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
       );
     }
 
-    return CustomScrollView(
-      key: const ValueKey('artist-profile-scroll'),
-      scrollCacheExtent: const ScrollCacheExtent.pixels(800),
+    final canPlaySticky =
+        profileLoaded &&
+        !_radioBusy &&
+        !_popularPlaybackBusy &&
+        (profile.playPlaylistId?.trim().isNotEmpty == true ||
+            tracks.isNotEmpty);
+
+    return Stack(
+      children: [
+        CustomScrollView(
+          controller: _scrollController,
+          key: const ValueKey('artist-profile-scroll'),
+          scrollCacheExtent: const ScrollCacheExtent.pixels(800),
       slivers: [
         SliverToBoxAdapter(
           child: RepaintBoundary(
@@ -536,6 +573,125 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
           child: SizedBox(
             key: const ValueKey('artist-profile-bottom-spacer'),
             height: bottomContentPadding + 24,
+          ),
+        ),
+      ],
+    ),
+        Positioned(
+          top: MediaQuery.paddingOf(context).top + 8,
+          left: 60,
+          right: 14,
+          child: ValueListenableBuilder<bool>(
+            valueListenable: _showStickyHeader,
+            builder: (context, visible, _) {
+              final colors = Theme.of(context).colorScheme;
+              final isDark = Theme.of(context).brightness == Brightness.dark;
+              return AnimatedSwitcher(
+                duration: const Duration(milliseconds: 180),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                transitionBuilder: (child, animation) => FadeTransition(
+                  opacity: animation,
+                  child: SlideTransition(
+                    position: Tween<Offset>(
+                      begin: const Offset(0, -0.25),
+                      end: Offset.zero,
+                    ).animate(animation),
+                    child: child,
+                  ),
+                ),
+                child: !visible
+                    ? const SizedBox.shrink()
+                    : ClipRRect(
+                        key: const ValueKey('artist-profile-sticky-header'),
+                        borderRadius: BorderRadius.circular(999),
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
+                          child: Container(
+                            height: 44,
+                            padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? colors.surface.withValues(alpha: 0.72)
+                                  : colors.surface.withValues(alpha: 0.84),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: isDark
+                                    ? Colors.white.withValues(alpha: 0.14)
+                                    : colors.outlineVariant.withValues(
+                                        alpha: 0.45,
+                                      ),
+                                width: 0.9,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                ClipOval(
+                                  child: SizedBox.square(
+                                    dimension: 32,
+                                    child: SourceImage(
+                                      source: profile.artist.thumbnailUrl,
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 96,
+                                      fallback: ColoredBox(
+                                        color: colors.surfaceContainerHighest,
+                                        child: const Icon(
+                                          Icons.person_rounded,
+                                          size: 16,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Text(
+                                    profile.artist.name,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: -0.2,
+                                        ),
+                                  ),
+                                ),
+                                if (canPlaySticky) ...[
+                                  const SizedBox(width: 8),
+                                  SizedBox.square(
+                                    dimension: 34,
+                                    child: Material(
+                                      color: colors.primary,
+                                      shape: const CircleBorder(),
+                                      clipBehavior: Clip.antiAlias,
+                                      child: InkWell(
+                                        key: const ValueKey(
+                                          'artist-profile-sticky-play',
+                                        ),
+                                        onTap: () {
+                                          HapticFeedback.selectionClick();
+                                          unawaited(
+                                            _playArtistQueue(profile, tracks),
+                                          );
+                                        },
+                                        child: Icon(
+                                          Icons.play_arrow_rounded,
+                                          size: 20,
+                                          color: colors.onPrimary,
+                                        ),
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+              );
+            },
           ),
         ),
       ],
@@ -874,6 +1030,8 @@ class _ArtistHeader extends StatelessWidget {
                   style: theme.textTheme.headlineLarge?.copyWith(
                     color: AppColors.contentTitleFor(context),
                     fontWeight: FontWeight.w900,
+                    letterSpacing: -0.75,
+                    height: 1.05,
                   ),
                 ),
                 if (subscriberCount?.isNotEmpty == true ||

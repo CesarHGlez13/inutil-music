@@ -909,38 +909,95 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
               ),
             ),
           if (!compactHeader) ...[
-          // Invite & quick actions bar (large comfortable touch targets)
+          // VIP Invite Pass bar (1-tap code copy + share + QR)
           Padding(
             padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-            child: SingleChildScrollView(
-              scrollDirection: Axis.horizontal,
+            child: Container(
+              key: const ValueKey('listening-room-invite-pass'),
+              padding: const EdgeInsets.fromLTRB(12, 8, 8, 8),
+              decoration: BoxDecoration(
+                color: theme.brightness == Brightness.dark
+                    ? appVisualThemeFor(context).surfaceElevatedDark
+                    : colors.surfaceContainerLow,
+                borderRadius: BorderRadius.circular(18),
+                border: Border.all(
+                  color: colors.outlineVariant.withValues(alpha: 0.36),
+                ),
+              ),
               child: Row(
                 children: [
-                  FilledButton.tonalIcon(
-                    onPressed: () {
-                      Clipboard.setData(ClipboardData(text: room.code));
-                      ScaffoldMessenger.of(context).showSnackBar(
-                        SnackBar(
-                          content: Text(
-                            spanish
-                                ? 'Código ${room.code} copiado'
-                                : 'Code ${room.code} copied',
+                  Expanded(
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(12),
+                      onTap: () {
+                        HapticFeedback.lightImpact();
+                        Clipboard.setData(ClipboardData(text: room.code));
+                        ScaffoldMessenger.of(context).showSnackBar(
+                          SnackBar(
+                            content: Text(
+                              spanish
+                                  ? 'Código ${room.code} copiado'
+                                  : 'Code ${room.code} copied',
+                            ),
                           ),
+                        );
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 4,
+                          vertical: 2,
                         ),
-                      );
-                    },
-                    icon: const Icon(Icons.copy_rounded, size: 18),
-                    label: Text(
-                      room.code,
-                      style: const TextStyle(
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: 1.8,
+                        child: Row(
+                          children: [
+                            Container(
+                              width: 32,
+                              height: 32,
+                              decoration: BoxDecoration(
+                                color: colors.primary.withValues(alpha: 0.14),
+                                borderRadius: BorderRadius.circular(10),
+                              ),
+                              child: Icon(
+                                Icons.copy_rounded,
+                                size: 16,
+                                color: colors.primary,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Flexible(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    spanish ? 'CÓDIGO DE SALA' : 'ROOM CODE',
+                                    style: TextStyle(
+                                      color: colors.onSurfaceVariant,
+                                      fontSize: 9.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: 0.7,
+                                    ),
+                                  ),
+                                  Text(
+                                    room.code,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: theme.textTheme.titleSmall?.copyWith(
+                                      fontWeight: FontWeight.w900,
+                                      letterSpacing: 2.2,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ],
+                        ),
                       ),
                     ),
                   ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
+                  const SizedBox(width: 6),
+                  FilledButton.tonalIcon(
                     onPressed: () {
+                      HapticFeedback.selectionClick();
                       SharePlus.instance.share(
                         ShareParams(
                           text: spanish
@@ -949,147 +1006,319 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                         ),
                       );
                     },
-                    icon: const Icon(Icons.share_rounded, size: 18),
-                    label: Text(spanish ? 'Invitar' : 'Share'),
+                    style: FilledButton.styleFrom(
+                      visualDensity: VisualDensity.compact,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 10,
+                      ),
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.share_rounded, size: 16),
+                    label: Text(
+                      spanish ? 'Invitar' : 'Share',
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
                   ),
-                  const SizedBox(width: 8),
-                  OutlinedButton.icon(
-                    onPressed: () => _showQrDialog(room, spanish),
-                    icon: const Icon(Icons.qr_code_rounded, size: 18),
-                    label: const Text('QR'),
+                  const SizedBox(width: 6),
+                  IconButton.filledTonal(
+                    tooltip: 'QR',
+                    onPressed: () {
+                      HapticFeedback.selectionClick();
+                      _showQrDialog(room, spanish);
+                    },
+                    style: IconButton.styleFrom(
+                      shape: RoundedRectangleBorder(
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                    ),
+                    icon: const Icon(Icons.qr_code_rounded, size: 19),
                   ),
                 ],
               ),
             ),
           ),
 
-          // Hero card: Now Playing con Live DJ y Equalizer dinámico
+          // Atmospheric Hero card: Now Playing with Live Sync badge & DJ
           if (room.currentTrack != null)
             Padding(
-              padding: const EdgeInsets.fromLTRB(16, 2, 16, 6),
+              padding: const EdgeInsets.fromLTRB(16, 2, 16, 8),
               child: Container(
-                padding: const EdgeInsets.all(12),
+                clipBehavior: Clip.antiAlias,
                 decoration: BoxDecoration(
                   color: theme.brightness == Brightness.dark
                       ? appVisualThemeFor(context).surfaceElevatedDark
                       : colors.surfaceContainerLow,
-                  borderRadius: BorderRadius.circular(appCardRadiusFor(context)),
+                  borderRadius: BorderRadius.circular(20),
                   border: Border.all(
-                    color: colors.primary.withValues(alpha: 0.35),
+                    color: colors.primary.withValues(alpha: 0.40),
                     width: 1.1,
                   ),
+                  boxShadow: theme.brightness == Brightness.dark
+                      ? [
+                          BoxShadow(
+                            color: Colors.black.withValues(alpha: 0.30),
+                            blurRadius: 20,
+                            offset: const Offset(0, 8),
+                          ),
+                        ]
+                      : null,
                 ),
-                child: Row(
+                child: Stack(
                   children: [
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(
-                        appArtworkRadiusFor(context),
-                      ),
-                      child: SizedBox(
-                        width: 50,
-                        height: 50,
-                        child: SourceImage(
-                          source: room.currentTrack!.thumbnailUrl,
-                          fit: BoxFit.cover,
-                          cacheWidth: 160,
-                          fallback: ColoredBox(
-                            color: colors.surfaceContainerHighest,
-                            child: const Icon(Icons.music_note_rounded),
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: Opacity(
+                          opacity: theme.brightness == Brightness.dark
+                              ? 0.20
+                              : 0.10,
+                          child: SourceImage(
+                            source: room.currentTrack!.thumbnailUrl,
+                            fit: BoxFit.cover,
+                            cacheWidth: 200,
+                            fallback: const SizedBox.shrink(),
                           ),
                         ),
                       ),
                     ),
-                    const SizedBox(width: 12),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.centerLeft,
+                              end: Alignment.centerRight,
+                              colors: [
+                                (theme.brightness == Brightness.dark
+                                        ? appVisualThemeFor(
+                                            context,
+                                          ).surfaceElevatedDark
+                                        : colors.surfaceContainerLow)
+                                    .withValues(alpha: 0.76),
+                                (theme.brightness == Brightness.dark
+                                        ? appVisualThemeFor(
+                                            context,
+                                          ).surfaceDark
+                                        : colors.surfaceContainerLow)
+                                    .withValues(alpha: 0.92),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                    Padding(
+                      padding: const EdgeInsets.all(13),
+                      child: Row(
                         children: [
-                          Row(
-                            children: [
-                              Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 6,
-                                  vertical: 2,
+                          Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.28),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
                                 ),
-                                decoration: BoxDecoration(
-                                  color: colors.primary.withValues(alpha: 0.16),
-                                  borderRadius: BorderRadius.circular(4),
-                                ),
-                                child: Text(
-                                  'EN VIVO',
-                                  style: TextStyle(
-                                    fontSize: 9,
-                                    fontWeight: FontWeight.w900,
-                                    color: colors.primary,
-                                    letterSpacing: 0.8,
+                              ],
+                            ),
+                            child: ClipRRect(
+                              borderRadius: BorderRadius.circular(14),
+                              child: SizedBox(
+                                width: 56,
+                                height: 56,
+                                child: SourceImage(
+                                  source: room.currentTrack!.thumbnailUrl,
+                                  fit: BoxFit.cover,
+                                  cacheWidth: 192,
+                                  fallback: ColoredBox(
+                                    color: colors.surfaceContainerHighest,
+                                    child: const Icon(Icons.music_note_rounded),
                                   ),
                                 ),
                               ),
-                              const SizedBox(width: 6),
-                              Expanded(
-                                child: Text(
-                                  'DJ: ${room.hostName}',
+                            ),
+                          ),
+                          const SizedBox(width: 13),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  children: [
+                                    Container(
+                                      key: const ValueKey(
+                                        'listening-room-sync-badge',
+                                      ),
+                                      padding: const EdgeInsets.symmetric(
+                                        horizontal: 7,
+                                        vertical: 2.5,
+                                      ),
+                                      decoration: BoxDecoration(
+                                        color: colors.primary.withValues(
+                                          alpha: 0.18,
+                                        ),
+                                        borderRadius: BorderRadius.circular(
+                                          999,
+                                        ),
+                                        border: Border.all(
+                                          color: colors.primary.withValues(
+                                            alpha: 0.35,
+                                          ),
+                                          width: 0.8,
+                                        ),
+                                      ),
+                                      child: Row(
+                                        mainAxisSize: MainAxisSize.min,
+                                        children: [
+                                          Container(
+                                            width: 5.5,
+                                            height: 5.5,
+                                            decoration: BoxDecoration(
+                                              color: colors.primary,
+                                              shape: BoxShape.circle,
+                                            ),
+                                          ),
+                                          const SizedBox(width: 5),
+                                          Text(
+                                            spanish
+                                                ? 'EN VIVO · SYNC'
+                                                : 'LIVE · SYNC',
+                                            style: TextStyle(
+                                              fontSize: 9,
+                                              fontWeight: FontWeight.w900,
+                                              color: colors.primary,
+                                              letterSpacing: 0.6,
+                                            ),
+                                          ),
+                                        ],
+                                      ),
+                                    ),
+                                    const SizedBox(width: 7),
+                                    Expanded(
+                                      child: Text(
+                                        'DJ ${room.hostName}',
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.labelSmall
+                                            ?.copyWith(
+                                              color: colors.onSurfaceVariant,
+                                              fontWeight: FontWeight.w700,
+                                            ),
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                                const SizedBox(height: 5),
+                                Text(
+                                  room.currentTrack!.title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: theme.textTheme.labelSmall?.copyWith(
-                                    color: colors.onSurfaceVariant,
-                                    fontWeight: FontWeight.w700,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    fontWeight: FontWeight.w900,
+                                    letterSpacing: -0.2,
                                   ),
                                 ),
-                              ),
-                            ],
-                          ),
-                          const SizedBox(height: 3),
-                          Text(
-                            room.currentTrack!.title,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodyMedium?.copyWith(
-                              fontWeight: FontWeight.w800,
+                                Text(
+                                  room.currentTrack!.artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: colors.onSurfaceVariant,
+                                  ),
+                                ),
+                              ],
                             ),
                           ),
-                          Text(
-                            room.currentTrack!.artist,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: theme.textTheme.bodySmall?.copyWith(
-                              color: colors.onSurfaceVariant,
-                            ),
+                          const SizedBox(width: 8),
+                          _LiveEqualizerBars(
+                            isPlaying: room.isPlaying,
+                            color: colors.primary,
                           ),
                         ],
                       ),
-                    ),
-                    const SizedBox(width: 8),
-                    _LiveEqualizerBars(
-                      isPlaying: room.isPlaying,
-                      color: colors.primary,
                     ),
                   ],
                 ),
               ),
             ),
 
-          // Members strip + live reaction bursts
+          // Presence-ring members strip + live reaction bursts
           SizedBox(
-            height: 36,
+            height: 40,
             child: ListView(
               scrollDirection: Axis.horizontal,
               padding: const EdgeInsets.symmetric(horizontal: 16),
               children: [
                 for (final member in members)
                   Padding(
-                    padding: const EdgeInsets.only(right: 6),
-                    child: Chip(
-                      visualDensity: VisualDensity.compact,
-                      avatar: Icon(
-                        member.isHost
-                            ? Icons.headphones_rounded
-                            : Icons.person_rounded,
-                        size: 14,
+                    padding: const EdgeInsets.only(right: 8),
+                    child: Container(
+                      padding: const EdgeInsets.fromLTRB(4, 4, 11, 4),
+                      decoration: BoxDecoration(
+                        color: member.isHost
+                            ? colors.primary.withValues(alpha: 0.14)
+                            : colors.surfaceContainerHighest.withValues(
+                                alpha: 0.50,
+                              ),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: member.isHost
+                              ? colors.primary.withValues(alpha: 0.45)
+                              : colors.outlineVariant.withValues(alpha: 0.35),
+                        ),
                       ),
-                      label: Text(
-                        member.displayName,
-                        style: theme.textTheme.labelSmall,
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Container(
+                            width: 26,
+                            height: 26,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              color: member.isHost
+                                  ? colors.primary
+                                  : colors.primary.withValues(alpha: 0.20),
+                              border: Border.all(
+                                color: member.isHost
+                                    ? colors.primary
+                                    : colors.primary.withValues(alpha: 0.55),
+                                width: 1.4,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: member.isHost
+                                ? Icon(
+                                    Icons.headphones_rounded,
+                                    size: 13,
+                                    color: colors.onPrimary,
+                                  )
+                                : Text(
+                                    member.displayName.trim().isNotEmpty
+                                        ? member.displayName
+                                              .trim()[0]
+                                              .toUpperCase()
+                                        : '?',
+                                    style: TextStyle(
+                                      color: colors.primary,
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w900,
+                                    ),
+                                  ),
+                          ),
+                          const SizedBox(width: 7),
+                          Text(
+                            member.displayName,
+                            style: theme.textTheme.labelSmall?.copyWith(
+                              fontWeight: member.isHost
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                              color: colors.onSurface,
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                   ),
@@ -1099,11 +1328,14 @@ class _ListeningRoomSheetState extends ConsumerState<ListeningRoomSheet>
                     child: Container(
                       padding: const EdgeInsets.symmetric(
                         horizontal: 10,
-                        vertical: 4,
+                        vertical: 6,
                       ),
                       decoration: BoxDecoration(
                         color: colors.primary.withValues(alpha: 0.16),
                         borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: colors.primary.withValues(alpha: 0.30),
+                        ),
                       ),
                       child: Text(
                         '${burst.emoji} ${burst.senderName}',
