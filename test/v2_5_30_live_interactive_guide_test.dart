@@ -362,11 +362,43 @@ void main() {
       // Verify zero BackdropFilter in the remodeled 60 fps tour card.
       expect(find.byType(BackdropFilter), findsNothing);
 
+      // Probar interacción real en paso 1 (Bienvenida) -> activa badge «Probado».
+      await tester.tap(find.byKey(const ValueKey('live-demo-welcome')));
+      await tester.pump();
+      expect(find.byKey(const ValueKey('live-tour-tried-welcome')), findsOneWidget);
+
       for (var step = 2; step <= 6; step++) {
         await tester.tap(find.byKey(const ValueKey('live-tour-next')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 450));
         expect(find.text('Paso $step de 6'), findsOneWidget);
+        if (step == 3) {
+          // Probar selector de tema en vivo dentro del tutorial.
+          await tester.tap(find.byKey(const ValueKey('live-demo-theme-2')));
+          await tester.pump();
+          expect(
+            find.byKey(const ValueKey('live-tour-tried-themes_studio')),
+            findsOneWidget,
+          );
+        }
+        if (step == 4) {
+          // Probar botón + Cola de Salas en Vivo dentro del tutorial.
+          await tester.tap(find.byKey(const ValueKey('live-demo-room-queue')));
+          await tester.pump();
+          expect(
+            find.byKey(const ValueKey('live-tour-tried-listening_rooms')),
+            findsOneWidget,
+          );
+        }
+        if (step == 6) {
+          // Probar alternador de estilo 9:16 dentro del estudio Compartir Momento.
+          await tester.tap(find.byKey(const ValueKey('live-demo-share-mode')));
+          await tester.pump();
+          expect(
+            find.byKey(const ValueKey('live-tour-tried-share_moment')),
+            findsOneWidget,
+          );
+        }
       }
 
       expect(transitionEvents, contains(true));

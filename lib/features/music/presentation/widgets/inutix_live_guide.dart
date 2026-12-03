@@ -529,6 +529,10 @@ class _InutixLiveSpotlightOverlayState
   double _fromRadius = 26;
   double _targetRadius = 26;
   bool _closing = false;
+  final Set<String> _interactedSteps = <String>{};
+  Color? _previewThemeAccent;
+  late final AnimationController _tapRippleCtrl;
+  Offset? _tapRippleCenter;
 
   static const Set<String> _expressStepIds = <String>{
     'welcome',
@@ -570,7 +574,7 @@ class _InutixLiveSpotlightOverlayState
       section: InutixGuideSection.home,
       accent: const Color(0xFFE4E4E7),
       icon: Icons.mic_rounded,
-      eyebrow: 'ESCUCHAR Y VOZ',
+      eyebrow: 'VOZ Y TARAREO',
       title: 'Identifica canciones\nal instante desde la app',
       body:
           'Acerca el celular a la canción que suena o canta un pedazo de la letra '
@@ -799,6 +803,10 @@ class _InutixLiveSpotlightOverlayState
       vsync: this,
       duration: const Duration(milliseconds: 3600),
     )..repeat();
+    _tapRippleCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 420),
+    );
 
     WidgetsBinding.instance.addPostFrameCallback((_) {
       _prepareStep(_index, initial: true);
@@ -810,6 +818,7 @@ class _InutixLiveSpotlightOverlayState
     _entranceCtrl.dispose();
     _morphCtrl.dispose();
     _ambientCtrl.dispose();
+    _tapRippleCtrl.dispose();
     super.dispose();
   }
 
@@ -1010,24 +1019,42 @@ class _InutixLiveSpotlightOverlayState
             curve: Curves.easeOutCubic,
           ),
           child: AnimatedBuilder(
-            animation: Listenable.merge(<Listenable>[_morphCtrl, _ambientCtrl]),
+            animation: Listenable.merge(<Listenable>[
+              _morphCtrl,
+              _ambientCtrl,
+              _tapRippleCtrl,
+            ]),
             builder: (context, _) {
               final spotlight = _currentAnimatedRect();
               final radius = _currentAnimatedRadius();
+              final activeAccent =
+                  step.id == 'themes_studio' && _previewThemeAccent != null
+                  ? _previewThemeAccent!
+                  : step.accent;
               return Stack(
                 fit: StackFit.expand,
                 children: <Widget>[
-                  // 1. Fondo cinemático con recorte luminoso y aura animada.
+                  // 1. Fondo cinemático con recorte luminoso, aura acentuada y onda táctil.
                   //    Tocar directamente el control destacado dentro del recorte
-                  //    avanza al siguiente paso (aprendizaje interactivo real).
+                  //    dispara una onda táctil y avanza al siguiente paso.
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTapUp: (details) {
                       if (!step.isHeroWelcome &&
                           spotlight != null &&
-                          spotlight.inflate(10).contains(details.localPosition)) {
-                        HapticFeedback.selectionClick();
-                        _next();
+                          spotlight.inflate(14).contains(details.localPosition)) {
+                        HapticFeedback.mediumImpact();
+                        setState(() {
+                          _interactedSteps.add(step.id);
+                          _tapRippleCenter = spotlight.center;
+                        });
+                        _tapRippleCtrl.forward(from: 0);
+                        Future<void>.delayed(
+                          const Duration(milliseconds: 190),
+                          () {
+                            if (mounted && !_closing) _next();
+                          },
+                        );
                       }
                     },
                     child: CustomPaint(
@@ -1035,20 +1062,23 @@ class _InutixLiveSpotlightOverlayState
                       painter: _SpotlightBackdropPainter(
                         spotlightRect: spotlight,
                         borderRadius: radius,
-                        accent: step.accent,
+                        accent: activeAccent,
                         phase: _ambientCtrl.value,
-                        backdropAlpha: step.isHeroWelcome ? 0.84 : 0.74,
+                        backdropAlpha: step.isHeroWelcome ? 0.86 : 0.76,
+                        tapRippleCenter: _tapRippleCenter,
+                        tapRippleProgress: _tapRippleCtrl.value,
                       ),
                     ),
                   ),
 
-                  // 2. Tarjeta Liquid Glass posicionada inteligentemente.
+                  // 2. Tarjeta Obsidian Studio interactiva posicionada inteligentemente.
                   _buildPositionedCard(
                     context: context,
                     size: size,
                     padding: media.padding,
                     step: step,
                     spotlight: spotlight,
+                    activeAccent: activeAccent,
                   ),
                 ],
               );
@@ -1065,6 +1095,7 @@ class _InutixLiveSpotlightOverlayState
     required EdgeInsets padding,
     required _LiveTourStep step,
     required Rect? spotlight,
+    required Color activeAccent,
   }) {
     final maxCardWidth = math.min(430.0, size.width - 28.0);
     final card = _GlassTourCard(
@@ -1073,6 +1104,17 @@ class _InutixLiveSpotlightOverlayState
       total: _steps.length,
       isLast: _isLast,
       ambientPhase: _ambientCtrl.value,
+      overrideAccent: activeAccent,
+      interacted: _interactedSteps.contains(step.id),
+      hasLiveSpotlight: !step.isHeroWelcome && spotlight != null,
+      onInteracted: () {
+        if (!_interactedSteps.contains(step.id)) {
+          setState(() => _interactedSteps.add(step.id));
+        }
+      },
+      onPreviewAccentChanged: (color) {
+        setState(() => _previewThemeAccent = color);
+      },
       onSkip: () => _close(returnHome: true),
       onBack: _index > 0 ? _back : null,
       onNext: _next,
@@ -1287,6 +1329,8 @@ class _SpotlightBackdropPainter extends CustomPainter {
     required this.accent,
     required this.phase,
     required this.backdropAlpha,
+    this.tapRippleCenter,
+    this.tapRippleProgress = 0.0,
   });
 
   final Rect? spotlightRect;
@@ -1294,6 +1338,8 @@ class _SpotlightBackdropPainter extends CustomPainter {
   final Color accent;
   final double phase;
   final double backdropAlpha;
+  final Offset? tapRippleCenter;
+  final double tapRippleProgress;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -1324,10 +1370,10 @@ class _SpotlightBackdropPainter extends CustomPainter {
       Paint()..color = Colors.black.withValues(alpha: backdropAlpha),
     );
 
-    // 1. Pulso sutil y sobrio alrededor del control real (sin aura neón).
+    // 1. Halo luminoso acentuado + onda expansiva suave alrededor del control real.
     final pulsePhase = phase % 1.0;
-    final inflate = 2.0 + pulsePhase * 11.0;
-    final pulseAlpha = (1.0 - pulsePhase) * (1.0 - pulsePhase) * 0.34;
+    final inflate = 2.0 + pulsePhase * 14.0;
+    final pulseAlpha = (1.0 - pulsePhase) * (1.0 - pulsePhase) * 0.45;
     final pulseRRect = RRect.fromRectAndRadius(
       rect.inflate(inflate),
       Radius.circular(effectiveRadius + inflate * 0.55),
@@ -1336,18 +1382,46 @@ class _SpotlightBackdropPainter extends CustomPainter {
       pulseRRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 1.4
-        ..color = Colors.white.withValues(alpha: pulseAlpha),
+        ..strokeWidth = 1.6
+        ..color = accent.withValues(alpha: pulseAlpha),
     );
 
-    // 2. Marco editorial nítido sobre el control enfocado.
+    // 2. Halo exterior suave para guiar la mirada al instante.
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        rect.inflate(3.0),
+        Radius.circular(effectiveRadius + 2.0),
+      ),
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 4.5
+        ..color = accent.withValues(alpha: 0.22),
+    );
+
+    // 3. Marco editorial nítido sobre el control enfocado.
     canvas.drawRRect(
       holeRRect,
       Paint()
         ..style = PaintingStyle.stroke
-        ..strokeWidth = 2.0
-        ..color = Colors.white.withValues(alpha: 0.90),
+        ..strokeWidth = 2.2
+        ..color = Color.lerp(Colors.white, accent, 0.35)!.withValues(alpha: 0.94),
     );
+
+    // 4. Onda táctil expansiva cuando el usuario toca directamente el control iluminado.
+    if (tapRippleCenter != null &&
+        tapRippleProgress > 0.0 &&
+        tapRippleProgress < 1.0) {
+      final eased = Curves.easeOutCubic.transform(tapRippleProgress);
+      final rippleRadius = 18.0 + eased * 64.0;
+      canvas.drawCircle(
+        tapRippleCenter!,
+        rippleRadius,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = 3.0 * (1.0 - eased)
+          ..color = accent.withValues(alpha: (1.0 - eased) * 0.85),
+      );
+    }
   }
 
   @override
@@ -1356,7 +1430,9 @@ class _SpotlightBackdropPainter extends CustomPainter {
       oldDelegate.borderRadius != borderRadius ||
       oldDelegate.accent != accent ||
       oldDelegate.phase != phase ||
-      oldDelegate.backdropAlpha != backdropAlpha;
+      oldDelegate.backdropAlpha != backdropAlpha ||
+      oldDelegate.tapRippleCenter != tapRippleCenter ||
+      oldDelegate.tapRippleProgress != tapRippleProgress;
 }
 
 class _GlassTourCard extends StatelessWidget {
@@ -1366,6 +1442,11 @@ class _GlassTourCard extends StatelessWidget {
     required this.total,
     required this.isLast,
     required this.ambientPhase,
+    required this.overrideAccent,
+    required this.interacted,
+    required this.hasLiveSpotlight,
+    required this.onInteracted,
+    required this.onPreviewAccentChanged,
     required this.onSkip,
     required this.onBack,
     required this.onNext,
@@ -1376,6 +1457,11 @@ class _GlassTourCard extends StatelessWidget {
   final int total;
   final bool isLast;
   final double ambientPhase;
+  final Color overrideAccent;
+  final bool interacted;
+  final bool hasLiveSpotlight;
+  final VoidCallback onInteracted;
+  final ValueChanged<Color> onPreviewAccentChanged;
   final VoidCallback onSkip;
   final VoidCallback? onBack;
   final VoidCallback onNext;
@@ -1386,331 +1472,379 @@ class _GlassTourCard extends StatelessWidget {
     final visual = appVisualThemeFor(context);
     final isDark = theme.brightness == Brightness.dark;
     final cardSurface = isDark
-        ? visual.surfaceDark
-        : const Color(0xFF18181A);
-    final accent = visual.isNeutral ? step.accent : theme.colorScheme.primary;
-    final ctaBg = theme.colorScheme.primary;
+        ? (visual.isNeutral ? const Color(0xFF141519) : visual.surfaceDark)
+        : const Color(0xFF141519);
+    final accent = step.id == 'themes_studio'
+        ? overrideAccent
+        : (visual.isNeutral ? overrideAccent : theme.colorScheme.primary);
+    final ctaBg = step.id == 'themes_studio'
+        ? overrideAccent
+        : theme.colorScheme.primary;
     final ctaFg = ctaBg.computeLuminance() > 0.38
         ? const Color(0xFF0A0A0A)
         : Colors.white;
-    final cardRadius = math.max(appCardRadiusFor(context), 18.0);
-    // Editorial opaque surface without BackdropFilter: keeps spotlight morph
-    // and pulse at a rock-solid 60 fps on mid-range Android GPUs.
+    final cardRadius = math.max(appCardRadiusFor(context), 22.0);
+    // Obsidian Studio tonal surface without BackdropFilter: keeps spotlight
+    // morph, pulse, and interactive playgrounds at rock-solid 60 fps.
     return Container(
       decoration: BoxDecoration(
         borderRadius: BorderRadius.circular(cardRadius),
-        color: cardSurface,
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.16),
-          width: 1.0,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: <Color>[
+            Color.lerp(Colors.white, accent, 0.40)!.withValues(alpha: 0.24),
+            Colors.white.withValues(alpha: 0.08),
+          ],
         ),
         boxShadow: <BoxShadow>[
           BoxShadow(
-            color: Colors.black.withValues(alpha: 0.56),
-            blurRadius: 28,
-            offset: const Offset(0, 14),
+            color: Colors.black.withValues(alpha: 0.62),
+            blurRadius: 32,
+            offset: const Offset(0, 16),
+          ),
+          BoxShadow(
+            color: accent.withValues(alpha: 0.12),
+            blurRadius: 24,
+            offset: const Offset(0, 6),
           ),
         ],
       ),
+      padding: const EdgeInsets.all(1.1),
       child: ClipRRect(
-        borderRadius: BorderRadius.circular(cardRadius),
-        child: Padding(
+        borderRadius: BorderRadius.circular(cardRadius - 1),
+        child: Container(
+          decoration: BoxDecoration(
+            color: cardSurface,
+            gradient: RadialGradient(
+              center: const Alignment(-0.75, -1.1),
+              radius: 1.35,
+              colors: <Color>[
+                accent.withValues(alpha: 0.16),
+                cardSurface,
+              ],
+            ),
+          ),
           padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              crossAxisAlignment: CrossAxisAlignment.stretch,
-              children: <Widget>[
-                // Barra de progreso segmentada editorial
-                Row(
-                  children: List<Widget>.generate(total, (i) {
-                    final active = i == index;
-                    final done = i < index;
-                    return Expanded(
-                      flex: active ? 2 : 1,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 280),
-                        curve: Curves.easeOutCubic,
-                        height: 3.5,
-                        margin: EdgeInsets.only(right: i == total - 1 ? 0 : 4),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(999),
-                          color: active
-                              ? ctaBg
-                              : done
-                                  ? ctaBg.withValues(alpha: 0.45)
-                                  : Colors.white.withValues(alpha: 0.14),
-                        ),
-                      ),
-                    );
-                  }),
-                ),
-                const SizedBox(height: 14),
-
-                // Encabezado: icono + eyebrow + botón Omitir
-                Row(
-                  children: <Widget>[
-                    Container(
-                      width: 34,
-                      height: 34,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: <Widget>[
+              // Barra de progreso segmentada editorial con brillo en el paso activo
+              Row(
+                children: List<Widget>.generate(total, (i) {
+                  final active = i == index;
+                  final done = i < index;
+                  return Expanded(
+                    flex: active ? 2 : 1,
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 280),
+                      curve: Curves.easeOutCubic,
+                      height: 3.5,
+                      margin: EdgeInsets.only(right: i == total - 1 ? 0 : 4),
                       decoration: BoxDecoration(
-                        shape: BoxShape.circle,
-                        color: Colors.white.withValues(alpha: 0.08),
-                        border: Border.all(
-                          color: Colors.white.withValues(alpha: 0.16),
-                        ),
-                      ),
-                      child: Icon(step.icon, size: 18, color: accent),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Column(
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: <Widget>[
-                          Text(
-                            step.eyebrow,
-                            style: TextStyle(
-                              color: accent,
-                              fontSize: 11,
-                              fontWeight: FontWeight.w800,
-                              letterSpacing: 1.25,
-                            ),
-                          ),
-                          Text(
-                            'Paso ${index + 1} de $total',
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.50),
-                              fontSize: 11,
-                              fontWeight: FontWeight.w600,
-                            ),
-                          ),
-                        ],
+                        borderRadius: BorderRadius.circular(999),
+                        color: active
+                            ? accent
+                            : done
+                                ? accent.withValues(alpha: 0.48)
+                                : Colors.white.withValues(alpha: 0.14),
                       ),
                     ),
-                    if (!isLast)
-                      TextButton(
-                        key: const ValueKey('live-tour-skip'),
-                        onPressed: onSkip,
-                        style: TextButton.styleFrom(
-                          foregroundColor: Colors.white.withValues(alpha: 0.65),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 6,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: const Text(
-                          'Omitir',
-                          style: TextStyle(
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ),
-                  ],
-                ),
+                  );
+                }),
+              ),
+              const SizedBox(height: 14),
 
-                Flexible(
-                  child: SingleChildScrollView(
-                    physics: const ClampingScrollPhysics(),
+              // Encabezado: icono con aura + eyebrow + badge ¡Probado! + Omitir
+              Row(
+                children: <Widget>[
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: accent.withValues(alpha: 0.14),
+                      border: Border.all(
+                        color: accent.withValues(alpha: 0.42),
+                      ),
+                    ),
+                    child: Icon(step.icon, size: 18, color: accent),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
                     child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.stretch,
+                      crossAxisAlignment: CrossAxisAlignment.start,
                       children: <Widget>[
-                        // Emblema hero animado en la pantalla de bienvenida
-                        if (step.isHeroWelcome) ...<Widget>[
-                          const SizedBox(height: 18),
-                          Center(
-                            child: _HeroBrandEmblem(
-                              accent: accent,
-                              phase: ambientPhase,
+                        Text(
+                          step.eyebrow,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: accent,
+                            fontSize: 11,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: 1.25,
+                          ),
+                        ),
+                        Wrap(
+                          spacing: 6,
+                          runSpacing: 4,
+                          crossAxisAlignment: WrapCrossAlignment.center,
+                          children: <Widget>[
+                            Text(
+                              'Paso ${index + 1} de $total',
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.54),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w600,
+                              ),
                             ),
-                          ),
-                        ],
-
-                        // Vista previa animada del estudio «Compartir momento»
-                        if (step.showShareMomentStudioPreview) ...<Widget>[
-                          const SizedBox(height: 12),
-                          _ShareMomentStudioPreview(
-                            accent: accent,
-                            phase: ambientPhase,
-                          ),
-                        ],
-
-                        const SizedBox(height: 12),
-
-                        // Título editorial con animación suave al cambiar paso
-                        AnimatedSwitcher(
-                          duration: const Duration(milliseconds: 260),
-                          switchInCurve: Curves.easeOutCubic,
-                          child: Column(
-                            key: ValueKey(step.id),
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: <Widget>[
-                              Text(
-                                step.title,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 20,
-                                  fontWeight: FontWeight.w900,
-                                  height: 1.15,
-                                  letterSpacing: -0.4,
+                            if (interacted)
+                              Container(
+                                key: ValueKey('live-tour-tried-${step.id}'),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 7,
+                                  vertical: 2,
                                 ),
-                              ),
-                              const SizedBox(height: 7),
-                              Text(
-                                step.body,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.78),
-                                  fontSize: 13,
-                                  height: 1.42,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(999),
+                                  color: const Color(0xFF1DB954)
+                                      .withValues(alpha: 0.18),
+                                  border: Border.all(
+                                    color: const Color(0xFF1DB954)
+                                        .withValues(alpha: 0.55),
+                                  ),
                                 ),
-                              ),
-                              if (step.highlights.isNotEmpty) ...<Widget>[
-                                const SizedBox(height: 10),
-                                Wrap(
-                                  spacing: 6,
-                                  runSpacing: 6,
+                                child: const Row(
+                                  mainAxisSize: MainAxisSize.min,
                                   children: <Widget>[
-                                    for (final tag in step.highlights)
-                                      Container(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 10,
-                                          vertical: 5,
-                                        ),
-                                        decoration: BoxDecoration(
-                                          borderRadius:
-                                              BorderRadius.circular(999),
-                                          color: accent.withValues(alpha: 0.13),
-                                          border: Border.all(
-                                            color:
-                                                accent.withValues(alpha: 0.34),
-                                          ),
-                                        ),
-                                        child: Row(
-                                          mainAxisSize: MainAxisSize.min,
-                                          children: <Widget>[
-                                            Container(
-                                              width: 5,
-                                              height: 5,
-                                              decoration: BoxDecoration(
-                                                color: accent,
-                                                shape: BoxShape.circle,
-                                              ),
-                                            ),
-                                            const SizedBox(width: 6),
-                                            Flexible(
-                                              child: Text(
-                                                tag,
-                                                maxLines: 1,
-                                                overflow: TextOverflow.ellipsis,
-                                                style: TextStyle(
-                                                  color: Colors.white
-                                                      .withValues(alpha: 0.9),
-                                                  fontSize: 11.5,
-                                                  fontWeight: FontWeight.w700,
-                                                ),
-                                              ),
-                                            ),
-                                          ],
-                                        ),
+                                    Icon(
+                                      Icons.check_rounded,
+                                      size: 11,
+                                      color: Color(0xFF4ADE80),
+                                    ),
+                                    SizedBox(width: 3),
+                                    Text(
+                                      'Probado',
+                                      style: TextStyle(
+                                        color: Color(0xFF4ADE80),
+                                        fontSize: 10,
+                                        fontWeight: FontWeight.w800,
                                       ),
+                                    ),
                                   ],
                                 ),
-                              ],
-                            ],
-                          ),
+                              ),
+                          ],
                         ),
                       ],
                     ),
                   ),
-                ),
-
-                const SizedBox(height: 14),
-
-                // Controles inferiores
-                Row(
-                  children: <Widget>[
-                    if (onBack != null) ...<Widget>[
-                      SizedBox(
-                        width: 44,
-                        height: 44,
-                        child: OutlinedButton(
-                          key: const ValueKey('live-tour-back'),
-                          onPressed: onBack,
-                          style: OutlinedButton.styleFrom(
-                            padding: EdgeInsets.zero,
-                            foregroundColor: Colors.white,
-                            side: BorderSide(
-                              color: Colors.white.withValues(alpha: 0.18),
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          child: const Icon(Icons.arrow_back_rounded, size: 19),
+                  if (!isLast)
+                    TextButton(
+                      key: const ValueKey('live-tour-skip'),
+                      onPressed: onSkip,
+                      style: TextButton.styleFrom(
+                        foregroundColor: Colors.white.withValues(alpha: 0.65),
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 10,
+                          vertical: 6,
                         ),
+                        minimumSize: Size.zero,
+                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
                       ),
-                      const SizedBox(width: 10),
-                    ],
-                    Expanded(
-                      child: SizedBox(
-                        height: 46,
-                        child: FilledButton(
-                          key: ValueKey(
-                            isLast ? 'live-tour-finish' : 'live-tour-next',
-                          ),
-                          onPressed: onNext,
-                          style: FilledButton.styleFrom(
-                            backgroundColor: ctaBg,
-                            foregroundColor: ctaFg,
-                            elevation: 0,
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 14,
-                            ),
-                            shape: RoundedRectangleBorder(
-                              borderRadius: BorderRadius.circular(14),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            children: <Widget>[
-                              Flexible(
-                                child: Text(
-                                  step.nextLabel ??
-                                      (step.isHeroWelcome
-                                          ? 'Comenzar recorrido'
-                                          : isLast
-                                              ? '¡Listo, a escuchar!'
-                                              : 'Siguiente'),
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    fontSize: 14.5,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.1,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 6),
-                              Icon(
-                                isLast
-                                    ? Icons.check_rounded
-                                    : Icons.arrow_forward_rounded,
-                                size: 18,
-                              ),
-                            ],
-                          ),
+                      child: const Text(
+                        'Omitir',
+                        style: TextStyle(
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
                         ),
                       ),
                     ),
-                  ],
+                ],
+              ),
+
+              Flexible(
+                child: SingleChildScrollView(
+                  physics: const ClampingScrollPhysics(),
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                    children: <Widget>[
+                      // Emblema hero orbital en la pantalla de bienvenida
+                      if (step.isHeroWelcome) ...<Widget>[
+                        const SizedBox(height: 16),
+                        Center(
+                          child: _HeroBrandEmblem(
+                            accent: accent,
+                            phase: ambientPhase,
+                          ),
+                        ),
+                      ],
+
+                      const SizedBox(height: 12),
+
+                      // Título y descripción editorial
+                      AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 240),
+                        switchInCurve: Curves.easeOutCubic,
+                        child: Column(
+                          key: ValueKey(step.id),
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: <Widget>[
+                            Text(
+                              step.title,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 20.5,
+                                fontWeight: FontWeight.w900,
+                                height: 1.14,
+                                letterSpacing: -0.45,
+                              ),
+                            ),
+                            const SizedBox(height: 7),
+                            Text(
+                              step.body,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.78),
+                                fontSize: 13,
+                                height: 1.42,
+                              ),
+                            ),
+                            const SizedBox(height: 12),
+
+                            // Mini-laboratorio interactivo real por cada paso
+                            _InteractiveStepPlayground(
+                              key: ValueKey('live-playground-${step.id}'),
+                              stepId: step.id,
+                              accent: accent,
+                              phase: ambientPhase,
+                              interacted: interacted,
+                              onInteracted: onInteracted,
+                              onPreviewAccentChanged: onPreviewAccentChanged,
+                            ),
+
+                            if (hasLiveSpotlight && !interacted) ...<Widget>[
+                              const SizedBox(height: 9),
+                              Row(
+                                children: <Widget>[
+                                  Icon(
+                                    Icons.touch_app_rounded,
+                                    size: 13.5,
+                                    color: accent.withValues(alpha: 0.85),
+                                  ),
+                                  const SizedBox(width: 5),
+                                  Expanded(
+                                    child: Text(
+                                      'Pruébalo arriba o toca el botón iluminado para avanzar',
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.52,
+                                        ),
+                                        fontSize: 11,
+                                        fontWeight: FontWeight.w600,
+                                      ),
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ],
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
                 ),
-              ],
-            ),
+              ),
+
+              const SizedBox(height: 14),
+
+              // Controles inferiores
+              Row(
+                children: <Widget>[
+                  if (onBack != null) ...<Widget>[
+                    SizedBox(
+                      width: 44,
+                      height: 46,
+                      child: OutlinedButton(
+                        key: const ValueKey('live-tour-back'),
+                        onPressed: onBack,
+                        style: OutlinedButton.styleFrom(
+                          padding: EdgeInsets.zero,
+                          foregroundColor: Colors.white,
+                          side: BorderSide(
+                            color: Colors.white.withValues(alpha: 0.18),
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: const Icon(Icons.arrow_back_rounded, size: 19),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                  ],
+                  Expanded(
+                    child: SizedBox(
+                      height: 46,
+                      child: FilledButton(
+                        key: ValueKey(
+                          isLast ? 'live-tour-finish' : 'live-tour-next',
+                        ),
+                        onPressed: onNext,
+                        style: FilledButton.styleFrom(
+                          backgroundColor: ctaBg,
+                          foregroundColor: ctaFg,
+                          elevation: 0,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 14,
+                          ),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(14),
+                          ),
+                        ),
+                        child: Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: <Widget>[
+                            Flexible(
+                              child: Text(
+                                step.nextLabel ??
+                                    (step.isHeroWelcome
+                                        ? 'Comenzar recorrido'
+                                        : isLast
+                                            ? '¡Listo, a escuchar!'
+                                            : 'Siguiente'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 14.5,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.1,
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 6),
+                            Icon(
+                              isLast
+                                  ? Icons.check_rounded
+                                  : Icons.arrow_forward_rounded,
+                              size: 18,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ],
           ),
         ),
-      );
+      ),
+    );
   }
 }
 
@@ -1724,36 +1858,50 @@ class _HeroBrandEmblem extends StatelessWidget {
   Widget build(BuildContext context) {
     final breathe = 0.96 + math.sin(phase * math.pi * 2) * 0.04;
     return SizedBox(
-      width: 100,
-      height: 100,
+      width: 108,
+      height: 108,
       child: Stack(
         alignment: Alignment.center,
         children: <Widget>[
           Transform.scale(
             scale: breathe,
             child: Container(
-              width: 96,
-              height: 96,
+              width: 104,
+              height: 104,
               decoration: BoxDecoration(
                 shape: BoxShape.circle,
                 border: Border.all(
-                  color: Colors.white.withValues(alpha: 0.16),
-                  width: 1.2,
+                  color: const Color(0xFFD4B483).withValues(alpha: 0.34),
+                  width: 1.3,
                 ),
-                color: Colors.white.withValues(alpha: 0.04),
+                gradient: RadialGradient(
+                  colors: <Color>[
+                    const Color(0xFFD4B483).withValues(alpha: 0.18),
+                    Colors.transparent,
+                  ],
+                ),
               ),
             ),
           ),
           Container(
             width: 80,
             height: 80,
-            decoration: const BoxDecoration(
+            decoration: BoxDecoration(
               shape: BoxShape.circle,
-              color: Color(0xFF141416),
+              color: const Color(0xFF141519),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.24),
+                width: 1.5,
+              ),
+              boxShadow: <BoxShadow>[
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.55),
+                  blurRadius: 18,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
-            padding: const EdgeInsets.all(5),
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(18),
+            child: ClipOval(
               child: Image.asset(
                 'assets/icons/inutil_icon.png',
                 fit: BoxFit.cover,
@@ -1771,131 +1919,1066 @@ class _HeroBrandEmblem extends StatelessWidget {
   }
 }
 
-/// Mini vista previa animada del estudio «Compartir momento» dentro de la
-/// tarjeta Liquid Glass del paso sobre el reproductor abierto.
-class _ShareMomentStudioPreview extends StatelessWidget {
-  const _ShareMomentStudioPreview({
+/// Laboratorio interactivo compacto montado dentro de cada paso del recorrido
+/// en vivo para que el usuario pruebe gestos, switches, reacciones y recortes
+/// reales antes de pasar al siguiente paso.
+class _InteractiveStepPlayground extends StatefulWidget {
+  const _InteractiveStepPlayground({
+    super.key,
+    required this.stepId,
     required this.accent,
     required this.phase,
+    required this.interacted,
+    required this.onInteracted,
+    required this.onPreviewAccentChanged,
   });
 
+  final String stepId;
   final Color accent;
   final double phase;
+  final bool interacted;
+  final VoidCallback onInteracted;
+  final ValueChanged<Color> onPreviewAccentChanged;
+
+  @override
+  State<_InteractiveStepPlayground> createState() =>
+      _InteractiveStepPlaygroundState();
+}
+
+class _InteractiveStepPlaygroundState extends State<_InteractiveStepPlayground> {
+  // Estados interactivos por paso
+  bool _welcomeBoost = false;
+  int _voiceStage = 0; // 0 idle, 1 listening, 2 matched
+  Timer? _voiceTimer;
+  bool _connectOnPc = false;
+  int _themeIndex = 0;
+  int _monthIndex = 0;
+  bool _echoSaved = false;
+  bool _noAlgoEnabled = false;
+  int _roomQueueCount = 1;
+  String? _lastReaction;
+  int _miniTrackIndex = 0;
+  bool _miniPlaying = true;
+  double _miniDragDx = 0;
+  double _swipeQueueDx = 0;
+  bool _swipeQueued = false;
+  bool _offlineVaultOn = false;
+  bool _smartCacheOn = true;
+
+  static const List<({String name, Color swatch})> _themeOptions = [
+    (name: 'Carbón', swatch: Color(0xFFD4C5A9)),
+    (name: 'OLED', swatch: Color(0xFFE4E4E7)),
+    (name: 'Spotify', swatch: Color(0xFF1DB954)),
+    (name: 'Estudio', swatch: Color(0xFF8FB8A6)),
+  ];
+
+  static const List<({String title, String artist})> _miniTracks = [
+    (title: 'Adiós Amor', artist: 'Christian Nodal'),
+    (title: 'Amor Completo', artist: 'Mon Laferte'),
+    (title: 'Amor del Bueno', artist: 'Reyli Barba'),
+  ];
+
+  static const List<({String month, String track})> _months = [
+    (month: 'Ene', track: 'Tu top de invierno'),
+    (month: 'May', track: 'Favoritas de mayo'),
+    (month: 'Oct', track: 'Nostalgia de otoño'),
+  ];
+
+  @override
+  void dispose() {
+    _voiceTimer?.cancel();
+    super.dispose();
+  }
+
+  void _markDone() {
+    widget.onInteracted();
+  }
+
+  Widget _shell({
+    required Widget child,
+    EdgeInsets padding = const EdgeInsets.symmetric(
+      horizontal: 12,
+      vertical: 10,
+    ),
+  }) {
+    return Container(
+      padding: padding,
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(15),
+        color: Colors.white.withValues(alpha: 0.05),
+        border: Border.all(
+          color: widget.interacted
+              ? widget.accent.withValues(alpha: 0.45)
+              : Colors.white.withValues(alpha: 0.12),
+        ),
+      ),
+      child: child,
+    );
+  }
 
   @override
   Widget build(BuildContext context) {
-    final slideWave = 0.5 + 0.5 * math.sin(phase * math.pi * 2);
-    final windowStart = 0.12 + slideWave * 0.34;
-    const windowWidth = 0.42;
-
-    return Container(
-      key: const ValueKey('share-moment-studio-preview'),
-      height: 68,
-      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(14),
-        color: Colors.white.withValues(alpha: 0.05),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.14),
-          width: 1,
-        ),
-      ),
-      child: Row(
-        children: <Widget>[
-          // Mini marco vertical 9:16 con ondas + letras karaoke animadas
-          Container(
-            width: 36,
-            height: 52,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(8),
-              gradient: LinearGradient(
-                begin: Alignment.topLeft,
-                end: Alignment.bottomRight,
-                colors: <Color>[
-                  accent.withValues(alpha: 0.72),
-                  const Color(0xFF262629),
-                  const Color(0xFF121214),
-                ],
-              ),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.28),
-                width: 0.9,
-              ),
-              boxShadow: <BoxShadow>[
-                BoxShadow(
-                  color: accent.withValues(alpha: 0.35),
-                  blurRadius: 10,
-                ),
-              ],
-            ),
-            padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+    final accent = widget.accent;
+    switch (widget.stepId) {
+      case 'welcome':
+        return GestureDetector(
+          key: const ValueKey('live-demo-welcome'),
+          onTap: () {
+            HapticFeedback.lightImpact();
+            setState(() => _welcomeBoost = !_welcomeBoost);
+            _markDone();
+          },
+          child: _shell(
+            child: Row(
               children: <Widget>[
                 SizedBox(
-                  height: 12,
+                  height: 26,
                   child: Row(
-                    mainAxisAlignment: MainAxisAlignment.center,
                     crossAxisAlignment: CrossAxisAlignment.end,
-                    children: List<Widget>.generate(4, (i) {
-                      final h =
-                          4.0 +
-                          7.0 *
-                              (0.5 +
-                                  0.5 *
-                                      math.sin(
-                                        phase * math.pi * 2 + i * 1.15,
-                                      ));
-                      return Container(
-                        width: 3,
+                    children: List<Widget>.generate(7, (i) {
+                      final wave = 0.5 +
+                          0.5 *
+                              math.sin(
+                                widget.phase * math.pi * 4 + i * 0.9,
+                              );
+                      final h = _welcomeBoost
+                          ? 8.0 + wave * 18.0
+                          : 5.0 + wave * 9.0;
+                      return AnimatedContainer(
+                        duration: const Duration(milliseconds: 140),
+                        width: 3.5,
                         height: h,
-                        margin: const EdgeInsets.symmetric(horizontal: 1),
+                        margin: const EdgeInsets.symmetric(horizontal: 1.5),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.92),
                           borderRadius: BorderRadius.circular(99),
+                          color: _welcomeBoost
+                              ? const Color(0xFFD4B483)
+                              : Colors.white.withValues(alpha: 0.65),
                         ),
                       );
                     }),
                   ),
                 ),
-                Column(
-                  mainAxisSize: MainAxisSize.min,
-                  children: <Widget>[
-                    Container(
-                      height: 2,
-                      width: 22,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.92),
-                        borderRadius: BorderRadius.circular(99),
+                const SizedBox(width: 12),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        _welcomeBoost
+                            ? 'Audio Hi-Fi + gestos en vivo'
+                            : 'Toca aquí para probar el pulso',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        ),
                       ),
-                    ),
-                    const SizedBox(height: 2),
-                    Container(
-                      height: 2,
-                      width: 15,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.52),
-                        borderRadius: BorderRadius.circular(99),
+                      Text(
+                        'Cada parada tiene un control real para practicar',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.58),
+                          fontSize: 11,
+                        ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
-                Text(
-                  '9:16',
-                  maxLines: 1,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.82),
-                    fontSize: 7,
-                    height: 1.0,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 0.2,
+                Icon(
+                  _welcomeBoost
+                      ? Icons.check_circle_rounded
+                      : Icons.touch_app_rounded,
+                  size: 18,
+                  color: _welcomeBoost
+                      ? const Color(0xFF4ADE80)
+                      : const Color(0xFFD4B483),
+                ),
+              ],
+            ),
+          ),
+        );
+
+      case 'voice_search':
+        return GestureDetector(
+          key: const ValueKey('live-demo-voice'),
+          onTap: () {
+            HapticFeedback.mediumImpact();
+            _voiceTimer?.cancel();
+            setState(() => _voiceStage = 1);
+            _markDone();
+            _voiceTimer = Timer(const Duration(milliseconds: 950), () {
+              if (mounted) {
+                HapticFeedback.selectionClick();
+                setState(() => _voiceStage = 2);
+              }
+            });
+          },
+          child: _shell(
+            child: Row(
+              children: <Widget>[
+                AnimatedContainer(
+                  duration: const Duration(milliseconds: 220),
+                  width: 38,
+                  height: 38,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    color: _voiceStage == 1
+                        ? accent
+                        : accent.withValues(alpha: 0.16),
+                    border: Border.all(
+                      color: accent.withValues(alpha: 0.65),
+                    ),
+                  ),
+                  child: Icon(
+                    _voiceStage == 2
+                        ? Icons.check_rounded
+                        : Icons.mic_rounded,
+                    size: 19,
+                    color: _voiceStage == 1
+                        ? const Color(0xFF0A0A0C)
+                        : accent,
+                  ),
+                ),
+                const SizedBox(width: 11),
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: <Widget>[
+                      Text(
+                        _voiceStage == 0
+                            ? 'Toca el micrófono para probar'
+                            : _voiceStage == 1
+                                ? 'Escuchando melodía...'
+                                : 'Identificada · Adiós Amor',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      const SizedBox(height: 3),
+                      if (_voiceStage == 1)
+                        SizedBox(
+                          height: 12,
+                          child: Row(
+                            children: List<Widget>.generate(14, (i) {
+                              final h = 4.0 +
+                                  8.0 *
+                                      (0.5 +
+                                          0.5 *
+                                              math.sin(
+                                                widget.phase * math.pi * 6 +
+                                                    i * 0.7,
+                                              ));
+                              return Container(
+                                width: 3,
+                                height: h,
+                                margin: const EdgeInsets.only(right: 3),
+                                decoration: BoxDecoration(
+                                  color: accent,
+                                  borderRadius: BorderRadius.circular(99),
+                                ),
+                              );
+                            }),
+                          ),
+                        )
+                      else
+                        Text(
+                          _voiceStage == 2
+                              ? 'Christian Nodal · lista para reproducir'
+                              : 'Reconoce música ambiental o tu voz',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.60),
+                            fontSize: 11,
+                          ),
+                        ),
+                    ],
                   ),
                 ),
               ],
             ),
           ),
+        );
+
+      case 'themes_studio':
+        return _shell(
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.spaceBetween,
+            children: List<Widget>.generate(_themeOptions.length, (i) {
+              final opt = _themeOptions[i];
+              final selected = _themeIndex == i;
+              return Expanded(
+                child: GestureDetector(
+                  key: ValueKey('live-demo-theme-$i'),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() => _themeIndex = i);
+                    widget.onPreviewAccentChanged(opt.swatch);
+                    _markDone();
+                  },
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 200),
+                    margin: const EdgeInsets.symmetric(horizontal: 3),
+                    padding: const EdgeInsets.symmetric(vertical: 7),
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(11),
+                      color: selected
+                          ? opt.swatch.withValues(alpha: 0.22)
+                          : Colors.white.withValues(alpha: 0.04),
+                      border: Border.all(
+                        color: selected
+                            ? opt.swatch
+                            : Colors.white.withValues(alpha: 0.10),
+                        width: selected ? 1.5 : 1.0,
+                      ),
+                    ),
+                    child: Column(
+                      mainAxisSize: MainAxisSize.min,
+                      children: <Widget>[
+                        Container(
+                          width: 18,
+                          height: 18,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: opt.swatch,
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.4),
+                            ),
+                          ),
+                          child: selected
+                              ? Icon(
+                                  Icons.check_rounded,
+                                  size: 12,
+                                  color: opt.swatch.computeLuminance() > 0.38
+                                      ? const Color(0xFF0A0A0C)
+                                      : Colors.white,
+                                )
+                              : null,
+                        ),
+                        const SizedBox(height: 4),
+                        Text(
+                          opt.name,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: selected
+                                ? Colors.white
+                                : Colors.white.withValues(alpha: 0.65),
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              );
+            }),
+          ),
+        );
+
+      case 'listening_rooms':
+        return _shell(
+          child: Row(
+            children: <Widget>[
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: <Widget>[
+                    Row(
+                      children: <Widget>[
+                        Container(
+                          width: 7,
+                          height: 7,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Color(0xFF4ADE80),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            _lastReaction == null
+                                ? 'Sala en vivo · $_roomQueueCount en cola'
+                                : 'Reacción $_lastReaction · $_roomQueueCount en cola',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      children: <Widget>[
+                        for (final emoji in const <String>['🔥', '❤️', '🙌'])
+                          Padding(
+                            padding: const EdgeInsets.only(right: 6),
+                            child: GestureDetector(
+                              key: ValueKey('live-demo-room-react-$emoji'),
+                              onTap: () {
+                                HapticFeedback.lightImpact();
+                                setState(() => _lastReaction = emoji);
+                                _markDone();
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 8,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(999),
+                                  color: _lastReaction == emoji
+                                      ? accent.withValues(alpha: 0.28)
+                                      : Colors.white.withValues(alpha: 0.08),
+                                  border: Border.all(
+                                    color: _lastReaction == emoji
+                                        ? accent
+                                        : Colors.white.withValues(alpha: 0.12),
+                                  ),
+                                ),
+                                child: Text(
+                                  emoji,
+                                  style: const TextStyle(fontSize: 13),
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ],
+                ),
+              ),
+              GestureDetector(
+                key: const ValueKey('live-demo-room-queue'),
+                onTap: () {
+                  HapticFeedback.selectionClick();
+                  setState(() => _roomQueueCount++);
+                  _markDone();
+                },
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 10,
+                    vertical: 7,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(11),
+                    color: accent.withValues(alpha: 0.20),
+                    border: Border.all(color: accent.withValues(alpha: 0.55)),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: <Widget>[
+                      Icon(Icons.queue_music_rounded, size: 14, color: accent),
+                      const SizedBox(width: 4),
+                      Text(
+                        '+ Cola',
+                        style: TextStyle(
+                          color: accent,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case 'mini_player':
+        final track = _miniTracks[_miniTrackIndex];
+        return GestureDetector(
+          key: const ValueKey('live-demo-mini-player'),
+          onHorizontalDragUpdate: (d) {
+            setState(() {
+              _miniDragDx = (_miniDragDx + d.delta.dx).clamp(-56.0, 56.0);
+            });
+          },
+          onHorizontalDragEnd: (_) {
+            if (_miniDragDx.abs() > 20) {
+              HapticFeedback.mediumImpact();
+              final delta = _miniDragDx < 0 ? 1 : -1;
+              setState(() {
+                _miniTrackIndex =
+                    (_miniTrackIndex + delta + _miniTracks.length) %
+                    _miniTracks.length;
+                _miniDragDx = 0;
+              });
+              _markDone();
+            } else {
+              setState(() => _miniDragDx = 0);
+            }
+          },
+          child: _shell(
+            padding: const EdgeInsets.symmetric(horizontal: 11, vertical: 9),
+            child: Transform.translate(
+              offset: Offset(_miniDragDx * 0.45, 0),
+              child: Row(
+                children: <Widget>[
+                  Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(9),
+                      gradient: LinearGradient(
+                        colors: <Color>[
+                          accent.withValues(alpha: 0.85),
+                          const Color(0xFF272930),
+                        ],
+                      ),
+                    ),
+                    child: const Icon(
+                      Icons.music_note_rounded,
+                      color: Colors.white,
+                      size: 18,
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: <Widget>[
+                        Text(
+                          track.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                        Text(
+                          '${track.artist} · desliza ⇄ para cambiar',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.58),
+                            fontSize: 10.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  IconButton(
+                    key: const ValueKey('live-demo-mini-play'),
+                    padding: EdgeInsets.zero,
+                    constraints: const BoxConstraints.tightFor(
+                      width: 34,
+                      height: 34,
+                    ),
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      setState(() => _miniPlaying = !_miniPlaying);
+                      _markDone();
+                    },
+                    icon: Icon(
+                      _miniPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
+                      color: Colors.white,
+                      size: 24,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+        );
+
+      case 'share_moment':
+        return _ShareMomentStudioPreview(
+          accent: accent,
+          phase: widget.phase,
+          onInteracted: _markDone,
+        );
+
+      case 'search_tab':
+        return GestureDetector(
+          key: const ValueKey('live-demo-swipe-queue'),
+          onHorizontalDragUpdate: (d) {
+            setState(() {
+              _swipeQueueDx = (_swipeQueueDx + d.delta.dx).clamp(0.0, 96.0);
+            });
+          },
+          onHorizontalDragEnd: (_) {
+            if (_swipeQueueDx > 36) {
+              HapticFeedback.mediumImpact();
+              setState(() {
+                _swipeQueued = true;
+                _swipeQueueDx = 0;
+              });
+              _markDone();
+            } else {
+              setState(() => _swipeQueueDx = 0);
+            }
+          },
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _swipeQueued = !_swipeQueued);
+            _markDone();
+          },
+          child: ClipRRect(
+            borderRadius: BorderRadius.circular(15),
+            child: Stack(
+              children: <Widget>[
+                Positioned.fill(
+                  child: Container(
+                    color: accent.withValues(alpha: 0.24),
+                    padding: const EdgeInsets.only(left: 14),
+                    alignment: Alignment.centerLeft,
+                    child: Icon(Icons.queue_music_rounded, color: accent),
+                  ),
+                ),
+                Transform.translate(
+                  offset: Offset(_swipeQueueDx, 0),
+                  child: _shell(
+                    child: Row(
+                      children: <Widget>[
+                        Icon(
+                          _swipeQueued
+                              ? Icons.check_circle_rounded
+                              : Icons.swipe_right_rounded,
+                          color: _swipeQueued
+                              ? const Color(0xFF4ADE80)
+                              : accent,
+                          size: 20,
+                        ),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: Text(
+                            _swipeQueued
+                                ? '¡Añadida «A continuación» en tu cola!'
+                                : 'Desliza esta fila hacia la derecha →',
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.2,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+      case 'connect':
+        return _shell(
+          padding: const EdgeInsets.all(6),
+          child: Row(
+            children: <Widget>[
+              for (final isPc in const <bool>[false, true])
+                Expanded(
+                  child: GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _connectOnPc = isPc);
+                      _markDone();
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 200),
+                      padding: const EdgeInsets.symmetric(vertical: 8),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(10),
+                        color: _connectOnPc == isPc
+                            ? accent.withValues(alpha: 0.22)
+                            : Colors.transparent,
+                        border: Border.all(
+                          color: _connectOnPc == isPc
+                              ? accent.withValues(alpha: 0.65)
+                              : Colors.transparent,
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: <Widget>[
+                          Icon(
+                            isPc
+                                ? Icons.computer_rounded
+                                : Icons.smartphone_rounded,
+                            size: 15,
+                            color: _connectOnPc == isPc
+                                ? accent
+                                : Colors.white60,
+                          ),
+                          const SizedBox(width: 6),
+                          Text(
+                            isPc ? 'Tu PC' : 'Celular',
+                            style: TextStyle(
+                              color: _connectOnPc == isPc
+                                  ? Colors.white
+                                  : Colors.white60,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        );
+
+      case 'time_machine':
+        final selectedMonth = _months[_monthIndex];
+        return _shell(
+          child: Row(
+            children: <Widget>[
+              for (var i = 0; i < _months.length; i++)
+                Padding(
+                  padding: const EdgeInsets.only(right: 6),
+                  child: GestureDetector(
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      setState(() => _monthIndex = i);
+                      _markDone();
+                    },
+                    child: AnimatedContainer(
+                      duration: const Duration(milliseconds: 180),
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 10,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        color: _monthIndex == i
+                            ? accent
+                            : Colors.white.withValues(alpha: 0.08),
+                      ),
+                      child: Text(
+                        _months[i].month,
+                        style: TextStyle(
+                          color: _monthIndex == i
+                              ? const Color(0xFF0A0A0C)
+                              : Colors.white70,
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              Expanded(
+                child: Text(
+                  selectedMonth.track,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.end,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.80),
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        );
+
+      case 'echo_memory':
+        return GestureDetector(
+          onTap: () {
+            HapticFeedback.mediumImpact();
+            setState(() => _echoSaved = !_echoSaved);
+            _markDone();
+          },
+          child: _shell(
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  _echoSaved
+                      ? Icons.favorite_rounded
+                      : Icons.auto_stories_rounded,
+                  color: _echoSaved ? const Color(0xFFF472B6) : accent,
+                  size: 19,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _echoSaved
+                        ? 'Recuerdo privado sellado en esta canción'
+                        : 'Toca para guardar un recuerdo de prueba',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+      case 'algorithm_control':
+        return GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _noAlgoEnabled = !_noAlgoEnabled);
+            _markDone();
+          },
+          child: _shell(
+            padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 6),
+            child: Row(
+              children: <Widget>[
+                Expanded(
+                  child: Text(
+                    _noAlgoEnabled
+                        ? 'Modo «Sin algoritmo» activo'
+                        : 'Activar modo «Sin algoritmo»',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12.2,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Switch.adaptive(
+                  value: _noAlgoEnabled,
+                  activeThumbColor: accent,
+                  onChanged: (v) {
+                    HapticFeedback.selectionClick();
+                    setState(() => _noAlgoEnabled = v);
+                    _markDone();
+                  },
+                ),
+              ],
+            ),
+          ),
+        );
+
+      case 'library_tab':
+        return GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _offlineVaultOn = !_offlineVaultOn);
+            _markDone();
+          },
+          child: _shell(
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  _offlineVaultOn
+                      ? Icons.offline_pin_rounded
+                      : Icons.cloud_download_outlined,
+                  color: _offlineVaultOn ? const Color(0xFF4ADE80) : accent,
+                  size: 19,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _offlineVaultOn
+                        ? 'Bóveda offline lista · sin consumir datos'
+                        : 'Toca para probar la bóveda sin internet',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+
+      default:
+        return GestureDetector(
+          onTap: () {
+            HapticFeedback.selectionClick();
+            setState(() => _smartCacheOn = !_smartCacheOn);
+            _markDone();
+          },
+          child: _shell(
+            child: Row(
+              children: <Widget>[
+                Icon(
+                  _smartCacheOn ? Icons.wifi_rounded : Icons.bolt_rounded,
+                  color: accent,
+                  size: 19,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    _smartCacheOn
+                        ? 'Caché Inteligente Wi-Fi activo (0 datos móviles)'
+                        : 'Toca para activar precarga inteligente Wi-Fi',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 12,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+        );
+    }
+  }
+}
+
+/// Mini estudio interactivo «Compartir momento» dentro del recorrido:
+/// permite arrastrar la ventana de recorte 5–30 s en vivo y alternar formato.
+class _ShareMomentStudioPreview extends StatefulWidget {
+  const _ShareMomentStudioPreview({
+    required this.accent,
+    required this.phase,
+    this.onInteracted,
+  });
+
+  final Color accent;
+  final double phase;
+  final VoidCallback? onInteracted;
+
+  @override
+  State<_ShareMomentStudioPreview> createState() =>
+      _ShareMomentStudioPreviewState();
+}
+
+class _ShareMomentStudioPreviewState extends State<_ShareMomentStudioPreview> {
+  double? _manualStart;
+  int _modeIndex = 0; // 0 Letras, 1 Canvas, 2 Echo
+
+  static const List<String> _modes = <String>['Letras', 'Canvas', 'Echo'];
+
+  @override
+  Widget build(BuildContext context) {
+    final accent = widget.accent;
+    final slideWave = 0.5 + 0.5 * math.sin(widget.phase * math.pi * 2);
+    const windowWidth = 0.42;
+    final windowStart =
+        (_manualStart ?? (0.12 + slideWave * 0.34)).clamp(0.0, 1.0 - windowWidth);
+
+    return Container(
+      key: const ValueKey('share-moment-studio-preview'),
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 9),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(15),
+        color: Colors.white.withValues(alpha: 0.05),
+        border: Border.all(
+          color: _manualStart != null
+              ? accent.withValues(alpha: 0.48)
+              : Colors.white.withValues(alpha: 0.14),
+          width: 1,
+        ),
+      ),
+      child: Row(
+        children: <Widget>[
+          // Mini marco vertical 9:16 interactivo (tocar cambia estilo)
+          GestureDetector(
+            key: const ValueKey('live-demo-share-mode'),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              setState(() => _modeIndex = (_modeIndex + 1) % _modes.length);
+              widget.onInteracted?.call();
+            },
+            child: Container(
+              width: 40,
+              height: 56,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(9),
+                gradient: LinearGradient(
+                  begin: Alignment.topLeft,
+                  end: Alignment.bottomRight,
+                  colors: <Color>[
+                    accent.withValues(alpha: 0.78),
+                    const Color(0xFF262629),
+                    const Color(0xFF121214),
+                  ],
+                ),
+                border: Border.all(
+                  color: Colors.white.withValues(alpha: 0.30),
+                  width: 0.9,
+                ),
+              ),
+              padding: const EdgeInsets.symmetric(horizontal: 4, vertical: 4),
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: <Widget>[
+                  SizedBox(
+                    height: 12,
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: List<Widget>.generate(4, (i) {
+                        final h =
+                            4.0 +
+                            7.0 *
+                                (0.5 +
+                                    0.5 *
+                                        math.sin(
+                                          widget.phase * math.pi * 2 + i * 1.15,
+                                        ));
+                        return Container(
+                          width: 3,
+                          height: h,
+                          margin: const EdgeInsets.symmetric(horizontal: 1),
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.92),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        );
+                      }),
+                    ),
+                  ),
+                  Text(
+                    _modes[_modeIndex],
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 7.5,
+                      fontWeight: FontWeight.w900,
+                    ),
+                  ),
+                  Text(
+                    '9:16',
+                    maxLines: 1,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.80),
+                      fontSize: 7,
+                      height: 1.0,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           const SizedBox(width: 11),
-          // Línea de recorte 5–30 s animada
+          // Línea de recorte 5–30 s realmente arrastrable
           Expanded(
             child: Column(
               mainAxisAlignment: MainAxisAlignment.center,
@@ -1907,11 +2990,13 @@ class _ShareMomentStudioPreview extends StatelessWidget {
                     const SizedBox(width: 4),
                     Expanded(
                       child: Text(
-                        'Recorte 5–30 s · MP4',
+                        _manualStart != null
+                            ? 'Clip 0:${(10 + (windowStart * 45).round()).toString().padLeft(2, '0')} · ${_modes[_modeIndex]}'
+                            : 'Arrastra el recorte · toca 9:16',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.88),
+                          color: Colors.white.withValues(alpha: 0.90),
                           fontSize: 11,
                           fontWeight: FontWeight.w700,
                         ),
@@ -1922,51 +3007,69 @@ class _ShareMomentStudioPreview extends StatelessWidget {
                 const SizedBox(height: 7),
                 LayoutBuilder(
                   builder: (context, constraints) {
-                    final totalW = constraints.maxWidth;
+                    final totalW = math.max(constraints.maxWidth, 60.0);
                     final leftPx = totalW * windowStart;
                     final boxW = totalW * windowWidth;
-                    return SizedBox(
-                      height: 16,
-                      child: Stack(
-                        alignment: Alignment.centerLeft,
-                        children: <Widget>[
-                          // Pista de onda de fondo
-                          Row(
-                            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                            children: List<Widget>.generate(22, (i) {
-                              final barH =
-                                  4.0 +
-                                  7.0 *
-                                      (0.5 +
-                                          0.5 * math.sin(i * 0.85 + 0.4));
-                              return Container(
-                                width: 2.2,
-                                height: barH,
+                    return GestureDetector(
+                      key: const ValueKey('live-demo-share-trim'),
+                      behavior: HitTestBehavior.opaque,
+                      onHorizontalDragUpdate: (details) {
+                        final next =
+                            ((_manualStart ?? windowStart) +
+                                    details.delta.dx / totalW)
+                                .clamp(0.0, 1.0 - windowWidth);
+                        setState(() => _manualStart = next);
+                        widget.onInteracted?.call();
+                      },
+                      onTapDown: (details) {
+                        HapticFeedback.selectionClick();
+                        final next =
+                            ((details.localPosition.dx - boxW / 2) / totalW)
+                                .clamp(0.0, 1.0 - windowWidth);
+                        setState(() => _manualStart = next);
+                        widget.onInteracted?.call();
+                      },
+                      child: SizedBox(
+                        height: 22,
+                        child: Stack(
+                          alignment: Alignment.centerLeft,
+                          children: <Widget>[
+                            Row(
+                              mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                              children: List<Widget>.generate(22, (i) {
+                                final barH =
+                                    4.0 +
+                                    8.0 *
+                                        (0.5 +
+                                            0.5 * math.sin(i * 0.85 + 0.4));
+                                return Container(
+                                  width: 2.2,
+                                  height: barH,
+                                  decoration: BoxDecoration(
+                                    color: Colors.white.withValues(alpha: 0.24),
+                                    borderRadius: BorderRadius.circular(99),
+                                  ),
+                                );
+                              }),
+                            ),
+                            Positioned(
+                              left: leftPx,
+                              width: boxW,
+                              top: 1,
+                              bottom: 1,
+                              child: Container(
                                 decoration: BoxDecoration(
-                                  color: Colors.white.withValues(alpha: 0.22),
-                                  borderRadius: BorderRadius.circular(99),
-                                ),
-                              );
-                            }),
-                          ),
-                          // Ventana activa del recorte deslizándose suavemente
-                          Positioned(
-                            left: leftPx,
-                            width: boxW,
-                            top: 0,
-                            bottom: 0,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(5),
-                                color: accent.withValues(alpha: 0.24),
-                                border: Border.all(
-                                  color: accent,
-                                  width: 1.5,
+                                  borderRadius: BorderRadius.circular(6),
+                                  color: accent.withValues(alpha: 0.26),
+                                  border: Border.all(
+                                    color: accent,
+                                    width: 1.6,
+                                  ),
                                 ),
                               ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     );
                   },

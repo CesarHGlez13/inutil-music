@@ -104,6 +104,7 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet>
   int _photoHydrationGen = 0;
   bool _searchingArtists = false;
   bool _saving = false;
+  Color? _ambientGenreTint;
   List<_ArtistCandidate> _liveArtistResults = const <_ArtistCandidate>[];
 
   @override
@@ -334,13 +335,19 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet>
     final visual = appVisualThemeFor(context);
     final spanish = ref.watch(appStringsProvider).language != 'en';
 
-    final bgColor = isDark ? visual.scaffoldDark : colors.surface;
-    final cardSurface = isDark ? visual.surfaceDark : colors.surfaceContainerLow;
+    final bgColor = isDark
+        ? (visual.isNeutral ? const Color(0xFF08090C) : visual.scaffoldDark)
+        : colors.surface;
+    final cardSurface = isDark
+        ? (visual.isNeutral ? const Color(0xFF141519) : visual.surfaceDark)
+        : colors.surfaceContainerLow;
     final accent = visual.primaryAccent;
+    final liveAmbient = _ambientGenreTint ??
+        (visual.isNeutral ? const Color(0xFFD4B483) : accent);
     final ctaFg = accent.computeLuminance() > 0.36
         ? const Color(0xFF0A0A0A)
         : Colors.white;
-    final cardRadius = appCardRadiusFor(context);
+    final cardRadius = math.max(appCardRadiusFor(context), 16.0);
     final chipRadius = appChipRadiusFor(context);
 
     final canAdvanceGenres = _selectedGenres.length >= _minGenrePicks;
@@ -360,278 +367,419 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet>
       child: Scaffold(
         key: const ValueKey('taste-onboarding-sheet'),
         backgroundColor: bgColor,
-        body: SafeArea(
-          child: Column(
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: [
-              // Top bar: segmented progress + Back + Skip
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 260),
-                            height: 3.5,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(999),
-                              color: accent,
-                            ),
-                          ),
-                        ),
-                        const SizedBox(width: 6),
-                        Expanded(
-                          child: AnimatedContainer(
-                            duration: const Duration(milliseconds: 260),
-                            height: 3.5,
-                            decoration: BoxDecoration(
-                              borderRadius: BorderRadius.circular(999),
-                              color: _step >= 1
-                                  ? accent
-                                  : colors.onSurface.withValues(alpha: 0.14),
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 12),
-                    Row(
-                      children: [
-                        if (_step == 1)
-                          IconButton(
-                            onPressed: () => setState(() => _step = 0),
-                            icon: const Icon(Icons.arrow_back_rounded),
-                            tooltip: spanish ? 'Atrás' : 'Back',
-                            padding: EdgeInsets.zero,
-                            constraints: const BoxConstraints.tightFor(
-                              width: 36,
-                              height: 36,
-                            ),
-                          )
-                        else
-                          Flexible(
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 10,
-                                vertical: 5,
-                              ),
-                              decoration: BoxDecoration(
-                                color: accent.withValues(alpha: 0.14),
-                                borderRadius: BorderRadius.circular(chipRadius),
-                              ),
-                              child: Text(
-                                spanish ? 'TU PERFIL MUSICAL' : 'YOUR TASTE',
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: accent,
-                                  fontSize: 11,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: 0.8,
-                                ),
-                              ),
-                            ),
-                          ),
-                        const SizedBox(width: 8),
-                        const Spacer(),
-                        TextButton(
-                          key: const ValueKey('taste-onboarding-skip'),
-                          onPressed: _saving ? null : _skip,
-                          style: TextButton.styleFrom(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 10,
-                              vertical: 6,
-                            ),
-                            minimumSize: Size.zero,
-                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                          ),
-                          child: Text(
-                            widget.isEditingExisting
-                                ? (spanish ? 'Cancelar' : 'Cancel')
-                                : (spanish ? 'Omitir' : 'Skip'),
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: colors.onSurfaceVariant,
-                              fontWeight: FontWeight.w600,
-                              fontSize: 13,
-                            ),
-                          ),
-                        ),
-                      ],
-                    ),
-                  ],
-                ),
-              ),
-
-              // Editorial headline
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      _step == 0
-                          ? (spanish
-                                ? '¿Qué música te mueve?'
-                                : 'What music moves you?')
-                          : (spanish
-                                ? 'Elige algunos artistas'
-                                : 'Pick a few artists'),
-                      style: theme.textTheme.headlineSmall?.copyWith(
-                        fontWeight: FontWeight.w900,
-                        letterSpacing: -0.5,
-                        color: AppColors.contentTitleFor(context),
-                      ),
-                    ),
-                    const SizedBox(height: 6),
-                    Text(
-                      _step == 0
-                          ? (spanish
-                                ? 'Selecciona al menos $_minGenrePicks géneros para armar tu inicio y precargar tus tendencias.'
-                                : 'Pick at least $_minGenrePicks genres to tailor your Home and preload trends.')
-                          : (spanish
-                                ? 'Toca los que más escuchas o busca cualquiera. Puedes cambiarlo después en Ajustes.'
-                                : 'Tap your favorites or search any artist. You can edit this anytime in Settings.'),
-                      style: theme.textTheme.bodyMedium?.copyWith(
-                        color: colors.onSurfaceVariant,
-                        height: 1.35,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-
-              // Body content
-              Expanded(
-                child: AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 260),
-                  switchInCurve: Curves.easeOutCubic,
-                  child: _step == 0
-                      ? _buildGenreGrid(
-                          context: context,
-                          spanish: spanish,
-                          cardSurface: cardSurface,
-                          cardRadius: cardRadius,
-                          isDark: isDark,
-                          colors: colors,
-                        )
-                      : _buildArtistStep(
-                          context: context,
-                          spanish: spanish,
-                          cardSurface: cardSurface,
-                          cardRadius: cardRadius,
-                          chipRadius: chipRadius,
-                          accent: accent,
-                          isDark: isDark,
-                          colors: colors,
-                        ),
-                ),
-              ),
-
-              // Bottom CTA bar
-              Container(
-                padding: const EdgeInsets.fromLTRB(20, 12, 20, 16),
-                decoration: BoxDecoration(
-                  color: bgColor,
-                  border: Border(
-                    top: BorderSide(
-                      color: colors.outlineVariant.withValues(
-                        alpha: isDark ? 0.20 : 0.35,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Atmósfera superior dinámica que responde al último género elegido
+            if (isDark)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 520),
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      gradient: RadialGradient(
+                        center: const Alignment(0.0, -0.88),
+                        radius: 1.05,
+                        colors: [
+                          liveAmbient.withValues(alpha: 0.20),
+                          const Color(0xFF121319).withValues(alpha: 0.45),
+                          bgColor,
+                        ],
+                        stops: const [0.0, 0.45, 1.0],
                       ),
                     ),
                   ),
                 ),
-                child: Row(
-                  children: [
-                    Expanded(
-                      child: Text(
-                        _step == 0
-                            ? (canAdvanceGenres
-                                  ? (spanish
-                                        ? '${_selectedGenres.length} géneros elegidos'
-                                        : '${_selectedGenres.length} genres picked')
-                                  : (spanish
-                                        ? '${_selectedGenres.length} de $_minGenrePicks mínimos'
-                                        : '${_selectedGenres.length} of $_minGenrePicks minimum'))
-                            : (spanish
-                                  ? '${_selectedArtists.length} artistas · ${_selectedGenres.length} géneros'
-                                  : '${_selectedArtists.length} artists · ${_selectedGenres.length} genres'),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: colors.onSurfaceVariant,
-                          fontWeight: FontWeight.w700,
-                        ),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Flexible(
-                      flex: 0,
-                      child: FilledButton(
-                        key: ValueKey(
-                          _step == 0
-                              ? 'taste-onboarding-next'
-                              : 'taste-onboarding-finish',
-                        ),
-                        onPressed: _saving
-                            ? null
-                            : (_step == 0
-                                  ? (canAdvanceGenres
-                                        ? () {
-                                            HapticFeedback.selectionClick();
-                                            setState(() => _step = 1);
-                                            unawaited(
-                                              _hydrateSuggestedArtistPhotos(),
-                                            );
-                                          }
-                                        : null)
-                                  : (canConfirm ? _finish : null)),
-                        style: FilledButton.styleFrom(
-                          backgroundColor: accent,
-                          foregroundColor: ctaFg,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 18,
-                            vertical: 13,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(chipRadius),
-                          ),
-                        ),
-                        child: _saving
-                            ? SizedBox.square(
-                                dimension: 18,
-                                child: CircularProgressIndicator(
-                                  strokeWidth: 2,
-                                  color: ctaFg,
-                                ),
-                              )
-                            : Text(
-                                _step == 0
-                                    ? (spanish ? 'Continuar' : 'Continue')
-                                    : (widget.isEditingExisting
-                                          ? (spanish
-                                                ? 'Guardar gustos'
-                                                : 'Save taste')
-                                          : (spanish
-                                                ? 'Personalizar Inutix'
-                                                : 'Personalize Inutix')),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontWeight: FontWeight.w800,
-                                  fontSize: 13.5,
+              ),
+            SafeArea(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: [
+                  // Top bar: segmented progress + Back/Crest + Skip
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 12, 16, 8),
+                    child: Column(
+                      children: [
+                        Row(
+                          children: [
+                            Expanded(
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 280),
+                                height: 3.5,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(999),
+                                  color: liveAmbient,
+                                  boxShadow: isDark
+                                      ? [
+                                          BoxShadow(
+                                            color: liveAmbient.withValues(
+                                              alpha: 0.45,
+                                            ),
+                                            blurRadius: 8,
+                                          ),
+                                        ]
+                                      : null,
                                 ),
                               ),
+                            ),
+                            const SizedBox(width: 6),
+                            Expanded(
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 280),
+                                height: 3.5,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(999),
+                                  color: _step >= 1
+                                      ? liveAmbient
+                                      : colors.onSurface.withValues(alpha: 0.14),
+                                  boxShadow: isDark && _step >= 1
+                                      ? [
+                                          BoxShadow(
+                                            color: liveAmbient.withValues(
+                                              alpha: 0.45,
+                                            ),
+                                            blurRadius: 8,
+                                          ),
+                                        ]
+                                      : null,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                        const SizedBox(height: 14),
+                        Row(
+                          children: [
+                            if (_step == 1)
+                              IconButton(
+                                onPressed: () {
+                                  HapticFeedback.selectionClick();
+                                  setState(() => _step = 0);
+                                },
+                                icon: const Icon(Icons.arrow_back_rounded),
+                                tooltip: spanish ? 'Atrás' : 'Back',
+                                padding: EdgeInsets.zero,
+                                constraints: const BoxConstraints.tightFor(
+                                  width: 36,
+                                  height: 36,
+                                ),
+                              )
+                            else
+                              Container(
+                                width: 30,
+                                height: 30,
+                                margin: const EdgeInsets.only(right: 9),
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: cardSurface,
+                                  border: Border.all(
+                                    color: liveAmbient.withValues(alpha: 0.40),
+                                  ),
+                                ),
+                                child: ClipOval(
+                                  child: Image.asset(
+                                    'assets/icons/inutil_icon.png',
+                                    fit: BoxFit.cover,
+                                    errorBuilder: (_, _, _) => Icon(
+                                      Icons.graphic_eq_rounded,
+                                      size: 16,
+                                      color: liveAmbient,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            Flexible(
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 11,
+                                  vertical: 5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: liveAmbient.withValues(alpha: 0.14),
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: liveAmbient.withValues(alpha: 0.30),
+                                  ),
+                                ),
+                                child: Text(
+                                  _step == 0
+                                      ? (spanish
+                                            ? 'PASO 1 DE 2 · TU PERFIL MUSICAL'
+                                            : 'STEP 1 OF 2 · YOUR TASTE')
+                                      : (spanish
+                                            ? 'PASO 2 DE 2 · TUS ARTISTAS'
+                                            : 'STEP 2 OF 2 · YOUR ARTISTS'),
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: isDark
+                                        ? liveAmbient
+                                        : AppColors.contentTitleFor(context),
+                                    fontSize: 10.5,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: 0.8,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            const Spacer(),
+                            TextButton(
+                              key: const ValueKey('taste-onboarding-skip'),
+                              onPressed: _saving ? null : _skip,
+                              style: TextButton.styleFrom(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 10,
+                                  vertical: 6,
+                                ),
+                                minimumSize: Size.zero,
+                                tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                              ),
+                              child: Text(
+                                widget.isEditingExisting
+                                    ? (spanish ? 'Cancelar' : 'Cancel')
+                                    : (spanish ? 'Omitir' : 'Skip'),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: colors.onSurfaceVariant,
+                                  fontWeight: FontWeight.w700,
+                                  fontSize: 13,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Editorial headline
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(20, 4, 20, 14),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          _step == 0
+                              ? (spanish
+                                    ? '¿Qué música te mueve?'
+                                    : 'What music moves you?')
+                              : (spanish
+                                    ? 'Elige algunos artistas'
+                                    : 'Pick a few artists'),
+                          style: theme.textTheme.headlineSmall?.copyWith(
+                            fontSize: 27,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.7,
+                            height: 1.12,
+                            color: AppColors.contentTitleFor(context),
+                          ),
+                        ),
+                        const SizedBox(height: 6),
+                        Text(
+                          _step == 0
+                              ? (spanish
+                                    ? 'Elige al menos $_minGenrePicks géneros para afinar tu inicio y precargar tus tendencias.'
+                                    : 'Pick at least $_minGenrePicks genres to tailor your Home and preload trends.')
+                              : (spanish
+                                    ? 'Toca las burbujas que más escuchas o busca cualquier artista. Puedes cambiarlo en Ajustes.'
+                                    : 'Tap your favorite bubbles or search any artist. You can edit this anytime in Settings.'),
+                          style: theme.textTheme.bodyMedium?.copyWith(
+                            color: colors.onSurfaceVariant,
+                            height: 1.38,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+
+                  // Body content
+                  Expanded(
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 280),
+                      switchInCurve: Curves.easeOutCubic,
+                      child: _step == 0
+                          ? _buildGenreGrid(
+                              context: context,
+                              spanish: spanish,
+                              cardSurface: cardSurface,
+                              cardRadius: cardRadius,
+                              isDark: isDark,
+                              colors: colors,
+                            )
+                          : _buildArtistStep(
+                              context: context,
+                              spanish: spanish,
+                              cardSurface: cardSurface,
+                              cardRadius: cardRadius,
+                              chipRadius: chipRadius,
+                              accent: accent,
+                              isDark: isDark,
+                              colors: colors,
+                            ),
+                    ),
+                  ),
+
+                  // Elevated Obsidian Bottom CTA bar
+                  Container(
+                    padding: const EdgeInsets.fromLTRB(16, 12, 16, 16),
+                    decoration: BoxDecoration(
+                      color: isDark ? const Color(0xFF0E1014) : bgColor,
+                      border: Border(
+                        top: BorderSide(
+                          color: isDark
+                              ? Colors.white.withValues(alpha: 0.10)
+                              : colors.outlineVariant.withValues(alpha: 0.35),
+                        ),
                       ),
                     ),
-                  ],
-                ),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              if (_step == 0)
+                                Padding(
+                                  padding: const EdgeInsets.only(bottom: 4),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: List<Widget>.generate(
+                                      _minGenrePicks,
+                                      (i) {
+                                        final lit = i < _selectedGenres.length;
+                                        return AnimatedContainer(
+                                          duration: const Duration(
+                                            milliseconds: 220,
+                                          ),
+                                          width: lit ? 16 : 6,
+                                          height: 5,
+                                          margin: const EdgeInsets.only(
+                                            right: 4,
+                                          ),
+                                          decoration: BoxDecoration(
+                                            borderRadius: BorderRadius.circular(
+                                              999,
+                                            ),
+                                            color: lit
+                                                ? liveAmbient
+                                                : colors.onSurface.withValues(
+                                                    alpha: 0.18,
+                                                  ),
+                                          ),
+                                        );
+                                      },
+                                    ),
+                                  ),
+                                ),
+                              Text(
+                                _step == 0
+                                    ? (canAdvanceGenres
+                                          ? (spanish
+                                                ? '${_selectedGenres.length} géneros elegidos'
+                                                : '${_selectedGenres.length} genres picked')
+                                          : (spanish
+                                                ? '${_selectedGenres.length} de $_minGenrePicks mínimos'
+                                                : '${_selectedGenres.length} of $_minGenrePicks minimum'))
+                                    : (spanish
+                                          ? '${_selectedArtists.length} artistas · ${_selectedGenres.length} géneros'
+                                          : '${_selectedArtists.length} artists · ${_selectedGenres.length} genres'),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: theme.textTheme.bodySmall?.copyWith(
+                                  color: canAdvanceGenres || _step == 1
+                                      ? AppColors.contentTitleFor(context)
+                                      : colors.onSurfaceVariant,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        Flexible(
+                          flex: 0,
+                          child: FilledButton(
+                            key: ValueKey(
+                              _step == 0
+                                  ? 'taste-onboarding-next'
+                                  : 'taste-onboarding-finish',
+                            ),
+                            onPressed: _saving
+                                ? null
+                                : (_step == 0
+                                      ? (canAdvanceGenres
+                                            ? () {
+                                                HapticFeedback.selectionClick();
+                                                setState(() => _step = 1);
+                                                unawaited(
+                                                  _hydrateSuggestedArtistPhotos(),
+                                                );
+                                              }
+                                            : null)
+                                      : (canConfirm ? _finish : null)),
+                            style: FilledButton.styleFrom(
+                              backgroundColor: accent,
+                              foregroundColor: ctaFg,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 13,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: _saving
+                                ? SizedBox.square(
+                                    dimension: 18,
+                                    child: CircularProgressIndicator(
+                                      strokeWidth: 2,
+                                      color: ctaFg,
+                                    ),
+                                  )
+                                : Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Text(
+                                        _step == 0
+                                            ? (spanish
+                                                  ? 'Continuar'
+                                                  : 'Continue')
+                                            : (widget.isEditingExisting
+                                                  ? (spanish
+                                                        ? 'Guardar gustos'
+                                                        : 'Save taste')
+                                                  : (spanish
+                                                        ? 'Personalizar Inutix'
+                                                        : 'Personalize Inutix')),
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          fontWeight: FontWeight.w800,
+                                          fontSize: 13,
+                                        ),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Icon(
+                                        _step == 0
+                                            ? Icons.arrow_forward_rounded
+                                            : Icons.auto_awesome_rounded,
+                                        size: 15,
+                                      ),
+                                    ],
+                                  ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
               ),
-            ],
-          ),
+            ),
+          ],
         ),
       ),
     );
@@ -650,91 +798,161 @@ class _TasteOnboardingSheetState extends ConsumerState<TasteOnboardingSheet>
       padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
       gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
         crossAxisCount: 2,
-        mainAxisSpacing: 10,
-        crossAxisSpacing: 10,
-        childAspectRatio: 2.05,
+        mainAxisSpacing: 11,
+        crossAxisSpacing: 11,
+        childAspectRatio: 1.88,
       ),
       itemCount: kInutixTasteGenres.length,
       itemBuilder: (context, index) {
         final genre = kInutixTasteGenres[index];
         final selected = _selectedGenres.contains(genre.id);
-        final fill = selected
-            ? Color.alphaBlend(
-                genre.accentColor.withValues(alpha: isDark ? 0.24 : 0.18),
-                cardSurface,
-              )
-            : cardSurface;
         final borderColor = selected
-            ? genre.accentColor
-            : colors.outlineVariant.withValues(alpha: isDark ? 0.25 : 0.45);
+            ? genre.accentColor.withValues(alpha: 0.92)
+            : (isDark
+                  ? Colors.white.withValues(alpha: 0.09)
+                  : colors.outlineVariant.withValues(alpha: 0.45));
         return AnimatedScale(
-          scale: selected ? 0.985 : 1.0,
-          duration: const Duration(milliseconds: 160),
-          curve: Curves.easeOutCubic,
-          child: Material(
-            color: fill,
-            borderRadius: BorderRadius.circular(cardRadius),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              key: ValueKey('taste-genre-${genre.id}'),
-              onTap: () {
-                HapticFeedback.selectionClick();
-                setState(() {
-                  if (selected) {
-                    _selectedGenres.remove(genre.id);
-                  } else {
-                    _selectedGenres.add(genre.id);
-                  }
-                });
-                if (!selected) {
-                  unawaited(_hydrateSuggestedArtistPhotos());
-                }
-              },
-              child: Container(
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 14,
-                  vertical: 12,
-                ),
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(cardRadius),
-                  border: Border.all(
-                    color: borderColor,
-                    width: selected ? 1.6 : 1.0,
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Container(
-                      width: 34,
-                      height: 34,
-                      decoration: BoxDecoration(
-                        shape: BoxShape.circle,
+          scale: selected ? 0.975 : 1.0,
+          duration: const Duration(milliseconds: 180),
+          curve: Curves.easeOutBack,
+          child: Container(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(cardRadius),
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: selected
+                    ? <Color>[
+                        Color.alphaBlend(
+                          genre.accentColor.withValues(
+                            alpha: isDark ? 0.34 : 0.22,
+                          ),
+                          cardSurface,
+                        ),
+                        Color.alphaBlend(
+                          genre.accentColor.withValues(
+                            alpha: isDark ? 0.14 : 0.08,
+                          ),
+                          cardSurface,
+                        ),
+                      ]
+                    : <Color>[
+                        Color.alphaBlend(
+                          genre.accentColor.withValues(
+                            alpha: isDark ? 0.08 : 0.05,
+                          ),
+                          cardSurface,
+                        ),
+                        cardSurface,
+                      ],
+              ),
+              border: Border.all(
+                color: borderColor,
+                width: selected ? 1.7 : 1.0,
+              ),
+              boxShadow: selected
+                  ? <BoxShadow>[
+                      BoxShadow(
                         color: genre.accentColor.withValues(
-                          alpha: selected ? 0.28 : 0.14,
+                          alpha: isDark ? 0.24 : 0.18,
+                        ),
+                        blurRadius: 16,
+                        offset: const Offset(0, 6),
+                      ),
+                    ]
+                  : null,
+            ),
+            child: ClipRRect(
+              borderRadius: BorderRadius.circular(cardRadius),
+              child: Material(
+                color: Colors.transparent,
+                child: InkWell(
+                  key: ValueKey('taste-genre-${genre.id}'),
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    setState(() {
+                      if (selected) {
+                        _selectedGenres.remove(genre.id);
+                      } else {
+                        _selectedGenres.add(genre.id);
+                        _ambientGenreTint = genre.accentColor;
+                      }
+                    });
+                    if (!selected) {
+                      unawaited(_hydrateSuggestedArtistPhotos());
+                    }
+                  },
+                  child: Stack(
+                    children: [
+                      // Sutil marca de agua editorial en la esquina inferior derecha
+                      Positioned(
+                        right: -8,
+                        bottom: -10,
+                        child: IgnorePointer(
+                          child: Icon(
+                            genre.icon,
+                            size: 52,
+                            color: genre.accentColor.withValues(
+                              alpha: selected ? 0.16 : 0.07,
+                            ),
+                          ),
                         ),
                       ),
-                      child: Icon(
-                        selected ? Icons.check_rounded : genre.icon,
-                        size: 18,
-                        color: genre.accentColor,
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                    Expanded(
-                      child: Text(
-                        genre.label(spanish: spanish),
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.bodyMedium?.copyWith(
-                          fontWeight: selected
-                              ? FontWeight.w800
-                              : FontWeight.w700,
-                          height: 1.15,
-                          color: AppColors.contentTitleFor(context),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 13,
+                          vertical: 12,
+                        ),
+                        child: Row(
+                          children: [
+                            AnimatedContainer(
+                              duration: const Duration(milliseconds: 220),
+                              width: 36,
+                              height: 36,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                color: selected
+                                    ? genre.accentColor
+                                    : genre.accentColor.withValues(alpha: 0.16),
+                                border: Border.all(
+                                  color: genre.accentColor.withValues(
+                                    alpha: selected ? 0.9 : 0.35,
+                                  ),
+                                ),
+                              ),
+                              child: Icon(
+                                selected ? Icons.check_rounded : genre.icon,
+                                size: 18,
+                                color: selected
+                                    ? (genre.accentColor.computeLuminance() >
+                                              0.38
+                                          ? const Color(0xFF0A0A0A)
+                                          : Colors.white)
+                                    : genre.accentColor,
+                              ),
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Text(
+                                genre.label(spanish: spanish),
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: Theme.of(context).textTheme.bodyMedium
+                                    ?.copyWith(
+                                      fontSize: 13.5,
+                                      fontWeight: selected
+                                          ? FontWeight.w800
+                                          : FontWeight.w700,
+                                      height: 1.15,
+                                      color: AppColors.contentTitleFor(context),
+                                    ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
             ),

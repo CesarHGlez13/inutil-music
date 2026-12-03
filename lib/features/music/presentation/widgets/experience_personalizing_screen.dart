@@ -186,11 +186,25 @@ class _ExperiencePersonalizingScreenState
     final isDark = theme.brightness == Brightness.dark;
     final visual = appVisualThemeFor(context);
     final spanish = ref.watch(appStringsProvider).language != 'en';
+    final profile = ref.watch(tasteProfileProvider);
 
-    final bgColor = isDark ? visual.scaffoldDark : colors.surface;
-    final surface = isDark ? visual.surfaceDark : colors.surfaceContainerLow;
-    final accent = visual.primaryAccent;
+    final bgColor = isDark ? const Color(0xFF08090C) : colors.surface;
+    final surface = isDark ? const Color(0xFF141519) : colors.surfaceContainerLow;
+    final accent = visual.isNeutral
+        ? const Color(0xFFD4B483)
+        : visual.primaryAccent;
     final chipRadius = appChipRadiusFor(context);
+
+    // Muestra hasta 4 etiquetas elegidas (artistas primero, luego géneros) para dar
+    // continuidad tangible entre el selector de gustos y la app.
+    final previewTags = <String>[
+      ...profile.artists.take(3),
+      if (profile.artists.length < 4)
+        ...kInutixTasteGenres
+            .where((g) => profile.genres.contains(g.id))
+            .map((g) => g.label(spanish: spanish))
+            .take(4 - profile.artists.length),
+    ];
 
     return PopScope(
       canPop: false,
@@ -200,134 +214,298 @@ class _ExperiencePersonalizingScreenState
       child: Scaffold(
         key: const ValueKey('experience-personalizing-screen'),
         backgroundColor: bgColor,
-        body: SafeArea(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 28, vertical: 24),
-            child: Column(
-              children: [
-                const Spacer(flex: 2),
-                AnimatedBuilder(
-                  animation: _pulseCtrl,
-                  builder: (context, child) {
-                    final scale = 0.96 + _pulseCtrl.value * 0.08;
-                    return Transform.scale(scale: scale, child: child);
-                  },
-                  child: Container(
-                    width: 82,
-                    height: 82,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: surface,
-                      border: Border.all(
-                        color: accent.withValues(alpha: 0.45),
-                        width: 1.5,
+        body: Stack(
+          fit: StackFit.expand,
+          children: [
+            if (isDark)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: AnimatedBuilder(
+                    animation: _pulseCtrl,
+                    builder: (_, _) {
+                      final p = _pulseCtrl.value;
+                      return DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: RadialGradient(
+                            center: const Alignment(0, -0.35),
+                            radius: 0.95 + p * 0.10,
+                            colors: [
+                              accent.withValues(alpha: 0.18 + p * 0.06),
+                              const Color(0xFF12131A).withValues(alpha: 0.45),
+                              bgColor,
+                            ],
+                            stops: const [0.0, 0.48, 1.0],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            SafeArea(
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 26,
+                  vertical: 22,
+                ),
+                child: Column(
+                  children: [
+                    // Misma barra segmentada de 2 pasos (100% completa) para continuidad
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Container(
+                            height: 3.5,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: Container(
+                            height: 3.5,
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(999),
+                              color: accent,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const Spacer(flex: 2),
+                    // Mismo emblema orbital de InutixAuthScreen e InutixLiveGuide
+                    AnimatedBuilder(
+                      animation: _pulseCtrl,
+                      builder: (context, child) {
+                        final p = _pulseCtrl.value;
+                        return SizedBox(
+                          width: 124,
+                          height: 124,
+                          child: Stack(
+                            alignment: Alignment.center,
+                            children: [
+                              Transform.scale(
+                                scale: 0.94 + p * 0.14,
+                                child: Container(
+                                  width: 118,
+                                  height: 118,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    border: Border.all(
+                                      color: accent.withValues(
+                                        alpha: 0.28 * (1 - p * 0.4),
+                                      ),
+                                      width: 1.2,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              Transform.scale(
+                                scale: 0.97 + p * 0.06,
+                                child: Container(
+                                  width: 98,
+                                  height: 98,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    gradient: RadialGradient(
+                                      colors: [
+                                        accent.withValues(alpha: 0.20),
+                                        Colors.transparent,
+                                      ],
+                                    ),
+                                    border: Border.all(
+                                      color: accent.withValues(alpha: 0.42),
+                                      width: 1.3,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              child!,
+                            ],
+                          ),
+                        );
+                      },
+                      child: Container(
+                        width: 78,
+                        height: 78,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: surface,
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.22),
+                            width: 1.5,
+                          ),
+                          boxShadow: [
+                            BoxShadow(
+                              color: accent.withValues(alpha: 0.24),
+                              blurRadius: 24,
+                            ),
+                          ],
+                        ),
+                        child: ClipOval(
+                          child: Image.asset(
+                            'assets/icons/inutil_icon.png',
+                            fit: BoxFit.cover,
+                            errorBuilder: (_, _, _) => Icon(
+                              Icons.graphic_eq_rounded,
+                              size: 36,
+                              color: accent,
+                            ),
+                          ),
+                        ),
                       ),
                     ),
-                    child: Icon(
-                      Icons.graphic_eq_rounded,
-                      size: 38,
-                      color: accent,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 28),
-                Text(
-                  spanish
-                      ? 'Inutix está personalizando\ntu experiencia'
-                      : 'Inutix is personalizing\nyour experience',
-                  textAlign: TextAlign.center,
-                  style: theme.textTheme.headlineSmall?.copyWith(
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.5,
-                    height: 1.15,
-                    color: AppColors.contentTitleFor(context),
-                  ),
-                ),
-                const SizedBox(height: 12),
-                AnimatedSwitcher(
-                  duration: const Duration(milliseconds: 220),
-                  child: Text(
-                    _progress.label(spanish: spanish),
-                    key: ValueKey(_progress.labelEs),
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.bodyMedium?.copyWith(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w500,
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 24),
-                ClipRRect(
-                  borderRadius: BorderRadius.circular(999),
-                  child: TweenAnimationBuilder<double>(
-                    tween: Tween<double>(end: _progress.fraction.clamp(0.05, 1.0)),
-                    duration: const Duration(milliseconds: 300),
-                    curve: Curves.easeOutCubic,
-                    builder: (_, value, _) => LinearProgressIndicator(
-                      value: value,
-                      minHeight: 5,
-                      backgroundColor: colors.onSurface.withValues(alpha: 0.12),
-                      valueColor: AlwaysStoppedAnimation<Color>(accent),
-                    ),
-                  ),
-                ),
-                const SizedBox(height: 16),
-                Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 6,
-                  ),
-                  decoration: BoxDecoration(
-                    color: surface,
-                    borderRadius: BorderRadius.circular(chipRadius),
-                    border: Border.all(
-                      color: colors.outlineVariant.withValues(alpha: 0.30),
-                    ),
-                  ),
-                  child: Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        _progress.unmeteredWifi
-                            ? Icons.wifi_rounded
-                            : Icons.bolt_rounded,
-                        size: 15,
-                        color: accent,
+                    const SizedBox(height: 26),
+                    Text(
+                      spanish
+                          ? 'Inutix está personalizando\ntu experiencia'
+                          : 'Inutix is personalizing\nyour experience',
+                      textAlign: TextAlign.center,
+                      style: theme.textTheme.headlineSmall?.copyWith(
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.6,
+                        height: 1.14,
+                        color: AppColors.contentTitleFor(context),
                       ),
-                      const SizedBox(width: 6),
-                      Text(
-                        _progress.unmeteredWifi
-                            ? (spanish
-                                  ? 'Wi-Fi detectado · precargando Canvas y pistas'
-                                  : 'Wi-Fi detected · preloading Canvas & tracks')
-                            : (spanish
-                                  ? 'Modo ligero · cuidando tus datos móviles'
-                                  : 'Lite mode · protecting your mobile data'),
-                        style: theme.textTheme.labelSmall?.copyWith(
+                    ),
+                    const SizedBox(height: 10),
+                    AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 220),
+                      child: Text(
+                        _progress.label(spanish: spanish),
+                        key: ValueKey(_progress.labelEs),
+                        textAlign: TextAlign.center,
+                        style: theme.textTheme.bodyMedium?.copyWith(
+                          color: colors.onSurfaceVariant,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 320),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(999),
+                        child: TweenAnimationBuilder<double>(
+                          tween: Tween<double>(
+                            end: _progress.fraction.clamp(0.05, 1.0),
+                          ),
+                          duration: const Duration(milliseconds: 300),
+                          curve: Curves.easeOutCubic,
+                          builder: (_, value, _) => LinearProgressIndicator(
+                            value: value,
+                            minHeight: 5.5,
+                            backgroundColor: colors.onSurface.withValues(
+                              alpha: 0.12,
+                            ),
+                            valueColor: AlwaysStoppedAnimation<Color>(accent),
+                          ),
+                        ),
+                      ),
+                    ),
+                    if (previewTags.isNotEmpty) ...[
+                      const SizedBox(height: 18),
+                      Wrap(
+                        spacing: 7,
+                        runSpacing: 7,
+                        alignment: WrapAlignment.center,
+                        children: [
+                          for (final tag in previewTags)
+                            Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 11,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                color: accent.withValues(alpha: 0.14),
+                                border: Border.all(
+                                  color: accent.withValues(alpha: 0.34),
+                                ),
+                              ),
+                              child: Text(
+                                tag,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: isDark
+                                      ? Colors.white.withValues(alpha: 0.90)
+                                      : AppColors.contentTitleFor(context),
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                        ],
+                      ),
+                    ],
+                    const SizedBox(height: 16),
+                    Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 6,
+                      ),
+                      decoration: BoxDecoration(
+                        color: surface,
+                        borderRadius: BorderRadius.circular(chipRadius),
+                        border: Border.all(
+                          color: Colors.white.withValues(
+                            alpha: isDark ? 0.12 : 0.25,
+                          ),
+                        ),
+                      ),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            _progress.unmeteredWifi
+                                ? Icons.wifi_rounded
+                                : Icons.bolt_rounded,
+                            size: 15,
+                            color: accent,
+                          ),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              _progress.unmeteredWifi
+                                  ? (spanish
+                                        ? 'Wi-Fi detectado · precargando Canvas y pistas'
+                                        : 'Wi-Fi detected · preloading Canvas & tracks')
+                                  : (spanish
+                                        ? 'Modo ligero · cuidando tus datos móviles'
+                                        : 'Lite mode · protecting your mobile data'),
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelSmall?.copyWith(
+                                color: colors.onSurfaceVariant,
+                                fontWeight: FontWeight.w700,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const Spacer(flex: 3),
+                    TextButton(
+                      key: const ValueKey('experience-personalizing-enter-now'),
+                      onPressed: _close,
+                      child: Text(
+                        spanish
+                            ? 'Entrar ahora (seguir en segundo plano)'
+                            : 'Enter now (continue in background)',
+                        style: TextStyle(
                           color: colors.onSurfaceVariant,
                           fontWeight: FontWeight.w700,
                         ),
                       ),
-                    ],
-                  ),
-                ),
-                const Spacer(flex: 3),
-                TextButton(
-                  key: const ValueKey('experience-personalizing-enter-now'),
-                  onPressed: _close,
-                  child: Text(
-                    spanish
-                        ? 'Entrar ahora (seguir en segundo plano)'
-                        : 'Enter now (continue in background)',
-                    style: TextStyle(
-                      color: colors.onSurfaceVariant,
-                      fontWeight: FontWeight.w700,
                     ),
-                  ),
+                  ],
                 ),
-              ],
+              ),
             ),
-          ),
+          ],
         ),
       ),
     );

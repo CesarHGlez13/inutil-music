@@ -1,9 +1,12 @@
 import 'dart:async';
+import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/music/presentation/providers/music_providers.dart';
+import '../platform/app_platform.dart';
 import '../theme/inutil_design_system.dart';
 import 'firebase_auth_service.dart';
 import 'firebase_sync_providers.dart';
@@ -103,18 +106,34 @@ class InutilAuthScreen extends ConsumerStatefulWidget {
   ConsumerState<InutilAuthScreen> createState() => _InutilAuthScreenState();
 }
 
-class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
+class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen>
+    with SingleTickerProviderStateMixin {
   bool _isRegister = false;
   bool _isLoading = false;
   bool _isGoogleLoading = false;
+  bool _obscurePassword = true;
   String? _errorMessage;
 
+  late final AnimationController _ambientCtrl;
   final _emailController = TextEditingController();
   final _passwordController = TextEditingController();
   final _displayNameController = TextEditingController();
 
   @override
+  void initState() {
+    super.initState();
+    _ambientCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 5200),
+    );
+    if (!AppPlatform.isFlutterTest) {
+      _ambientCtrl.repeat(reverse: true);
+    }
+  }
+
+  @override
   void dispose() {
+    _ambientCtrl.dispose();
     _emailController.dispose();
     _passwordController.dispose();
     _displayNameController.dispose();
@@ -255,496 +274,821 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
     );
   }
 
+  InputDecoration _buildInputDecoration({
+    required String label,
+    required IconData icon,
+    Widget? suffixIcon,
+  }) {
+    return InputDecoration(
+      labelText: label,
+      labelStyle: TextStyle(
+        color: Colors.white.withValues(alpha: 0.56),
+        fontSize: 13,
+        fontWeight: FontWeight.w500,
+      ),
+      floatingLabelStyle: const TextStyle(
+        color: Color(0xFFF2F2F2),
+        fontSize: 12.5,
+        fontWeight: FontWeight.w700,
+      ),
+      prefixIcon: Icon(
+        icon,
+        color: Colors.white.withValues(alpha: 0.54),
+        size: 19,
+      ),
+      suffixIcon: suffixIcon,
+      filled: true,
+      fillColor: const Color(0xFF0D0E12),
+      contentPadding: const EdgeInsets.symmetric(horizontal: 14, vertical: 15),
+      border: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.08)),
+      ),
+      enabledBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      focusedBorder: OutlineInputBorder(
+        borderRadius: BorderRadius.circular(14),
+        borderSide: BorderSide(
+          color: Colors.white.withValues(alpha: 0.55),
+          width: 1.35,
+        ),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     final isDesktop = MediaQuery.of(context).size.width > 700;
+    const accentGlow = Color(0xFFD4B483);
+    const coolGlow = Color(0xFF7B9BB8);
 
     return Scaffold(
-      backgroundColor: const Color(0xFF121212),
+      backgroundColor: const Color(0xFF08090C),
       body: SizedBox.expand(
         child: Stack(
           fit: StackFit.expand,
           clipBehavior: Clip.hardEdge,
           children: [
+            // Atmósfera editorial obsidian con halo cálido superior y reflejo frío inferior
+            Positioned.fill(
+              child: IgnorePointer(
+                child: AnimatedBuilder(
+                  animation: _ambientCtrl,
+                  builder: (_, _) {
+                    final breathe = _ambientCtrl.value;
+                    return DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: RadialGradient(
+                          center: Alignment(0.0, -0.78 + breathe * 0.06),
+                          radius: 1.05 + breathe * 0.08,
+                          colors: [
+                            accentGlow.withValues(alpha: 0.16 + breathe * 0.04),
+                            const Color(0xFF14151B).withValues(alpha: 0.55),
+                            const Color(0xFF08090C),
+                          ],
+                          stops: const [0.0, 0.48, 1.0],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+            Positioned(
+              right: -120,
+              bottom: -140,
+              child: IgnorePointer(
+                child: Container(
+                  width: 340,
+                  height: 340,
+                  decoration: BoxDecoration(
+                    shape: BoxShape.circle,
+                    gradient: RadialGradient(
+                      colors: [
+                        coolGlow.withValues(alpha: 0.13),
+                        Colors.transparent,
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+
             // Contenido centrado
             Positioned.fill(
-              child: Center(
-                child: SingleChildScrollView(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 24,
-                    vertical: 40,
-                  ),
-                  child: Wrap(
-                    alignment: WrapAlignment.center,
-                    crossAxisAlignment: WrapCrossAlignment.center,
-                    spacing: 36,
-                    runSpacing: 28,
-                    children: [
-                      ConstrainedBox(
-                        constraints: BoxConstraints(
-                          maxWidth: isDesktop ? 460 : 400,
-                        ),
-                        child: Column(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            // Logotipo e Identidad de Marca
-                            Container(
-                              width: 80,
-                              height: 80,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                color: const Color(0xFF1C1C1E),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.16),
-                                  width: 1.5,
-                                ),
-                              ),
-                              child: ClipOval(
-                                child: Image.asset(
-                                  'assets/icons/inutil_icon.png',
-                                  fit: BoxFit.cover,
-                                  errorBuilder: (_, _, _) => const Icon(
-                                    Icons.album_rounded,
-                                    size: 44,
-                                    color: Colors.white,
-                                  ),
-                                ),
-                              ),
-                            ),
-                            const SizedBox(height: 16),
-                            const Text(
-                              'INUTIX MUSIC',
-                              style: TextStyle(
-                                fontSize: 26,
-                                fontWeight: FontWeight.w900,
-                                letterSpacing: 2.2,
-                                color: Colors.white,
-                              ),
-                            ),
-                            const SizedBox(height: 6),
-                            Text(
-                              'Plataforma de Audio & Streaming de Alta Calidad',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 13,
-                                color: Colors.white.withValues(alpha: 0.62),
-                                letterSpacing: 0.4,
-                              ),
-                            ),
-                            const SizedBox(height: 32),
-
-                            // Tarjeta de Formulario editorial neutra
-                            Container(
-                              padding: const EdgeInsets.all(24),
-                              decoration: BoxDecoration(
-                                color: const Color(0xFF1A1A1C),
-                                borderRadius: BorderRadius.circular(20),
-                                border: Border.all(
-                                  color: Colors.white.withValues(alpha: 0.10),
-                                  width: 1.0,
-                                ),
-                              ),
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.stretch,
-                                children: [
-                                  // Selector de pestaña (Login / Registro)
-                                  Container(
-                                    height: 44,
-                                    padding: const EdgeInsets.all(3),
-                                    decoration: BoxDecoration(
-                                      color: const Color(0xFF111113),
-                                      borderRadius: BorderRadius.circular(12),
-                                    ),
-                                    child: Row(
+              child: SafeArea(
+                child: Center(
+                  child: SingleChildScrollView(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 22,
+                      vertical: 28,
+                    ),
+                    child: Wrap(
+                      alignment: WrapAlignment.center,
+                      crossAxisAlignment: WrapCrossAlignment.center,
+                      spacing: 36,
+                      runSpacing: 28,
+                      children: [
+                        ConstrainedBox(
+                          constraints: BoxConstraints(
+                            maxWidth: isDesktop ? 450 : 400,
+                          ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              // Emblema orbital Obsidian Studio (idéntico al onboarding y tour)
+                              AnimatedBuilder(
+                                animation: _ambientCtrl,
+                                builder: (_, child) {
+                                  final scale = 0.97 + _ambientCtrl.value * 0.05;
+                                  return SizedBox(
+                                    width: 102,
+                                    height: 102,
+                                    child: Stack(
+                                      alignment: Alignment.center,
                                       children: [
-                                        Expanded(
-                                          child: GestureDetector(
-                                            onTap: () => setState(() {
-                                              _isRegister = false;
-                                              _errorMessage = null;
-                                            }),
-                                            child: Container(
-                                              decoration: BoxDecoration(
-                                                color: !_isRegister
-                                                    ? const Color(0xFFF2F2F2)
-                                                    : Colors.transparent,
-                                                borderRadius:
-                                                    BorderRadius.circular(9),
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                'Iniciar Sesión',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: !_isRegister
-                                                      ? const Color(0xFF0A0A0A)
-                                                      : Colors.white.withValues(
-                                                          alpha: 0.62,
-                                                        ),
+                                        Transform.scale(
+                                          scale: scale,
+                                          child: Container(
+                                            width: 98,
+                                            height: 98,
+                                            decoration: BoxDecoration(
+                                              shape: BoxShape.circle,
+                                              border: Border.all(
+                                                color: accentGlow.withValues(
+                                                  alpha: 0.22 +
+                                                      _ambientCtrl.value * 0.12,
                                                 ),
+                                                width: 1.2,
+                                              ),
+                                              gradient: RadialGradient(
+                                                colors: [
+                                                  accentGlow.withValues(
+                                                    alpha: 0.14,
+                                                  ),
+                                                  Colors.transparent,
+                                                ],
                                               ),
                                             ),
                                           ),
                                         ),
-                                        Expanded(
-                                          child: GestureDetector(
-                                            onTap: () => setState(() {
-                                              _isRegister = true;
-                                              _errorMessage = null;
-                                            }),
-                                            child: Container(
-                                              decoration: BoxDecoration(
-                                                color: _isRegister
-                                                    ? const Color(0xFFF2F2F2)
-                                                    : Colors.transparent,
-                                                borderRadius:
-                                                    BorderRadius.circular(9),
-                                              ),
-                                              alignment: Alignment.center,
-                                              child: Text(
-                                                'Crear Cuenta',
-                                                style: TextStyle(
-                                                  fontSize: 13,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: _isRegister
-                                                      ? const Color(0xFF0A0A0A)
-                                                      : Colors.white.withValues(
-                                                          alpha: 0.62,
+                                        child!,
+                                      ],
+                                    ),
+                                  );
+                                },
+                                child: Container(
+                                  width: 78,
+                                  height: 78,
+                                  decoration: BoxDecoration(
+                                    shape: BoxShape.circle,
+                                    color: const Color(0xFF141519),
+                                    border: Border.all(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.22,
+                                      ),
+                                      width: 1.5,
+                                    ),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: Colors.black.withValues(
+                                          alpha: 0.55,
+                                        ),
+                                        blurRadius: 24,
+                                        offset: const Offset(0, 10),
+                                      ),
+                                    ],
+                                  ),
+                                  child: ClipOval(
+                                    child: Image.asset(
+                                      'assets/icons/inutil_icon.png',
+                                      fit: BoxFit.cover,
+                                      errorBuilder: (_, _, _) => const Icon(
+                                        Icons.album_rounded,
+                                        size: 40,
+                                        color: Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              const Text(
+                                'INUTIX MUSIC',
+                                style: TextStyle(
+                                  fontSize: 27,
+                                  fontWeight: FontWeight.w900,
+                                  letterSpacing: 2.6,
+                                  color: Colors.white,
+                                ),
+                              ),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Audio Hi-Fi, Canvas en vivo y Salas sincronizadas',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 13,
+                                  color: Colors.white.withValues(alpha: 0.62),
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 14),
+                              Wrap(
+                                spacing: 8,
+                                runSpacing: 6,
+                                alignment: WrapAlignment.center,
+                                children: const [
+                                  _AuthFeaturePill(
+                                    icon: Icons.graphic_eq_rounded,
+                                    label: 'Audio Studio',
+                                  ),
+                                  _AuthFeaturePill(
+                                    icon: Icons.groups_rounded,
+                                    label: 'Salas en Vivo',
+                                  ),
+                                  _AuthFeaturePill(
+                                    icon: Icons.auto_awesome_rounded,
+                                    label: 'Canvas 60fps',
+                                  ),
+                                ],
+                              ),
+                              const SizedBox(height: 24),
+
+                              // Tarjeta Tonal Glass con borde especular superior
+                              Container(
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(24),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.white.withValues(alpha: 0.16),
+                                      Colors.white.withValues(alpha: 0.05),
+                                    ],
+                                  ),
+                                  boxShadow: [
+                                    BoxShadow(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.55,
+                                      ),
+                                      blurRadius: 34,
+                                      offset: const Offset(0, 18),
+                                    ),
+                                  ],
+                                ),
+                                padding: const EdgeInsets.all(1.1),
+                                child: Container(
+                                  padding: const EdgeInsets.fromLTRB(
+                                    22,
+                                    22,
+                                    22,
+                                    20,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFF141519),
+                                    borderRadius: BorderRadius.circular(23),
+                                  ),
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.stretch,
+                                    children: [
+                                      // Selector de pestaña deslizante (Login / Registro)
+                                      Container(
+                                        height: 46,
+                                        padding: const EdgeInsets.all(4),
+                                        decoration: BoxDecoration(
+                                          color: const Color(0xFF0C0D10),
+                                          borderRadius:
+                                              BorderRadius.circular(14),
+                                          border: Border.all(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.07,
+                                            ),
+                                          ),
+                                        ),
+                                        child: LayoutBuilder(
+                                          builder: (context, constraints) {
+                                            final pillW =
+                                                constraints.maxWidth / 2;
+                                            return Stack(
+                                              children: [
+                                                AnimatedAlign(
+                                                  duration: const Duration(
+                                                    milliseconds: 240,
+                                                  ),
+                                                  curve: Curves.easeOutCubic,
+                                                  alignment: _isRegister
+                                                      ? Alignment.centerRight
+                                                      : Alignment.centerLeft,
+                                                  child: Container(
+                                                    width: pillW,
+                                                    height: double.infinity,
+                                                    decoration: BoxDecoration(
+                                                      color: const Color(
+                                                        0xFFF4F4F6,
+                                                      ),
+                                                      borderRadius:
+                                                          BorderRadius.circular(
+                                                            10,
+                                                          ),
+                                                      boxShadow: [
+                                                        BoxShadow(
+                                                          color: Colors.black
+                                                              .withValues(
+                                                                alpha: 0.25,
+                                                              ),
+                                                          blurRadius: 8,
+                                                          offset: const Offset(
+                                                            0,
+                                                            2,
+                                                          ),
                                                         ),
+                                                      ],
+                                                    ),
+                                                  ),
                                                 ),
+                                                Row(
+                                                  children: [
+                                                    Expanded(
+                                                      child: GestureDetector(
+                                                        behavior: HitTestBehavior
+                                                            .opaque,
+                                                        onTap: () {
+                                                          if (!_isRegister) {
+                                                            return;
+                                                          }
+                                                          HapticFeedback
+                                                              .selectionClick();
+                                                          setState(() {
+                                                            _isRegister = false;
+                                                            _errorMessage =
+                                                                null;
+                                                          });
+                                                        },
+                                                        child: Center(
+                                                          child:
+                                                              AnimatedDefaultTextStyle(
+                                                            duration:
+                                                                const Duration(
+                                                                  milliseconds:
+                                                                      200,
+                                                                ),
+                                                            style: TextStyle(
+                                                              fontSize: 13.5,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              color: !_isRegister
+                                                                  ? const Color(
+                                                                      0xFF0A0A0C,
+                                                                    )
+                                                                  : Colors.white
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.62,
+                                                                      ),
+                                                            ),
+                                                            child: const Text(
+                                                              'Iniciar Sesión',
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                    Expanded(
+                                                      child: GestureDetector(
+                                                        behavior: HitTestBehavior
+                                                            .opaque,
+                                                        onTap: () {
+                                                          if (_isRegister) {
+                                                            return;
+                                                          }
+                                                          HapticFeedback
+                                                              .selectionClick();
+                                                          setState(() {
+                                                            _isRegister = true;
+                                                            _errorMessage =
+                                                                null;
+                                                          });
+                                                        },
+                                                        child: Center(
+                                                          child:
+                                                              AnimatedDefaultTextStyle(
+                                                            duration:
+                                                                const Duration(
+                                                                  milliseconds:
+                                                                      200,
+                                                                ),
+                                                            style: TextStyle(
+                                                              fontSize: 13.5,
+                                                              fontWeight:
+                                                                  FontWeight
+                                                                      .w800,
+                                                              color: _isRegister
+                                                                  ? const Color(
+                                                                      0xFF0A0A0C,
+                                                                    )
+                                                                  : Colors.white
+                                                                      .withValues(
+                                                                        alpha:
+                                                                            0.62,
+                                                                      ),
+                                                            ),
+                                                            child: const Text(
+                                                              'Crear Cuenta',
+                                                            ),
+                                                          ),
+                                                        ),
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
+                                              ],
+                                            );
+                                          },
+                                        ),
+                                      ),
+                                      const SizedBox(height: 20),
+
+                                      // Banner de error animado
+                                      AnimatedSize(
+                                        duration: const Duration(
+                                          milliseconds: 220,
+                                        ),
+                                        curve: Curves.easeOutCubic,
+                                        child: _errorMessage == null
+                                            ? const SizedBox.shrink()
+                                            : Padding(
+                                                padding: const EdgeInsets.only(
+                                                  bottom: 16,
+                                                ),
+                                                child: Container(
+                                                  padding:
+                                                      const EdgeInsets.symmetric(
+                                                        horizontal: 14,
+                                                        vertical: 11,
+                                                      ),
+                                                  decoration: BoxDecoration(
+                                                    color: Colors.red
+                                                        .withValues(
+                                                          alpha: 0.14,
+                                                        ),
+                                                    borderRadius:
+                                                        BorderRadius.circular(
+                                                          12,
+                                                        ),
+                                                    border: Border.all(
+                                                      color: Colors.redAccent
+                                                          .withValues(
+                                                            alpha: 0.38,
+                                                          ),
+                                                    ),
+                                                  ),
+                                                  child: Row(
+                                                    children: [
+                                                      const Icon(
+                                                        Icons
+                                                            .error_outline_rounded,
+                                                        color: Colors.redAccent,
+                                                        size: 19,
+                                                      ),
+                                                      const SizedBox(width: 10),
+                                                      Expanded(
+                                                        child: Text(
+                                                          _errorMessage!,
+                                                          style:
+                                                              const TextStyle(
+                                                                color: Colors
+                                                                    .redAccent,
+                                                                fontSize: 12.5,
+                                                                fontWeight:
+                                                                    FontWeight
+                                                                        .w600,
+                                                              ),
+                                                        ),
+                                                      ),
+                                                    ],
+                                                  ),
+                                                ),
+                                              ),
+                                      ),
+
+                                      // Campo de Nombre con transición suave
+                                      AnimatedSize(
+                                        duration: const Duration(
+                                          milliseconds: 240,
+                                        ),
+                                        curve: Curves.easeOutCubic,
+                                        child: !_isRegister
+                                            ? const SizedBox.shrink()
+                                            : Padding(
+                                                padding: const EdgeInsets.only(
+                                                  bottom: 12,
+                                                ),
+                                                child: TextField(
+                                                  controller:
+                                                      _displayNameController,
+                                                  textInputAction:
+                                                      TextInputAction.next,
+                                                  style: const TextStyle(
+                                                    color: Colors.white,
+                                                    fontSize: 14.5,
+                                                    fontWeight: FontWeight.w500,
+                                                  ),
+                                                  decoration:
+                                                      _buildInputDecoration(
+                                                        label:
+                                                            'Tu Nombre o Alias',
+                                                        icon: Icons
+                                                            .person_outline_rounded,
+                                                      ),
+                                                ),
+                                              ),
+                                      ),
+
+                                      // Campo Correo Electrónico
+                                      TextField(
+                                        controller: _emailController,
+                                        textInputAction: TextInputAction.next,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                        keyboardType:
+                                            TextInputType.emailAddress,
+                                        decoration: _buildInputDecoration(
+                                          label: 'Correo Electrónico',
+                                          icon: Icons.email_outlined,
+                                        ),
+                                      ),
+                                      const SizedBox(height: 12),
+
+                                      // Campo Contraseña con toggle de visibilidad
+                                      TextField(
+                                        controller: _passwordController,
+                                        textInputAction: TextInputAction.done,
+                                        onSubmitted: (_) {
+                                          if (!_isLoading &&
+                                              !_isGoogleLoading) {
+                                            unawaited(_submit());
+                                          }
+                                        },
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 14.5,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                        obscureText: _obscurePassword,
+                                        decoration: _buildInputDecoration(
+                                          label: 'Contraseña',
+                                          icon: Icons.lock_outline_rounded,
+                                          suffixIcon: IconButton(
+                                            tooltip: _obscurePassword
+                                                ? 'Mostrar contraseña'
+                                                : 'Ocultar contraseña',
+                                            onPressed: () {
+                                              HapticFeedback.selectionClick();
+                                              setState(
+                                                () => _obscurePassword =
+                                                    !_obscurePassword,
+                                              );
+                                            },
+                                            icon: Icon(
+                                              _obscurePassword
+                                                  ? Icons.visibility_outlined
+                                                  : Icons
+                                                      .visibility_off_outlined,
+                                              color: Colors.white.withValues(
+                                                alpha: 0.48,
+                                              ),
+                                              size: 19,
+                                            ),
+                                          ),
+                                        ),
+                                      ),
+
+                                      if (!_isRegister) ...[
+                                        const SizedBox(height: 10),
+                                        Align(
+                                          alignment: Alignment.centerRight,
+                                          child: TextButton(
+                                            onPressed:
+                                                _showForgotPasswordDialog,
+                                            style: TextButton.styleFrom(
+                                              padding: EdgeInsets.zero,
+                                              minimumSize: Size.zero,
+                                              tapTargetSize:
+                                                  MaterialTapTargetSize
+                                                      .shrinkWrap,
+                                            ),
+                                            child: Text(
+                                              '¿Olvidaste tu contraseña?',
+                                              style: TextStyle(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.72,
+                                                ),
+                                                fontSize: 12.2,
+                                                fontWeight: FontWeight.w600,
                                               ),
                                             ),
                                           ),
                                         ),
                                       ],
-                                    ),
-                                  ),
-                                  const SizedBox(height: 22),
+                                      const SizedBox(height: 18),
 
-                                  // Banner de error si existe
-                                  if (_errorMessage != null) ...[
-                                    Container(
-                                      padding: const EdgeInsets.symmetric(
-                                        horizontal: 14,
-                                        vertical: 10,
-                                      ),
-                                      decoration: BoxDecoration(
-                                        color: Colors.red.withValues(
-                                          alpha: 0.15,
-                                        ),
-                                        borderRadius: BorderRadius.circular(10),
-                                        border: Border.all(
-                                          color: Colors.redAccent.withValues(
-                                            alpha: 0.35,
+                                      // Botón Principal de Envío
+                                      SizedBox(
+                                        height: 50,
+                                        child: ElevatedButton(
+                                          onPressed:
+                                              (_isLoading || _isGoogleLoading)
+                                              ? null
+                                              : _submit,
+                                          style: ElevatedButton.styleFrom(
+                                            backgroundColor: const Color(
+                                              0xFFF4F4F6,
+                                            ),
+                                            foregroundColor: const Color(
+                                              0xFF0A0A0C,
+                                            ),
+                                            disabledBackgroundColor: Colors
+                                                .white
+                                                .withValues(alpha: 0.22),
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
+                                            ),
+                                            elevation: 0,
                                           ),
+                                          child: _isLoading
+                                              ? const SizedBox.square(
+                                                  dimension: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2.2,
+                                                        color: Color(
+                                                          0xFF0A0A0C,
+                                                        ),
+                                                      ),
+                                                )
+                                              : Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    Text(
+                                                      _isRegister
+                                                          ? 'Crear Cuenta y Empezar'
+                                                          : 'Acceder a Inutix Music',
+                                                      style: const TextStyle(
+                                                        fontSize: 14.5,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        letterSpacing: 0.1,
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 8),
+                                                    const Icon(
+                                                      Icons
+                                                          .arrow_forward_rounded,
+                                                      size: 18,
+                                                    ),
+                                                  ],
+                                                ),
                                         ),
                                       ),
-                                      child: Row(
+                                      const SizedBox(height: 16),
+
+                                      // Separador editorial
+                                      Row(
                                         children: [
-                                          const Icon(
-                                            Icons.error_outline_rounded,
-                                            color: Colors.redAccent,
-                                            size: 20,
-                                          ),
-                                          const SizedBox(width: 10),
                                           Expanded(
+                                            child: Divider(
+                                              color: Colors.white.withValues(
+                                                alpha: 0.10,
+                                              ),
+                                            ),
+                                          ),
+                                          Padding(
+                                            padding: const EdgeInsets.symmetric(
+                                              horizontal: 12,
+                                            ),
                                             child: Text(
-                                              _errorMessage!,
-                                              style: const TextStyle(
-                                                color: Colors.redAccent,
-                                                fontSize: 12.5,
-                                                fontWeight: FontWeight.w500,
+                                              'o continúa con',
+                                              style: TextStyle(
+                                                color: Colors.white.withValues(
+                                                  alpha: 0.46,
+                                                ),
+                                                fontSize: 11.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                          ),
+                                          Expanded(
+                                            child: Divider(
+                                              color: Colors.white.withValues(
+                                                alpha: 0.10,
                                               ),
                                             ),
                                           ),
                                         ],
                                       ),
-                                    ),
-                                    const SizedBox(height: 16),
-                                  ],
+                                      const SizedBox(height: 14),
 
-                                  // Campo de Nombre en modo Registro
-                                  if (_isRegister) ...[
-                                    TextField(
-                                      controller: _displayNameController,
-                                      style: const TextStyle(
-                                        color: Colors.white,
-                                        fontSize: 14,
-                                      ),
-                                      decoration: InputDecoration(
-                                        labelText: 'Tu Nombre o Alias',
-                                        labelStyle: const TextStyle(
-                                          color: Colors.white60,
-                                          fontSize: 13,
-                                        ),
-                                        prefixIcon: const Icon(
-                                          Icons.person_outline_rounded,
-                                          color: Colors.white54,
-                                          size: 20,
-                                        ),
-                                        filled: true,
-                                        fillColor:
-                                            InutilDesignSystem.surfaceDark,
-                                        border: OutlineInputBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                          borderSide: BorderSide.none,
-                                        ),
-                                      ),
-                                    ),
-                                    const SizedBox(height: 14),
-                                  ],
-
-                                  // Campo Correo Electrónico
-                                  TextField(
-                                    controller: _emailController,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                    ),
-                                    keyboardType: TextInputType.emailAddress,
-                                    decoration: InputDecoration(
-                                      labelText: 'Correo Electrónico',
-                                      labelStyle: const TextStyle(
-                                        color: Colors.white60,
-                                        fontSize: 13,
-                                      ),
-                                      prefixIcon: const Icon(
-                                        Icons.email_outlined,
-                                        color: Colors.white54,
-                                        size: 20,
-                                      ),
-                                      filled: true,
-                                      fillColor: InutilDesignSystem.surfaceDark,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                        borderSide: BorderSide.none,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 14),
-
-                                  // Campo Contraseña
-                                  TextField(
-                                    controller: _passwordController,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 14,
-                                    ),
-                                    obscureText: true,
-                                    decoration: InputDecoration(
-                                      labelText: 'Contraseña',
-                                      labelStyle: const TextStyle(
-                                        color: Colors.white60,
-                                        fontSize: 13,
-                                      ),
-                                      prefixIcon: const Icon(
-                                        Icons.lock_outline_rounded,
-                                        color: Colors.white54,
-                                        size: 20,
-                                      ),
-                                      filled: true,
-                                      fillColor: InutilDesignSystem.surfaceDark,
-                                      border: OutlineInputBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                        borderSide: BorderSide.none,
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 10),
-
-                                  if (!_isRegister)
-                                    Align(
-                                      alignment: Alignment.centerRight,
-                                      child: TextButton(
-                                        onPressed: _showForgotPasswordDialog,
-                                        style: TextButton.styleFrom(
-                                          padding: EdgeInsets.zero,
-                                          minimumSize: Size.zero,
-                                          tapTargetSize:
-                                              MaterialTapTargetSize.shrinkWrap,
-                                        ),
-                                        child: Text(
-                                          '¿Olvidaste tu contraseña?',
-                                          style: TextStyle(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.72,
+                                      // Botón Continuar con Google con icono vectorial real
+                                      SizedBox(
+                                        height: 48,
+                                        child: OutlinedButton(
+                                          onPressed:
+                                              (_isLoading || _isGoogleLoading)
+                                              ? null
+                                              : _submitGoogle,
+                                          style: OutlinedButton.styleFrom(
+                                            backgroundColor: const Color(
+                                              0xFF1D1F25,
                                             ),
-                                            fontSize: 12,
-                                            fontWeight: FontWeight.w600,
-                                          ),
-                                        ),
-                                      ),
-                                    ),
-                                  const SizedBox(height: 20),
-
-                                  // Botón Principal de Envío
-                                  ElevatedButton(
-                                    onPressed: (_isLoading || _isGoogleLoading)
-                                        ? null
-                                        : _submit,
-                                    style: ElevatedButton.styleFrom(
-                                      backgroundColor: const Color(0xFFF2F2F2),
-                                      foregroundColor: const Color(0xFF0A0A0A),
-                                      disabledBackgroundColor: Colors.white
-                                          .withValues(alpha: 0.24),
-                                      padding: const EdgeInsets.symmetric(
-                                        vertical: 14,
-                                      ),
-                                      shape: RoundedRectangleBorder(
-                                        borderRadius: BorderRadius.circular(12),
-                                      ),
-                                      elevation: 0,
-                                    ),
-                                    child: _isLoading
-                                        ? const SizedBox.square(
-                                            dimension: 20,
-                                            child: CircularProgressIndicator(
-                                              strokeWidth: 2,
-                                              color: Color(0xFF0A0A0A),
+                                            foregroundColor: Colors.white,
+                                            side: BorderSide(
+                                              color: Colors.white.withValues(
+                                                alpha: 0.14,
+                                              ),
                                             ),
-                                          )
-                                        : Text(
-                                            _isRegister
-                                                ? 'Crear Cuenta y Empezar'
-                                                : 'Acceder a Inutix Music',
-                                            style: const TextStyle(
-                                              fontSize: 14.5,
-                                              fontWeight: FontWeight.w800,
-                                              letterSpacing: 0.2,
+                                            shape: RoundedRectangleBorder(
+                                              borderRadius:
+                                                  BorderRadius.circular(14),
                                             ),
                                           ),
-                                  ),
-                                  const SizedBox(height: 14),
-
-                                  // Separador
-                                  Row(
-                                    children: [
-                                      Expanded(
-                                        child: Divider(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.12,
-                                          ),
-                                        ),
-                                      ),
-                                      Padding(
-                                        padding: const EdgeInsets.symmetric(
-                                          horizontal: 12,
-                                        ),
-                                        child: Text(
-                                          'o continúa con',
-                                          style: TextStyle(
-                                            color: Colors.white.withValues(
-                                              alpha: 0.5,
-                                            ),
-                                            fontSize: 11.5,
-                                          ),
-                                        ),
-                                      ),
-                                      Expanded(
-                                        child: Divider(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.12,
-                                          ),
+                                          child: _isGoogleLoading
+                                              ? const SizedBox.square(
+                                                  dimension: 20,
+                                                  child:
+                                                      CircularProgressIndicator(
+                                                        strokeWidth: 2.2,
+                                                        color: Colors.white,
+                                                      ),
+                                                )
+                                              : Row(
+                                                  mainAxisAlignment:
+                                                      MainAxisAlignment.center,
+                                                  children: [
+                                                    Container(
+                                                      width: 24,
+                                                      height: 24,
+                                                      decoration:
+                                                          const BoxDecoration(
+                                                            shape:
+                                                                BoxShape.circle,
+                                                            color: Colors.white,
+                                                          ),
+                                                      padding:
+                                                          const EdgeInsets.all(
+                                                            4.5,
+                                                          ),
+                                                      child: CustomPaint(
+                                                        painter:
+                                                            _GoogleLogoPainter(),
+                                                      ),
+                                                    ),
+                                                    const SizedBox(width: 10),
+                                                    const Text(
+                                                      'Continuar con Google',
+                                                      style: TextStyle(
+                                                        fontSize: 14,
+                                                        fontWeight:
+                                                            FontWeight.w700,
+                                                        letterSpacing: 0.1,
+                                                      ),
+                                                    ),
+                                                  ],
+                                                ),
                                         ),
                                       ),
                                     ],
                                   ),
-                                  const SizedBox(height: 12),
-
-                                  // Botón Continuar con Google
-                                  SizedBox(
-                                    height: 46,
-                                    child: OutlinedButton(
-                                      onPressed:
-                                          (_isLoading || _isGoogleLoading)
-                                          ? null
-                                          : _submitGoogle,
-                                      style: OutlinedButton.styleFrom(
-                                        backgroundColor: const Color(0xFF232326),
-                                        foregroundColor: Colors.white,
-                                        side: BorderSide(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.14,
-                                          ),
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            12,
-                                          ),
-                                        ),
-                                      ),
-                                      child: _isGoogleLoading
-                                          ? const SizedBox.square(
-                                              dimension: 20,
-                                              child: CircularProgressIndicator(
-                                                strokeWidth: 2.2,
-                                                color: Colors.white,
-                                              ),
-                                            )
-                                          : Row(
-                                              mainAxisAlignment:
-                                                  MainAxisAlignment.center,
-                                              children: [
-                                                Container(
-                                                  width: 22,
-                                                  height: 22,
-                                                  alignment: Alignment.center,
-                                                  decoration: BoxDecoration(
-                                                    shape: BoxShape.circle,
-                                                    color: Colors.white
-                                                        .withValues(
-                                                          alpha: 0.12,
-                                                        ),
-                                                  ),
-                                                  child: const Text(
-                                                    'G',
-                                                    style: TextStyle(
-                                                      color: Colors.white,
-                                                      fontSize: 14,
-                                                      fontWeight:
-                                                          FontWeight.w900,
-                                                    ),
-                                                  ),
-                                                ),
-                                                const SizedBox(width: 10),
-                                                const Text(
-                                                  'Continuar con Google',
-                                                  style: TextStyle(
-                                                    fontSize: 14,
-                                                    fontWeight: FontWeight.w700,
-                                                    letterSpacing: 0.1,
-                                                  ),
-                                                ),
-                                              ],
-                                            ),
-                                    ),
-                                  ),
-                                  const SizedBox(height: 6),
-                                ],
+                                ),
                               ),
-                            ),
-                            const SizedBox(height: 24),
+                              const SizedBox(height: 20),
 
-                            // Aviso legal e informativo
-                            const Text(
-                              'Se requiere cuenta activa con vigencia concedida por el Administrador para disfrutar del servicio completo.',
-                              textAlign: TextAlign.center,
-                              style: TextStyle(
-                                fontSize: 11.5,
-                                color: InutilDesignSystem.textMuted,
-                                height: 1.4,
+                              // Aviso informativo compacto
+                              Text(
+                                'Al entrar configurarás tus gustos musicales y un recorrido interactivo en vivo. Requiere cuenta con vigencia activa.',
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  fontSize: 11.5,
+                                  color: Colors.white.withValues(alpha: 0.44),
+                                  height: 1.4,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      // Inicio de sesión por QR desde el celular (solo escritorio).
-                      if (MusicQrLoginPanel.isSupportedPlatform)
-                        const MusicQrLoginPanel(),
-                    ],
+                        // Inicio de sesión por QR desde el celular (solo escritorio).
+                        if (MusicQrLoginPanel.isSupportedPlatform)
+                          const MusicQrLoginPanel(),
+                      ],
+                    ),
                   ),
                 ),
               ),
@@ -754,6 +1098,79 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen> {
       ),
     );
   }
+}
+
+class _AuthFeaturePill extends StatelessWidget {
+  const _AuthFeaturePill({required this.icon, required this.label});
+
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 5),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(999),
+        color: Colors.white.withValues(alpha: 0.06),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 12.5, color: const Color(0xFFD4B483)),
+          const SizedBox(width: 5),
+          Text(
+            label,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.80),
+              fontSize: 11,
+              fontWeight: FontWeight.w700,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Dibuja la marca «G» de 4 colores sin assets externos ni rasterización borrosa.
+class _GoogleLogoPainter extends CustomPainter {
+  @override
+  void paint(Canvas canvas, Size size) {
+    final center = Offset(size.width / 2, size.height / 2);
+    final radius = math.min(size.width, size.height) / 2;
+    final strokeW = radius * 0.40;
+    final rect = Rect.fromCircle(center: center, radius: radius - strokeW / 2);
+
+    Paint arcPaint(Color c) => Paint()
+      ..color = c
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW
+      ..strokeCap = StrokeCap.butt;
+
+    // Rojo superior
+    canvas.drawArc(rect, -math.pi * 0.78, math.pi * 0.56, false, arcPaint(const Color(0xFFEA4335)));
+    // Amarillo izquierda
+    canvas.drawArc(rect, math.pi * 0.78, math.pi * 0.44, false, arcPaint(const Color(0xFFFBBC05)));
+    // Verde inferior
+    canvas.drawArc(rect, math.pi * 0.22, math.pi * 0.56, false, arcPaint(const Color(0xFF34A853)));
+    // Azul derecha
+    canvas.drawArc(rect, -math.pi * 0.02, math.pi * 0.26, false, arcPaint(const Color(0xFF4285F4)));
+
+    // Barra horizontal azul de la G
+    canvas.drawLine(
+      Offset(center.dx - strokeW * 0.05, center.dy),
+      Offset(size.width - strokeW * 0.12, center.dy),
+      Paint()
+        ..color = const Color(0xFF4285F4)
+        ..strokeWidth = strokeW * 0.92
+        ..strokeCap = StrokeCap.butt,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant CustomPainter oldDelegate) => false;
 }
 
 /// Pantalla mostrada cuando la cuenta está inactiva o su vigencia ha expirado
