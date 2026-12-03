@@ -77,19 +77,15 @@ void main() {
 
       // Antes del primer frame nativo, el video sigue oculto sobre la carátula.
       expect(find.byType(Texture), findsNothing);
-      expect(
-        tester
-            .widget<AnimatedOpacity>(
-              find
-                  .descendant(
-                    of: find.byType(SpotifyCanvasVideo),
-                    matching: find.byType(AnimatedOpacity),
-                  )
-                  .first,
+      final hiddenOpacity = tester.widget<Opacity>(
+        find
+            .descendant(
+              of: find.byType(SpotifyCanvasVideo),
+              matching: find.byType(Opacity),
             )
-            .opacity,
-        0,
+            .first,
       );
+      expect(hiddenOpacity.opacity, 0);
 
       // Simular evento nativo onRenderedFirstFrame() del motor aislado.
       eventSink?.success(<String, dynamic>{
@@ -101,23 +97,20 @@ void main() {
       });
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 250));
+      await tester.pump(const Duration(milliseconds: 250));
 
       expect(find.byType(Texture), findsOneWidget);
       expect(tester.widget<Texture>(find.byType(Texture)).textureId, 42);
 
-      expect(
-        tester
-            .widget<AnimatedOpacity>(
-              find
-                  .descendant(
-                    of: find.byType(SpotifyCanvasVideo),
-                    matching: find.byType(AnimatedOpacity),
-                  )
-                  .first,
+      final revealedOpacity = tester.widget<Opacity>(
+        find
+            .descendant(
+              of: find.byType(SpotifyCanvasVideo),
+              matching: find.byType(Opacity),
             )
-            .opacity,
-        1,
+            .first,
       );
+      expect(revealedOpacity.opacity, 1);
       expect(find.byType(RotatedBox), findsOneWidget);
 
       // Pausar la canción sincroniza el motor de video sin destruirlo.

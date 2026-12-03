@@ -229,8 +229,10 @@ class SettingsPanel extends ConsumerStatefulWidget {
 class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   final _downloadPathController = TextEditingController();
   final _tiktokLiveController = TextEditingController();
+  final _settingsSearchController = TextEditingController();
   final _downloadPathFocusNode = FocusNode();
   final _tiktokLiveFocusNode = FocusNode();
+  String _settingsSearchQuery = '';
   bool _backupBusy = false;
   bool _recommendationClearBusy = false;
   bool _releaseCheckBusy = false;
@@ -259,6 +261,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     widget.navigationController?._detach(this);
     _downloadPathController.dispose();
     _tiktokLiveController.dispose();
+    _settingsSearchController.dispose();
     _downloadPathFocusNode.dispose();
     _tiktokLiveFocusNode.dispose();
     super.dispose();
@@ -660,6 +663,107 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     return content;
   }
 
+  String _normalizeSettingsSearch(String input) {
+    return input
+        .toLowerCase()
+        .replaceAll('á', 'a')
+        .replaceAll('é', 'e')
+        .replaceAll('í', 'i')
+        .replaceAll('ó', 'o')
+        .replaceAll('ú', 'u')
+        .replaceAll('ü', 'u')
+        .replaceAll('ñ', 'n')
+        .trim();
+  }
+
+  bool _matchesSettingsQuery(String normalizedQuery, String keywords) {
+    if (normalizedQuery.isEmpty) return true;
+    final haystack = _normalizeSettingsSearch(keywords);
+    final tokens = normalizedQuery
+        .split(RegExp(r'\s+'))
+        .where((token) => token.isNotEmpty);
+    return tokens.every(haystack.contains);
+  }
+
+  Widget _buildFilteredGroup({
+    Key? titleKey,
+    required String title,
+    required List<Widget> items,
+  }) {
+    if (items.isEmpty) return const SizedBox.shrink();
+    final spaced = <Widget>[];
+    for (var i = 0; i < items.length; i++) {
+      if (i > 0) spaced.add(const SizedBox(height: appCardGap));
+      spaced.add(items[i]);
+    }
+    return _SettingsGroup(titleKey: titleKey, title: title, children: spaced);
+  }
+
+  Widget _buildSettingsSearchBar(AppStrings strings) {
+    final theme = Theme.of(context);
+    final colors = theme.colorScheme;
+    final hasQuery = _settingsSearchQuery.isNotEmpty;
+    return Padding(
+      padding: const EdgeInsets.only(bottom: appSectionGap),
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          color: colors.surfaceContainerHigh.withValues(alpha: 0.72),
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: colors.outlineVariant.withValues(alpha: 0.34),
+          ),
+        ),
+        child: TextField(
+          key: const ValueKey('settings-search-input'),
+          controller: _settingsSearchController,
+          textInputAction: TextInputAction.search,
+          onChanged: (value) {
+            if (value == _settingsSearchQuery) return;
+            setState(() => _settingsSearchQuery = value);
+          },
+          style: theme.textTheme.bodyMedium?.copyWith(
+            fontWeight: FontWeight.w500,
+          ),
+          decoration: InputDecoration(
+            isDense: true,
+            border: InputBorder.none,
+            contentPadding: const EdgeInsets.symmetric(
+              horizontal: 14,
+              vertical: 12,
+            ),
+            hintText: strings.choose(
+              'Buscar ajustes (ej. Spotify, letras, ecualizador, caché...)',
+              'Search settings (e.g. Spotify, lyrics, equalizer, cache...)',
+            ),
+            hintStyle: theme.textTheme.bodyMedium?.copyWith(
+              color: colors.onSurfaceVariant.withValues(alpha: 0.78),
+            ),
+            prefixIcon: Icon(
+              Icons.search_rounded,
+              size: 20,
+              color: colors.onSurfaceVariant,
+            ),
+            suffixIcon: hasQuery
+                ? IconButton(
+                    key: const ValueKey('settings-search-clear'),
+                    tooltip: strings.choose('Limpiar búsqueda', 'Clear search'),
+                    onPressed: () {
+                      _settingsSearchController.clear();
+                      setState(() => _settingsSearchQuery = '');
+                    },
+                    icon: Icon(
+                      Icons.close_rounded,
+                      size: 18,
+                      color: colors.onSurfaceVariant,
+                    ),
+                  )
+                : null,
+          ),
+        ),
+      ),
+    );
+  }
+
   List<Widget> _buildRootSlivers({
     required SettingsState state,
     required bool supportsTikTokLive,
@@ -677,6 +781,316 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
       equalizer: state.equalizer,
       strings: strings,
     );
+    final query = _normalizeSettingsSearch(_settingsSearchQuery);
+    final isSearching = query.isNotEmpty;
+
+    final servicesItems = <Widget>[
+      if (_matchesSettingsQuery(
+        query,
+        'youtube music cuenta biblioteca servicios ytm sync google account services libraries',
+      ))
+        YouTubeMusicSettingsAccountCard(
+          strings: strings,
+          active: widget.active,
+          compact: true,
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        'importar desde spotify playlist playlists migrar biblioteca import from spotify',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-spotify-import'),
+          glyph: InutilGlyph.library,
+          title: strings.choose(
+            'Importar desde Spotify',
+            'Import from Spotify',
+          ),
+          subtitle: strings.choose(
+            'Trae tus playlists públicas directo a tu biblioteca',
+            'Bring your public playlists straight into your library',
+          ),
+          onTap: () => showInutilSpotifyImportDialog(context, ref),
+        ),
+    ];
+
+    final appearanceItems = <Widget>[
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.appearance} tema oscuro claro acento color mini reproductor canvas portada animada apariencia theme accent mini player',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-appearance'),
+          glyph: InutilGlyph.palette,
+          title: strings.appearance,
+          subtitle:
+              '${strings.themeModeLabel(state.themeMode)} · '
+              '${strings.accentLabel(state.accent)} · '
+              '${strings.miniPlayerModeLabel(state.miniPlayerMode)}',
+          onTap: () => _openRoute(_SettingsRoute.appearance),
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.lyrics} letras karaoke traduccion romanizacion alineacion animacion fuente lyrics animation alignment',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-lyrics-appearance'),
+          glyph: InutilGlyph.lyrics,
+          title: strings.lyrics,
+          subtitle:
+              '${strings.lyricsAnimationLabel(state.lyricsAnimationStyle)}'
+              ' · '
+              '${state.lyricsTextAlignment == LyricsTextAlignment.centered ? strings.centeredLyricsAlignment : strings.normalLyricsAlignment}',
+          onTap: () => _openRoute(_SettingsRoute.lyrics),
+        ),
+    ];
+
+    final playbackItems = <Widget>[
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.playback} temporizador dormir sleep timer reproduccion playback',
+      ))
+        KeyedSubtree(
+          key: const ValueKey('settings-inline-timer'),
+          child: _SleepTimerSettingsScope(
+            strings: strings,
+            onCustomDuration: _chooseSleepTimerDuration,
+          ),
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.playback} crossfade transicion fundido suave mezcla reproduccion playback',
+      ))
+        _CrossfadeSettings(
+          key: const ValueKey('settings-inline-crossfade'),
+          enabled: state.crossfadeEnabled,
+          duration: state.crossfadeDuration,
+          strings: strings,
+          onEnabledChanged: ref
+              .read(settingsControllerProvider.notifier)
+              .setCrossfadeEnabled,
+          onDurationSelected: ref
+              .read(settingsControllerProvider.notifier)
+              .setCrossfadeDuration,
+        ),
+      if (showSkipSilence &&
+          _matchesSettingsQuery(
+            query,
+            '${strings.playback} omitir silencios skip silence pausas reproduccion playback',
+          ))
+        _SkipSilenceSettings(
+          key: const ValueKey('settings-inline-skip-silence'),
+          enabled: state.skipSilenceEnabled,
+          strings: strings,
+          onEnabledChanged: ref
+              .read(settingsControllerProvider.notifier)
+              .setSkipSilenceEnabled,
+        ),
+      if (showAudioEffects &&
+          _matchesSettingsQuery(
+            query,
+            '${strings.playback} ${strings.equalizerAndAudio} ecualizador eq velocidad bass graves efectos audio normalizacion loudness equalizer speed',
+          ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-audio-effects'),
+          glyph: InutilGlyph.equalizer,
+          title: strings.equalizerAndAudio,
+          subtitle: audioEffectsSummary.isEmpty
+              ? strings.equalizerSummary
+              : audioEffectsSummary,
+          status: audioEffectsSummary.isNotEmpty,
+          onTap: () => unawaited(InutilAudioEffectsSheet.show(context)),
+        ),
+    ];
+
+    final storageItems = <Widget>[
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.storage} inutix smart cache precarga predictiva portadas canvas ahorro datos almacenamiento storage',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-smart-cache'),
+          glyph: InutilGlyph.storage,
+          title: 'Inutix Smart Cache',
+          subtitle: strings.choose(
+            'Precarga predictiva de portadas y Canvas con ahorro de datos',
+            'Predictive cover and Canvas cache with data saving',
+          ),
+          onTap: () => _openRoute(_SettingsRoute.smartCache),
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.storage} ${strings.dataSaving} ahorro de datos calidad audio wifi movil streaming bitrate data saving quality',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('storage-data-saving'),
+          glyph: InutilGlyph.dataSaver,
+          title: strings.dataSaving,
+          subtitle: _usesSingleAudioQuality(context)
+              ? strings.desktopDataSavingSummary
+              : strings.dataSavingSummary,
+          onTap: () => _openRoute(_SettingsRoute.dataSaving),
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.storage} ${strings.backupAndRestore} respaldo copia seguridad restaurar csv exportar importar backup restore storage',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-storage'),
+          glyph: InutilGlyph.storage,
+          title: strings.backupAndRestore,
+          subtitle: strings.storageSummary,
+          onTap: () => _openRoute(_SettingsRoute.storage),
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.storage} ${strings.localMusicFilters} filtros musica local carpetas duracion whatsapp notas local music filters',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('storage-local-music-filters'),
+          glyph: InutilGlyph.filter,
+          title: strings.localMusicFilters,
+          subtitle: strings.localMusicFiltersSummary(
+            state.localMusicFilters.length,
+          ),
+          onTap: () => _chooseLocalMusicFilters(
+            filters: state.localMusicFilters,
+            strings: strings,
+          ),
+        ),
+    ];
+
+    final privacyItems = <Widget>[
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.privacyAndRecommendations} centro de control del algoritmo recomendaciones sintonias algoritmo privacidad algorithm control recommendations privacy',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-algorithm-control'),
+          glyph: InutilGlyph.sparkles,
+          title: strings.choose(
+            'Centro de control del algoritmo',
+            'Algorithm control center',
+          ),
+          subtitle: state.algorithmControl.summaryLabel(
+            spanish: strings.language != 'en',
+          ),
+          onTap: () => _openRoute(_SettingsRoute.algorithmControl),
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.privacyAndRecommendations} ${strings.recommendationHistory} historial recomendaciones privacidad recommendation history privacy',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-recommendation-history'),
+          glyph: InutilGlyph.sparkles,
+          title: strings.recommendationHistory,
+          subtitle: state.recommendationHistoryEnabled
+              ? strings.recommendationHistoryEnabled
+              : strings.recommendationHistoryDisabled,
+          onTap: _recommendationClearBusy || _backupBusy
+              ? null
+              : () => ref
+                    .read(settingsControllerProvider.notifier)
+                    .setRecommendationHistoryEnabled(
+                      !state.recommendationHistoryEnabled,
+                    ),
+          trailing: Switch.adaptive(
+            key: const ValueKey('recommendation-history-switch'),
+            value: state.recommendationHistoryEnabled,
+            onChanged: _recommendationClearBusy || _backupBusy
+                ? null
+                : ref
+                      .read(settingsControllerProvider.notifier)
+                      .setRecommendationHistoryEnabled,
+          ),
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.privacyAndRecommendations} ${strings.clearRecommendationHistory} borrar limpiar historial recomendaciones clear recommendation history',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-clear-recommendations'),
+          glyph: InutilGlyph.trash,
+          title: strings.clearRecommendationHistory,
+          subtitle: strings.clearRecommendationHistorySummary,
+          accent: Theme.of(context).colorScheme.error,
+          onTap: _recommendationClearBusy || _backupBusy
+              ? null
+              : _clearRecommendationHistory,
+          trailing: _recommendationClearBusy
+              ? const SizedBox.square(
+                  dimension: 22,
+                  child: CircularProgressIndicator(strokeWidth: 2.4),
+                )
+              : null,
+        ),
+    ];
+
+    final generalItems = <Widget>[
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.general} ${strings.language} idioma espanol ingles language english spanish',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-language'),
+          glyph: InutilGlyph.globe,
+          title: strings.language,
+          subtitle: state.language.label,
+          onTap: () => _chooseLanguage(
+            currentLanguage: state.language,
+            strings: strings,
+          ),
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.general} ${strings.aboutApplication} acerca de version actualizaciones licencias inutix about updates',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-about'),
+          glyph: InutilGlyph.info,
+          title: strings.aboutApplication,
+          subtitle: strings.aboutApplicationSummary,
+          onTap: () => _openRoute(_SettingsRoute.about),
+        ),
+    ];
+
+    final showAudioSourcesCard = _matchesSettingsQuery(
+      query,
+      '${strings.integrations} ${strings.audioSources} fuentes de audio proveedores streaming youtube tidal deezer audio sources integrations',
+    );
+    final showSupportedLinksCard =
+        showSupportedLinks &&
+        _matchesSettingsQuery(
+          query,
+          '${strings.integrations} ${strings.supportedLinks} enlaces compatibles abrir links android supported links',
+        );
+    final showTikTokCards =
+        supportsTikTokLive &&
+        _matchesSettingsQuery(
+          query,
+          '${strings.integrations} ${strings.liveConnection} tiktok live conexion directo peticiones solicitudes requests',
+        );
+    final hasAnyIntegrationMatch =
+        showAudioSourcesCard || showSupportedLinksCard || showTikTokCards;
+
+    final hasAccountCard =
+        ref.watch(inutilAuthProvider).currentUser != null &&
+        (!isSearching ||
+            _matchesSettingsQuery(
+              query,
+              'cuenta perfil sesion sincronizacion nube account profile cloud sync',
+            ));
+
+    final hasAnyResults =
+        hasAccountCard ||
+        servicesItems.isNotEmpty ||
+        appearanceItems.isNotEmpty ||
+        playbackItems.isNotEmpty ||
+        storageItems.isNotEmpty ||
+        privacyItems.isNotEmpty ||
+        hasAnyIntegrationMatch ||
+        generalItems.isNotEmpty;
+
     return [
       SliverPadding(
         padding: EdgeInsets.fromLTRB(
@@ -687,240 +1101,95 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         ),
         sliver: SliverList.list(
           children: [
+            _buildSettingsSearchBar(strings),
             // Sin sesión la tarjeta de cuenta no se pinta; tampoco debe dejar
             // su padding, que desplazaría el resto del panel hacia abajo.
-            if (ref.watch(inutilAuthProvider).currentUser != null)
+            if (hasAccountCard)
               const Padding(
                 padding: EdgeInsets.only(bottom: appSectionGap),
                 child: _InutilAccountSettingsCard(),
               ),
-            _SettingsGroup(
-              titleKey: const ValueKey('settings-first-section-title'),
-              title: strings.choose(
-                'Servicios y bibliotecas',
-                'Services & libraries',
-              ),
-              children: [
-                YouTubeMusicSettingsAccountCard(
-                  strings: strings,
-                  active: widget.active,
-                  compact: true,
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-spotify-import'),
-                  glyph: InutilGlyph.library,
-                  title: strings.choose(
-                    'Importar desde Spotify',
-                    'Import from Spotify',
-                  ),
-                  subtitle: strings.choose(
-                    'Trae tus playlists públicas directo a tu biblioteca',
-                    'Bring your public playlists straight into your library',
-                  ),
-                  onTap: () => showInutilSpotifyImportDialog(context, ref),
-                ),
-              ],
-            ),
-            _SettingsGroup(
-              title: strings.appearance,
-              children: [
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-appearance'),
-                  glyph: InutilGlyph.palette,
-                  title: strings.appearance,
-                  subtitle:
-                      '${strings.themeModeLabel(state.themeMode)} · '
-                      '${strings.accentLabel(state.accent)} · '
-                      '${strings.miniPlayerModeLabel(state.miniPlayerMode)}',
-                  onTap: () => _openRoute(_SettingsRoute.appearance),
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-lyrics-appearance'),
-                  glyph: InutilGlyph.lyrics,
-                  title: strings.lyrics,
-                  subtitle:
-                      '${strings.lyricsAnimationLabel(state.lyricsAnimationStyle)}'
-                      ' · '
-                      '${state.lyricsTextAlignment == LyricsTextAlignment.centered ? strings.centeredLyricsAlignment : strings.normalLyricsAlignment}',
-                  onTap: () => _openRoute(_SettingsRoute.lyrics),
-                ),
-              ],
-            ),
-            _SettingsGroup(
-              title: strings.playback,
-              children: [
-                KeyedSubtree(
-                  key: const ValueKey('settings-inline-timer'),
-                  child: _SleepTimerSettingsScope(
-                    strings: strings,
-                    onCustomDuration: _chooseSleepTimerDuration,
-                  ),
-                ),
-                const SizedBox(height: appCardGap),
-                _CrossfadeSettings(
-                  key: const ValueKey('settings-inline-crossfade'),
-                  enabled: state.crossfadeEnabled,
-                  duration: state.crossfadeDuration,
-                  strings: strings,
-                  onEnabledChanged: ref
-                      .read(settingsControllerProvider.notifier)
-                      .setCrossfadeEnabled,
-                  onDurationSelected: ref
-                      .read(settingsControllerProvider.notifier)
-                      .setCrossfadeDuration,
-                ),
-                if (showSkipSilence) ...[
-                  const SizedBox(height: appCardGap),
-                  _SkipSilenceSettings(
-                    key: const ValueKey('settings-inline-skip-silence'),
-                    enabled: state.skipSilenceEnabled,
-                    strings: strings,
-                    onEnabledChanged: ref
-                        .read(settingsControllerProvider.notifier)
-                        .setSkipSilenceEnabled,
-                  ),
-                ],
-                if (showAudioEffects) ...[
-                  const SizedBox(height: appCardGap),
-                  _SettingsEntryCard(
-                    key: const ValueKey('settings-card-audio-effects'),
-                    glyph: InutilGlyph.equalizer,
-                    title: strings.equalizerAndAudio,
-                    subtitle: audioEffectsSummary.isEmpty
-                        ? strings.equalizerSummary
-                        : audioEffectsSummary,
-                    status: audioEffectsSummary.isNotEmpty,
-                    onTap: () => unawaited(InutilAudioEffectsSheet.show(context)),
-                  ),
-                ],
-              ],
-            ),
-            _SettingsGroup(
-              title: strings.storage,
-              children: [
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-smart-cache'),
-                  glyph: InutilGlyph.storage,
-                  title: 'Inutix Smart Cache',
-                  subtitle: strings.choose(
-                    'Precarga predictiva de portadas y Canvas con ahorro de datos',
-                    'Predictive cover and Canvas cache with data saving',
-                  ),
-                  onTap: () => _openRoute(_SettingsRoute.smartCache),
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('storage-data-saving'),
-                  glyph: InutilGlyph.dataSaver,
-                  title: strings.dataSaving,
-                  subtitle: _usesSingleAudioQuality(context)
-                      ? strings.desktopDataSavingSummary
-                      : strings.dataSavingSummary,
-                  onTap: () => _openRoute(_SettingsRoute.dataSaving),
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-storage'),
-                  glyph: InutilGlyph.storage,
-                  title: strings.backupAndRestore,
-                  subtitle: strings.storageSummary,
-                  onTap: () => _openRoute(_SettingsRoute.storage),
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('storage-local-music-filters'),
-                  glyph: InutilGlyph.filter,
-                  title: strings.localMusicFilters,
-                  subtitle: strings.localMusicFiltersSummary(
-                    state.localMusicFilters.length,
-                  ),
-                  onTap: () => _chooseLocalMusicFilters(
-                    filters: state.localMusicFilters,
-                    strings: strings,
-                  ),
-                ),
-              ],
-            ),
-            _SettingsGroup(
-              title: strings.privacyAndRecommendations,
-              children: [
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-algorithm-control'),
-                  glyph: InutilGlyph.sparkles,
-                  title: strings.choose(
-                    'Centro de control del algoritmo',
-                    'Algorithm control center',
-                  ),
-                  subtitle: state.algorithmControl.summaryLabel(
-                    spanish: strings.language != 'en',
-                  ),
-                  onTap: () => _openRoute(_SettingsRoute.algorithmControl),
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-recommendation-history'),
-                  glyph: InutilGlyph.sparkles,
-                  title: strings.recommendationHistory,
-                  subtitle: state.recommendationHistoryEnabled
-                      ? strings.recommendationHistoryEnabled
-                      : strings.recommendationHistoryDisabled,
-                  onTap: _recommendationClearBusy || _backupBusy
-                      ? null
-                      : () => ref
-                            .read(settingsControllerProvider.notifier)
-                            .setRecommendationHistoryEnabled(
-                              !state.recommendationHistoryEnabled,
-                            ),
-                  trailing: Switch.adaptive(
-                    key: const ValueKey('recommendation-history-switch'),
-                    value: state.recommendationHistoryEnabled,
-                    onChanged: _recommendationClearBusy || _backupBusy
-                        ? null
-                        : ref
-                              .read(settingsControllerProvider.notifier)
-                              .setRecommendationHistoryEnabled,
-                  ),
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-clear-recommendations'),
-                  glyph: InutilGlyph.trash,
-                  title: strings.clearRecommendationHistory,
-                  subtitle: strings.clearRecommendationHistorySummary,
-                  accent: Theme.of(context).colorScheme.error,
-                  onTap: _recommendationClearBusy || _backupBusy
-                      ? null
-                      : _clearRecommendationHistory,
-                  trailing: _recommendationClearBusy
-                      ? const SizedBox.square(
-                          dimension: 22,
-                          child: CircularProgressIndicator(strokeWidth: 2.4),
-                        )
-                      : null,
-                ),
-              ],
-            ),
-            Consumer(
-              builder: (context, scopedRef, _) {
-                final tiktokLive = supportsTikTokLive
-                    ? scopedRef.watch(tiktokLiveControllerProvider)
-                    : null;
-                final liveState = tiktokLive?.value;
-                return _SettingsGroup(
-                  title: strings.integrations,
+            if (!hasAnyResults && isSearching)
+              Padding(
+                key: const ValueKey('settings-search-empty'),
+                padding: const EdgeInsets.symmetric(vertical: 40),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
                   children: [
-                    _SettingsEntryCard(
-                      key: const ValueKey('settings-card-audio-sources'),
-                      glyph: InutilGlyph.sources,
-                      title: strings.audioSources,
-                      subtitle: strings.audioSourcesSummary,
-                      onTap: () => _openRoute(_SettingsRoute.audioSources),
+                    Icon(
+                      Icons.search_off_rounded,
+                      size: 38,
+                      color: Theme.of(
+                        context,
+                      ).colorScheme.onSurfaceVariant.withValues(alpha: 0.7),
                     ),
-                    if (showSupportedLinks || tiktokLive != null)
-                      const SizedBox(height: appCardGap),
-                    if (showSupportedLinks)
+                    const SizedBox(height: 12),
+                    Text(
+                      strings.choose(
+                        'Sin ajustes para "$_settingsSearchQuery"',
+                        'No settings match "$_settingsSearchQuery"',
+                      ),
+                      textAlign: TextAlign.center,
+                      style: Theme.of(context).textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 8),
+                    TextButton(
+                      onPressed: () {
+                        _settingsSearchController.clear();
+                        setState(() => _settingsSearchQuery = '');
+                      },
+                      child: Text(
+                        strings.choose('Limpiar búsqueda', 'Clear search'),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            if (servicesItems.isNotEmpty)
+              _buildFilteredGroup(
+                titleKey: const ValueKey('settings-first-section-title'),
+                title: strings.choose(
+                  'Servicios y bibliotecas',
+                  'Services & libraries',
+                ),
+                items: servicesItems,
+              ),
+            if (appearanceItems.isNotEmpty)
+              _buildFilteredGroup(
+                title: strings.appearance,
+                items: appearanceItems,
+              ),
+            if (playbackItems.isNotEmpty)
+              _buildFilteredGroup(
+                title: strings.playback,
+                items: playbackItems,
+              ),
+            if (storageItems.isNotEmpty)
+              _buildFilteredGroup(title: strings.storage, items: storageItems),
+            if (privacyItems.isNotEmpty)
+              _buildFilteredGroup(
+                title: strings.privacyAndRecommendations,
+                items: privacyItems,
+              ),
+            if (hasAnyIntegrationMatch)
+              Consumer(
+                builder: (context, scopedRef, _) {
+                  final tiktokLive = supportsTikTokLive
+                      ? scopedRef.watch(tiktokLiveControllerProvider)
+                      : null;
+                  final liveState = tiktokLive?.value;
+                  final integrationItems = <Widget>[
+                    if (showAudioSourcesCard)
+                      _SettingsEntryCard(
+                        key: const ValueKey('settings-card-audio-sources'),
+                        glyph: InutilGlyph.sources,
+                        title: strings.audioSources,
+                        subtitle: strings.audioSourcesSummary,
+                        onTap: () => _openRoute(_SettingsRoute.audioSources),
+                      ),
+                    if (showSupportedLinksCard)
                       _SettingsEntryCard(
                         key: const ValueKey('settings-card-supported-links'),
                         glyph: InutilGlyph.link,
@@ -928,9 +1197,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                         subtitle: strings.supportedLinksSummary,
                         onTap: _openSupportedLinksSettings,
                       ),
-                    if (showSupportedLinks && tiktokLive != null)
-                      const SizedBox(height: appCardGap),
-                    if (tiktokLive != null) ...[
+                    if (tiktokLive != null && showTikTokCards) ...[
                       _SettingsEntryCard(
                         key: const ValueKey('settings-card-live'),
                         glyph: InutilGlyph.live,
@@ -945,7 +1212,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                         },
                         onTap: () => _openRoute(_SettingsRoute.live),
                       ),
-                      const SizedBox(height: appCardGap),
                       _LiveRequestStorageCard(
                         state: liveState,
                         strings: strings,
@@ -954,33 +1220,15 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                             .setSaveRequestsToLibrary(value),
                       ),
                     ],
-                  ],
-                );
-              },
-            ),
-            _SettingsGroup(
-              title: strings.general,
-              children: [
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-language'),
-                  glyph: InutilGlyph.globe,
-                  title: strings.language,
-                  subtitle: state.language.label,
-                  onTap: () => _chooseLanguage(
-                    currentLanguage: state.language,
-                    strings: strings,
-                  ),
-                ),
-                const SizedBox(height: appCardGap),
-                _SettingsEntryCard(
-                  key: const ValueKey('settings-card-about'),
-                  glyph: InutilGlyph.info,
-                  title: strings.aboutApplication,
-                  subtitle: strings.aboutApplicationSummary,
-                  onTap: () => _openRoute(_SettingsRoute.about),
-                ),
-              ],
-            ),
+                  ];
+                  return _buildFilteredGroup(
+                    title: strings.integrations,
+                    items: integrationItems,
+                  );
+                },
+              ),
+            if (generalItems.isNotEmpty)
+              _buildFilteredGroup(title: strings.general, items: generalItems),
           ],
         ),
       ),

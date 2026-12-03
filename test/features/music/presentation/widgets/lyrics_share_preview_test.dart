@@ -379,6 +379,59 @@ void main() {
     expect(service.shared, isEmpty);
     expect(tester.takeException(), isNull);
   });
+
+  testWidgets('story 9:16 toggle renders canvas and exports 1080x1920 PNG', (
+    tester,
+  ) async {
+    await tester.binding.setSurfaceSize(const Size(390, 844));
+    addTearDown(() => tester.binding.setSurfaceSize(null));
+    final service = _ShareService();
+    await _open(tester, service);
+
+    final storyToggle = find.byKey(const ValueKey('lyrics-share-format-story'));
+    final cardToggle = find.byKey(const ValueKey('lyrics-share-format-card'));
+    expect(storyToggle, findsOneWidget);
+    expect(cardToggle, findsOneWidget);
+    expect(
+      find.byKey(const ValueKey('lyrics-share-story-canvas')),
+      findsNothing,
+    );
+
+    await tester.ensureVisible(storyToggle);
+    await tester.tap(storyToggle);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('lyrics-share-story-canvas')),
+      findsOneWidget,
+    );
+
+    await _export(tester, service, save: true);
+    expect(service.saved, hasLength(1));
+    final png = service.saved.single;
+    await tester.runAsync(() async {
+      final codec = await ui.instantiateImageCodec(png);
+      try {
+        final frame = await codec.getNextFrame();
+        try {
+          expect(frame.image.width, 1080);
+          expect(frame.image.height, 1920);
+        } finally {
+          frame.image.dispose();
+        }
+      } finally {
+        codec.dispose();
+      }
+    });
+
+    await tester.ensureVisible(cardToggle);
+    await tester.tap(cardToggle);
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('lyrics-share-story-canvas')),
+      findsNothing,
+    );
+    expect(tester.takeException(), isNull);
+  });
 }
 
 bool _backgroundSelected(WidgetTester tester, String mode) =>

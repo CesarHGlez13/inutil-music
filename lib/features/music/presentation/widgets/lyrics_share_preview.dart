@@ -67,6 +67,8 @@ enum _Background { blur, artwork, gradient, gallery }
 
 enum _TextTone { automatic, light, dark }
 
+enum _ShareFormat { card, story }
+
 enum _ExportAction { share, save }
 
 class _LyricsSharePreviewState extends ConsumerState<LyricsSharePreview> {
@@ -105,6 +107,7 @@ class _LyricsSharePreviewState extends ConsumerState<LyricsSharePreview> {
   final _cancelArtworkLoads = <VoidCallback>{};
   _Background _background = _Background.artwork;
   _TextTone _textTone = _TextTone.automatic;
+  _ShareFormat _format = _ShareFormat.card;
   Color _first = _presets.first.$1;
   Color _second = _presets.first.$2;
   ImageInfo? _artwork;
@@ -561,6 +564,35 @@ class _LyricsSharePreviewState extends ConsumerState<LyricsSharePreview> {
                             ),
                           ],
                         ),
+                        const SizedBox(height: 10),
+                        _EditorButtonGrid(
+                          key: const ValueKey('lyrics-share-format'),
+                          columns: 2,
+                          children: [
+                            _EditorOptionButton(
+                              key: const ValueKey('lyrics-share-format-card'),
+                              icon: Icons.crop_portrait_rounded,
+                              label: strings.choose('Tarjeta', 'Card'),
+                              selected: _format == _ShareFormat.card,
+                              onPressed: enabled
+                                  ? () => setState(
+                                        () => _format = _ShareFormat.card,
+                                      )
+                                  : null,
+                            ),
+                            _EditorOptionButton(
+                              key: const ValueKey('lyrics-share-format-story'),
+                              icon: Icons.amp_stories_rounded,
+                              label: 'Story 9:16',
+                              selected: _format == _ShareFormat.story,
+                              onPressed: enabled
+                                  ? () => setState(
+                                        () => _format = _ShareFormat.story,
+                                      )
+                                  : null,
+                            ),
+                          ],
+                        ),
                         const SizedBox(height: 12),
                         _EditorButtonGrid(
                           key: const ValueKey('lyrics-share-background'),
@@ -693,28 +725,55 @@ class _LyricsSharePreviewState extends ConsumerState<LyricsSharePreview> {
                     label: strings.lyricsSharePreview,
                     child: Center(
                       child: ConstrainedBox(
-                        constraints: const BoxConstraints(maxWidth: 440),
+                        constraints: BoxConstraints(
+                          maxWidth: _format == _ShareFormat.story ? 310 : 440,
+                        ),
                         child: AspectRatio(
-                          aspectRatio: _CardLayout.width / layout.height,
+                          aspectRatio: _format == _ShareFormat.story
+                              ? 9 / 16
+                              : _CardLayout.width / layout.height,
                           child: RepaintBoundary(
                             key: _cardKey,
                             child: FittedBox(
                               fit: BoxFit.contain,
-                              child: SizedBox(
-                                width: _CardLayout.width,
-                                height: layout.height,
-                                child: _LyricsCard(
-                                  data: widget.data,
-                                  layout: layout,
-                                  artwork: _artwork?.image,
-                                  background: _background,
-                                  galleryPhoto: _galleryPhoto,
-                                  galleryCrop: _galleryCrop,
-                                  textTone: _textTone,
-                                  first: _first,
-                                  second: _second,
-                                ),
-                              ),
+                              child: _format == _ShareFormat.story
+                                  ? _StoryCanvasFrame(
+                                      artwork: _artwork?.image,
+                                      first: _first,
+                                      second: _second,
+                                      ctaLabel: strings.choose(
+                                        'Escúchala en Inutix Music',
+                                        'Listen on Inutix Music',
+                                      ),
+                                      cardWidth: _CardLayout.width,
+                                      cardHeight: layout.height,
+                                      card: _LyricsCard(
+                                        data: widget.data,
+                                        layout: layout,
+                                        artwork: _artwork?.image,
+                                        background: _background,
+                                        galleryPhoto: _galleryPhoto,
+                                        galleryCrop: _galleryCrop,
+                                        textTone: _textTone,
+                                        first: _first,
+                                        second: _second,
+                                      ),
+                                    )
+                                  : SizedBox(
+                                      width: _CardLayout.width,
+                                      height: layout.height,
+                                      child: _LyricsCard(
+                                        data: widget.data,
+                                        layout: layout,
+                                        artwork: _artwork?.image,
+                                        background: _background,
+                                        galleryPhoto: _galleryPhoto,
+                                        galleryCrop: _galleryCrop,
+                                        textTone: _textTone,
+                                        first: _first,
+                                        second: _second,
+                                      ),
+                                    ),
                             ),
                           ),
                         ),
@@ -1295,4 +1354,151 @@ class _GalleryBackgroundPainter extends CustomPainter {
   @override
   bool shouldRepaint(_GalleryBackgroundPainter oldDelegate) =>
       oldDelegate.image != image || oldDelegate.crop != crop;
+}
+
+/// Full-bleed vertical 9:16 Story canvas (rasterized at 1080×1920) framing
+/// the styled lyrics card inside Instagram / TikTok / WhatsApp safe margins
+/// with an atmospheric ambient backdrop and a subtle Inutix Music brand pill.
+class _StoryCanvasFrame extends StatelessWidget {
+  const _StoryCanvasFrame({
+    required this.artwork,
+    required this.first,
+    required this.second,
+    required this.ctaLabel,
+    required this.cardWidth,
+    required this.cardHeight,
+    required this.card,
+  });
+
+  static const double storyWidth = 607.5;
+  static const double storyHeight = 1080.0;
+
+  final ui.Image? artwork;
+  final Color first;
+  final Color second;
+  final String ctaLabel;
+  final double cardWidth;
+  final double cardHeight;
+  final Widget card;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      key: const ValueKey('lyrics-share-story-canvas'),
+      width: storyWidth,
+      height: storyHeight,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topLeft,
+                end: Alignment.bottomRight,
+                colors: <Color>[
+                  Color.lerp(first, Colors.black, 0.45)!,
+                  Color.lerp(second, Colors.black, 0.72)!,
+                  const Color(0xFF0A0A0F),
+                ],
+              ),
+            ),
+          ),
+          if (artwork != null)
+            ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 42, sigmaY: 42),
+              child: Transform.scale(
+                scale: 1.25,
+                child: RawImage(
+                  image: artwork,
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.medium,
+                ),
+              ),
+            ),
+          DecoratedBox(
+            decoration: BoxDecoration(
+              gradient: RadialGradient(
+                center: const Alignment(0, -0.15),
+                radius: 0.95,
+                colors: <Color>[
+                  Colors.black.withValues(alpha: 0.18),
+                  Colors.black.withValues(alpha: 0.68),
+                ],
+              ),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(44, 128, 44, 140),
+            child: Center(
+              child: DecoratedBox(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(34),
+                  boxShadow: <BoxShadow>[
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.48),
+                      blurRadius: 48,
+                      offset: const Offset(0, 22),
+                    ),
+                  ],
+                ),
+                child: FittedBox(
+                  fit: BoxFit.contain,
+                  child: SizedBox(
+                    width: cardWidth,
+                    height: cardHeight,
+                    child: card,
+                  ),
+                ),
+              ),
+            ),
+          ),
+          Positioned(
+            left: 0,
+            right: 0,
+            bottom: 62,
+            child: Center(
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 18,
+                  vertical: 10,
+                ),
+                decoration: BoxDecoration(
+                  color: Colors.black.withValues(alpha: 0.44),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.16),
+                    width: 1,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(7),
+                      child: const Image(
+                        image: _LyricsSharePreviewState._logo,
+                        width: 24,
+                        height: 24,
+                        filterQuality: FilterQuality.medium,
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    Text(
+                      ctaLabel,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.2,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
