@@ -66,6 +66,7 @@ import '../providers/youtube_music_auth_controller.dart';
 import '../providers/player/related_radio_queue_extender.dart';
 import '../widgets/inutil_logo.dart';
 import '../widgets/favorite_star_badge.dart';
+import '../widgets/home_living_mixes_shelf.dart';
 import '../widgets/home_loading_content.dart';
 import '../widgets/home_mini_canvas_shelf.dart';
 import '../widgets/inutil_onboarding_tour.dart';
@@ -4584,6 +4585,22 @@ class _HomeViewState extends ConsumerState<_HomeView> {
         !showQuickGrid &&
         !showLegacyHistory;
     final localTrackIndex = ref.watch(localTrackIndexProvider);
+    final libraryTracks =
+        ref.watch(
+          libraryTracksProvider.select((library) => library.asData?.value),
+        ) ??
+        const <LocalTrack>[];
+    final showOfflineReadyBanner =
+        !recommendationsState.isLoading &&
+        recommendations.isEmpty &&
+        libraryTracks.length >= 3 &&
+        _filter == _HomeFeedFilter.all;
+    final showLivingMixes =
+        (_filter == _HomeFeedFilter.all ||
+            _filter == _HomeFeedFilter.collections) &&
+        (historyTracks.isNotEmpty ||
+            libraryTracks.isNotEmpty ||
+            recommendations.isNotEmpty);
     final userName = _resolveUserName();
     final userInitial = (userName != null && userName.trim().isNotEmpty)
         ? userName.trim()[0].toUpperCase()
@@ -4725,6 +4742,40 @@ class _HomeViewState extends ConsumerState<_HomeView> {
               ),
             ),
           ),
+          if (showOfflineReadyBanner)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(
+                  appTabTitleHorizontalPadding,
+                  0,
+                  appTabTitleHorizontalPadding,
+                  14,
+                ),
+                child: _HomeOfflineReadyBanner(
+                  trackCount: libraryTracks.length,
+                  strings: strings,
+                  onPlayOffline: () {
+                    HapticFeedback.selectionClick();
+                    final playable = libraryTracks
+                        .where((t) => t.filePath.trim().isNotEmpty)
+                        .toList(growable: false);
+                    if (playable.isEmpty) return;
+                    final player = ref.read(playerControllerProvider.notifier);
+                    player.setShuffleEnabled(true);
+                    final start =
+                        playable[math.Random().nextInt(playable.length)];
+                    final playFuture = player.playLocal(
+                      start,
+                      queue: playable,
+                      useNativeQueue: false,
+                      queueSourceId: 'living-mix:offline',
+                    );
+                    widget.onOpenPlayer();
+                    unawaited(playFuture);
+                  },
+                ),
+              ),
+            ),
           if (showQuickGrid)
             SliverToBoxAdapter(
               child: Padding(
@@ -4749,6 +4800,15 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 historyTracks: historyTracks,
                 recommendations: recommendations,
                 currentlyPlayingKey: currentlyPlayingKey,
+                onOpenPlayer: widget.onOpenPlayer,
+              ),
+            ),
+          if (showLivingMixes)
+            SliverToBoxAdapter(
+              child: HomeLivingMixesShelf(
+                historyTracks: historyTracks,
+                libraryTracks: libraryTracks,
+                recommendations: recommendations,
                 onOpenPlayer: widget.onOpenPlayer,
               ),
             ),
@@ -7002,4 +7062,94 @@ double _singleLineTextHeight(BuildContext context, TextStyle? style) {
   final height = painter.height;
   painter.dispose();
   return height;
+}
+
+class _HomeOfflineReadyBanner extends StatelessWidget {
+  const _HomeOfflineReadyBanner({
+    required this.trackCount,
+    required this.strings,
+    required this.onPlayOffline,
+  });
+
+  final int trackCount;
+  final AppStrings strings;
+  final VoidCallback onPlayOffline;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final visual = appVisualThemeFor(context);
+    final spanish = strings.language != 'en';
+
+    return Container(
+      key: const ValueKey('home-offline-ready-banner'),
+      padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: <Color>[
+            const Color(0xFF1565C0).withValues(alpha: 0.34),
+            visual.primaryAccent.withValues(alpha: 0.14),
+          ],
+        ),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.12),
+          width: 0.8,
+        ),
+      ),
+      child: Row(
+        children: [
+          Container(
+            width: 38,
+            height: 38,
+            decoration: BoxDecoration(
+              color: const Color(0xFF64B5F6).withValues(alpha: 0.22),
+              borderRadius: BorderRadius.circular(12),
+            ),
+            alignment: Alignment.center,
+            child: const Icon(
+              Icons.offline_pin_rounded,
+              color: Color(0xFF90CAF9),
+              size: 21,
+            ),
+          ),
+          const SizedBox(width: 12),
+          Expanded(
+            child: Column(
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
+                  spanish ? 'Listo sin conexión' : 'Ready offline',
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+                const SizedBox(height: 1),
+                Text(
+                  spanish
+                      ? '$trackCount canciones guardadas para sonar al instante'
+                      : '$trackCount saved tracks ready to play instantly',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(width: 8),
+          FilledButton.tonalIcon(
+            key: const ValueKey('home-offline-quick-play'),
+            onPressed: onPlayOffline,
+            icon: const Icon(Icons.shuffle_rounded, size: 17),
+            label: Text(spanish ? 'Sonar' : 'Play'),
+          ),
+        ],
+      ),
+    );
+  }
 }

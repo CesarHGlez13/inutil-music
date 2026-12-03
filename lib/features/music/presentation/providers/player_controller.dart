@@ -5259,12 +5259,16 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _preparedRemoteAudioSources.removeWhere(
       (entryId, _) => !retainedEntryIds.contains(entryId),
     );
-    final upcomingTrack = plan.upcoming.isNotEmpty ? plan.upcoming.first.track : null;
-    if (upcomingTrack != null) {
+    final upcomingTracks = plan.upcoming
+        .take(2)
+        .map((entry) => entry.track)
+        .toList(growable: false);
+    if (upcomingTracks.isNotEmpty) {
       unawaited(
-        _playbackPreloader.schedulePreload(
-          nextTrack: upcomingTrack,
-          resolveStreamUrl: (t) async {
+        _playbackPreloader.scheduleQueuePreload(
+          upcomingTracks: upcomingTracks,
+          warmNetworkConnection: !cache.isEnabled,
+          resolveTrack: (t) async {
             final resolved = await _resolveTrackWithPreResolvedHighQuality(
               t,
               resolveYoutube: () => _resolveRemoteTrack(
@@ -5275,7 +5279,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
               shouldContinue: () =>
                   _isRemotePrefetchCurrent(requestId, plan.currentQueueEntryId),
             );
-            return resolved.playable.streamUrl;
+            return resolved.playable;
           },
         ),
       );
