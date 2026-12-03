@@ -719,5 +719,79 @@ void main() {
         expect(localOnly.isError, isTrue);
       },
     );
+
+    test(
+      'segundo teléfono con la misma cuenta (mismo UID) que entra vía joinRoom actúa como invitado y al salir NO borra la sala del host',
+      () async {
+        final store = <String, Map<String, dynamic>>{};
+        final now = DateTime(2026, 12, 3, 0, 50, 0);
+
+        Future<Map<String, dynamic>?> getter(String path) async => store[path];
+        Future<bool> setter(String path, Map<String, dynamic> data) async {
+          final existing = Map<String, dynamic>.from(store[path] ?? const {});
+          existing.addAll(data);
+          store[path] = existing;
+          return true;
+        }
+
+        final phoneHost = ListeningRoomService(
+          getDocument: getter,
+          setDocument: setter,
+          deleteDocument: (path) async => store.remove(path) != null,
+          currentUid: () => 'same_uid_cesar',
+          currentDisplayName: () => 'César',
+          clock: () => now,
+        );
+        final phoneGuest = ListeningRoomService(
+          getDocument: getter,
+          setDocument: setter,
+          deleteDocument: (path) async => store.remove(path) != null,
+          currentUid: () => 'same_uid_cesar',
+          currentDisplayName: () => 'César',
+          clock: () => now,
+        );
+        addTearDown(() {
+          phoneHost.dispose();
+          phoneGuest.dispose();
+        });
+
+        expect(
+          await phoneHost.createRoom(name: 'Sala Prueba', allowGuestQueue: true),
+          isTrue,
+        );
+        final code = phoneHost.room!.code;
+        expect(phoneHost.isHost, isTrue);
+        expect(phoneHost.isGuest, isFalse);
+
+        expect(await phoneGuest.joinRoom(code), isTrue);
+        expect(phoneGuest.isHost, isFalse);
+        expect(phoneGuest.isGuest, isTrue);
+
+        const homeTrack = ListeningRoomTrack(
+          trackId: 'home_rec_999',
+          title: 'Desde Home',
+          artist: 'Artista Home',
+          url: 'https://music.youtube.com/watch?v=home_rec_999',
+        );
+        final picked = await interceptListeningRoomGuestTrackSelection(
+          service: phoneGuest,
+          queueSourceId: 'home:continue',
+          track: homeTrack,
+        );
+        expect(picked.result, ListeningRoomGuestInterceptResult.queuedToRoom);
+        expect(
+          phoneGuest.room!.queue.map((e) => e.track.trackId),
+          ['home_rec_999'],
+        );
+
+        // Si el segundo teléfono sale de la sala, el documento del Host sigue vivo.
+        await phoneGuest.leaveRoom();
+        expect(phoneGuest.isInRoom, isFalse);
+        expect(store.containsKey('listening_rooms/$code'), isTrue);
+        await phoneHost.pollNow();
+        expect(phoneHost.isInRoom, isTrue);
+        expect(phoneHost.isHost, isTrue);
+      },
+    );
   });
 }

@@ -42,12 +42,11 @@ final listeningRoomStateProvider = StreamProvider<ListeningRoomState?>((ref) {
 /// on every 2-second playback-position poll.
 final listeningRoomCanQueueProvider = Provider<bool>((ref) {
   final service = ref.watch(listeningRoomServiceProvider);
-  final uid = service.myUid;
   return ref.watch(
     listeningRoomStateProvider.select((state) {
       final room = state.hasValue ? state.value : service.room;
       if (room == null) return false;
-      return (uid != null && room.hostUid == uid) || room.allowGuestQueue;
+      return service.isHost || room.allowGuestQueue;
     }),
   );
 });

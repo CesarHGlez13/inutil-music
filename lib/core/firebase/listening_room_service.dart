@@ -493,6 +493,7 @@ class ListeningRoomService extends ChangeNotifier {
   final Random _random = Random.secure();
 
   ListeningRoomState? _room;
+  bool _joinedAsGuestLocally = false;
   String? _lastError;
   bool _busy = false;
   Timer? _pollTimer;
@@ -559,7 +560,11 @@ class ListeningRoomService extends ChangeNotifier {
     return 'Oyente';
   }
 
-  bool get isHost => _room != null && myUid != null && _room!.hostUid == myUid;
+  bool get isHost =>
+      _room != null &&
+      !_joinedAsGuestLocally &&
+      myUid != null &&
+      _room!.hostUid == myUid;
   bool get isGuest => _room != null && !isHost;
   bool get canCurrentUserQueue =>
       _room != null && (isHost || _room!.allowGuestQueue);
@@ -683,6 +688,7 @@ class ListeningRoomService extends ChangeNotifier {
         return false;
       }
       _room = state;
+      _joinedAsGuestLocally = false;
       _consecutiveMissingPolls = 0;
       _seenReactionIds.clear();
       _recentBurstReactions.clear();
@@ -766,6 +772,7 @@ class ListeningRoomService extends ChangeNotifier {
         messages: parsed.messages,
         createdAtMs: parsed.createdAtMs,
       );
+      _joinedAsGuestLocally = true;
       _consecutiveMissingPolls = 0;
       _seenReactionIds
         ..clear()
@@ -1016,16 +1023,18 @@ class ListeningRoomService extends ChangeNotifier {
   Future<void> leaveRoom() async {
     final current = _room;
     final uid = myUid;
+    final wasHost = isHost;
     _stopPolling();
     _room = null;
+    _joinedAsGuestLocally = false;
     _recentBurstReactions.clear();
     _seenReactionIds.clear();
     notifyListeners();
     if (current == null || uid == null) return;
     try {
-      if (current.hostUid == uid) {
+      if (wasHost) {
         await _deleteDocument(_docPath(current.code));
-      } else {
+      } else if (current.hostUid != uid) {
         final fresh = await _fetchLatestState(current.code);
         if (fresh != null) {
           final remaining = fresh.members
@@ -1056,6 +1065,7 @@ class ListeningRoomService extends ChangeNotifier {
         }
         _stopPolling();
         _room = null;
+        _joinedAsGuestLocally = false;
         _consecutiveMissingPolls = 0;
         _lastError = 'El anfitrión cerró la sala.';
         notifyListeners();
@@ -1067,6 +1077,7 @@ class ListeningRoomService extends ChangeNotifier {
       if (uid != null && fetched.hostUid != uid && fetched.isHostStaleAt(now)) {
         _stopPolling();
         _room = null;
+        _joinedAsGuestLocally = false;
         _lastError = 'La sala finalizó por inactividad del anfitrión.';
         notifyListeners();
         return;
@@ -1076,7 +1087,9 @@ class ListeningRoomService extends ChangeNotifier {
       _refreshAdaptivePollInterval(now);
 
       final nowMs = now.millisecondsSinceEpoch;
-      if (uid != null && nowMs - _lastHeartbeatMs >= 30000) {
+      if (uid != null &&
+          !(_joinedAsGuestLocally && fetched.hostUid == uid) &&
+          nowMs - _lastHeartbeatMs >= 30000) {
         _lastHeartbeatMs = nowMs;
         final updatedMembers = _upsertMember(
           fetched.members,

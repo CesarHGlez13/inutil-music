@@ -4470,7 +4470,9 @@ class _HomeViewState extends ConsumerState<_HomeView> {
           track,
           queueSourceId: 'voice-search:${track.id}',
         );
-    widget.onOpenPlayer();
+    if (!ref.read(listeningRoomServiceProvider).isGuest) {
+      widget.onOpenPlayer();
+    }
     await playFuture;
   }
 
@@ -4835,7 +4837,9 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                       useNativeQueue: false,
                       queueSourceId: 'living-mix:offline',
                     );
-                    widget.onOpenPlayer();
+                    if (!ref.read(listeningRoomServiceProvider).isGuest) {
+                      widget.onOpenPlayer();
+                    }
                     unawaited(playFuture);
                   },
                 ),
@@ -4851,7 +4855,9 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                     final playFuture = ref
                         .read(playerControllerProvider.notifier)
                         .playFromHistory(track, fallbackQueue: historyTracks);
-                    widget.onOpenPlayer();
+                    if (!ref.read(listeningRoomServiceProvider).isGuest) {
+                      widget.onOpenPlayer();
+                    }
                     unawaited(playFuture);
                   },
                 ),
@@ -4886,7 +4892,9 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                   final playFuture = ref
                       .read(playerControllerProvider.notifier)
                       .playFromHistory(track, fallbackQueue: queue);
-                  widget.onOpenPlayer();
+                  if (!ref.read(listeningRoomServiceProvider).isGuest) {
+                    widget.onOpenPlayer();
+                  }
                   unawaited(playFuture);
                 },
               ),
@@ -5737,7 +5745,9 @@ class _HomeRemoteRecommendationSection extends ConsumerWidget {
           queueSourceId: sourceId,
           queueExtender: queueExtender,
         );
-        onOpenPlayer();
+        if (!ref.read(listeningRoomServiceProvider).isGuest) {
+          onOpenPlayer();
+        }
         unawaited(playFuture);
       };
     }
@@ -5756,7 +5766,9 @@ class _HomeRemoteRecommendationSection extends ConsumerWidget {
               useNativeQueue: false,
               queueSourceId: section.queueSourceId,
             );
-        onOpenPlayer();
+        if (!ref.read(listeningRoomServiceProvider).isGuest) {
+          onOpenPlayer();
+        }
         unawaited(playFuture);
       };
     }
@@ -5776,7 +5788,9 @@ class _HomeRemoteRecommendationSection extends ConsumerWidget {
             queue: remoteQueue,
             queueSourceId: section.queueSourceId,
           );
-      onOpenPlayer();
+      if (!ref.read(listeningRoomServiceProvider).isGuest) {
+        onOpenPlayer();
+      }
       unawaited(playFuture);
     };
   }
@@ -6033,13 +6047,17 @@ class _HomeFeaturedHeroCard extends ConsumerWidget {
               queue: remoteQueue.isEmpty ? [featuredRemote] : remoteQueue,
               queueSourceId: 'featured-hero:${featuredRemote.id}',
             );
-        onOpenPlayer();
+        if (!ref.read(listeningRoomServiceProvider).isGuest) {
+          onOpenPlayer();
+        }
         unawaited(playFuture);
       } else if (featuredLocal != null) {
         final playFuture = ref
             .read(playerControllerProvider.notifier)
             .playFromHistory(featuredLocal, fallbackQueue: historyTracks);
-        onOpenPlayer();
+        if (!ref.read(listeningRoomServiceProvider).isGuest) {
+          onOpenPlayer();
+        }
         unawaited(playFuture);
       }
     }

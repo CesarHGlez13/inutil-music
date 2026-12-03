@@ -1841,6 +1841,16 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     String? queueSourceId,
     RecommendationQueueExtender? queueExtender,
   }) async {
+    final hasShareableRemote =
+        selected.track.url.trim().isNotEmpty ||
+        (selected.localTrack == null && selected.track.id.trim().isNotEmpty);
+    if (await _interceptListeningRoomGuestTrack(
+      queueSourceId: queueSourceId,
+      remoteTrack: hasShareableRemote ? selected.track : null,
+      localTrack: selected.localTrack,
+    )) {
+      return;
+    }
     _prepareQueueSourceTransition(queueSourceId);
     _resetQueueNavigation();
     _clearRecommendationQueueExtension();
@@ -1890,6 +1900,13 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     required List<CatalogPlaybackItem> queue,
     required String playlistId,
   }) async {
+    if (await _interceptListeningRoomGuestTrack(
+      queueSourceId: playlistQueueSourceId(playlistId),
+      remoteTrack: selected.remoteTrack,
+      localTrack: selected.localTrack,
+    )) {
+      return;
+    }
     _prepareQueueSourceTransition(playlistQueueSourceId(playlistId));
     _resetQueueNavigation();
     _clearRecommendationQueueExtension();
@@ -3850,6 +3867,12 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     LocalTrack track, {
     List<LocalTrack>? fallbackQueue,
   }) async {
+    if (await _interceptListeningRoomGuestTrack(
+      queueSourceId: 'history',
+      localTrack: track,
+    )) {
+      return;
+    }
     final playlistId = track.lastPlayedPlaylistId?.trim();
     if (playlistId != null && playlistId.isNotEmpty) {
       try {
@@ -4877,6 +4900,18 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   }
 
   Future<void> playQueueIndex(int index) async {
+    final roomService = ref.read(listeningRoomServiceProvider);
+    if (roomService.isGuest) {
+      final spanish = ref.read(appStringsProvider).language != 'en';
+      ref
+          .read(listeningRoomGuestNoticeProvider.notifier)
+          .show(
+            spanish
+                ? 'El DJ controla la reproducción de la sala'
+                : 'The DJ controls room playback',
+          );
+      return;
+    }
     _resetQueueNavigation();
     if (index < 0 || index >= _queue.length || index == _queueIndex) {
       return;
@@ -4933,6 +4968,12 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   /// Inserts [track] right after the currently playing item in the active queue,
   /// or starts playing it immediately if nothing is queued yet.
   Future<void> enqueueRemoteNext(TrackInfo track) async {
+    if (await _interceptListeningRoomGuestTrack(
+      queueSourceId: 'enqueue-next',
+      remoteTrack: track,
+    )) {
+      return;
+    }
     final sync = InutilPlaybackSyncService.instance;
     if (!sync.isCurrentDeviceActive) {
       unawaited(
@@ -4970,6 +5011,12 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   /// Inserts [track] right after the current item (preserving the rest of the
   /// active playlist/radio queue) and immediately starts playing it.
   Future<void> playInsertedNextRemote(TrackInfo track) async {
+    if (await _interceptListeningRoomGuestTrack(
+      queueSourceId: 'inserted-next',
+      remoteTrack: track,
+    )) {
+      return;
+    }
     if (_queue.isEmpty || _queueIndex < 0) {
       await playRemote(track, queue: [track]);
       return;

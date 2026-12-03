@@ -25,6 +25,7 @@ import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../domain/entities/local_track.dart';
 import '../../domain/entities/track_info.dart';
 import '../providers/apple_animated_artwork_provider.dart';
+import '../providers/listening_room_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_visual_cache_provider.dart';
 import '../providers/player/related_radio_queue_extender.dart';
@@ -1058,7 +1059,9 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
       queueSourceId: 'home-mini-canvas:$sourceKey',
       queueExtender: queueExtender,
     );
-    widget.onOpenPlayer();
+    if (!ref.read(listeningRoomServiceProvider).isGuest) {
+      widget.onOpenPlayer();
+    }
     unawaited(playFuture);
   }
 
