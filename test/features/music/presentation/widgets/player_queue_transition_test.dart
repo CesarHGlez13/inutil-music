@@ -357,6 +357,36 @@ void main() {
       expect(tester.takeException(), isNull);
     });
   }
+
+  testWidgets(
+    'queue quick controls expose shuffle, repeat, and open Audio Studio sheet',
+    (tester) async {
+      _configureView(tester);
+      tester.view.physicalSize = const Size(720, 600);
+      await tester.pumpWidget(_playerHarness());
+      await tester.pump(const Duration(milliseconds: 500));
+      await tester.pump();
+
+      expect(find.byKey(const ValueKey('queue-quick-shuffle')), findsOneWidget);
+      expect(find.byKey(const ValueKey('queue-quick-repeat')), findsOneWidget);
+      final audioChip = find.byKey(const ValueKey('queue-quick-audio'));
+      expect(audioChip, findsOneWidget);
+
+      await tester.tap(audioChip);
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 400));
+
+      expect(
+        find.byKey(const ValueKey('audio-party-mode-toggle')),
+        findsOneWidget,
+      );
+      expect(
+        find.byKey(const ValueKey('audio-crossfade-switch')),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
 }
 
 void _configureView(WidgetTester tester) {

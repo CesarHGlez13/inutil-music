@@ -136,4 +136,91 @@ void main() {
       expect(tester.takeException(), isNull);
     },
   );
+
+  testWidgets(
+    'supports live Party DJ Mode, live crossfade pills, and parametric EQ curve',
+    (tester) async {
+      tester.view.physicalSize = const Size(420, 900);
+      tester.view.devicePixelRatio = 1.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsControllerProvider.overrideWith(
+              _TestSettingsController.new,
+            ),
+            appStringsProvider.overrideWithValue(
+              const AppStrings(AppLanguage.spanish),
+            ),
+            playbackSpeedSupportedProvider.overrideWithValue(true),
+            audioEffectsSupportedProvider.overrideWithValue(true),
+          ],
+          child: MaterialApp(
+            theme: _buildTestTheme(),
+            home: Scaffold(
+              body: Builder(
+                builder: (context) => Center(
+                  child: FilledButton(
+                    onPressed: () => InutilAudioEffectsSheet.show(context),
+                    child: const Text('Abrir'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pumpAndSettle();
+      await tester.tap(find.text('Abrir'));
+      await tester.pumpAndSettle();
+
+      final container = ProviderScope.containerOf(
+        tester.element(find.byType(InutilAudioEffectsSheet)),
+      );
+
+      // Parametric frequency curve is rendered.
+      expect(
+        find.byKey(const ValueKey('audio-eq-frequency-curve')),
+        findsOneWidget,
+      );
+
+      // Activate 1-tap Party DJ Mode.
+      final partyToggle = find.byKey(const ValueKey('audio-party-mode-toggle'));
+      expect(partyToggle, findsOneWidget);
+      await tester.tap(partyToggle);
+      await tester.pumpAndSettle();
+
+      final partyState =
+          container.read(settingsControllerProvider).requireValue;
+      expect(partyState.crossfadeEnabled, isTrue);
+      expect(partyState.crossfadeDuration, const Duration(seconds: 6));
+      expect(partyState.equalizer.loudnessEnabled, isTrue);
+      expect(partyState.equalizer.enabled, isTrue);
+      expect(partyState.equalizer.presetId, 'bass_boost');
+
+      // Live crossfade duration chip changes crossfade directly from the sheet.
+      final chip8s = find.byKey(const ValueKey('audio-crossfade-8s'));
+      await tester.ensureVisible(chip8s);
+      await tester.tap(chip8s);
+      await tester.pumpAndSettle();
+      expect(
+        container
+            .read(settingsControllerProvider)
+            .requireValue
+            .crossfadeDuration,
+        const Duration(seconds: 8),
+      );
+
+      // Tapping Party Mode again turns off crossfade & loudness cleanly.
+      await tester.ensureVisible(partyToggle);
+      await tester.tap(partyToggle);
+      await tester.pumpAndSettle();
+      final afterOff = container.read(settingsControllerProvider).requireValue;
+      expect(afterOff.crossfadeEnabled, isFalse);
+      expect(afterOff.equalizer.loudnessEnabled, isFalse);
+      expect(tester.takeException(), isNull);
+    },
+  );
 }

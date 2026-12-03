@@ -2000,9 +2000,40 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
           isExternal: player.value?.isExternal ?? false,
           album: player.value?.album,
           duration: player.value?.duration,
+          shuffleEnabled: player.value?.shuffleEnabled ?? false,
+          repeatMode: player.value?.repeatMode ?? PlaybackRepeatMode.off,
         ),
       ),
     );
+    final audioState = ref.watch(
+      settingsControllerProvider.select((settingsAsync) {
+        final s = settingsAsync.asData?.value;
+        return (
+          crossfadeEnabled: s?.crossfadeEnabled ?? false,
+          crossfadeSeconds: (s?.crossfadeDuration ?? defaultCrossfadeDuration)
+              .inSeconds,
+          eqEnabled: s?.equalizer.enabled ?? false,
+          loudnessEnabled: s?.equalizer.loudnessEnabled ?? false,
+          playbackSpeed: s?.playbackSpeed ?? defaultPlaybackSpeed,
+        );
+      }),
+    );
+    final hasActiveAudioDsp =
+        audioState.crossfadeEnabled ||
+        audioState.eqEnabled ||
+        audioState.loudnessEnabled ||
+        (audioState.playbackSpeed - defaultPlaybackSpeed).abs() >= 0.005;
+    final audioPillLabel = audioState.crossfadeEnabled
+        ? 'Mix ${audioState.crossfadeSeconds}s'
+        : audioState.eqEnabled
+        ? 'EQ'
+        : (audioState.playbackSpeed - defaultPlaybackSpeed).abs() >= 0.005
+        ? formatPlaybackSpeedLabel(audioState.playbackSpeed)
+        : strings.choose('Audio', 'Audio');
+    final upcomingCount =
+        queue.currentIndex >= 0 && queue.currentIndex < queue.entries.length - 1
+        ? queue.entries.length - queue.currentIndex - 1
+        : 0;
     final currentEntry =
         queue.currentIndex >= 0 && queue.currentIndex < queue.entries.length
         ? queue.entries[queue.currentIndex]
@@ -2046,16 +2077,28 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
     final queueActionTextStyle = Theme.of(
       context,
     ).textTheme.labelLarge?.copyWith(fontSize: 13, fontWeight: FontWeight.w800);
-    return ClipRect(
+    final secondaryActionBg = colors.onSurface.withValues(alpha: 0.11);
+    final secondaryActionFg = AppColors.contentHeadingFor(context);
+    final secondaryActionSide = BorderSide(
+      color: colors.onSurface.withValues(alpha: 0.14),
+    );
+    return ClipRRect(
+      borderRadius: standaloneRail
+          ? BorderRadius.zero
+          : BorderRadius.circular(22),
       child: BackdropFilter(
         filter: ImageFilter.blur(sigmaX: 32, sigmaY: 32),
         child: DecoratedBox(
           decoration: BoxDecoration(
-            color: colors.surface.withValues(alpha: 0.64),
-            borderRadius: standaloneRail ? null : BorderRadius.circular(6),
+            color: colors.surface.withValues(alpha: 0.68),
+            borderRadius: standaloneRail ? null : BorderRadius.circular(22),
             border: standaloneRail
-                ? Border(left: BorderSide(color: colors.outlineVariant))
-                : Border.all(color: colors.outlineVariant),
+                ? Border(
+                    left: BorderSide(
+                      color: colors.onSurface.withValues(alpha: 0.10),
+                    ),
+                  )
+                : Border.all(color: colors.onSurface.withValues(alpha: 0.12)),
           ),
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2223,7 +2266,7 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                                 disabledForegroundColor: colors.onPrimary
                                     .withValues(alpha: 0.75),
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
                             ),
@@ -2245,14 +2288,15 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                                 textStyle: queueActionTextStyle?.copyWith(
                                   fontSize: 12,
                                 ),
-                                backgroundColor: colors.primary,
-                                foregroundColor: colors.onPrimary,
-                                disabledBackgroundColor: colors.primary
-                                    .withValues(alpha: 0.35),
-                                disabledForegroundColor: colors.onPrimary
-                                    .withValues(alpha: 0.75),
+                                backgroundColor: secondaryActionBg,
+                                foregroundColor: secondaryActionFg,
+                                disabledBackgroundColor: secondaryActionBg
+                                    .withValues(alpha: 0.45),
+                                disabledForegroundColor: secondaryActionFg
+                                    .withValues(alpha: 0.45),
+                                side: secondaryActionSide,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
                               child: FittedBox(
@@ -2288,14 +2332,15 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                                   horizontal: 8,
                                 ),
                                 textStyle: queueActionTextStyle,
-                                backgroundColor: colors.primary,
-                                foregroundColor: colors.onPrimary,
-                                disabledBackgroundColor: colors.primary
-                                    .withValues(alpha: 0.35),
-                                disabledForegroundColor: colors.onPrimary
-                                    .withValues(alpha: 0.75),
+                                backgroundColor: secondaryActionBg,
+                                foregroundColor: secondaryActionFg,
+                                disabledBackgroundColor: secondaryActionBg
+                                    .withValues(alpha: 0.45),
+                                disabledForegroundColor: secondaryActionFg
+                                    .withValues(alpha: 0.45),
+                                side: secondaryActionSide,
                                 shape: RoundedRectangleBorder(
-                                  borderRadius: BorderRadius.circular(10),
+                                  borderRadius: BorderRadius.circular(14),
                                 ),
                               ),
                             ),
@@ -2312,17 +2357,119 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                 color: colors.onSurface.withValues(alpha: 0.1),
               ),
               Padding(
-                padding: const EdgeInsets.fromLTRB(16, 10, 16, 2),
-                child: Text(
-                  strings.playbackQueueSummary(queue.entries.length),
-                  key: const ValueKey('queue-title'),
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  textAlign: TextAlign.center,
-                  style: Theme.of(context).textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w900,
-                    color: AppColors.contentHeadingFor(context),
-                  ),
+                padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                child: Column(
+                  children: [
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        Flexible(
+                          child: Text(
+                            strings.playbackQueueSummary(queue.entries.length),
+                            key: const ValueKey('queue-title'),
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            textAlign: TextAlign.center,
+                            style: Theme.of(context).textTheme.titleSmall
+                                ?.copyWith(
+                                  fontWeight: FontWeight.w900,
+                                  color: AppColors.contentHeadingFor(context),
+                                ),
+                          ),
+                        ),
+                        if (upcomingCount > 0) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: colors.primary.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: colors.primary.withValues(alpha: 0.28),
+                              ),
+                            ),
+                            child: Text(
+                              strings.choose(
+                                '+$upcomingCount sig.',
+                                '+$upcomingCount up next',
+                              ),
+                              style: TextStyle(
+                                color: colors.primary,
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                    const SizedBox(height: 8),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: _QueueQuickControlChip(
+                            key: const ValueKey('queue-quick-shuffle'),
+                            icon: Icons.shuffle_rounded,
+                            label: strings.choose('Aleatorio', 'Shuffle'),
+                            active: playback.shuffleEnabled,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(playerControllerProvider.notifier)
+                                  .toggleShuffle();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: _QueueQuickControlChip(
+                            key: const ValueKey('queue-quick-repeat'),
+                            icon: playback.repeatMode == PlaybackRepeatMode.one
+                                ? Icons.repeat_one_rounded
+                                : Icons.repeat_rounded,
+                            label: switch (playback.repeatMode) {
+                              PlaybackRepeatMode.one => strings.choose(
+                                'Repetir 1',
+                                'Repeat 1',
+                              ),
+                              PlaybackRepeatMode.all => strings.choose(
+                                'Repetir todo',
+                                'Repeat all',
+                              ),
+                              PlaybackRepeatMode.off => strings.choose(
+                                'Repetir',
+                                'Repeat',
+                              ),
+                            },
+                            active:
+                                playback.repeatMode != PlaybackRepeatMode.off,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(playerControllerProvider.notifier)
+                                  .cycleRepeatMode();
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Expanded(
+                          child: _QueueQuickControlChip(
+                            key: const ValueKey('queue-quick-audio'),
+                            icon: Icons.graphic_eq_rounded,
+                            label: audioPillLabel,
+                            active: hasActiveAudioDsp,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              unawaited(InutilAudioEffectsSheet.show(context));
+                            },
+                          ),
+                        ),
+                      ],
+                    ),
+                  ],
                 ),
               ),
               Expanded(
@@ -2341,11 +2488,14 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                       )
                     : ReorderableListView.builder(
                         scrollController: _queueScrollController,
-                        padding: const EdgeInsets.symmetric(vertical: 10),
+                        padding: const EdgeInsets.symmetric(vertical: 8),
                         itemCount: queue.entries.length,
                         itemBuilder: (context, index) {
                           final entry = queue.entries[index];
                           final isCurrent = index == queue.currentIndex;
+                          final isPlayed =
+                              queue.currentIndex >= 0 &&
+                              index < queue.currentIndex;
                           return Padding(
                             key: ValueKey('playback-queue-$index-${entry.id}'),
                             padding: EdgeInsets.only(
@@ -2358,6 +2508,7 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                                 child: _PlaybackQueueTile(
                                   entry: entry,
                                   isCurrent: isCurrent,
+                                  isPlayed: isPlayed,
                                   isPlaying: isCurrent && isPlaying,
                                   onTap: isCurrent
                                       ? null
@@ -2393,16 +2544,82 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
   }
 }
 
+class _QueueQuickControlChip extends StatelessWidget {
+  const _QueueQuickControlChip({
+    super.key,
+    required this.icon,
+    required this.label,
+    required this.active,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool active;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final colors = Theme.of(context).colorScheme;
+    final fg = active
+        ? colors.primary
+        : AppColors.contentHeadingFor(context).withValues(alpha: 0.86);
+    return Material(
+      color: active
+          ? colors.primary.withValues(alpha: 0.16)
+          : colors.onSurface.withValues(alpha: 0.08),
+      borderRadius: BorderRadius.circular(12),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        child: Container(
+          height: 34,
+          padding: const EdgeInsets.symmetric(horizontal: 8),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(12),
+            border: Border.all(
+              color: active
+                  ? colors.primary.withValues(alpha: 0.42)
+                  : colors.onSurface.withValues(alpha: 0.10),
+            ),
+          ),
+          child: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              Icon(icon, size: 15, color: fg),
+              const SizedBox(width: 5),
+              Flexible(
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: fg,
+                    fontSize: 11.5,
+                    fontWeight: active ? FontWeight.w800 : FontWeight.w700,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _PlaybackQueueTile extends StatefulWidget {
   const _PlaybackQueueTile({
     required this.entry,
     required this.isCurrent,
+    this.isPlayed = false,
     required this.isPlaying,
     required this.onTap,
   });
 
   final PlaybackQueueEntry entry;
   final bool isCurrent;
+  final bool isPlayed;
   final bool isPlaying;
   final VoidCallback? onTap;
 
@@ -2417,89 +2634,129 @@ class _PlaybackQueueTileState extends State<_PlaybackQueueTile> {
   Widget build(BuildContext context) {
     final entry = widget.entry;
     final isCurrent = widget.isCurrent;
+    final isPlayed = widget.isPlayed;
     final isPlaying = widget.isPlaying;
     final colors = Theme.of(context).colorScheme;
     return MouseRegion(
       onEnter: (_) => setState(() => _hovered = true),
       onExit: (_) => setState(() => _hovered = false),
       child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 8),
-        child: Material(
-          color: isCurrent || _hovered
-              ? colors.onSurface.withValues(alpha: 0.1)
-              : Colors.transparent,
-          borderRadius: BorderRadius.circular(6),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: widget.onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 10),
-              child: Row(
-                children: [
-                  SizedBox.square(
-                    dimension: 52,
-                    child: Stack(
-                      fit: StackFit.expand,
-                      children: [
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(appArtworkRadius),
-                          child: ColoredBox(
-                            color: const Color(0xFF202520),
-                            child: entry.thumbnailUrl == null
-                                ? const Icon(Icons.music_note_rounded, size: 22)
-                                : SourceImage(
-                                    source: entry.thumbnailUrl,
-                                    fit: BoxFit.cover,
-                                    cacheWidth: 256,
-                                    fallback: const Icon(
+        padding: const EdgeInsets.symmetric(horizontal: 10),
+        child: Opacity(
+          opacity: isPlayed ? 0.56 : 1.0,
+          child: Material(
+            color: isCurrent
+                ? colors.primary.withValues(alpha: 0.15)
+                : _hovered
+                ? colors.onSurface.withValues(alpha: 0.09)
+                : Colors.transparent,
+            shape: RoundedRectangleBorder(
+              borderRadius: BorderRadius.circular(14),
+              side: isCurrent
+                  ? BorderSide(color: colors.primary.withValues(alpha: 0.34))
+                  : BorderSide.none,
+            ),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onTap,
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 8,
+                  vertical: 9,
+                ),
+                child: Row(
+                  children: [
+                    if (isCurrent) ...[
+                      Container(
+                        width: 3,
+                        height: 34,
+                        margin: const EdgeInsets.only(right: 8),
+                        decoration: BoxDecoration(
+                          color: colors.primary,
+                          borderRadius: BorderRadius.circular(99),
+                        ),
+                      ),
+                    ],
+                    SizedBox.square(
+                      dimension: 52,
+                      child: Stack(
+                        fit: StackFit.expand,
+                        children: [
+                          ClipRRect(
+                            borderRadius: BorderRadius.circular(
+                              appArtworkRadius,
+                            ),
+                            child: ColoredBox(
+                              color: colors.surfaceContainerHighest,
+                              child: entry.thumbnailUrl == null
+                                  ? const Icon(
                                       Icons.music_note_rounded,
                                       size: 22,
+                                    )
+                                  : SourceImage(
+                                      source: entry.thumbnailUrl,
+                                      fit: BoxFit.cover,
+                                      cacheWidth: 256,
+                                      fallback: const Icon(
+                                        Icons.music_note_rounded,
+                                        size: 22,
+                                      ),
                                     ),
-                                  ),
+                            ),
                           ),
-                        ),
-                        if (isCurrent || _hovered)
-                          NowPlayingEqualizerOverlay(
-                            key: ValueKey('queue-now-playing-${entry.id}'),
-                            isPlaying: isPlaying,
-                            width: 52,
-                            height: 20,
-                          ),
-                      ],
+                          if (isCurrent || _hovered)
+                            NowPlayingEqualizerOverlay(
+                              key: ValueKey('queue-now-playing-${entry.id}'),
+                              isPlaying: isPlaying,
+                              width: 52,
+                              height: 20,
+                            ),
+                        ],
+                      ),
                     ),
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          entry.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            fontSize: 15,
-                            fontWeight: isCurrent
-                                ? FontWeight.w900
-                                : FontWeight.w700,
-                            color: AppColors.contentTitleFor(context),
+                    const SizedBox(width: 12),
+                    Expanded(
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              fontSize: 14.5,
+                              fontWeight: isCurrent
+                                  ? FontWeight.w900
+                                  : FontWeight.w700,
+                              color: isCurrent
+                                  ? colors.primary
+                                  : AppColors.contentTitleFor(context),
+                            ),
                           ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          entry.artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: Theme.of(context).textTheme.bodySmall
-                              ?.copyWith(
-                                fontSize: 13,
-                                color: AppColors.contentSubtitleFor(context),
-                              ),
-                        ),
-                      ],
+                          const SizedBox(height: 2),
+                          Text(
+                            entry.artist,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: Theme.of(context).textTheme.bodySmall
+                                ?.copyWith(
+                                  fontSize: 12.5,
+                                  color: AppColors.contentSubtitleFor(context),
+                                ),
+                          ),
+                        ],
+                      ),
                     ),
-                  ),
-                ],
+                    const SizedBox(width: 6),
+                    Icon(
+                      Icons.drag_handle_rounded,
+                      size: 18,
+                      color: AppColors.contentSubtitleFor(
+                        context,
+                      ).withValues(alpha: 0.45),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
