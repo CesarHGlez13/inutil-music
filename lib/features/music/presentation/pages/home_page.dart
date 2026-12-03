@@ -181,6 +181,8 @@ class _HomePageState extends ConsumerState<HomePage>
   bool _appForeground = true;
   bool _activityUpdateScheduled = false;
   bool _rootRouteVisible = true;
+  bool _firstRunExperienceInFlight = false;
+  bool _firstRunExperienceSettled = false;
   static const _maxViewHistory = 2;
   static const _shellTransitionDuration = Duration(milliseconds: 320);
   static const _playerTransitionDuration = Duration(milliseconds: 320);
@@ -316,7 +318,7 @@ class _HomePageState extends ConsumerState<HomePage>
           unawaited(_checkForAppUpdateAtStartup());
         }
         if (widget.enableFirstRunExperience) {
-          unawaited(_runFirstRunExperience());
+          _maybeResumeFirstRunExperience();
         }
       }
     });
@@ -810,6 +812,7 @@ class _HomePageState extends ConsumerState<HomePage>
       unawaited(
         ref.read(inutixSmartCacheProvider).maybeRunBackgroundAutoPrefetch(),
       );
+      _maybeResumeFirstRunExperience();
     } else if (state == AppLifecycleState.paused ||
         state == AppLifecycleState.inactive ||
         state == AppLifecycleState.detached) {
@@ -839,6 +842,9 @@ class _HomePageState extends ConsumerState<HomePage>
           .setVisible(
             _appForeground && _rootRouteVisible && _selectedIndex == _homeIndex,
           );
+      if (_appForeground && _rootRouteVisible) {
+        _maybeResumeFirstRunExperience();
+      }
     });
   }
 
@@ -1274,50 +1280,73 @@ class _HomePageState extends ConsumerState<HomePage>
       );
   }
 
-  Future<void> _runFirstRunExperience() async {
-    await Future<void>.delayed(const Duration(milliseconds: 450));
-    if (!mounted || !_appForeground || !_rootRouteVisible) return;
-
-    // 1. Visual Taste Picker (Genres -> Artists) on first launch in production
-    //    so Home and Trends are already tailored BEFORE the interactive Tour.
-    if (!AppPlatform.isFlutterTest) {
-      final profile = await ref.read(tasteProfileProvider.notifier).loadNow();
-      if (!mounted || !_appForeground) return;
-      if (profile.shouldPromptOnboarding) {
-        final saved = await TasteOnboardingSheet.show(context);
-        if (!mounted || !_appForeground) return;
-        if (saved) {
-          // 2. Bounded <= 4 s personalization + Lote 1 preload (Wi-Fi) or
-          //    Lite mode (< 2 s on cellular), handing Lote 2 silently to
-          //    background during the Express Tour.
-          await ExperiencePersonalizingScreen.show(context);
-          if (!mounted || !_appForeground) return;
-        }
-        // Let the popped route settle so HomePage anchors measure cleanly
-        // before spotlighting the Express Tour (do NOT bail out on a stale
-        // `_rootRouteVisible == false` frame right after Navigator.pop).
-        await Future<void>.delayed(const Duration(milliseconds: 280));
-        if (!mounted || !_appForeground) return;
-      }
-    }
-
-    // 3. Remodeled Express Interactive Tour (6 high-impact steps, 60 fps) over
-    //    the already-populated Home while Lote 2 finishes silently at
-    //    concurrency=1. Shown on fresh installs AND once for upgraded users who
-    //    have not seen the remodeled v2.6.4 Express Tour yet.
-    final showTour = await InutilOnboardingTour.shouldShow() ||
-        (!AppPlatform.isFlutterTest &&
-            await InutilOnboardingTour.shouldShowExpressV264());
-    if (!mounted || !_appForeground) return;
-    if (showTour) {
-      await InutilOnboardingTour.show(
-        context,
-        inactivityDays: InutilAuthService.instance.inactivityPolicyDays,
-        express: true,
-      );
+  void _maybeResumeFirstRunExperience() {
+    if (!mounted ||
+        !widget.enableFirstRunExperience ||
+        _firstRunExperienceInFlight ||
+        _firstRunExperienceSettled ||
+        !_appForeground ||
+        !_rootRouteVisible) {
       return;
     }
-    _scheduleCreatorSupportPopup();
+    unawaited(_runFirstRunExperience());
+  }
+
+  Future<void> _runFirstRunExperience() async {
+    if (_firstRunExperienceInFlight || _firstRunExperienceSettled) return;
+    _firstRunExperienceInFlight = true;
+    try {
+      await Future<void>.delayed(const Duration(milliseconds: 450));
+      // If Google Sign-In, Password Autofill, or an Android runtime permission
+      // dialog briefly pushed the activity to `inactive`, defer cleanly and let
+      // `didChangeAppLifecycleState(resumed)` re-trigger this flow.
+      if (!mounted || !_appForeground || !_rootRouteVisible) return;
+
+      // 1. Visual Taste Picker (Genres -> Artists) on first launch in production
+      //    so Home and Trends are already tailored BEFORE the interactive Tour.
+      if (!AppPlatform.isFlutterTest) {
+        final profile = await ref.read(tasteProfileProvider.notifier).loadNow();
+        if (!mounted || !_appForeground) return;
+        if (profile.shouldPromptOnboarding) {
+          final saved = await TasteOnboardingSheet.show(context);
+          if (!mounted || !_appForeground) return;
+          if (saved) {
+            // 2. Bounded <= 4 s personalization + Lote 1 preload (Wi-Fi) or
+            //    Lite mode (< 2 s on cellular), handing Lote 2 silently to
+            //    background during the Express Tour.
+            await ExperiencePersonalizingScreen.show(context);
+            if (!mounted || !_appForeground) return;
+          }
+          // Let the popped route settle so HomePage anchors measure cleanly
+          // before spotlighting the Express Tour (do NOT bail out on a stale
+          // `_rootRouteVisible == false` frame right after Navigator.pop).
+          await Future<void>.delayed(const Duration(milliseconds: 280));
+          if (!mounted || !_appForeground) return;
+        }
+      }
+
+      // 3. Remodeled Express Interactive Tour (6 high-impact steps, 60 fps) over
+      //    the already-populated Home while Lote 2 finishes silently at
+      //    concurrency=1. Shown on fresh installs / cleared data AND once for
+      //    upgraded users who have not seen the remodeled v2.6.4 Express Tour.
+      final showTour = await InutilOnboardingTour.shouldShow() ||
+          (!AppPlatform.isFlutterTest &&
+              await InutilOnboardingTour.shouldShowExpressV264());
+      if (!mounted || !_appForeground) return;
+      if (showTour) {
+        await InutilOnboardingTour.show(
+          context,
+          inactivityDays: InutilAuthService.instance.inactivityPolicyDays,
+          express: true,
+        );
+        _firstRunExperienceSettled = true;
+        return;
+      }
+      _firstRunExperienceSettled = true;
+      _scheduleCreatorSupportPopup();
+    } finally {
+      _firstRunExperienceInFlight = false;
+    }
   }
 
   void _scheduleCreatorSupportPopup() {
