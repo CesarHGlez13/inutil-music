@@ -4606,38 +4606,86 @@ class _HomeViewState extends ConsumerState<_HomeView> {
         ? userName.trim()[0].toUpperCase()
         : 'I';
     final effectiveBrandAccent = visualTheme.primaryAccent;
+    final activeCoverUrl = ref.watch(
+      playerControllerProvider.select((player) => player.value?.thumbnailUrl),
+    );
+    final ambientCoverColor =
+        activeCoverUrl != null && activeCoverUrl.trim().isNotEmpty
+        ? ref.watch(artworkProgressColorProvider(activeCoverUrl)).value
+        : null;
+    final ambientGlowColor = ambientCoverColor ?? effectiveBrandAccent;
 
-    return RefreshIndicator(
-      onRefresh: () => Future.wait<void>([
-        ref.read(homeRecommendationsProvider.notifier).refresh(),
-        ref.read(personalizedReleasesProvider.notifier).refresh(
-          forceNetwork: true,
-        ),
-      ]),
-      child: ScrolledUnderTabFrame(
-        surfaceKey: const ValueKey('home-tab-header-surface'),
-        header: Row(
-          children: [
-            GestureDetector(
-              onTap: () => InutilAccountDialog.show(context),
-              child: Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  shape: BoxShape.circle,
-                  color: visualTheme.avatarFill,
-                ),
-                alignment: Alignment.center,
-                child: Text(
-                  userInitial,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 16,
-                    fontWeight: FontWeight.w800,
-                  ),
+    return Stack(
+      children: [
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 220,
+          child: IgnorePointer(
+            child: AnimatedContainer(
+              key: const ValueKey('home-ambient-top-glow'),
+              duration: const Duration(milliseconds: 550),
+              curve: Curves.easeOutCubic,
+              decoration: BoxDecoration(
+                gradient: RadialGradient(
+                  center: const Alignment(-0.45, -1.15),
+                  radius: 1.35,
+                  colors: [
+                    ambientGlowColor.withValues(alpha: isDark ? 0.14 : 0.07),
+                    ambientGlowColor.withValues(alpha: isDark ? 0.04 : 0.02),
+                    Colors.transparent,
+                  ],
                 ),
               ),
             ),
+          ),
+        ),
+        RefreshIndicator(
+          onRefresh: () => Future.wait<void>([
+            ref.read(homeRecommendationsProvider.notifier).refresh(),
+            ref
+                .read(personalizedReleasesProvider.notifier)
+                .refresh(forceNetwork: true),
+          ]),
+          child: ScrolledUnderTabFrame(
+            surfaceKey: const ValueKey('home-tab-header-surface'),
+            header: Row(
+              children: [
+                GestureDetector(
+                  onTap: () => InutilAccountDialog.show(context),
+                  child: Container(
+                    width: 36,
+                    height: 36,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          Color.alphaBlend(
+                            effectiveBrandAccent.withValues(alpha: 0.22),
+                            visualTheme.avatarFill,
+                          ),
+                          visualTheme.avatarFill,
+                        ],
+                      ),
+                      border: Border.all(
+                        color: effectiveBrandAccent.withValues(alpha: 0.42),
+                        width: 1.0,
+                      ),
+                    ),
+                    alignment: Alignment.center,
+                    child: Text(
+                      userInitial,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                  ),
+                ),
             const SizedBox(width: 10),
             Expanded(
               child: Column(
@@ -4960,6 +5008,8 @@ class _HomeViewState extends ConsumerState<_HomeView> {
           ),
         ],
       ),
+        ),
+      ],
     );
   }
 }
@@ -5026,7 +5076,7 @@ class _HomeFilterPills extends StatelessWidget {
         : theme.colorScheme.onSurface;
     final items = _items();
     return SizedBox(
-      height: 34,
+      height: 35,
       child: ListView.separated(
         scrollDirection: Axis.horizontal,
         padding: const EdgeInsets.symmetric(horizontal: 2),
@@ -5046,12 +5096,32 @@ class _HomeFilterPills extends StatelessWidget {
               decoration: BoxDecoration(
                 color: active ? activePillColor : inactiveFill,
                 borderRadius: BorderRadius.circular(chipRadius),
+                border: Border.all(
+                  color: active
+                      ? activePillColor
+                      : isDark
+                      ? Colors.white.withValues(alpha: 0.08)
+                      : theme.colorScheme.outlineVariant.withValues(
+                          alpha: 0.36,
+                        ),
+                  width: 0.85,
+                ),
+                boxShadow: active && isDark
+                    ? [
+                        BoxShadow(
+                          color: activePillColor.withValues(alpha: 0.24),
+                          blurRadius: 10,
+                          offset: const Offset(0, 3),
+                        ),
+                      ]
+                    : null,
               ),
               child: Text(
                 label,
                 style: TextStyle(
                   fontSize: 13.0,
-                  fontWeight: active ? FontWeight.w700 : FontWeight.w500,
+                  fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                  letterSpacing: -0.1,
                   color: active ? activeTextColor : inactiveText,
                 ),
               ),

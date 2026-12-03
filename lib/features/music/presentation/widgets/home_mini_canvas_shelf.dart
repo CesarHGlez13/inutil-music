@@ -1084,9 +1084,55 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
             padding: const EdgeInsets.symmetric(
               horizontal: appTabTitleHorizontalPadding,
             ),
-            child: AppSectionTitle(
-              spanish ? 'En tu sintonía' : 'Tuned to you',
-              key: const ValueKey('home-section-title-mini-canvas'),
+            child: Row(
+              children: [
+                Expanded(
+                  child: AppSectionTitle(
+                    spanish ? 'En tu sintonía' : 'Tuned to you',
+                    key: const ValueKey('home-section-title-mini-canvas'),
+                  ),
+                ),
+                const SizedBox(width: 8),
+                Container(
+                  key: const ValueKey('home-tuned-radio-badge'),
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 9,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: appVisualThemeFor(
+                      context,
+                    ).primaryAccent.withValues(alpha: 0.14),
+                    borderRadius: BorderRadius.circular(999),
+                    border: Border.all(
+                      color: appVisualThemeFor(
+                        context,
+                      ).primaryAccent.withValues(alpha: 0.28),
+                      width: 0.85,
+                    ),
+                  ),
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Icon(
+                        Icons.auto_awesome_rounded,
+                        size: 12,
+                        color: appVisualThemeFor(context).primaryAccent,
+                      ),
+                      const SizedBox(width: 4),
+                      Text(
+                        spanish ? 'Radio infinita' : 'Endless radio',
+                        style: TextStyle(
+                          color: appVisualThemeFor(context).primaryAccent,
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: 0.1,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ],
             ),
           ),
           const SizedBox(height: appSectionTitleGap),
@@ -1118,6 +1164,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
                     isFocused: isFocused,
                     activeVideoUri: activeVideoUri,
                     isPlayingVideo: canPlayVideo,
+                    spanish: spanish,
                     onTap: () => _playItem(item),
                   );
                 },
@@ -1130,7 +1177,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
   }
 }
 
-class _HomeMiniCanvasCard extends StatelessWidget {
+class _HomeMiniCanvasCard extends StatefulWidget {
   const _HomeMiniCanvasCard({
     super.key,
     required this.item,
@@ -1139,6 +1186,7 @@ class _HomeMiniCanvasCard extends StatelessWidget {
     required this.isFocused,
     required this.activeVideoUri,
     required this.isPlayingVideo,
+    required this.spanish,
     required this.onTap,
   });
 
@@ -1148,13 +1196,28 @@ class _HomeMiniCanvasCard extends StatelessWidget {
   final bool isFocused;
   final Uri? activeVideoUri;
   final bool isPlayingVideo;
+  final bool spanish;
   final VoidCallback onTap;
+
+  @override
+  State<_HomeMiniCanvasCard> createState() => _HomeMiniCanvasCardState();
+}
+
+class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
+  bool _pressed = false;
+
+  void _setPressed(bool next) {
+    if (_pressed == next || !mounted) return;
+    setState(() => _pressed = next);
+  }
 
   @override
   Widget build(BuildContext context) {
     final theme = Theme.of(context);
     final visual = appVisualThemeFor(context);
     final isDark = theme.brightness == Brightness.dark;
+    final isFocused = widget.isFocused;
+    final hasLiveVideo = widget.activeVideoUri != null;
     final playButtonFill = isFocused
         ? visual.primaryAccent
         : Colors.white.withValues(alpha: 0.22);
@@ -1163,152 +1226,241 @@ class _HomeMiniCanvasCard extends StatelessWidget {
               ? const Color(0xFF0A0A0A)
               : Colors.white)
         : Colors.white;
+    final topBadgeLabel = hasLiveVideo
+        ? 'Canvas'
+        : isFocused
+        ? (widget.spanish ? 'Tu vibra' : 'Your vibe')
+        : null;
 
     return RepaintBoundary(
-      child: SizedBox(
-        width: width,
-        height: height,
-        child: Material(
-          color: isDark
-              ? visual.surfaceDark
-              : theme.colorScheme.surfaceContainerHighest,
-          borderRadius: BorderRadius.circular(18),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            onTap: onTap,
-            borderRadius: BorderRadius.circular(18),
-            child: Stack(
-              fit: StackFit.expand,
-              children: [
-                // Crisp HD artwork base so every card looks sharp immediately
-                // even while unfocused or decoding the first video frame.
-                SourceImage(
-                  source: item.candidate.coverSource,
-                  fallbackSource: item.candidate.coverFallbackSource,
-                  fit: BoxFit.cover,
-                  cacheWidth: 420,
-                  fallback: Container(
-                    color: visual.surfaceElevatedDark,
-                    alignment: Alignment.center,
-                    child: Icon(
-                      Icons.music_note_rounded,
-                      size: 32,
-                      color: Colors.white.withValues(alpha: 0.45),
+      child: AnimatedScale(
+        scale: _pressed ? 0.965 : 1.0,
+        duration: const Duration(milliseconds: 130),
+        curve: Curves.easeOutCubic,
+        child: Container(
+          width: widget.width,
+          height: widget.height,
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            boxShadow: isFocused && isDark
+                ? [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.36),
+                      blurRadius: 18,
+                      offset: const Offset(0, 8),
                     ),
-                  ),
-                ),
-                // Official looping video plays ONLY on the single focused card.
-                if (activeVideoUri != null)
-                  Positioned.fill(
-                    child: IgnorePointer(
-                      child: SpotifyCanvasVideo(
-                        key: ValueKey('mini-canvas-vid-$activeVideoUri'),
-                        url: activeVideoUri!,
-                        identity: 'mini|${item.candidate.key}',
-                        isPlaying: isPlayingVideo,
-                        portraitFitWidth: false,
-                        revealDuration: const Duration(milliseconds: 280),
+                  ]
+                : null,
+          ),
+          child: Material(
+            color: isDark
+                ? visual.surfaceDark
+                : theme.colorScheme.surfaceContainerHighest,
+            borderRadius: BorderRadius.circular(20),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: widget.onTap,
+              onHighlightChanged: _setPressed,
+              borderRadius: BorderRadius.circular(20),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Crisp HD artwork base so every card looks sharp immediately
+                  // even while unfocused or decoding the first video frame.
+                  SourceImage(
+                    source: widget.item.candidate.coverSource,
+                    fallbackSource: widget.item.candidate.coverFallbackSource,
+                    fit: BoxFit.cover,
+                    cacheWidth: 420,
+                    fallback: Container(
+                      color: visual.surfaceElevatedDark,
+                      alignment: Alignment.center,
+                      child: Icon(
+                        Icons.music_note_rounded,
+                        size: 32,
+                        color: Colors.white.withValues(alpha: 0.45),
                       ),
                     ),
                   ),
-                // Bottom editorial scrim for legibility.
-                const Positioned.fill(
-                  child: DecoratedBox(
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topCenter,
-                        end: Alignment.bottomCenter,
-                        stops: [0.46, 0.74, 1.0],
-                        colors: [
-                          Color(0x00000000),
-                          Color(0x45000000),
-                          Color(0xE0000000),
-                        ],
-                      ),
-                    ),
-                  ),
-                ),
-                // Subtle theme-respecting border (accented gently when active).
-                Positioned.fill(
-                  child: IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(18),
-                        border: Border.all(
-                          color: isFocused
-                              ? visual.primaryAccent.withValues(alpha: 0.42)
-                              : Colors.white.withValues(alpha: 0.12),
-                          width: isFocused ? 1.15 : 0.85,
+                  // Official looping video plays ONLY on the single focused card.
+                  if (widget.activeVideoUri != null)
+                    Positioned.fill(
+                      child: IgnorePointer(
+                        child: SpotifyCanvasVideo(
+                          key: ValueKey(
+                            'mini-canvas-vid-${widget.activeVideoUri}',
+                          ),
+                          url: widget.activeVideoUri!,
+                          identity: 'mini|${widget.item.candidate.key}',
+                          isPlaying: widget.isPlayingVideo,
+                          portraitFitWidth: false,
+                          revealDuration: const Duration(milliseconds: 280),
                         ),
                       ),
                     ),
-                  ),
-                ),
-                // Bottom track metadata + play badge.
-                Positioned(
-                  left: 11,
-                  right: 11,
-                  bottom: 11,
-                  child: Row(
-                    crossAxisAlignment: CrossAxisAlignment.end,
-                    children: [
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            Text(
-                              item.candidate.title,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13.0,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.2,
-                                height: 1.15,
-                                shadows: [
-                                  Shadow(
-                                    color: Color(0x88000000),
-                                    blurRadius: 6,
-                                  ),
-                                ],
-                              ),
-                            ),
-                            const SizedBox(height: 3),
-                            Text(
-                              item.candidate.artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.78),
-                                fontSize: 11.2,
-                                fontWeight: FontWeight.w500,
-                                height: 1.15,
-                              ),
-                            ),
+                  // Cinematic 4-stop editorial scrim for crisp contrast without
+                  // darkening the upper half of the artwork/canvas.
+                  const Positioned.fill(
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topCenter,
+                          end: Alignment.bottomCenter,
+                          stops: [0.0, 0.42, 0.72, 1.0],
+                          colors: [
+                            Color(0x2A000000),
+                            Color(0x00000000),
+                            Color(0x5A000000),
+                            Color(0xE8000000),
                           ],
                         ),
                       ),
-                      const SizedBox(width: 6),
-                      Container(
-                        width: 28,
-                        height: 28,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          color: playButtonFill,
-                        ),
-                        alignment: Alignment.center,
-                        child: Icon(
-                          Icons.play_arrow_rounded,
-                          size: 18,
-                          color: playIconColor,
+                    ),
+                  ),
+                  // Subtle top-left editorial badge on focused/Canvas card.
+                  if (topBadgeLabel != null)
+                    Positioned(
+                      top: 10,
+                      left: 10,
+                      child: IgnorePointer(
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 3.5,
+                          ),
+                          decoration: BoxDecoration(
+                            color: const Color(0x6E000000),
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.18),
+                              width: 0.8,
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Container(
+                                width: 5.5,
+                                height: 5.5,
+                                decoration: BoxDecoration(
+                                  shape: BoxShape.circle,
+                                  color: visual.primaryAccent,
+                                ),
+                              ),
+                              const SizedBox(width: 5),
+                              Text(
+                                topBadgeLabel,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 9.8,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.2,
+                                ),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ],
+                    ),
+                  // Specular theme-respecting border (accented gently when active).
+                  Positioned.fill(
+                    child: IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: isFocused
+                                ? visual.primaryAccent.withValues(alpha: 0.48)
+                                : Colors.white.withValues(alpha: 0.13),
+                            width: isFocused ? 1.2 : 0.85,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
-                ),
-              ],
+                  // Bottom track metadata + play badge.
+                  Positioned(
+                    left: 11,
+                    right: 11,
+                    bottom: 11,
+                    child: Row(
+                      crossAxisAlignment: CrossAxisAlignment.end,
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Text(
+                                widget.item.candidate.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 13.2,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.25,
+                                  height: 1.15,
+                                  shadows: [
+                                    Shadow(
+                                      color: Color(0x99000000),
+                                      blurRadius: 8,
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              const SizedBox(height: 3),
+                              Text(
+                                widget.item.candidate.artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.80),
+                                  fontSize: 11.2,
+                                  fontWeight: FontWeight.w500,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          width: 31,
+                          height: 31,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: playButtonFill,
+                            border: isFocused
+                                ? null
+                                : Border.all(
+                                    color: Colors.white.withValues(alpha: 0.28),
+                                    width: 0.85,
+                                  ),
+                            boxShadow: isFocused
+                                ? [
+                                    BoxShadow(
+                                      color: visual.primaryAccent.withValues(
+                                        alpha: 0.36,
+                                      ),
+                                      blurRadius: 10,
+                                      offset: const Offset(0, 3),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          alignment: Alignment.center,
+                          child: Icon(
+                            Icons.play_arrow_rounded,
+                            size: 19,
+                            color: playIconColor,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
             ),
           ),
         ),

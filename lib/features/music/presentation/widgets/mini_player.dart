@@ -1444,18 +1444,31 @@ class MiniPlayer extends ConsumerWidget {
         ],
       ),
     );
+    final compactControlFill = isDark
+        ? Colors.white.withValues(alpha: 0.13)
+        : Colors.black.withValues(alpha: 0.08);
+    final compactControlBorder = isDark
+        ? Colors.white.withValues(alpha: 0.18)
+        : Colors.black.withValues(alpha: 0.11);
     final primaryControl = SizedBox.square(
       dimension: playControlSize,
       child: IconButton(
         key: const ValueKey('mini-player-primary-control'),
         tooltip: isPlaying ? strings.pause : strings.play,
         style: IconButton.styleFrom(
-          backgroundColor: Colors.transparent,
+          backgroundColor: compactMobile
+              ? compactControlFill
+              : Colors.transparent,
           foregroundColor: AppColors.playbackControlForegroundFor(context),
-          disabledBackgroundColor: Colors.transparent,
+          disabledBackgroundColor: compactMobile
+              ? compactControlFill.withValues(alpha: 0.45)
+              : Colors.transparent,
           disabledForegroundColor: AppColors.playbackControlForegroundFor(
             context,
           ).withValues(alpha: 0.62),
+          side: compactMobile
+              ? BorderSide(color: compactControlBorder, width: 0.85)
+              : null,
           shape: const CircleBorder(),
         ),
         iconSize: playIconSize,
@@ -1466,7 +1479,7 @@ class MiniPlayer extends ConsumerWidget {
                 offset: !isPlaying ? const Offset(1.0, 0) : Offset.zero,
                 child: Icon(
                   isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  size: isPlaying ? 30 : 34,
+                  size: isPlaying ? 26 : 30,
                   color: liquidLightTextColor ?? Colors.white,
                 ),
               )
@@ -1750,17 +1763,55 @@ class MiniPlayer extends ConsumerWidget {
                     ),
                   ),
                 ),
+              if (compactMobile)
+                Positioned(
+                  top: 0,
+                  left: capsule ? 22 : 10,
+                  right: capsule ? 22 : 10,
+                  height: 1.0,
+                  child: IgnorePointer(
+                    child: DecoratedBox(
+                      key: const ValueKey('mini-player-specular-top'),
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          colors: [
+                            Colors.transparent,
+                            Colors.white.withValues(
+                              alpha: isDark ? 0.24 : 0.55,
+                            ),
+                            Colors.transparent,
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
               if (capsule && compactMobile && hasTrack)
                 Positioned(
                   left: 24,
                   right: 24,
                   bottom: 2,
                   child: IgnorePointer(
-                    child: _MiniProgress(
-                      key: const ValueKey('mini-player-capsule-progress'),
-                      height: 2.2,
-                      rounded: true,
-                      accentColorOverride: editorialPalette.progressColor,
+                    child: DecoratedBox(
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        boxShadow: isDark
+                            ? [
+                                BoxShadow(
+                                  color: effectiveAccent.withValues(
+                                    alpha: 0.42,
+                                  ),
+                                  blurRadius: 6,
+                                ),
+                              ]
+                            : null,
+                      ),
+                      child: _MiniProgress(
+                        key: const ValueKey('mini-player-capsule-progress'),
+                        height: 2.8,
+                        rounded: true,
+                        accentColorOverride: editorialPalette.progressColor,
+                      ),
                     ),
                   ),
                 ),
@@ -1769,13 +1820,26 @@ class MiniPlayer extends ConsumerWidget {
                   left: compactMobile ? 10 : 0,
                   right: compactMobile ? 10 : 0,
                   bottom: 0,
-                  child: _MiniProgress(
-                    key: const ValueKey('mini-player-progress'),
-                    height: 2.2,
-                    rounded: true,
-                    accentColorOverride: compactMobile
-                        ? editorialPalette.progressColor
-                        : null,
+                  child: DecoratedBox(
+                    decoration: BoxDecoration(
+                      borderRadius: BorderRadius.circular(999),
+                      boxShadow: isDark && compactMobile
+                          ? [
+                              BoxShadow(
+                                color: effectiveAccent.withValues(alpha: 0.36),
+                                blurRadius: 5,
+                              ),
+                            ]
+                          : null,
+                    ),
+                    child: _MiniProgress(
+                      key: const ValueKey('mini-player-progress'),
+                      height: compactMobile ? 2.8 : 2.2,
+                      rounded: true,
+                      accentColorOverride: compactMobile
+                          ? editorialPalette.progressColor
+                          : null,
+                    ),
                   ),
                 ),
               _MiniPlayerSwipeRegion(
@@ -2016,6 +2080,7 @@ class _MiniPlayerSwipeRegionState extends State<_MiniPlayerSwipeRegion> {
   double _dragDistance = 0;
   double _visualOffset = 0;
   bool _dragging = false;
+  bool _crossedThresholdHaptic = false;
 
   @override
   void didUpdateWidget(_MiniPlayerSwipeRegion oldWidget) {
@@ -2024,6 +2089,7 @@ class _MiniPlayerSwipeRegionState extends State<_MiniPlayerSwipeRegion> {
       _dragDistance = 0;
       _visualOffset = 0;
       _dragging = false;
+      _crossedThresholdHaptic = false;
     }
   }
 
@@ -2032,6 +2098,7 @@ class _MiniPlayerSwipeRegionState extends State<_MiniPlayerSwipeRegion> {
       _dragDistance = 0;
       _visualOffset = 0;
       _dragging = true;
+      _crossedThresholdHaptic = false;
     });
   }
 
@@ -2041,6 +2108,17 @@ class _MiniPlayerSwipeRegionState extends State<_MiniPlayerSwipeRegion> {
       return;
     }
     _dragDistance += delta;
+    final commitDistance = math.min(
+      _maximumCommitDistance,
+      math.max(_minimumCommitDistance, width * miniPlayerSwipeDistanceFraction),
+    );
+    if (!_crossedThresholdHaptic && _dragDistance.abs() >= commitDistance) {
+      _crossedThresholdHaptic = true;
+      HapticFeedback.selectionClick();
+    } else if (_crossedThresholdHaptic &&
+        _dragDistance.abs() < commitDistance * 0.75) {
+      _crossedThresholdHaptic = false;
+    }
     if (!widget.animationsEnabled) {
       return;
     }
@@ -2083,6 +2161,7 @@ class _MiniPlayerSwipeRegionState extends State<_MiniPlayerSwipeRegion> {
       _dragDistance = 0;
       _visualOffset = 0;
       _dragging = false;
+      _crossedThresholdHaptic = false;
     });
   }
 
@@ -2096,6 +2175,12 @@ class _MiniPlayerSwipeRegionState extends State<_MiniPlayerSwipeRegion> {
         final width = constraints.hasBoundedWidth
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
+        final maxVisual = math.min(_maximumVisualOffset, width * 0.1);
+        final swipeFraction = maxVisual > 0
+            ? (_visualOffset.abs() / maxVisual).clamp(0.0, 1.0)
+            : 0.0;
+        final showingNextHint = _dragging && _visualOffset < -4;
+        final showingPrevHint = _dragging && _visualOffset > 4;
         return Semantics(
           customSemanticsActions: {
             CustomSemanticsAction(label: widget.nextSemanticsLabel):
@@ -2111,14 +2196,46 @@ class _MiniPlayerSwipeRegionState extends State<_MiniPlayerSwipeRegion> {
                 _handleDragUpdate(details, width),
             onHorizontalDragEnd: (details) => _handleDragEnd(details, width),
             onHorizontalDragCancel: _settle,
-            child: AnimatedContainer(
-              key: const ValueKey('mini-player-swipe-motion'),
-              duration: _dragging || !widget.animationsEnabled
-                  ? Duration.zero
-                  : miniPlayerSwipeSettleDuration,
-              curve: Curves.easeOutCubic,
-              transform: Matrix4.translationValues(_visualOffset, 0, 0),
-              child: widget.child,
+            child: Stack(
+              fit: StackFit.passthrough,
+              children: [
+                AnimatedContainer(
+                  key: const ValueKey('mini-player-swipe-motion'),
+                  duration: _dragging || !widget.animationsEnabled
+                      ? Duration.zero
+                      : miniPlayerSwipeSettleDuration,
+                  curve: Curves.easeOutCubic,
+                  transform: Matrix4.translationValues(_visualOffset, 0, 0),
+                  child: widget.child,
+                ),
+                Positioned.fill(
+                  child: IgnorePointer(
+                    child: Align(
+                      alignment: showingNextHint
+                          ? Alignment.centerRight
+                          : Alignment.centerLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 14),
+                        child: Opacity(
+                          opacity: (showingNextHint || showingPrevHint)
+                              ? (0.25 + swipeFraction * 0.75).clamp(0.0, 1.0)
+                              : 0.0,
+                          child: Transform.scale(
+                            scale: 0.85 + swipeFraction * 0.25,
+                            child: Icon(
+                              showingNextHint
+                                  ? Icons.skip_next_rounded
+                                  : Icons.skip_previous_rounded,
+                              size: 22,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
             ),
           ),
         );
@@ -3115,6 +3232,7 @@ class _MiniTimeText extends StatelessWidget {
         textAlign: textAlign,
         style: Theme.of(context).textTheme.labelMedium?.copyWith(
           color: color ?? AppColors.contentSubtitleFor(context),
+          fontFeatures: const [FontFeature.tabularFigures()],
         ),
       ),
     );
