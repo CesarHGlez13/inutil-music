@@ -1525,6 +1525,42 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     initialQueueIndex: initialQueueIndex,
   );
 
+  Future<bool> _interceptListeningRoomGuestTrack({
+    required String? queueSourceId,
+    TrackInfo? remoteTrack,
+    LocalTrack? localTrack,
+  }) async {
+    final roomService = ref.read(listeningRoomServiceProvider);
+    if (!roomService.isInRoom || roomService.isHost) {
+      return false;
+    }
+    if (queueSourceId != null && queueSourceId.startsWith('listening-room:')) {
+      return false;
+    }
+    final spanish = ref.read(appStringsProvider).language != 'en';
+    final roomTrack = remoteTrack != null
+        ? ListeningRoomTrack.fromTrackInfo(remoteTrack)
+        : (localTrack != null
+              ? listeningRoomTrackFromLocalTrack(localTrack)
+              : null);
+    final outcome = await interceptListeningRoomGuestTrackSelection(
+      service: roomService,
+      queueSourceId: queueSourceId,
+      track: roomTrack,
+      spanish: spanish,
+    );
+    if (outcome.result ==
+        ListeningRoomGuestInterceptResult.allowLocalPlayback) {
+      return false;
+    }
+    if (outcome.message != null) {
+      ref
+          .read(listeningRoomGuestNoticeProvider.notifier)
+          .show(outcome.message!, isError: outcome.isError);
+    }
+    return true;
+  }
+
   /// Starts [queue] in shuffled mode from a random track (Spotify/Apple Music
   /// "Shuffle Play" action for albums, playlists, and artist pages).
   Future<void> playRemoteShuffled(
@@ -1535,6 +1571,12 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     final startIndex = queue.length == 1
         ? 0
         : math.Random().nextInt(queue.length);
+    if (await _interceptListeningRoomGuestTrack(
+      queueSourceId: queueSourceId,
+      remoteTrack: queue[startIndex],
+    )) {
+      return;
+    }
     if (!_shuffleEnabled) {
       setShuffleEnabled(true);
     }
@@ -1619,6 +1661,12 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     int? initialQueueIndex,
     bool allowAutoplayRadio = true,
   }) async {
+    if (await _interceptListeningRoomGuestTrack(
+      queueSourceId: queueSourceId,
+      remoteTrack: track,
+    )) {
+      return;
+    }
     if (!_ensurePlaybackAuthorized(online: true)) return;
     _prepareQueueSourceTransition(queueSourceId);
     _resetQueueNavigation();
@@ -3684,6 +3732,12 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     String? queueSourceId,
     int? initialQueueIndex,
   }) async {
+    if (await _interceptListeningRoomGuestTrack(
+      queueSourceId: queueSourceId,
+      localTrack: track,
+    )) {
+      return;
+    }
     if (!_ensurePlaybackAuthorized(online: false)) return;
     _prepareQueueSourceTransition(queueSourceId);
     _resetQueueNavigation();
@@ -4542,6 +4596,18 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   }
 
   Future<void> playPrevious() async {
+    final roomService = ref.read(listeningRoomServiceProvider);
+    if (roomService.isInRoom && !roomService.isHost) {
+      final spanish = ref.read(appStringsProvider).language != 'en';
+      ref
+          .read(listeningRoomGuestNoticeProvider.notifier)
+          .show(
+            spanish
+                ? 'El DJ controla la reproducción de la sala'
+                : 'The DJ controls room playback',
+          );
+      return;
+    }
     final sync = InutilPlaybackSyncService.instance;
     if (!sync.isCurrentDeviceActive) {
       unawaited(sync.sendRemoteControlCommand(commandType: 'previous'));
@@ -4616,6 +4682,18 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     bool automatic = false,
     bool fromRemoteSpeaker = false,
   }) {
+    final roomService = ref.read(listeningRoomServiceProvider);
+    if (!automatic && roomService.isInRoom && !roomService.isHost) {
+      final spanish = ref.read(appStringsProvider).language != 'en';
+      ref
+          .read(listeningRoomGuestNoticeProvider.notifier)
+          .show(
+            spanish
+                ? 'El DJ controla la reproducción de la sala'
+                : 'The DJ controls room playback',
+          );
+      return Future.value();
+    }
     final sync = InutilPlaybackSyncService.instance;
     if (!sync.isCurrentDeviceActive) {
       if (automatic && !fromRemoteSpeaker) {

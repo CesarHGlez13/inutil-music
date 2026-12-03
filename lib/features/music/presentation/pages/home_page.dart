@@ -1528,6 +1528,23 @@ class _HomePageState extends ConsumerState<HomePage>
   @override
   Widget build(BuildContext context) {
     ref.watch(listeningRoomPlayerBridgeProvider);
+    ref.listen<ListeningRoomGuestNotice?>(
+      listeningRoomGuestNoticeProvider,
+      (previous, next) {
+        if (next == null || next.seq == previous?.seq || !mounted) return;
+        final messenger = ScaffoldMessenger.maybeOf(context);
+        if (messenger == null) return;
+        messenger
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(
+              duration: const Duration(seconds: 2),
+              behavior: SnackBarBehavior.floating,
+              content: Text(next.message),
+            ),
+          );
+      },
+    );
     _scheduleHomeFeedActivityUpdate();
     final width = MediaQuery.sizeOf(context).width;
     final useSideNavigation = width >= 920 && !_usesMobileNavigation;

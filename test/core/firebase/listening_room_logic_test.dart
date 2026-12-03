@@ -621,5 +621,103 @@ void main() {
         const Duration(milliseconds: 1200),
       );
     });
+
+    test(
+      'invitado que selecciona una canción la agrega a la cola de la sala en vez de reproducirla encima',
+      () async {
+        final store = <String, Map<String, dynamic>>{};
+        final now = DateTime(2026, 12, 3, 0, 30, 0);
+
+        Future<Map<String, dynamic>?> getter(String path) async => store[path];
+        Future<bool> setter(String path, Map<String, dynamic> data) async {
+          final existing = Map<String, dynamic>.from(store[path] ?? const {});
+          existing.addAll(data);
+          store[path] = existing;
+          return true;
+        }
+
+        final host = ListeningRoomService(
+          getDocument: getter,
+          setDocument: setter,
+          deleteDocument: (path) async => store.remove(path) != null,
+          currentUid: () => 'uid_host',
+          currentDisplayName: () => 'DJ Cesar',
+          clock: () => now,
+        );
+        final guest = ListeningRoomService(
+          getDocument: getter,
+          setDocument: setter,
+          deleteDocument: (path) async => store.remove(path) != null,
+          currentUid: () => 'uid_guest',
+          currentDisplayName: () => 'Amigo',
+          clock: () => now,
+        );
+        addTearDown(() {
+          host.dispose();
+          guest.dispose();
+        });
+
+        expect(
+          await host.createRoom(name: 'Sala Fiesta', allowGuestQueue: true),
+          isTrue,
+        );
+        final code = host.room!.code;
+        expect(await guest.joinRoom(code), isTrue);
+
+        const pickedTrack = ListeningRoomTrack(
+          trackId: 'vid_new_123',
+          title: 'Nueva Rolita',
+          artist: 'Artista X',
+          url: 'https://music.youtube.com/watch?v=vid_new_123',
+        );
+
+        // 1. Invitado toca canción en búsqueda/Home -> se agrega a la cola, NO reproduce local.
+        final guestPick = await interceptListeningRoomGuestTrackSelection(
+          service: guest,
+          queueSourceId: 'search',
+          track: pickedTrack,
+        );
+        expect(
+          guestPick.result,
+          ListeningRoomGuestInterceptResult.queuedToRoom,
+        );
+        expect(guestPick.isError, isFalse);
+        expect(guest.room!.queue.map((e) => e.track.trackId), ['vid_new_123']);
+
+        // 2. Sincronización interna de la sala (`listening-room:`) SÍ reproduce en el invitado.
+        final internalSync = await interceptListeningRoomGuestTrackSelection(
+          service: guest,
+          queueSourceId: 'listening-room:$code',
+          track: pickedTrack,
+        );
+        expect(
+          internalSync.result,
+          ListeningRoomGuestInterceptResult.allowLocalPlayback,
+        );
+
+        // 3. El Host/DJ SÍ puede reproducir directamente cualquier canción que toque.
+        final hostPick = await interceptListeningRoomGuestTrackSelection(
+          service: host,
+          queueSourceId: 'search',
+          track: pickedTrack,
+        );
+        expect(
+          hostPick.result,
+          ListeningRoomGuestInterceptResult.allowLocalPlayback,
+        );
+
+        // 4. Si el track no es compartible (MP3 local sin URL) -> bloquea sin romper la sala.
+        final localOnly = await interceptListeningRoomGuestTrackSelection(
+          service: guest,
+          queueSourceId: 'local',
+          track: null,
+        );
+        expect(
+          localOnly.result,
+          ListeningRoomGuestInterceptResult.blockedByRoom,
+        );
+        expect(localOnly.isError, isTrue);
+      },
+    );
   });
 }

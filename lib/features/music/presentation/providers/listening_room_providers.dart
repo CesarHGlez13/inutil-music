@@ -7,6 +7,7 @@ import '../../../../core/firebase/firebase_playback_sync_service.dart';
 import '../../../../core/firebase/listening_room_service.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../../services/sharing/inutil_track_link.dart';
+import '../../domain/entities/local_track.dart';
 import 'music_providers.dart';
 
 final listeningRoomServiceProvider = Provider<ListeningRoomService>((ref) {
@@ -50,6 +51,159 @@ final listeningRoomCanQueueProvider = Provider<bool>((ref) {
     }),
   );
 });
+
+/// Ephemeral feedback message emitted when a Listening Room guest's tap on a
+/// song or transport button is routed into the collaborative room queue instead
+/// of hijacking local playback.
+@immutable
+class ListeningRoomGuestNotice {
+  const ListeningRoomGuestNotice({
+    required this.seq,
+    required this.message,
+    this.isError = false,
+  });
+
+  final int seq;
+  final String message;
+  final bool isError;
+}
+
+class ListeningRoomGuestNoticeNotifier
+    extends Notifier<ListeningRoomGuestNotice?> {
+  int _seq = 0;
+
+  @override
+  ListeningRoomGuestNotice? build() => null;
+
+  void show(String message, {bool isError = false}) {
+    state = ListeningRoomGuestNotice(
+      seq: ++_seq,
+      message: message,
+      isError: isError,
+    );
+  }
+}
+
+final listeningRoomGuestNoticeProvider =
+    NotifierProvider<
+      ListeningRoomGuestNoticeNotifier,
+      ListeningRoomGuestNotice?
+    >(ListeningRoomGuestNoticeNotifier.new);
+
+/// Outcome of intercepting a user-initiated playback request while in a room.
+enum ListeningRoomGuestInterceptResult {
+  /// Caller is not a guest, or this is an internal room-sync playback call.
+  allowLocalPlayback,
+
+  /// Caller is a guest and the tapped track was added to the collaborative queue.
+  queuedToRoom,
+
+  /// Caller is a guest and local playback was blocked (guest queue disabled,
+  /// track is local-only without a shareable catalog ID, or queue write failed).
+  blockedByRoom,
+}
+
+/// Converts a downloaded [LocalTrack] into a shareable [ListeningRoomTrack]
+/// when it has a valid catalog `sourceUrl` / video ID; returns `null` for
+/// pure offline files that other room members cannot stream.
+ListeningRoomTrack? listeningRoomTrackFromLocalTrack(LocalTrack track) {
+  final sourceUrl = track.sourceUrl?.trim() ?? '';
+  final canonicalId = canonicalListeningRoomTrackId(
+    sourceUrl: sourceUrl,
+    rawTrackId: track.id,
+  );
+  // Require a catalog source URL (or 11-char YouTube ID) so we never push
+  // device-only file hashes that other phones cannot play.
+  final hasCatalogSource =
+      sourceUrl.startsWith('http://') || sourceUrl.startsWith('https://');
+  if (!hasCatalogSource || canonicalId.isEmpty) {
+    return null;
+  }
+  return ListeningRoomTrack(
+    trackId: canonicalId,
+    title: track.title.trim().isNotEmpty ? track.title.trim() : 'Canción',
+    artist: track.artist.trim().isNotEmpty
+        ? track.artist.trim()
+        : 'Inutix Music',
+    album: track.album,
+    thumbnailUrl: track.catalogThumbnailUrl ?? track.thumbnailPath,
+    durationMs: track.duration?.inMilliseconds ?? 0,
+    url: sourceUrl,
+  );
+}
+
+/// Pure, testable guest-mode playback interceptor:
+/// - Host or non-room users always proceed with normal local playback.
+/// - Internal room sync calls (`queueSourceId` starting with `listening-room:`)
+///   always proceed so the guest player follows the DJ.
+/// - Any other song selection by a **guest** is routed to `service.addToQueue`
+///   when `room.allowGuestQueue` is enabled, instead of overriding the room's
+///   active song locally.
+Future<({ListeningRoomGuestInterceptResult result, String? message, bool isError})>
+interceptListeningRoomGuestTrackSelection({
+  required ListeningRoomService service,
+  required String? queueSourceId,
+  required ListeningRoomTrack? track,
+  bool spanish = true,
+}) async {
+  if (!service.isInRoom || service.isHost) {
+    return (
+      result: ListeningRoomGuestInterceptResult.allowLocalPlayback,
+      message: null,
+      isError: false,
+    );
+  }
+  if (queueSourceId != null && queueSourceId.startsWith('listening-room:')) {
+    return (
+      result: ListeningRoomGuestInterceptResult.allowLocalPlayback,
+      message: null,
+      isError: false,
+    );
+  }
+  final room = service.room;
+  if (room == null) {
+    return (
+      result: ListeningRoomGuestInterceptResult.allowLocalPlayback,
+      message: null,
+      isError: false,
+    );
+  }
+  if (!room.allowGuestQueue) {
+    return (
+      result: ListeningRoomGuestInterceptResult.blockedByRoom,
+      message: spanish
+          ? 'Solo el DJ puede elegir o agregar canciones en esta sala'
+          : 'Only the DJ can change or queue songs in this room',
+      isError: true,
+    );
+  }
+  if (track == null || !track.isValid) {
+    return (
+      result: ListeningRoomGuestInterceptResult.blockedByRoom,
+      message: spanish
+          ? 'Solo puedes agregar canciones del catálogo a la cola de la sala'
+          : 'Only catalog songs can be added to the room queue',
+      isError: true,
+    );
+  }
+  final ok = await service.addToQueue(track);
+  if (ok) {
+    return (
+      result: ListeningRoomGuestInterceptResult.queuedToRoom,
+      message: spanish
+          ? '«${track.title}» añadida a la cola de la sala'
+          : '«${track.title}» added to the room queue',
+      isError: false,
+    );
+  }
+  return (
+    result: ListeningRoomGuestInterceptResult.blockedByRoom,
+    message: spanish
+        ? 'No se pudo añadir «${track.title}» a la cola de la sala'
+        : 'Could not add «${track.title}» to the room queue',
+    isError: true,
+  );
+}
 
 /// Extracts the canonical video/track identifier for Listening Room comparisons.
 String canonicalListeningRoomTrackId({

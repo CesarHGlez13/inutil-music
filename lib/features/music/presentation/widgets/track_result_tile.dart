@@ -345,6 +345,8 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
   }
 
   Future<void> _play(WidgetRef ref, {bool openPlayer = false}) async {
+    final roomService = ref.read(listeningRoomServiceProvider);
+    final isGuestInRoom = roomService.isInRoom && !roomService.isHost;
     final Future<void> playFuture;
     if (widget.onPlayTrack case final onPlayTrack?) {
       playFuture = onPlayTrack(track);
@@ -354,7 +356,7 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
           .read(playerControllerProvider.notifier)
           .playRemote(track, queue: queue, queueSourceId: widget.queueSourceId);
     }
-    if (openPlayer) {
+    if (openPlayer && !isGuestInRoom) {
       onOpenPlayer();
     }
     await playFuture;
