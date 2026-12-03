@@ -404,8 +404,11 @@ class _SpotifyFullscreenCanvasPlayerState
             final isWideDesktop = isDesktop && constraints.maxWidth >= 720;
             final isWideCanvas = constraints.maxWidth >= 720;
 
+            _viewportHeight = constraints.maxHeight;
+
+            final Widget framedForeground;
             if (isWideDesktop) {
-              return Column(
+              framedForeground = Column(
                 crossAxisAlignment: CrossAxisAlignment.stretch,
                 children: [
                   // Top bar (desktop): Botón Atrás + Reproduciendo desde Artista + Menú.
@@ -910,19 +913,18 @@ class _SpotifyFullscreenCanvasPlayerState
                   ),
                 ],
               );
-            }
-
-            final foreground = Padding(
-              padding: EdgeInsets.fromLTRB(
-                isWideCanvas ? 28 : 20,
-                topInset + (isWideCanvas ? 12 : 4),
-                isWideCanvas ? 28 : 20,
-                bottomInset + (isWideCanvas ? 18 : 10),
-              ),
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: [
-                  // Top bar: Collapse, "Reproduciendo desde Artista", Menu.
+            } else {
+              final foreground = Padding(
+                padding: EdgeInsets.fromLTRB(
+                  isWideCanvas ? 28 : 20,
+                  topInset + (isWideCanvas ? 12 : 4),
+                  isWideCanvas ? 28 : 20,
+                  bottomInset + (isWideCanvas ? 18 : 10),
+                ),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: [
+                    // Top bar: Collapse, "Reproduciendo desde Artista", Menu.
                   Row(
                     children: [
                       IconButton(
@@ -1379,9 +1381,7 @@ class _SpotifyFullscreenCanvasPlayerState
               ),
             );
 
-            _viewportHeight = constraints.maxHeight;
-
-            final framedForeground = !isWideCanvas
+            final mobileFramed = !isWideCanvas
                 ? foreground
                 : Align(
                     alignment: Alignment.center,
@@ -1390,6 +1390,8 @@ class _SpotifyFullscreenCanvasPlayerState
                       child: foreground,
                     ),
                   );
+            framedForeground = mobileFramed;
+            }
 
             return Stack(
               fit: StackFit.expand,

@@ -215,10 +215,11 @@ class InutilConnectSheet extends ConsumerWidget {
     Future<void> transferToPeer(LanDevicePeer peer) async {
       final nav = Navigator.maybeOf(context);
       final controller = ref.read(playerControllerProvider.notifier);
-      final currentSnap = ref.read(playerControllerProvider).value;
+      final liveSnap = ref.read(playerServiceProvider).currentSnapshot;
+      final currentSnap = ref.read(playerControllerProvider).value ?? liveSnap;
       final trackId =
-          (currentSnap?.trackId?.isNotEmpty == true
-              ? currentSnap!.trackId
+          (currentSnap.trackId?.isNotEmpty == true
+              ? currentSnap.trackId
               : null) ??
           (remoteSession?.trackId.isNotEmpty == true
               ? remoteSession!.trackId
@@ -231,22 +232,27 @@ class InutilConnectSheet extends ConsumerWidget {
       }
 
       final title =
-          currentSnap?.title ??
+          currentSnap.title ??
           (remoteSession?.title.isNotEmpty == true
               ? remoteSession!.title
               : 'Canción');
       final artist =
-          currentSnap?.artist ??
+          currentSnap.artist ??
           (remoteSession?.artist.isNotEmpty == true
               ? remoteSession!.artist
               : 'Inutix Music');
-      final album = currentSnap?.album ?? remoteSession?.album;
-      final thumb = currentSnap?.thumbnailUrl ?? remoteSession?.thumbnailUrl;
+      final album = currentSnap.album ?? remoteSession?.album;
+      final thumb = currentSnap.thumbnailUrl ?? remoteSession?.thumbnailUrl;
+      final localLivePosMs = liveSnap.position.inMilliseconds > 0
+          ? liveSnap.position.inMilliseconds
+          : currentSnap.position.inMilliseconds;
       final posMs = isLocalActive
-          ? (currentSnap?.position.inMilliseconds ?? 0)
+          ? localLivePosMs
           : (remoteSession?.estimatedPositionMs ?? 0);
       final durMs = isLocalActive
-          ? (currentSnap?.duration?.inMilliseconds ?? 0)
+          ? (liveSnap.duration?.inMilliseconds ??
+                currentSnap.duration?.inMilliseconds ??
+                0)
           : (remoteSession?.durationMs ?? 0);
       final exported = controller.exportCompactRemoteQueue();
       final queueItems = exported.items.isNotEmpty

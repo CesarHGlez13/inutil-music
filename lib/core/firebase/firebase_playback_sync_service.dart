@@ -501,6 +501,9 @@ class InutilPlaybackSyncService extends ChangeNotifier {
   Timer? _udpAnnounceTimer;
   DateTime _lastSubnetSweep = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _routeSuppressedUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _localTakeoverAt = DateTime.fromMillisecondsSinceEpoch(0);
+  DateTime _localTakeoverGuardUntil = DateTime.fromMillisecondsSinceEpoch(0);
+  static const Duration _localTakeoverGuard = Duration(seconds: 12);
 
   /// Lo que este dispositivo debe **mostrar** como "suena ahora": la sesión del
   /// altavoz si la tenemos y, si no, la nuestra — pero solo mientras siga
@@ -748,6 +751,40 @@ class InutilPlaybackSyncService extends ChangeNotifier {
       if (peer.isHost) return peer;
     }
     return null;
+  }
+
+  /// Determina si una actualización de sesión remota debe ignorarse para
+  /// respetar la autoridad del altavoz local (por ejemplo, justo después de que
+  /// el usuario pulsó «Reproducir en este teléfono», o cuando un par en pausa
+  /// intenta pisar un equipo que está reproduciendo activamente).
+  @visibleForTesting
+  static bool shouldIgnoreRemoteSessionForLocalAuthority({
+    required PlaybackSyncSession incoming,
+    required String myDeviceId,
+    required bool isCurrentDeviceActive,
+    required bool localIsPlaying,
+    required DateTime now,
+    required DateTime localTakeoverAt,
+    required DateTime localTakeoverGuardUntil,
+  }) {
+    if (incoming.activeDeviceId.isEmpty ||
+        incoming.activeDeviceId == myDeviceId) {
+      return false;
+    }
+    if (now.isBefore(localTakeoverGuardUntil)) {
+      if (!incoming.isPlaying) {
+        return true;
+      }
+      final updatedAt = incoming.updatedAt;
+      if (updatedAt == null ||
+          !updatedAt.isAfter(localTakeoverAt.add(const Duration(seconds: 2)))) {
+        return true;
+      }
+    }
+    if (isCurrentDeviceActive && localIsPlaying && !incoming.isPlaying) {
+      return true;
+    }
+    return false;
   }
 
   /// Determina si un cambio de pista en el móvil debe enviarse al altavoz remoto
@@ -2162,6 +2199,17 @@ class InutilPlaybackSyncService extends ChangeNotifier {
           if (session.activeDeviceId == _auth.deviceId) {
             return;
           }
+          if (shouldIgnoreRemoteSessionForLocalAuthority(
+            incoming: session,
+            myDeviceId: _auth.deviceId,
+            isCurrentDeviceActive: isCurrentDeviceActive,
+            localIsPlaying: _currentLocalSession?.isPlaying ?? false,
+            now: DateTime.now(),
+            localTakeoverAt: _localTakeoverAt,
+            localTakeoverGuardUntil: _localTakeoverGuardUntil,
+          )) {
+            return;
+          }
           if (session.isPlaying) {
             _confirmRemoteHandover(session.trackId);
           }
@@ -2951,13 +2999,25 @@ class InutilPlaybackSyncService extends ChangeNotifier {
           _clearHandoffAuthority();
           return;
         }
+        if (shouldIgnoreRemoteSessionForLocalAuthority(
+          incoming: session,
+          myDeviceId: _auth.deviceId,
+          isCurrentDeviceActive: isCurrentDeviceActive,
+          localIsPlaying: _currentLocalSession?.isPlaying ?? false,
+          now: now,
+          localTakeoverAt: _localTakeoverAt,
+          localTakeoverGuardUntil: _localTakeoverGuardUntil,
+        )) {
+          return;
+        }
         final stored = _currentRemoteSession;
         final fresher = shouldAdoptDocument(stored: stored, doc: session);
         // La LAN es más rápida; el documento en la nube sólo gana si es al
         // menos igual de reciente, para no pisar el estado que acabamos de
         // leer del par. Tampoco gana mientras esperamos que confirme una
         // canción que le acabamos de transferir: aún hablaría de la anterior.
-        if (fresher && !_isAwaitingRemoteHandover(session)) {
+        final adopted = fresher && !_isAwaitingRemoteHandover(session);
+        if (adopted) {
           final refresh =
               stored == null ||
               session.trackId != stored.trackId ||
@@ -2975,18 +3035,26 @@ class InutilPlaybackSyncService extends ChangeNotifier {
         // Mientras la nube siga nombrando a otro equipo como el que suena,
         // conservamos la autoridad de mando: un mando silencioso no debe
         // creerse altavoz solo porque su sondeo llegue lento o vacío.
+        // Sólo adoptamos autoridad remota si la sesión se aceptó (no si fue
+        // descartada por ser obsoleta o tras un takeover local).
         if (session.activeDeviceId == _auth.deviceId) {
           _clearHandoffAuthority();
-        } else if (declaredSpeakerIsLive(
-          session: session,
-          myDeviceId: _auth.deviceId,
-          liveDeviceIds: _liveSpeakerIds(),
-        )) {
+        } else if (adopted &&
+            declaredSpeakerIsLive(
+              session: session,
+              myDeviceId: _auth.deviceId,
+              liveDeviceIds: _liveSpeakerIds(),
+            )) {
           _markHandoffToPeer(
             deviceId: session.activeDeviceId,
             deviceName: session.activeDeviceName,
           );
-        } else if (!_awaitingRemoteSpeaker) {
+        } else if (!_awaitingRemoteSpeaker &&
+            !declaredSpeakerIsLive(
+              session: session,
+              myDeviceId: _auth.deviceId,
+              liveDeviceIds: _liveSpeakerIds(),
+            )) {
           // La nube nombra como altavoz a un equipo que ya no escribe
           // presencia: es un id fantasma y no hay nadie al otro lado. Soltamos
           // la sesión remota para que `visibleSession` devuelva la nuestra y
@@ -3130,12 +3198,18 @@ class InutilPlaybackSyncService extends ChangeNotifier {
     int queueIndex = 0,
   }) async {
     // El usuario pidió explícitamente reproducir AQUÍ: bloqueamos el reenvío
-    // automático al par remoto y apagamos autoPlayOnPc para que las siguientes
-    // canciones sigan sonando en este equipo.
-    _routeSuppressedUntil = DateTime.now().add(_routeSuppression);
+    // automático al par remoto, activamos el escudo de toma de control local
+    // (12 s) y apagamos autoPlayOnPc para que las siguientes canciones sigan
+    // sonando en este equipo.
+    final now = DateTime.now();
+    _localTakeoverAt = now;
+    _localTakeoverGuardUntil = now.add(_localTakeoverGuard);
+    _routeSuppressedUntil = now.add(_routeSuppression);
     unawaited(setAutoPlayOnPc(false));
 
-    // Si hay un altavoz remoto activo, pausarlo (preferiendo LAN directa).
+    // Si hay un altavoz remoto activo, pausarlo (preferiendo LAN directa y
+    // esperando brevemente confirmación para evitar que su siguiente latido
+    // devuelva la sesión al par anterior).
     final activeId = _currentRemoteSession?.activeDeviceId ?? '';
     final peer =
         (activeId.isNotEmpty && activeId != _auth.deviceId
@@ -3144,20 +3218,32 @@ class InutilPlaybackSyncService extends ChangeNotifier {
         (_autoPairedPeer != null
             ? _discoveredPeers[_autoPairedPeer!.deviceId] ?? _autoPairedPeer
             : null);
-    if (peer != null) {
-      unawaited(
-        peer.isCloudOnly
-            ? sendCloudCommand(
-                targetDeviceId: peer.deviceId,
-                commandType: 'pause',
-              )
-            : sendLanCommand(commandType: 'pause', targetPeer: peer),
-      );
-    }
+
     // El usuario pidió explícitamente el audio para este equipo: ya no
     // esperamos a ningún altavoz remoto, somos nosotros.
     _clearHandoffAuthority();
     _currentRemoteSession = null;
+    notifyListeners();
+
+    if (peer != null) {
+      try {
+        var paused = false;
+        if (!peer.isCloudOnly) {
+          paused = await sendLanCommand(
+            commandType: 'pause',
+            targetPeer: peer,
+          ).timeout(const Duration(milliseconds: 1200), onTimeout: () => false);
+        }
+        if (!paused) {
+          unawaited(
+            sendCloudCommand(
+              targetDeviceId: peer.deviceId,
+              commandType: 'pause',
+            ),
+          );
+        }
+      } catch (_) {}
+    }
 
     await notifyPlaybackProgress(
       trackId: trackId,

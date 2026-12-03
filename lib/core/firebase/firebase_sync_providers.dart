@@ -1,17 +1,55 @@
 import 'dart:async';
 
+import 'package:flutter/foundation.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
 import '../../features/music/domain/entities/track_info.dart';
 import '../../features/music/presentation/providers/music_providers.dart';
 import '../../features/music/presentation/providers/smart_cache_provider.dart';
+import '../../platform_channels/remote_volume_channel.dart';
 import '../../services/player/player_service.dart';
 import 'daily_usage_report_service.dart';
 import 'firebase_auth_service.dart';
 import 'firebase_playback_sync_service.dart';
 import 'inutil_cloud_backup_service.dart';
 import 'inutil_wrapped_service.dart';
+
+/// Ephemeral HUD event emitted when Android hardware volume keys adjust the
+/// volume of a remote Inutix Connect speaker (e.g., PC/Laptop).
+@immutable
+class RemoteVolumeHudEvent {
+  const RemoteVolumeHudEvent({
+    required this.seq,
+    required this.volume,
+    required this.deviceName,
+  });
+
+  final int seq;
+  final double volume;
+  final String deviceName;
+}
+
+class RemoteVolumeHudNotifier extends Notifier<RemoteVolumeHudEvent?> {
+  int _seq = 0;
+
+  @override
+  RemoteVolumeHudEvent? build() => null;
+
+  void show({required double volume, required String deviceName}) {
+    state = RemoteVolumeHudEvent(
+      seq: ++_seq,
+      volume: volume.clamp(0.0, 1.0),
+      deviceName: deviceName,
+    );
+  }
+}
+
+final remoteVolumeHudProvider =
+    NotifierProvider<RemoteVolumeHudNotifier, RemoteVolumeHudEvent?>(
+      RemoteVolumeHudNotifier.new,
+    );
 
 // `InutilAuthService.instance` es un singleton global. `ChangeNotifierProvider`
 // desecha al `ChangeNotifier` que crea cuando su contenedor se descarta, así
@@ -362,6 +400,40 @@ final inutilPlaybackSyncProvider = ChangeNotifierProvider<InutilPlaybackSyncServ
           ),
         );
       }
+    });
+
+    void syncHardwareVolumeIntercept() {
+      RemoteVolumeChannel.setRemoteControlActive(
+        !syncService.isCurrentDeviceActive,
+      );
+    }
+
+    syncHardwareVolumeIntercept();
+    syncService.addListener(syncHardwareVolumeIntercept);
+    RemoteVolumeChannel.setVolumeStepHandler((delta) {
+      if (syncService.isCurrentDeviceActive) {
+        RemoteVolumeChannel.setRemoteControlActive(false);
+        return;
+      }
+      final currentVol =
+          (syncService.remoteSession?.volume ??
+                  ref.read(playerControllerProvider).value?.volume ??
+                  1.0)
+              .clamp(0.0, 1.0);
+      final nextVol = (currentVol + delta).clamp(0.0, 1.0);
+      HapticFeedback.selectionClick();
+      unawaited(ref.read(playerControllerProvider.notifier).setVolume(nextVol));
+      final targetName =
+          syncService.activeRemoteSpeakerName ??
+          syncService.remoteSession?.activeDeviceName ??
+          'PC';
+      ref
+          .read(remoteVolumeHudProvider.notifier)
+          .show(volume: nextVol, deviceName: targetName);
+    });
+    ref.onDispose(() {
+      syncService.removeListener(syncHardwareVolumeIntercept);
+      RemoteVolumeChannel.setRemoteControlActive(false);
     });
 
     return syncService;

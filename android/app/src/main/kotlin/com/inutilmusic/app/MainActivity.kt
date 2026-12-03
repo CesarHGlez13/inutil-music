@@ -16,6 +16,7 @@ import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
 import android.util.Log
+import android.view.KeyEvent
 import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
@@ -55,6 +56,9 @@ class MainActivity : AudioServiceActivity() {
     private val pendingExternalAudioEvents = ArrayDeque<Map<String, Any?>>()
     private var appActivationChannel: MethodChannel? = null
     private var homeWidgetChannel: MethodChannel? = null
+    private var remoteVolumeChannel: MethodChannel? = null
+    @Volatile
+    private var remoteVolumeControlActive: Boolean = false
     private var homeWidgetActionHandlerReady = false
     private var pendingHomeWidgetAction: String? = null
     private var pendingAppActivation: Map<String, Any>? = null
@@ -88,6 +92,25 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        if (remoteVolumeControlActive &&
+            (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
+                event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+        ) {
+            if (event.action == KeyEvent.ACTION_DOWN) {
+                val delta = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 0.06 else -0.06
+                mainHandler.post {
+                    remoteVolumeChannel?.invokeMethod(
+                        "volumeKeyStep",
+                        mapOf("delta" to delta),
+                    )
+                }
+            }
+            return true
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
     override fun configureFlutterEngine(flutterEngine: FlutterEngine) {
         super.configureFlutterEngine(flutterEngine)
         IncomingCsvFileBridge.attach(flutterEngine.dartExecutor.binaryMessenger)
@@ -112,6 +135,21 @@ class MainActivity : AudioServiceActivity() {
             flutterEngine.plugins.add(com.inutilmusic.app.moment.InutilMomentExporterPlugin())
         }
         InutixAppIntegrityPlugin.register(flutterEngine.dartExecutor.binaryMessenger, this)
+
+        remoteVolumeChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            "com.inutilmusic.app/remote_volume",
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "setRemoteControlActive" -> {
+                        remoteVolumeControlActive = (call.arguments as? Boolean) == true
+                        result.success(null)
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
 
         homeWidgetChannel = MethodChannel(
             flutterEngine.dartExecutor.binaryMessenger,
