@@ -449,6 +449,10 @@ class InutilCloudBackupService {
     InutilLegacyDataCleanup.cleanupFlagKey,
     'inutix_l2_signed_ticket_v1',
     'inutix_l2_last_server_now_v1',
+    // Rutas de almacenamiento locales dependientes del SO (Android vs Linux/Windows):
+    // nunca deben sincronizarse entre plataformas ni sobrescribir el root local.
+    'settings.downloadDirectory',
+    'settings.appBackgroundPath',
   };
   static const String _nonBackupPrefPrefix = InutilWrappedService.prefsPrefix;
 

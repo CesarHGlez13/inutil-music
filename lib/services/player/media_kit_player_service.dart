@@ -421,7 +421,8 @@ class MediaKitPlayerService
         PlaybackSpeedCapablePlayer,
         AudioEffectsCapablePlayer,
         AudioSourceUpgradePlayer,
-        PlayerAudioOutput {
+        PlayerAudioOutput,
+        InitialPositionPlayer {
   static const _crossfadeShutdownGrace = Duration(seconds: 2);
   static const _crossfadeRetirementGrace = Duration(milliseconds: 250);
 
@@ -487,8 +488,12 @@ class MediaKitPlayerService
   Future<void> _crossfadeVolumeWriteTail = Future<void>.value();
   Future<void> _seekTail = Future<void>.value();
   int _seekRevision = 0;
+  Duration? _armedInitialPosition;
   Duration? _pendingPostLoadSeek;
   int? _pendingPostLoadSeekGeneration;
+  int _pendingPostLoadSeekAttempts = 0;
+  DateTime _lastPendingPostLoadSeekAt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _backendDurationReported = false;
   double _playbackSpeed = defaultPlaybackSpeed;
   bool _playbackSpeedConfigured = false;
   int _playbackSpeedRevision = 0;
@@ -512,6 +517,18 @@ class MediaKitPlayerService
 
   @override
   bool get supportsLocalQueueReplacement => false;
+
+  @override
+  void armInitialPosition(Duration? position) {
+    _armedInitialPosition =
+        (position != null && position > Duration.zero) ? position : null;
+  }
+
+  void _clearPendingPostLoadSeek() {
+    _pendingPostLoadSeek = null;
+    _pendingPostLoadSeekGeneration = null;
+    _pendingPostLoadSeekAttempts = 0;
+  }
 
   @override
   bool get crossfadeEnabled => _crossfadeEnabled;
@@ -1635,26 +1652,38 @@ class MediaKitPlayerService
         final pendingSeek = _pendingPostLoadSeek;
         if (pendingSeek != null &&
             _pendingPostLoadSeekGeneration == _backendGeneration) {
-          if ((position - pendingSeek).abs() <= const Duration(seconds: 2)) {
-            _pendingPostLoadSeek = null;
-            _pendingPostLoadSeekGeneration = null;
-          } else if (position < const Duration(seconds: 2) &&
-              _snapshot.duration != null &&
-              _snapshot.duration! > Duration.zero) {
-            _pendingPostLoadSeek = null;
-            _pendingPostLoadSeekGeneration = null;
-            final clamped = pendingSeek > _snapshot.duration!
-                ? _snapshot.duration!
+          if ((position - pendingSeek).abs() <= const Duration(seconds: 3)) {
+            _clearPendingPostLoadSeek();
+          } else if (position < const Duration(seconds: 2)) {
+            if (!_backendDurationReported) {
+              // libmpv has not finished demuxing the HTTP stream yet; keep
+              // waiting without flashing 0:00 or burning retry attempts.
+              return;
+            }
+            final duration = _snapshot.duration;
+            final clamped = (duration != null &&
+                    duration > Duration.zero &&
+                    pendingSeek > duration)
+                ? duration
                 : pendingSeek;
-            unawaited(
-              _enqueueOperation(() async {
-                if (_backendGeneration == _requestedGeneration) {
-                  await _player.seek(clamped);
-                  _emit(_snapshot.copyWith(position: clamped));
-                }
-              }, label: 'pendingPostLoadPositionSeek'),
-            );
-            return;
+            final now = DateTime.now();
+            if (_pendingPostLoadSeekAttempts < 4) {
+              if (now.difference(_lastPendingPostLoadSeekAt) >=
+                  const Duration(milliseconds: 350)) {
+                _pendingPostLoadSeekAttempts++;
+                _lastPendingPostLoadSeekAt = now;
+                unawaited(
+                  _enqueueOperation(() async {
+                    if (_backendGeneration == _requestedGeneration) {
+                      await _player.seek(clamped);
+                      _emit(_snapshot.copyWith(position: clamped));
+                    }
+                  }, label: 'pendingPostLoadPositionSeek'),
+                );
+              }
+              return;
+            }
+            _clearPendingPostLoadSeek();
           }
         }
         _emit(_snapshot.copyWith(position: position));
@@ -1664,16 +1693,20 @@ class MediaKitPlayerService
         if (!identical(player, _player) || !_acceptBackendEvent) {
           return;
         }
+        if (duration > Duration.zero) {
+          _backendDurationReported = true;
+        }
         _emit(_snapshot.copyWith(duration: duration));
         final pendingSeek = _pendingPostLoadSeek;
         if (pendingSeek != null &&
             duration > Duration.zero &&
             _pendingPostLoadSeekGeneration == _backendGeneration) {
-          _pendingPostLoadSeek = null;
-          _pendingPostLoadSeekGeneration = null;
           final clamped = pendingSeek > duration ? duration : pendingSeek;
           if ((_snapshot.position - clamped).abs() >
-              const Duration(seconds: 2)) {
+                  const Duration(seconds: 2) &&
+              _pendingPostLoadSeekAttempts < 4) {
+            _pendingPostLoadSeekAttempts++;
+            _lastPendingPostLoadSeekAt = DateTime.now();
             unawaited(
               _enqueueOperation(() async {
                 if (_backendGeneration == _requestedGeneration) {
@@ -1778,6 +1811,8 @@ class MediaKitPlayerService
       );
     }
 
+    final initialPosition = _armedInitialPosition;
+    _armedInitialPosition = null;
     final generation = ++_requestedGeneration;
     _cancelActiveOpen();
     await _invalidateCrossfadeForExplicitAction();
@@ -1793,6 +1828,7 @@ class MediaKitPlayerService
         trackId: track.id.isEmpty ? track.url : track.id,
         sourceUrl: track.url,
         thumbnailUrl: track.thumbnailUrl,
+        position: initialPosition ?? Duration.zero,
         duration: track.duration,
         volume: _masterVolume,
         isRemote: true,
@@ -1801,17 +1837,27 @@ class MediaKitPlayerService
     developer.log(
       'playRemote start, host=${_diagnosticHost(source)}, '
       'format=${track.streamExtension ?? track.streamMimeType ?? 'unknown'}, '
+      'startMs=${initialPosition?.inMilliseconds ?? 0}, '
       'headerKeys=${_diagnosticHeaderKeys(track.httpHeaders)}',
       name: 'InutilPlayback',
     );
-    await _openForGeneration(_remoteMedia(track), generation, play: true);
+    await _openForGeneration(
+      _remoteMedia(track, start: initialPosition),
+      generation,
+      play: true,
+      initialPosition: initialPosition,
+    );
   }
 
-  Media _remoteMedia(TrackInfo track) {
+  Media _remoteMedia(TrackInfo track, {Duration? start}) {
     final source = track.streamUrl!;
+    // Always pass an explicit `start` (defaulting to Duration.zero) because
+    // media_kit sets libmpv's `start` property on non-null Media.start and
+    // does not clear it on subsequent tracks with `start: null`.
     return Media(
       _mediaKitSourceUri(source, track),
       httpHeaders: _mediaKitHttpHeaders(track.httpHeaders),
+      start: start ?? Duration.zero,
     );
   }
 
@@ -1915,6 +1961,8 @@ class MediaKitPlayerService
 
   @override
   Future<void> playLocal(LocalTrack track) async {
+    final initialPosition = _armedInitialPosition;
+    _armedInitialPosition = null;
     final generation = ++_requestedGeneration;
     _cancelActiveOpen();
     await _invalidateCrossfadeForExplicitAction();
@@ -1930,13 +1978,19 @@ class MediaKitPlayerService
         trackId: track.id,
         sourceUrl: track.sourceUrl,
         thumbnailUrl: track.thumbnailPath ?? track.thumbnailUrl,
+        position: initialPosition ?? Duration.zero,
         duration: track.duration,
         volume: _masterVolume,
         isRemote: false,
         isExternal: track.isExternal,
       ),
     );
-    await _openForGeneration(Media(track.filePath), generation, play: true);
+    await _openForGeneration(
+      Media(track.filePath, start: initialPosition ?? Duration.zero),
+      generation,
+      play: true,
+      initialPosition: initialPosition,
+    );
   }
 
   @override
@@ -2045,8 +2099,9 @@ class MediaKitPlayerService
   Future<void> stop() async {
     final generation = ++_requestedGeneration;
     _backendGeneration = null;
-    _pendingPostLoadSeek = null;
-    _pendingPostLoadSeekGeneration = null;
+    _backendDurationReported = false;
+    _armedInitialPosition = null;
+    _clearPendingPostLoadSeek();
     _cancelActiveOperation();
     await _invalidateCrossfadeForExplicitAction();
     await _enqueueOperation(() async {
@@ -2098,15 +2153,13 @@ class MediaKitPlayerService
     final generation = requestedGeneration;
     await _enqueueOperation(() async {
       if (_isCurrentGeneration(generation) && revision == _seekRevision) {
-        final durationReady =
-            _snapshot.duration != null && _snapshot.duration! > Duration.zero;
-        if (target > Duration.zero &&
-            (!durationReady || _backendGeneration != generation)) {
+        if (target > const Duration(seconds: 2)) {
           _pendingPostLoadSeek = target;
           _pendingPostLoadSeekGeneration = generation;
+          _pendingPostLoadSeekAttempts = 0;
+          _lastPendingPostLoadSeekAt = DateTime.now();
         } else {
-          _pendingPostLoadSeek = null;
-          _pendingPostLoadSeekGeneration = null;
+          _clearPendingPostLoadSeek();
         }
         await _player.seek(target);
         if (_isCurrentGeneration(generation) && revision == _seekRevision) {
@@ -2116,10 +2169,13 @@ class MediaKitPlayerService
           _emit(_snapshot.copyWith(position: target));
           // libmpv can silently drop an immediate seek on freshly opened HTTP
           // streams before the demuxer reports real duration. Keep the target
-          // queued until durationStream fires or position catches up.
+          // queued until durationStream reports real duration and position
+          // catches up.
           if (target > const Duration(seconds: 2)) {
             _pendingPostLoadSeek = target;
             _pendingPostLoadSeekGeneration = generation;
+            _pendingPostLoadSeekAttempts = 0;
+            _lastPendingPostLoadSeekAt = DateTime.now();
           }
         }
       }
@@ -2273,6 +2329,7 @@ class MediaKitPlayerService
     Media media,
     int generation, {
     required bool play,
+    Duration? initialPosition,
   }) {
     return _enqueueOperation(
       () async {
@@ -2292,8 +2349,16 @@ class MediaKitPlayerService
         // Until open returns, backend events may still belong to the source that
         // is being interrupted. Publish only the explicit loading snapshot.
         _backendGeneration = null;
-        _pendingPostLoadSeek = null;
-        _pendingPostLoadSeekGeneration = null;
+        _backendDurationReported = false;
+        if (initialPosition != null &&
+            initialPosition > const Duration(seconds: 2)) {
+          _pendingPostLoadSeek = initialPosition;
+          _pendingPostLoadSeekGeneration = generation;
+          _pendingPostLoadSeekAttempts = 0;
+          _lastPendingPostLoadSeekAt = DateTime.fromMillisecondsSinceEpoch(0);
+        } else {
+          _clearPendingPostLoadSeek();
+        }
         try {
           await _player.open(media, play: play);
         } catch (error, stackTrace) {

@@ -1020,6 +1020,8 @@ final desktopMediaSessionProvider = Provider<DesktopMediaSession?>((ref) {
     playFromMediaId: mediaBrowser.playFromMediaId,
     searchMedia: mediaBrowser.search,
     playFromSearch: mediaBrowser.playFromSearch,
+    setRemoteVolume: (volume) =>
+        ref.read(playerControllerProvider.notifier).setVolume(volume),
   );
   final binding = DesktopMediaSessionBinding(
     session,
@@ -1028,7 +1030,46 @@ final desktopMediaSessionProvider = Provider<DesktopMediaSession?>((ref) {
   );
 
   void publishState() {
-    final snapshot = latestSnapshot;
+    final sync = InutilPlaybackSyncService.instance;
+    final remoteSession = sync.remoteSession;
+    final isRemoteOutput = !sync.isCurrentDeviceActive;
+
+    PlayerSnapshot? snapshot = latestSnapshot;
+    if (isRemoteOutput &&
+        remoteSession != null &&
+        remoteSession.trackId.isNotEmpty) {
+      snapshot = PlayerSnapshot(
+        status: remoteSession.isPlaying
+            ? PlayerStatus.playing
+            : PlayerStatus.paused,
+        playWhenReady: remoteSession.isPlaying,
+        trackId: remoteSession.trackId,
+        title: remoteSession.title.isNotEmpty
+            ? remoteSession.title
+            : snapshot?.title,
+        artist: remoteSession.artist.isNotEmpty
+            ? remoteSession.artist
+            : snapshot?.artist,
+        album: remoteSession.album.isNotEmpty
+            ? remoteSession.album
+            : snapshot?.album,
+        thumbnailUrl: remoteSession.thumbnailUrl.isNotEmpty
+            ? remoteSession.thumbnailUrl
+            : snapshot?.thumbnailUrl,
+        position: Duration(milliseconds: remoteSession.estimatedPositionMs),
+        duration: remoteSession.durationMs > 0
+            ? Duration(milliseconds: remoteSession.durationMs)
+            : snapshot?.duration,
+        volume: remoteSession.volume.clamp(0.0, 1.0),
+        shuffleEnabled: remoteSession.shuffleEnabled,
+        repeatMode: switch (remoteSession.repeatMode.toLowerCase()) {
+          'all' => PlaybackRepeatMode.all,
+          'one' => PlaybackRepeatMode.one,
+          _ => PlaybackRepeatMode.off,
+        },
+        isRemote: true,
+      );
+    }
     if (snapshot == null) {
       return;
     }
@@ -1044,6 +1085,10 @@ final desktopMediaSessionProvider = Provider<DesktopMediaSession?>((ref) {
         isFavorite = false;
       }
     }
+    final remoteVolume = (remoteSession?.volume ?? snapshot.volume).clamp(
+      0.0,
+      1.0,
+    );
     unawaited(
       binding.update(
         DesktopMediaSessionState.withQueue(
@@ -1051,6 +1096,8 @@ final desktopMediaSessionProvider = Provider<DesktopMediaSession?>((ref) {
           queue: sessionQueue,
           currentIndex: queue.currentIndex,
           isFavorite: isFavorite,
+          isRemoteOutput: isRemoteOutput,
+          remoteVolume: remoteVolume,
         ),
       ),
     );
@@ -1059,6 +1106,9 @@ final desktopMediaSessionProvider = Provider<DesktopMediaSession?>((ref) {
   ref.listen<Set<String>>(favoriteTrackIdsProvider, (_, _) {
     publishState();
   });
+
+  final syncService = InutilPlaybackSyncService.instance;
+  syncService.addListener(publishState);
 
   ref.listen<AsyncValue<PlayerSnapshot>>(playerControllerProvider, (_, next) {
     final snapshot = next.value;
@@ -1087,6 +1137,7 @@ final desktopMediaSessionProvider = Provider<DesktopMediaSession?>((ref) {
 
   binding.start();
   ref.onDispose(() {
+    syncService.removeListener(publishState);
     unawaited(() async {
       try {
         await binding.dispose();

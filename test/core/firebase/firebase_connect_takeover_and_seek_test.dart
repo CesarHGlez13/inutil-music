@@ -1,5 +1,7 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/core/firebase/firebase_playback_sync_service.dart';
+import 'package:inutil_music/core/platform/app_platform.dart';
+import 'package:inutil_music/features/music/presentation/providers/music_providers.dart';
 
 void main() {
   group('Inutix Connect — autoridad local y toma de control', () {
@@ -90,6 +92,44 @@ void main() {
           localTakeoverGuardUntil: guardUntil,
         ),
         isFalse,
+      );
+    });
+  });
+
+  group('SettingsController — protección de rutas multiplataforma en PC', () {
+    test('descarta rutas de Android restauradas por backup en Linux/macOS', () {
+      const linuxDefault = '/home/cesar/.local/share/com.inutilmusic.app/Inutil-Music';
+      expect(
+        downloadDirectoryForPlatform(
+          platform: AppPlatformType.linux,
+          candidateDirectory: '/data/user/0/com.inutilmusic.app/Inutil-Music',
+          defaultDirectory: linuxDefault,
+        ),
+        linuxDefault,
+      );
+      expect(
+        downloadDirectoryForPlatform(
+          platform: AppPlatformType.linux,
+          candidateDirectory: '/storage/emulated/0/Music/Inutil-Music',
+          defaultDirectory: linuxDefault,
+        ),
+        linuxDefault,
+      );
+      expect(
+        downloadDirectoryForPlatform(
+          platform: AppPlatformType.linux,
+          candidateDirectory: r'C:\Users\Cesar\Music\Inutil-Music',
+          defaultDirectory: linuxDefault,
+        ),
+        linuxDefault,
+      );
+      expect(
+        downloadDirectoryForPlatform(
+          platform: AppPlatformType.linux,
+          candidateDirectory: '/home/cesar/Musica',
+          defaultDirectory: linuxDefault,
+        ),
+        '/home/cesar/Musica',
       );
     });
   });

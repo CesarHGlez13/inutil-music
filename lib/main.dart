@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:ui' show PointerDeviceKind;
 
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -424,6 +425,7 @@ class InutilMusicApp extends ConsumerWidget {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
       title: AppConstants.appName,
+      scrollBehavior: const _InutixAppScrollBehavior(),
       locale: Locale(language.code),
       supportedLocales: const [
         Locale('es'),
@@ -827,4 +829,23 @@ SegmentedButtonThemeData _segmentedButtonTheme(
       }),
     ),
   );
+}
+
+/// Enables click-and-drag scrolling with a mouse or trackpad across the entire
+/// desktop app (vertical lists, Home, Library, Search, Lyrics, horizontal
+/// shelves) so laptop users can navigate smoothly without a scroll wheel.
+class _InutixAppScrollBehavior extends MaterialScrollBehavior {
+  const _InutixAppScrollBehavior();
+
+  static const Set<PointerDeviceKind> _desktopDragDevices = {
+    PointerDeviceKind.touch,
+    PointerDeviceKind.mouse,
+    PointerDeviceKind.trackpad,
+    PointerDeviceKind.stylus,
+    PointerDeviceKind.invertedStylus,
+    PointerDeviceKind.unknown,
+  };
+
+  @override
+  Set<PointerDeviceKind> get dragDevices => _desktopDragDevices;
 }

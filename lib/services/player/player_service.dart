@@ -451,6 +451,13 @@ abstract interface class AudioSourceUpgradePlayer {
   });
 }
 
+/// Optional capability for backends that can open the next track directly at
+/// an exact starting offset (e.g. `libmpv` `start=` option on Inutix Connect
+/// handoff) without briefly playing from `0:00`.
+abstract interface class InitialPositionPlayer {
+  void armInitialPosition(Duration? position);
+}
+
 abstract class PlayerService {
   Stream<PlayerSnapshot> get snapshotStream;
   PlayerSnapshot get currentSnapshot;

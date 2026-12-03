@@ -35,12 +35,41 @@ const defaultAnimatedArtworkEnabled = true;
 /// iOS application containers can receive a different absolute prefix after
 /// an update or restore. Always reconstruct the private media root from the
 /// current container; startup then migrates/rebases any persisted references.
+/// Cross-platform cloud restores can also persist an Android path (such as
+/// `/data/user/0/...` or `/storage/emulated/...`) on Linux/macOS or a POSIX
+/// path on Windows; discard incompatible foreign roots immediately.
 @visibleForTesting
 String downloadDirectoryForPlatform({
   required AppPlatformType platform,
   required String candidateDirectory,
   required String defaultDirectory,
-}) => platform == AppPlatformType.ios ? defaultDirectory : candidateDirectory;
+}) {
+  if (platform == AppPlatformType.ios) {
+    return defaultDirectory;
+  }
+  final normalized = candidateDirectory.trim();
+  if (normalized.isEmpty) {
+    return defaultDirectory;
+  }
+  final isWindowsDrive = RegExp(r'^[A-Za-z]:[\\/]').hasMatch(normalized);
+  final isAndroidInternalOrShared =
+      normalized.startsWith('/data/user/') ||
+      normalized.startsWith('/data/data/') ||
+      normalized.startsWith('/storage/emulated/') ||
+      normalized.startsWith('/sdcard/');
+  if (platform == AppPlatformType.windows) {
+    if (!isWindowsDrive && !normalized.startsWith(r'\\')) {
+      return defaultDirectory;
+    }
+    return normalized;
+  }
+  if (platform == AppPlatformType.linux || platform == AppPlatformType.macos) {
+    if (isWindowsDrive || isAndroidInternalOrShared) {
+      return defaultDirectory;
+    }
+  }
+  return normalized;
+}
 
 Duration crossfadeDurationFromStoredSeconds(int? seconds) {
   return supportedCrossfadeDurations.firstWhere(
@@ -715,6 +744,16 @@ class SettingsController extends AsyncNotifier<SettingsState> {
             parameterName: 'defaultDownloadDirectory',
           ),
         );
+        if (_platform != AppPlatformType.ios &&
+            !DownloadDirectoryMigrator.rootsEqual(
+              normalizedCandidate,
+              downloadDirectory,
+            )) {
+          // Foreign OS path restored by a cross-platform cloud backup (e.g.
+          // Android `/data/user/...` on Linux): never try to migrate files from
+          // that nonexistent/unreadable path.
+          canMigrateStoredDirectory = false;
+        }
       } on ArgumentError catch (error) {
         // A download root persisted by an older or hand-edited installation is
         // untrusted input. In particular, never pass a filesystem root into
@@ -774,7 +813,27 @@ class SettingsController extends AsyncNotifier<SettingsState> {
         );
       }
     }
-    await _ensureMediaDirectories(downloadDirectory);
+    try {
+      await _ensureMediaDirectories(downloadDirectory);
+    } on FileSystemException catch (error) {
+      final fallbackDirectory = DownloadDirectoryMigrator.normalizeAbsoluteRoot(
+        defaultDirectory,
+        parameterName: 'defaultDownloadDirectory',
+      );
+      if (!DownloadDirectoryMigrator.rootsEqual(
+        downloadDirectory,
+        fallbackDirectory,
+      )) {
+        debugPrint(
+          'Download directory "$downloadDirectory" is not writable ($error); '
+          'falling back to "$fallbackDirectory".',
+        );
+        downloadDirectory = fallbackDirectory;
+        await _ensureMediaDirectories(downloadDirectory);
+      } else {
+        rethrow;
+      }
+    }
     await const DownloadDirectoryMigrator().cleanupStaleArtifacts(
       downloadDirectory,
     );

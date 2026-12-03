@@ -786,7 +786,14 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
             buttonKey: const ValueKey('lyrics-exit-button'),
             icon: Icons.close_rounded,
             tooltip: strings.choose('Salir de Letras', 'Exit Lyrics'),
-            onPressed: () => unawaited(Navigator.of(context).maybePop()),
+            onPressed: () {
+              final onClose = widget.onRequestClose;
+              if (onClose != null) {
+                onClose();
+              } else {
+                unawaited(Navigator.of(context).maybePop());
+              }
+            },
           ),
         ],
       ],

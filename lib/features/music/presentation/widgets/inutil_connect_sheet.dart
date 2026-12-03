@@ -202,12 +202,18 @@ class InutilConnectSheet extends ConsumerWidget {
         queue: remoteSession.queue,
         queueIndex: remoteSession.queueIndex,
       );
+      final initialPos = posMs > 0 ? Duration(milliseconds: posMs) : null;
       await controller.playRemote(
         track,
         queue: transferredQueue.isNotEmpty ? transferredQueue : null,
+        initialPosition: initialPos,
       );
-      if (posMs > 0) {
-        await controller.seek(Duration(milliseconds: posMs));
+      if (initialPos != null) {
+        final currentPos =
+            ref.read(playerServiceProvider).currentSnapshot.position;
+        if ((currentPos - initialPos).abs() > const Duration(seconds: 2)) {
+          await controller.seek(initialPos);
+        }
       }
       nav?.pop();
     }

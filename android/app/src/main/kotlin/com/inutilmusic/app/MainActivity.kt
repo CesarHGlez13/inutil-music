@@ -3,10 +3,13 @@ package com.inutilmusic.app
 import android.Manifest
 import android.app.Activity
 import android.content.ClipData
+import android.content.ComponentName
+import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageInfo
 import android.content.pm.PackageManager
 import android.media.AudioFormat
+import android.media.AudioManager
 import android.media.AudioRecord
 import android.media.MediaRecorder
 import android.net.Uri
@@ -15,6 +18,8 @@ import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.provider.Settings
+import android.support.v4.media.MediaBrowserCompat
+import android.support.v4.media.session.MediaControllerCompat
 import android.util.Log
 import android.view.KeyEvent
 import android.view.View
@@ -22,6 +27,7 @@ import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
 import androidx.core.content.FileProvider
+import com.ryanheise.audioservice.AudioService
 import com.ryanheise.audioservice.AudioServiceActivity
 import io.flutter.embedding.engine.FlutterEngine
 import io.flutter.plugin.common.EventChannel
@@ -59,6 +65,8 @@ class MainActivity : AudioServiceActivity() {
     private var remoteVolumeChannel: MethodChannel? = null
     @Volatile
     private var remoteVolumeControlActive: Boolean = false
+    private var mediaSessionBrowser: MediaBrowserCompat? = null
+    private var mediaSessionController: MediaControllerCompat? = null
     private var homeWidgetActionHandlerReady = false
     private var pendingHomeWidgetAction: String? = null
     private var pendingAppActivation: Map<String, Any>? = null
@@ -92,19 +100,106 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun connectAudioServiceMediaController() {
+        if (mediaSessionBrowser != null) return
+        val connectionCallback = object : MediaBrowserCompat.ConnectionCallback() {
+            override fun onConnected() {
+                val browser = mediaSessionBrowser ?: return
+                if (!browser.isConnected) return
+                try {
+                    val controller = MediaControllerCompat(this@MainActivity, browser.sessionToken)
+                    mediaSessionController = controller
+                    MediaControllerCompat.setMediaController(this@MainActivity, controller)
+                } catch (e: Exception) {
+                    Log.w("InutilMain", "MediaController attach failed", e)
+                }
+            }
+
+            override fun onConnectionSuspended() {
+                mediaSessionController = null
+                MediaControllerCompat.setMediaController(this@MainActivity, null)
+            }
+
+            override fun onConnectionFailed() {
+                mediaSessionController = null
+            }
+        }
+        try {
+            val browser = MediaBrowserCompat(
+                this,
+                ComponentName(this, AudioService::class.java),
+                connectionCallback,
+                null,
+            )
+            mediaSessionBrowser = browser
+            browser.connect()
+        } catch (e: Exception) {
+            Log.w("InutilMain", "MediaBrowser connect failed", e)
+            mediaSessionBrowser = null
+        }
+    }
+
+    private fun disconnectAudioServiceMediaController() {
+        try {
+            mediaSessionBrowser?.disconnect()
+        } catch (_: Exception) {
+        }
+        mediaSessionBrowser = null
+        mediaSessionController = null
+        MediaControllerCompat.setMediaController(this, null)
+    }
+
+    override fun onStart() {
+        super.onStart()
+        connectAudioServiceMediaController()
+    }
+
+    override fun onStop() {
+        disconnectAudioServiceMediaController()
+        super.onStop()
+    }
+
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (remoteVolumeControlActive &&
             (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP ||
                 event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
         ) {
+            val controller =
+                mediaSessionController ?: MediaControllerCompat.getMediaController(this)
+            val isRemoteSession =
+                controller?.playbackInfo?.playbackType ==
+                    MediaControllerCompat.PlaybackInfo.PLAYBACK_TYPE_REMOTE
+            if (controller != null && isRemoteSession) {
+                if (event.action == KeyEvent.ACTION_DOWN) {
+                    val direction =
+                        if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) {
+                            AudioManager.ADJUST_RAISE
+                        } else {
+                            AudioManager.ADJUST_LOWER
+                        }
+                    // Delegates directly to Android's native VolumeProviderCompat
+                    // with FLAG_SHOW_UI so the phone displays its exact native
+                    // OS volume bar and animation while controlling the PC.
+                    controller.adjustVolume(direction, AudioManager.FLAG_SHOW_UI)
+                }
+                return true
+            }
+            // Fallback while MediaBrowser finishes connecting: still adjust PC
+            // volume and show the native system volume UI instead of a custom HUD.
             if (event.action == KeyEvent.ACTION_DOWN) {
-                val delta = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 0.06 else -0.06
+                val delta = if (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP) 0.05 else -0.05
                 mainHandler.post {
                     remoteVolumeChannel?.invokeMethod(
                         "volumeKeyStep",
                         mapOf("delta" to delta),
                     )
                 }
+                val audioManager = getSystemService(Context.AUDIO_SERVICE) as? AudioManager
+                audioManager?.adjustStreamVolume(
+                    AudioManager.STREAM_MUSIC,
+                    AudioManager.ADJUST_SAME,
+                    AudioManager.FLAG_SHOW_UI,
+                )
             }
             return true
         }

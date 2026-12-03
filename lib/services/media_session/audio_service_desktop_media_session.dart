@@ -184,6 +184,9 @@ class AudioServiceMediaSessionCallbackBridge {
 
   Future<void> playFromSearch(String query) =>
       _callbacks?.playFromSearch?.call(query) ?? Future<void>.value();
+
+  Future<void> setRemoteVolume(double volume) =>
+      _callbacks?.setRemoteVolume?.call(volume) ?? Future<void>.value();
 }
 
 class AudioServiceDesktopMediaSession implements DesktopMediaSession {
@@ -202,6 +205,8 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
   bool? _lastShuffleEnabled;
   PlaybackRepeatMode? _lastRepeatMode;
   bool? _lastIsFavorite;
+  bool? _lastIsRemoteOutput;
+  int? _lastRemoteVolumeStep;
   DateTime? _lastPositionUpdate;
 
   static Future<void> ensureInitialized() async {
@@ -290,6 +295,7 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
     final snapshot = state.snapshot;
     final trackKey = _trackKey(snapshot);
     final queueKey = state.queueKey;
+    final remoteStep = _DesktopAudioHandler.volumeToStep(state.remoteVolume);
     final requiresImmediateSync =
         trackKey != _lastTrackKey ||
         queueKey != _lastQueueKey ||
@@ -297,7 +303,9 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
         snapshot.wantsToPlay != _lastWantsToPlay ||
         snapshot.shuffleEnabled != _lastShuffleEnabled ||
         snapshot.repeatMode != _lastRepeatMode ||
-        state.isFavorite != _lastIsFavorite;
+        state.isFavorite != _lastIsFavorite ||
+        state.isRemoteOutput != _lastIsRemoteOutput ||
+        (state.isRemoteOutput && remoteStep != _lastRemoteVolumeStep);
 
     if (requiresImmediateSync || _positionIsDue) {
       _positionTimer?.cancel();
@@ -382,6 +390,12 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
           includeExtendedControls: AppPlatform.isAndroid,
         ),
       );
+      if (AppPlatform.isAndroid) {
+        handler.syncAndroidPlaybackInfo(
+          isRemoteOutput: state.isRemoteOutput,
+          remoteVolume: state.remoteVolume,
+        );
+      }
       _lastPositionUpdate = DateTime.now();
       _remember(state);
     } catch (error) {
@@ -398,6 +412,10 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
     _lastShuffleEnabled = snapshot.shuffleEnabled;
     _lastRepeatMode = snapshot.repeatMode;
     _lastIsFavorite = state.isFavorite;
+    _lastIsRemoteOutput = state.isRemoteOutput;
+    _lastRemoteVolumeStep = _DesktopAudioHandler.volumeToStep(
+      state.remoteVolume,
+    );
   }
 
   bool _hasTrack(PlayerSnapshot snapshot) =>
@@ -446,7 +464,17 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
 }
 
 class _DesktopAudioHandler extends BaseAudioHandler with SeekHandler {
+  static const int remoteVolumeMaxSteps = 20;
+
+  static int volumeToStep(double volume) =>
+      (volume.clamp(0.0, 1.0) * remoteVolumeMaxSteps).round().clamp(
+        0,
+        remoteVolumeMaxSteps,
+      );
+
   final _callbacks = AudioServiceMediaSessionCallbackBridge();
+  bool _remoteVolumeActive = false;
+  int _remoteVolumeStep = remoteVolumeMaxSteps;
 
   void attach(DesktopMediaSessionCallbacks callbacks) {
     _callbacks.attach(callbacks);
@@ -455,7 +483,69 @@ class _DesktopAudioHandler extends BaseAudioHandler with SeekHandler {
   bool detach(DesktopMediaSessionCallbacks callbacks) =>
       _callbacks.detach(callbacks);
 
+  void syncAndroidPlaybackInfo({
+    required bool isRemoteOutput,
+    required double remoteVolume,
+  }) {
+    if (!isRemoteOutput) {
+      if (_remoteVolumeActive) {
+        _remoteVolumeActive = false;
+        androidPlaybackInfo.add(LocalAndroidPlaybackInfo());
+      }
+      return;
+    }
+    final step = volumeToStep(remoteVolume);
+    if (_remoteVolumeActive && step == _remoteVolumeStep) {
+      return;
+    }
+    _remoteVolumeActive = true;
+    _remoteVolumeStep = step;
+    androidPlaybackInfo.add(
+      RemoteAndroidPlaybackInfo(
+        volumeControlType: AndroidVolumeControlType.absolute,
+        maxVolume: remoteVolumeMaxSteps,
+        volume: step,
+      ),
+    );
+  }
+
+  @override
+  Future<void> androidSetRemoteVolume(int volumeIndex) async {
+    final clamped = volumeIndex.clamp(0, remoteVolumeMaxSteps);
+    _remoteVolumeActive = true;
+    _remoteVolumeStep = clamped;
+    androidPlaybackInfo.add(
+      RemoteAndroidPlaybackInfo(
+        volumeControlType: AndroidVolumeControlType.absolute,
+        maxVolume: remoteVolumeMaxSteps,
+        volume: clamped,
+      ),
+    );
+    await _callbacks.setRemoteVolume(clamped / remoteVolumeMaxSteps);
+  }
+
+  @override
+  Future<void> androidAdjustRemoteVolume(
+    AndroidVolumeDirection direction,
+  ) async {
+    final stepDelta = direction.index > 0
+        ? 1
+        : direction.index < 0
+        ? -1
+        : 0;
+    if (stepDelta == 0) return;
+    final nextStep = (_remoteVolumeStep + stepDelta).clamp(
+      0,
+      remoteVolumeMaxSteps,
+    );
+    await androidSetRemoteVolume(nextStep);
+  }
+
   void publishIdle() {
+    if (_remoteVolumeActive) {
+      _remoteVolumeActive = false;
+      androidPlaybackInfo.add(LocalAndroidPlaybackInfo());
+    }
     queue.add(const []);
     mediaItem.add(null);
     playbackState.add(

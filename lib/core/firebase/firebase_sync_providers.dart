@@ -1,7 +1,6 @@
 import 'dart:async';
 
 import 'package:flutter/foundation.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_riverpod/legacy.dart';
 
@@ -15,41 +14,6 @@ import 'firebase_auth_service.dart';
 import 'firebase_playback_sync_service.dart';
 import 'inutil_cloud_backup_service.dart';
 import 'inutil_wrapped_service.dart';
-
-/// Ephemeral HUD event emitted when Android hardware volume keys adjust the
-/// volume of a remote Inutix Connect speaker (e.g., PC/Laptop).
-@immutable
-class RemoteVolumeHudEvent {
-  const RemoteVolumeHudEvent({
-    required this.seq,
-    required this.volume,
-    required this.deviceName,
-  });
-
-  final int seq;
-  final double volume;
-  final String deviceName;
-}
-
-class RemoteVolumeHudNotifier extends Notifier<RemoteVolumeHudEvent?> {
-  int _seq = 0;
-
-  @override
-  RemoteVolumeHudEvent? build() => null;
-
-  void show({required double volume, required String deviceName}) {
-    state = RemoteVolumeHudEvent(
-      seq: ++_seq,
-      volume: volume.clamp(0.0, 1.0),
-      deviceName: deviceName,
-    );
-  }
-}
-
-final remoteVolumeHudProvider =
-    NotifierProvider<RemoteVolumeHudNotifier, RemoteVolumeHudEvent?>(
-      RemoteVolumeHudNotifier.new,
-    );
 
 // `InutilAuthService.instance` es un singleton global. `ChangeNotifierProvider`
 // desecha al `ChangeNotifier` que crea cuando su contenedor se descarta, así
@@ -119,15 +83,23 @@ final inutilPlaybackSyncProvider = ChangeNotifierProvider<InutilPlaybackSyncServ
           final parsed = _trackInfoFromRemoteMap(item);
           if (parsed != null) queueTracks.add(parsed);
         }
-        await notifier.playRemote(
-          track,
-          queue: queueTracks.isNotEmpty ? queueTracks : null,
-        );
         final nearEnd =
             session.durationMs > 0 &&
             session.positionMs >= session.durationMs - 2500;
-        if (session.positionMs > 0 && !nearEnd) {
-          await notifier.seek(Duration(milliseconds: session.positionMs));
+        final initialPos =
+            session.positionMs > 0 && !nearEnd
+                ? Duration(milliseconds: session.positionMs)
+                : null;
+        await notifier.playRemote(
+          track,
+          queue: queueTracks.isNotEmpty ? queueTracks : null,
+          initialPosition: initialPos,
+        );
+        if (initialPos != null) {
+          final currentPos = ref.read(playerServiceProvider).currentSnapshot.position;
+          if ((currentPos - initialPos).abs() > const Duration(seconds: 2)) {
+            await notifier.seek(initialPos);
+          }
         }
         return true;
       }
@@ -270,13 +242,24 @@ final inutilPlaybackSyncProvider = ChangeNotifierProvider<InutilPlaybackSyncServ
                   _ => PlaybackRepeatMode.off,
                 }, fromRemoteCommand: true);
               }
+              final initialPos =
+                  posMs > 0 ? Duration(milliseconds: posMs) : null;
+              debugPrint(
+                'InutilSync: playTrack trackId=$trackId posMs=$posMs durMs=$durationMs',
+              );
               await notifier.playRemote(
                 track,
                 queue: queueTracks.isNotEmpty ? queueTracks : null,
                 initialQueueIndex: initialQueueIndex,
+                initialPosition: initialPos,
               );
-              if (posMs > 0) {
-                await notifier.seek(Duration(milliseconds: posMs));
+              if (initialPos != null) {
+                final currentPos =
+                    ref.read(playerServiceProvider).currentSnapshot.position;
+                if ((currentPos - initialPos).abs() >
+                    const Duration(seconds: 2)) {
+                  await notifier.seek(initialPos);
+                }
               }
             }
           }
@@ -421,15 +404,7 @@ final inutilPlaybackSyncProvider = ChangeNotifierProvider<InutilPlaybackSyncServ
                   1.0)
               .clamp(0.0, 1.0);
       final nextVol = (currentVol + delta).clamp(0.0, 1.0);
-      HapticFeedback.selectionClick();
       unawaited(ref.read(playerControllerProvider.notifier).setVolume(nextVol));
-      final targetName =
-          syncService.activeRemoteSpeakerName ??
-          syncService.remoteSession?.activeDeviceName ??
-          'PC';
-      ref
-          .read(remoteVolumeHudProvider.notifier)
-          .show(volume: nextVol, deviceName: targetName);
     });
     ref.onDispose(() {
       syncService.removeListener(syncHardwareVolumeIntercept);

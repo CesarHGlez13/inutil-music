@@ -17,7 +17,8 @@ class CastAwarePlayerService
         SkipSilenceCapablePlayer,
         PlaybackSpeedCapablePlayer,
         AudioEffectsCapablePlayer,
-        AudioSourceUpgradePlayer {
+        AudioSourceUpgradePlayer,
+        InitialPositionPlayer {
   CastAwarePlayerService({required PlayerService local, required this.cast})
     // Preserve a named injection point for the local backend.
     // ignore: prefer_initializing_formals
@@ -52,6 +53,14 @@ class CastAwarePlayerService
   @override
   bool get supportsLocalQueueReplacement =>
       !_casting && _local.supportsLocalQueueReplacement;
+
+  @override
+  void armInitialPosition(Duration? position) {
+    final local = _local;
+    if (!_casting && local is InitialPositionPlayer) {
+      (local as InitialPositionPlayer).armInitialPosition(position);
+    }
+  }
 
   void _publish(PlayerSnapshot snapshot) {
     if (!_disposed) _snapshots.add(snapshot);

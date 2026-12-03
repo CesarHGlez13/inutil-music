@@ -1574,60 +1574,6 @@ class _HomePageState extends ConsumerState<HomePage>
           );
       },
     );
-    ref.listen<RemoteVolumeHudEvent?>(
-      remoteVolumeHudProvider,
-      (previous, next) {
-        if (next == null || next.seq == previous?.seq || !mounted) return;
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        if (messenger == null) return;
-        final pct = (next.volume * 100).round();
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              duration: const Duration(milliseconds: 1400),
-              behavior: SnackBarBehavior.floating,
-              content: Row(
-                children: [
-                  Icon(
-                    pct == 0
-                        ? Icons.volume_off_rounded
-                        : pct < 50
-                        ? Icons.volume_down_rounded
-                        : Icons.volume_up_rounded,
-                    size: 18,
-                    color: Colors.white,
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      mainAxisSize: MainAxisSize.min,
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: [
-                        Text(
-                          '${next.deviceName} · $pct%',
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(fontWeight: FontWeight.w700),
-                        ),
-                        const SizedBox(height: 5),
-                        ClipRRect(
-                          borderRadius: BorderRadius.circular(999),
-                          child: LinearProgressIndicator(
-                            value: next.volume,
-                            minHeight: 4,
-                            backgroundColor: Colors.white24,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          );
-      },
-    );
     _scheduleHomeFeedActivityUpdate();
     final width = MediaQuery.sizeOf(context).width;
     final useSideNavigation = width >= 920 && !_usesMobileNavigation;

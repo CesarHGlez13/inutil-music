@@ -1518,11 +1518,13 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     List<TrackInfo>? queue,
     String? queueSourceId,
     int? initialQueueIndex,
+    Duration? initialPosition,
   }) => _startRemoteQueue(
     track,
     queue: queue,
     queueSourceId: queueSourceId,
     initialQueueIndex: initialQueueIndex,
+    initialPosition: initialPosition,
   );
 
   Future<bool> _interceptListeningRoomGuestTrack({
@@ -1660,6 +1662,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     String? queueSourceId,
     int? initialQueueIndex,
     bool allowAutoplayRadio = true,
+    Duration? initialPosition,
   }) async {
     if (await _interceptListeningRoomGuestTrack(
       queueSourceId: queueSourceId,
@@ -1734,7 +1737,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         artist: activeTrack.artist,
         album: activeTrack.album,
         thumbnailUrl: activeTrack.thumbnailUrl,
-        positionMs: 0,
+        positionMs: initialPosition?.inMilliseconds ?? 0,
         durationMs: activeTrack.duration?.inMilliseconds ?? 0,
         queue: exported.items,
         queueIndex: exported.index,
@@ -1754,7 +1757,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
             sourceUrl: activeTrack.url,
             status: PlayerStatus.playing,
             playWhenReady: true,
-            position: Duration.zero,
+            position: initialPosition ?? Duration.zero,
             duration: activeTrack.duration,
             isRemote: true,
           ),
@@ -1763,7 +1766,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       }
     }
 
-    await _playRemoteTrack(activeTrack);
+    await _playRemoteTrack(activeTrack, initialPosition: initialPosition);
     // For single-track entry points (Voice/Hum, Shared links, Singles, Echo
     // Memory, Track Versions, etc.), warm the related radio right away so Next
     // and Shuffle never hit a 1-song dead end. For multi-track albums/playlists,
@@ -2228,7 +2231,17 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   Future<void> _playRemoteTrack(
     TrackInfo track, {
     bool automaticTransition = false,
+    Duration? initialPosition,
   }) async {
+    final effectiveInitialPosition =
+        (initialPosition != null && initialPosition > Duration.zero)
+        ? initialPosition
+        : null;
+    void armInitialOffset(PlayerService service) {
+      if (service case final InitialPositionPlayer initialPlayer) {
+        initialPlayer.armInitialPosition(effectiveInitialPosition);
+      }
+    }
     if (track.streamSource == AudioStreamSource.jioSaavn.name) {
       track = track.withoutAudioTransport();
       _replaceCurrentRemoteTrack(track);
@@ -2286,6 +2299,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
           return;
         }
       }
+      armInitialOffset(service);
       if (await _tryPlayLibraryDownload(track, requestId, pendingSnapshot)) {
         return;
       }
@@ -2362,6 +2376,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         final loadAttemptId = _beginRemoteLoadAttempt();
         try {
           final service = ref.read(playerServiceProvider);
+          armInitialOffset(service);
           if (service is AudioSourceUpgradePlayer) {
             await service.playRemote(
               track.copyWith(
@@ -2620,6 +2635,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         final loadAttemptId = _beginRemoteLoadAttempt();
         try {
           final service = ref.read(playerServiceProvider);
+          armInitialOffset(service);
           if (service is AudioSourceUpgradePlayer) {
             await service.playRemote(
               playableTrack.copyWith(
@@ -2670,6 +2686,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       final loadAttemptId = _beginRemoteLoadAttempt();
       try {
         final service = ref.read(playerServiceProvider);
+        armInitialOffset(service);
         await service.playRemote(playableTrack);
         if (_wasRemoteLoadFailureHandled(loadAttemptId) ||
             !_isCurrentRemoteSelection(
@@ -2708,9 +2725,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         if (playableTrack.streamSource == AudioStreamSource.jioSaavn.name &&
             !identical(playableTrack, youtubeFallbackTrack)) {
           _replaceCurrentRemoteTrack(youtubeFallbackTrack);
-          await ref
-              .read(playerServiceProvider)
-              .playRemote(youtubeFallbackTrack);
+          final fallbackService = ref.read(playerServiceProvider);
+          armInitialOffset(fallbackService);
+          await fallbackService.playRemote(youtubeFallbackTrack);
           if (_wasRemoteLoadFailureHandled(loadAttemptId) ||
               !_isCurrentRemoteSelection(
                 youtubeFallbackTrack,

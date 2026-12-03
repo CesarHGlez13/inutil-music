@@ -12,6 +12,7 @@ typedef DesktopMediaPlayIdAction = Future<void> Function(String mediaId);
 typedef DesktopMediaSearchLoader =
     Future<List<DesktopMediaBrowseItem>> Function(String query);
 typedef DesktopMediaPlaySearchAction = Future<void> Function(String query);
+typedef DesktopMediaRemoteVolumeAction = Future<void> Function(double volume);
 
 /// One browsable folder or playable track exposed to external media browsers
 /// such as Android Auto.
@@ -58,6 +59,7 @@ class DesktopMediaSessionCallbacks {
     this.playFromMediaId,
     this.searchMedia,
     this.playFromSearch,
+    this.setRemoteVolume,
   });
 
   final DesktopMediaAction play;
@@ -84,6 +86,7 @@ class DesktopMediaSessionCallbacks {
   final DesktopMediaPlayIdAction? playFromMediaId;
   final DesktopMediaSearchLoader? searchMedia;
   final DesktopMediaPlaySearchAction? playFromSearch;
+  final DesktopMediaRemoteVolumeAction? setRemoteVolume;
 }
 
 class DesktopMediaQueueItem {
@@ -132,6 +135,8 @@ class DesktopMediaSessionState {
     required this.queue,
     required this.currentIndex,
     this.isFavorite = false,
+    this.isRemoteOutput = false,
+    this.remoteVolume = 1.0,
   }) : _queueFingerprint = null;
 
   DesktopMediaSessionState.withQueue({
@@ -139,6 +144,8 @@ class DesktopMediaSessionState {
     required DesktopMediaQueue queue,
     required this.currentIndex,
     this.isFavorite = false,
+    this.isRemoteOutput = false,
+    this.remoteVolume = 1.0,
   }) : queue = queue.items,
        _queueFingerprint = queue.fingerprint;
 
@@ -146,6 +153,8 @@ class DesktopMediaSessionState {
   final List<DesktopMediaQueueItem> queue;
   final int currentIndex;
   final bool isFavorite;
+  final bool isRemoteOutput;
+  final double remoteVolume;
   final int? _queueFingerprint;
 
   String get queueKey =>
