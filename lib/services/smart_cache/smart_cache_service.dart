@@ -6,6 +6,7 @@ import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../media_vault/inutix_media_vault_client.dart';
 import '../player/fragmented_artwork_mp4.dart';
 import '../player/playback_network_pressure.dart';
 import 'smart_cache_device_state.dart';
@@ -825,7 +826,8 @@ class InutixSmartCacheService extends ChangeNotifier {
     String trackKey,
     String sourceUrl,
   ) {
-    final hash = sha256.convert('$trackKey|$sourceUrl'.codeUnits).toString();
+    final stableUrl = canonicalVisualAssetKey(sourceUrl);
+    final hash = sha256.convert('$trackKey|$stableUrl'.codeUnits).toString();
     return '${kind.dbValue}:$hash';
   }
 

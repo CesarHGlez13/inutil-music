@@ -202,6 +202,35 @@ String canonicalVisualAlbumKey(String album, String artist) {
   return '$al|$a';
 }
 
+final RegExp _vaultBlobPathPattern = RegExp(
+  r'^/v1/media/blob/(canvas|animated|cover)/([a-f0-9]{64})$',
+);
+
+/// Returns a signature-free, host-independent cache key for immutable Inutix
+/// Media Vault blobs (`/v1/media/blob/<group>/<sha256>?exp=...&sig=...`) so
+/// Smart Cache, [PlaybackVisualCache], and `AnimatedCoverVisualEngine` reuse
+/// the exact same local file across sibling album tracks, fresh HMAC signatures,
+/// and `api.inutix.com` <-> `backup.inutix.com` failover.
+String canonicalVisualAssetKey(String rawUrl) {
+  final trimmed = rawUrl.trim();
+  if (trimmed.isEmpty) return '';
+  final uri = Uri.tryParse(trimmed);
+  if (uri != null) {
+    final match = _vaultBlobPathPattern.firstMatch(uri.path);
+    if (match != null) {
+      return 'inutix-vault-blob/${match.group(1)}/${match.group(2)}';
+    }
+  }
+  return trimmed;
+}
+
+/// URI convenience wrapper for [canonicalVisualAssetKey].
+String? canonicalVisualAssetUriKey(Uri? uri) {
+  if (uri == null) return null;
+  final key = canonicalVisualAssetKey(uri.toString());
+  return key.isEmpty ? null : key;
+}
+
 typedef VaultHttpGet =
     Future<({int statusCode, String body})?> Function(
       Uri uri,

@@ -281,6 +281,30 @@ void main() {
         expect(getCalls, 1);
       },
     );
+
+    test(
+      'canonicalVisualAssetKey normalizes signed Vault blob URLs across hosts and expiring HMAC signatures',
+      () {
+        const sha =
+            '529a70291d330db239606aacd6338672c2349c408dea9f9b996c697d06d79c4a';
+        final primary = Uri.parse(
+          'https://api.inutix.com/v1/media/blob/animated/$sha?exp=1796302000&sig=aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa',
+        );
+        final backup = Uri.parse(
+          'https://backup.inutix.com/v1/media/blob/animated/$sha?exp=1796309999&sig=bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb',
+        );
+        expect(
+          canonicalVisualAssetUriKey(primary),
+          'inutix-vault-blob/animated/$sha',
+        );
+        expect(
+          canonicalVisualAssetUriKey(primary),
+          canonicalVisualAssetUriKey(backup),
+        );
+        const externalUrl = 'https://mvod.itunes.apple.com/itunes-assets/test.mp4';
+        expect(canonicalVisualAssetKey(externalUrl), externalUrl);
+      },
+    );
   });
 
   group('UnifiedVisualResolver (Single-Decision Cascade)', () {

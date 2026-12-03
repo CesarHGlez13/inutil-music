@@ -632,7 +632,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
       var updatedAny = false;
       for (final match in batchResults) {
         if (match == null || match.remoteUrl == null) continue;
-        final urlKey = match.remoteUrl.toString();
+        final urlKey = canonicalVisualAssetKey(match.remoteUrl.toString());
         if (!seenVideoUrls.add(urlKey)) continue;
         final idx = _items.indexWhere(
           (item) => item.candidate.key == match.candidate.key,

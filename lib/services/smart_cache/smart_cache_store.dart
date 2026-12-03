@@ -6,6 +6,7 @@ import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite/sqflite.dart';
 
+import '../media_vault/inutix_media_vault_client.dart';
 import 'smart_cache_models.dart';
 
 /// Persistent SQLite index + isolated file directory for automatic Inutix Smart Cache.
@@ -52,6 +53,10 @@ class SmartCacheStore {
     _cacheKeyIndex[cacheKey] = (sourceUrl: sourceUrl, trackKindKey: tkKey);
     if (sourceUrl.isNotEmpty) {
       _urlToAbsPath[sourceUrl] = absPath;
+      final canonical = canonicalVisualAssetKey(sourceUrl);
+      if (canonical.isNotEmpty && canonical != sourceUrl) {
+        _urlToAbsPath[canonical] = absPath;
+      }
     }
     if (trackKey.isNotEmpty) {
       _trackKindToEntry[tkKey] = (absPath: absPath, sourceUrl: sourceUrl);
@@ -62,6 +67,10 @@ class SmartCacheStore {
     final meta = _cacheKeyIndex.remove(cacheKey);
     if (meta == null) return;
     _urlToAbsPath.remove(meta.sourceUrl);
+    final canonical = canonicalVisualAssetKey(meta.sourceUrl);
+    if (canonical.isNotEmpty && canonical != meta.sourceUrl) {
+      _urlToAbsPath.remove(canonical);
+    }
     _trackKindToEntry.remove(meta.trackKindKey);
   }
 
@@ -100,14 +109,18 @@ class SmartCacheStore {
     }
   }
 
-  /// Synchronous Frame-0 lookup by exact source URL. Returns `null` if the
-  /// store is not yet hydrated or the file is absent.
+  /// Synchronous Frame-0 lookup by exact or signature-normalized source URL.
+  /// Returns `null` if the store is not yet hydrated or the file is absent.
   File? lookupBySourceUrlSync(String sourceUrl) {
-    final absPath = _urlToAbsPath[sourceUrl];
+    final canonical = canonicalVisualAssetKey(sourceUrl);
+    final absPath =
+        _urlToAbsPath[sourceUrl] ??
+        (canonical != sourceUrl ? _urlToAbsPath[canonical] : null);
     if (absPath == null) return null;
     final file = File(absPath);
     if (!file.existsSync()) {
       _urlToAbsPath.remove(sourceUrl);
+      if (canonical != sourceUrl) _urlToAbsPath.remove(canonical);
       return null;
     }
     return file;
@@ -123,7 +136,8 @@ class SmartCacheStore {
     final entry = _trackKindToEntry[key];
     if (entry == null) return null;
     if (excludeAppleAnimated &&
-        entry.sourceUrl.contains('mvod.itunes.apple.com')) {
+        (entry.sourceUrl.contains('mvod.itunes.apple.com') ||
+            entry.sourceUrl.contains('/v1/media/blob/animated/'))) {
       return null;
     }
     final file = File(entry.absPath);
@@ -213,13 +227,27 @@ class SmartCacheStore {
   Future<File?> lookupBySourceUrl(String sourceUrl) async {
     await ensureReady();
     final db = _db!;
-    final rows = await db.query(
+    var rows = await db.query(
       'smart_cache_entries',
       where: 'source_url = ?',
       whereArgs: <Object?>[sourceUrl],
       orderBy: 'last_accessed_ms DESC',
       limit: 1,
     );
+    if (rows.isEmpty) {
+      final canonical = canonicalVisualAssetKey(sourceUrl);
+      if (canonical.startsWith('inutix-vault-blob/')) {
+        // Match immutable Media Vault blob regardless of host or `?exp=&sig=`.
+        final suffix = canonical.substring('inutix-vault-blob/'.length);
+        rows = await db.query(
+          'smart_cache_entries',
+          where: 'source_url LIKE ?',
+          whereArgs: <Object?>['%/v1/media/blob/$suffix%'],
+          orderBy: 'last_accessed_ms DESC',
+          limit: 1,
+        );
+      }
+    }
     if (rows.isEmpty) return null;
     return _verifyAndTouch(rows.first);
   }
@@ -234,10 +262,15 @@ class SmartCacheStore {
     final rows = await db.query(
       'smart_cache_entries',
       where: excludeAppleAnimated
-          ? 'track_key = ? AND kind = ? AND source_url NOT LIKE ?'
+          ? 'track_key = ? AND kind = ? AND source_url NOT LIKE ? AND source_url NOT LIKE ?'
           : 'track_key = ? AND kind = ?',
       whereArgs: excludeAppleAnimated
-          ? <Object?>[trackKey, kind.dbValue, '%mvod.itunes.apple.com%']
+          ? <Object?>[
+              trackKey,
+              kind.dbValue,
+              '%mvod.itunes.apple.com%',
+              '%/v1/media/blob/animated/%',
+            ]
           : <Object?>[trackKey, kind.dbValue],
       orderBy: 'last_accessed_ms DESC',
       limit: 1,

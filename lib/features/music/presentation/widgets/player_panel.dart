@@ -23,6 +23,7 @@ import '../../../../core/widgets/marquee_text.dart';
 import '../../../../core/widgets/liquid_glass_surface.dart';
 import '../../../../services/downloader/audio_stream_resolver.dart';
 import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
+import '../../../../services/media_vault/inutix_media_vault_client.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../../services/player/playback_network_pressure.dart';
 import '../../../../services/player/local_audio_quality_service.dart';
@@ -959,19 +960,21 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     final appleArtworkPeek = wantsAppleAnimatedPeek
         ? appleResolver.peekCached(appleArtworkTrack)
         : (known: false, url: null);
+    final appleArtworkHasDirectHit =
+        appleArtworkPeek.known && appleArtworkPeek.url != null;
     final appleArtworkAsync =
         wantsAppleAnimatedArtwork &&
-            !appleArtworkPeek.known &&
+            !appleArtworkHasDirectHit &&
             allowUncachedVisualNetworkLookup
         ? ref.watch(appleAnimatedArtworkUrlProvider(appleArtworkQuery))
         : null;
     final appleArtworkUrl =
-        appleArtworkPeek.known
+        appleArtworkHasDirectHit
         ? appleArtworkPeek.url
         : appleArtworkAsync?.value;
     final appleArtworkPending =
         wantsAppleAnimatedArtwork &&
-        !appleArtworkPeek.known &&
+        !appleArtworkHasDirectHit &&
         (appleArtworkAsync?.isLoading ?? false);
 
     final resolvedCanvasUrl =
@@ -1082,6 +1085,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
               .peekCached(
                 title: snapshot.title ?? '',
                 artist: snapshot.artist ?? '',
+                album: snapshot.album ?? '',
               )
         : (known: false, entry: null);
     final vaultVideoUrl = vaultPeek.entry?.videoUrlForMode(
@@ -1395,8 +1399,9 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
                                 trackTransitionDirection:
                                     _trackTransitionDirection,
                                 canvasUrl: canvasUrl,
-                                canvasCanonicalKey:
-                                    effectiveVideoSourceUrl?.toString(),
+                                canvasCanonicalKey: canonicalVisualAssetUriKey(
+                                  effectiveVideoSourceUrl,
+                                ),
                                 isResolvingCanvas: isResolvingCanvas,
                                 isResolvingArtwork: isResolvingArtwork,
                                 videoStartOffset: videoStartOffset,

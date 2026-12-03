@@ -9,6 +9,7 @@ import 'package:path_provider/path_provider.dart';
 
 import '../../core/utils/image_source.dart';
 import '../../core/utils/cached_artwork_image_provider.dart';
+import '../media_vault/inutix_media_vault_client.dart';
 import '../smart_cache/smart_cache_models.dart';
 import '../smart_cache/smart_cache_service.dart';
 import 'fragmented_artwork_mp4.dart';
@@ -48,6 +49,12 @@ class PlaybackVisualCache extends ChangeNotifier {
 
   bool _isTrackedEntry(_VisualEntry entry) =>
       _entries[entry.key] == entry || identical(_prewarmEntry, entry);
+
+  static bool _sameVideoAsset(Uri? a, Uri? b) {
+    if (a == b) return true;
+    if (a == null || b == null) return false;
+    return canonicalVisualAssetUriKey(a) == canonicalVisualAssetUriKey(b);
+  }
 
   static Future<Directory> _defaultDirectory() async {
     final root = await getTemporaryDirectory();
@@ -110,7 +117,7 @@ class PlaybackVisualCache extends ChangeNotifier {
     _entries[trackKey] = entry;
     if (newlyActivated &&
         entry.videoFile != null &&
-        entry.videoUrl == videoUrl) {
+        _sameVideoAsset(entry.videoUrl, videoUrl)) {
       logVisualLoad('video file cache hit', track: trackKey);
     }
     while (_entries.length > maxRetainedTracks) {
@@ -143,7 +150,7 @@ class PlaybackVisualCache extends ChangeNotifier {
     }
     final skipVideoReset =
         preserveExistingVideo && videoUrl == null && entry.videoUrl != null;
-    if (!skipVideoReset && entry.videoUrl != videoUrl) {
+    if (!skipVideoReset && !_sameVideoAsset(entry.videoUrl, videoUrl)) {
       entry.videoTransfer?.cancel();
       entry.videoTransfer = null;
       _retireFile(entry.videoFile, owned: !entry.videoFromSharedCache);
@@ -190,7 +197,7 @@ class PlaybackVisualCache extends ChangeNotifier {
     final existingRetained = _entries[trackKey];
     if (existingRetained != null &&
         (videoUrl == null ||
-            (existingRetained.videoUrl == videoUrl &&
+            (_sameVideoAsset(existingRetained.videoUrl, videoUrl) &&
                 existingRetained.videoFile != null)) &&
         (normalizedCover == null ||
             existingRetained.coverSource == normalizedCover)) {
@@ -228,7 +235,7 @@ class PlaybackVisualCache extends ChangeNotifier {
       entry.coverComplete = false;
       entry.coverFailedAt = null;
     }
-    if (entry.videoUrl != videoUrl) {
+    if (!_sameVideoAsset(entry.videoUrl, videoUrl)) {
       entry.videoTransfer?.cancel();
       entry.videoTransfer = null;
       _retireFile(entry.videoFile, owned: !entry.videoFromSharedCache);
@@ -282,17 +289,20 @@ class PlaybackVisualCache extends ChangeNotifier {
     if (url == null) return null;
     if (url.scheme == 'file') return url;
     final entry = _entries[trackKey];
-    if (entry?.videoUrl == url && entry?.videoFile != null) {
+    if (_sameVideoAsset(entry?.videoUrl, url) && entry?.videoFile != null) {
       return Uri.file(entry!.videoFile!.path);
     }
-    if (_prewarmEntry?.videoUrl == url && _prewarmEntry?.videoFile != null) {
+    if (_sameVideoAsset(_prewarmEntry?.videoUrl, url) &&
+        _prewarmEntry?.videoFile != null) {
       return Uri.file(_prewarmEntry!.videoFile!.path);
     }
     // Consecutive tracks from the same album share the exact same animated
-    // artwork URL; reuse the already-repaired local file immediately so the
-    // animated cover continues seamlessly without blinking or re-downloading.
+    // artwork asset (even when Media Vault signatures refresh); reuse the
+    // already-repaired local file immediately so the animated cover continues
+    // seamlessly without blinking or re-downloading.
     for (final retained in _entries.values) {
-      if (retained.videoUrl == url && retained.videoFile != null) {
+      if (_sameVideoAsset(retained.videoUrl, url) &&
+          retained.videoFile != null) {
         return Uri.file(retained.videoFile!.path);
       }
     }
@@ -333,7 +343,7 @@ class PlaybackVisualCache extends ChangeNotifier {
     if (videoFileFor(trackKey, url) != null) return false;
     final entry = _entries[trackKey];
     return entry != null &&
-        entry.videoUrl == url &&
+        _sameVideoAsset(entry.videoUrl, url) &&
         entry.videoTransfer != null;
   }
 
@@ -599,7 +609,7 @@ class PlaybackVisualCache extends ChangeNotifier {
         if (!transfer.cancelled &&
             file != null &&
             _isTrackedEntry(entry) &&
-            entry.videoUrl == url) {
+            _sameVideoAsset(entry.videoUrl, url)) {
           final isPrewarmOnly = identical(_prewarmEntry, entry);
           entry.videoFile = file;
           entry.videoFromSharedCache = fromSmartCache;
@@ -664,7 +674,10 @@ class PlaybackVisualCache extends ChangeNotifier {
   ) async {
     final folder = await (_readyDirectory ??= _prepareDirectory());
     if (transfer.cancelled) return null;
-    final hash = sha256.convert(utf8.encode('$trackKey|$kind|$url')).toString();
+    final stableUrl = canonicalVisualAssetKey(url.toString());
+    final hash = sha256
+        .convert(utf8.encode('$trackKey|$kind|$stableUrl'))
+        .toString();
     final target = File(
       '${folder.path}${Platform.pathSeparator}$hash.${kind == 'video' ? 'mp4' : 'img'}',
     );
