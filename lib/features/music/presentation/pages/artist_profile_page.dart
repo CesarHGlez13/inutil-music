@@ -606,14 +606,19 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                         key: const ValueKey('artist-profile-sticky-header'),
                         borderRadius: BorderRadius.circular(999),
                         child: BackdropFilter(
+                          enabled: !AppPlatform.isAndroid,
                           filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
                           child: Container(
                             height: 44,
                             padding: const EdgeInsets.fromLTRB(6, 4, 6, 4),
                             decoration: BoxDecoration(
                               color: isDark
-                                  ? colors.surface.withValues(alpha: 0.72)
-                                  : colors.surface.withValues(alpha: 0.84),
+                                  ? colors.surface.withValues(
+                                      alpha: AppPlatform.isAndroid ? 0.92 : 0.72,
+                                    )
+                                  : colors.surface.withValues(
+                                      alpha: AppPlatform.isAndroid ? 0.95 : 0.84,
+                                    ),
                               borderRadius: BorderRadius.circular(999),
                               border: Border.all(
                                 color: isDark

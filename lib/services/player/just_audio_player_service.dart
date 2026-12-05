@@ -93,6 +93,7 @@ class JustAudioPlayerService
     bool? supportsAudioEffects,
     Duration skipSilenceWriteTimeout = const Duration(seconds: 2),
     Duration operationTimeout = const Duration(seconds: 45),
+    Duration bufferingStallTimeout = const Duration(seconds: 9),
     JustAudioOperationDeadline? operationDeadline,
     JustAudioRemoteDiagnosticProbe? remoteDiagnosticProbe,
   }) : _notificationArtworkService =
@@ -112,13 +113,15 @@ class JustAudioPlayerService
        _supportsSkipSilence = supportsSkipSilence ?? Platform.isAndroid,
        _skipSilenceWriteTimeout = skipSilenceWriteTimeout,
        _operationTimeout = operationTimeout,
+       _bufferingStallTimeout = bufferingStallTimeout,
        // Public injection names are intentional; stored hooks stay private.
        // ignore: prefer_initializing_formals
        _remoteDiagnosticProbe = remoteDiagnosticProbe,
        // ignore: prefer_initializing_formals
        _operationDeadline = operationDeadline,
        assert(operationTimeout > Duration.zero),
-       assert(skipSilenceWriteTimeout > Duration.zero) {
+       assert(skipSilenceWriteTimeout > Duration.zero),
+       assert(bufferingStallTimeout > Duration.zero) {
     // main() starts this before the mobile UI is shown. Keep this best-effort
     // warmup for tests and alternate entry points that construct the service
     // directly; image generation itself is deferred to the system request.
@@ -262,6 +265,19 @@ class JustAudioPlayerService
           if (_crossfadeRamp != null || _crossfadeStartGeneration != null) {
             return;
           }
+        }
+        if (state.processingState == ProcessingState.buffering &&
+            _playWhenReady &&
+            !_sourceLoadPending &&
+            _isActiveRemoteHttpPlayback) {
+          _onRemoteBufferingStarted(player);
+        } else if (state.processingState == ProcessingState.ready &&
+            state.playing) {
+          _onRemotePlaybackReady();
+        } else if (state.processingState == ProcessingState.completed ||
+            state.processingState == ProcessingState.idle ||
+            !_playWhenReady) {
+          _cancelBufferingStallWatchdog();
         }
         _emit(_snapshot.copyWith(status: status));
         _maybeStartCrossfade();
@@ -480,6 +496,7 @@ class JustAudioPlayerService
   bool _injectedCrossfadePlayerUsed = false;
   final NotificationArtworkService _notificationArtworkService;
   final Duration _operationTimeout;
+  final Duration _bufferingStallTimeout;
   final JustAudioOperationDeadline? _operationDeadline;
   final JustAudioRemoteDiagnosticProbe? _remoteDiagnosticProbe;
   final _snapshotController = StreamController<PlayerSnapshot>.broadcast();
@@ -490,6 +507,12 @@ class JustAudioPlayerService
   double _masterVolume = 1;
   double _trackNormalizationGain = 1;
   int _playbackGeneration = 0;
+  Timer? _bufferingStallTimer;
+  int? _bufferingStallGeneration;
+  Duration _bufferingStallStartPosition = Duration.zero;
+  Duration _bufferingStallStartBuffered = Duration.zero;
+  final List<DateTime> _recentRebufferTimestamps = [];
+  DateTime? _healthyPlaybackSince;
 
   double get _effectivePrimaryVolume =>
       (_masterVolume * _trackNormalizationGain).clamp(0.0, 1.0);
@@ -516,6 +539,108 @@ class JustAudioPlayerService
     _playWhenReady = true;
     _playbackExplicitlySuppressed = false;
     _sourceLoadGeneration = generation;
+    _healthyPlaybackSince = null;
+    _cancelBufferingStallWatchdog();
+  }
+
+  bool get _isActiveRemoteHttpPlayback {
+    if (!_snapshot.isRemote) return false;
+    final track = _activeRemoteTrack;
+    if (track == null) return false;
+    final raw = (track.streamUrl ?? '').trim().toLowerCase();
+    if (raw.startsWith('file://') || raw.startsWith('content://')) {
+      return false;
+    }
+    return true;
+  }
+
+  void _cancelBufferingStallWatchdog() {
+    _bufferingStallTimer?.cancel();
+    _bufferingStallTimer = null;
+    _bufferingStallGeneration = null;
+  }
+
+  void _onRemotePlaybackReady() {
+    _cancelBufferingStallWatchdog();
+    final now = DateTime.now();
+    _healthyPlaybackSince ??= now;
+    if (now.difference(_healthyPlaybackSince!) >= const Duration(seconds: 60)) {
+      _recentRebufferTimestamps.clear();
+      PlaybackNetworkPressure.instance.reportHealthyPlayback();
+    }
+  }
+
+  void _onRemoteBufferingStarted(AudioPlayer player) {
+    final generation = _playbackGeneration;
+    if (_bufferingStallTimer != null &&
+        _bufferingStallGeneration == generation) {
+      return;
+    }
+    _healthyPlaybackSince = null;
+    final now = DateTime.now();
+    _recentRebufferTimestamps.removeWhere(
+      (ts) => now.difference(ts) > const Duration(seconds: 30),
+    );
+    _recentRebufferTimestamps.add(now);
+    if (_recentRebufferTimestamps.length >= 2) {
+      PlaybackNetworkPressure.instance.reportPlaybackStall();
+    }
+    _armBufferingStallWatchdog(player, generation, allowOneSlowGrace: true);
+  }
+
+  void _armBufferingStallWatchdog(
+    AudioPlayer player,
+    int generation, {
+    required bool allowOneSlowGrace,
+  }) {
+    _cancelBufferingStallWatchdog();
+    _bufferingStallGeneration = generation;
+    _bufferingStallStartPosition = player.position;
+    _bufferingStallStartBuffered = player.bufferedPosition;
+    _bufferingStallTimer = Timer(_bufferingStallTimeout, () {
+      _bufferingStallTimer = null;
+      if (_disposed ||
+          generation != _playbackGeneration ||
+          !_playWhenReady ||
+          _sourceLoadPending ||
+          !identical(player, _player) ||
+          player.processingState != ProcessingState.buffering) {
+        return;
+      }
+      final posDelta = player.position - _bufferingStallStartPosition;
+      final bufDelta = player.bufferedPosition - _bufferingStallStartBuffered;
+      if (posDelta >= const Duration(milliseconds: 300)) {
+        return;
+      }
+      PlaybackNetworkPressure.instance.reportPlaybackStall();
+      // If the link is crawling slowly (<100 kbps) yet still pulling audio
+      // bytes into the buffer, give it one extra grace window instead of
+      // aborting a stream that is actively progressing.
+      if (allowOneSlowGrace && bufDelta >= const Duration(milliseconds: 1500)) {
+        _armBufferingStallWatchdog(
+          player,
+          generation,
+          allowOneSlowGrace: false,
+        );
+        return;
+      }
+      developer.log(
+        'buffering stall detected after ${_bufferingStallTimeout.inMilliseconds}ms '
+        '(pos=${player.position.inMilliseconds}ms, '
+        'bufDelta=${bufDelta.inMilliseconds}ms); triggering adaptive reconnect',
+        name: 'InutilPlayback',
+      );
+      unawaited(
+        _reportPlaybackFailure(
+          const app_errors.PlayerException(
+            'Reproducción detenida por red lenta; reconectando con menor consumo.',
+            code: 'buffering_stall',
+          ),
+          generation,
+          _activeRemoteTrack,
+        ),
+      );
+    });
   }
 
   void _finishSourceLoad(int generation) {
@@ -2498,16 +2623,26 @@ class JustAudioPlayerService
         result.complete();
       }
     });
+    final effectiveTimeout =
+        (_operationDeadline == null &&
+            lease.isSourceLoad &&
+            label == 'setAudioSources' &&
+            _operationTimeout > const Duration(seconds: 15))
+        ? const Duration(seconds: 15)
+        : _operationTimeout;
     void completeTimeout() {
       if (result.isCompleted || lease.isCancelled) {
         return;
       }
       try {
+        if (lease.isSourceLoad && label == 'setAudioSources') {
+          PlaybackNetworkPressure.instance.reportPlaybackStall();
+        }
         onTimeout?.call();
         result.completeError(
           TimeoutException(
-            'just_audio $label exceeded $_operationTimeout',
-            _operationTimeout,
+            'just_audio $label exceeded $effectiveTimeout',
+            effectiveTimeout,
           ),
         );
       } catch (error, stackTrace) {
@@ -2518,9 +2653,9 @@ class JustAudioPlayerService
     Timer? timer;
     final injectedDeadline = _operationDeadline;
     if (injectedDeadline == null) {
-      timer = Timer(_operationTimeout, completeTimeout);
+      timer = Timer(effectiveTimeout, completeTimeout);
     } else {
-      injectedDeadline(_operationTimeout).then(
+      injectedDeadline(effectiveTimeout).then(
         (_) => completeTimeout(),
         onError: (Object error, StackTrace stackTrace) {
           if (!result.isCompleted) {
@@ -2888,6 +3023,7 @@ class JustAudioPlayerService
     final generation = _playbackGeneration;
     _playWhenReady = false;
     _playbackExplicitlySuppressed = true;
+    _cancelBufferingStallWatchdog();
     _crossfadePaused = true;
     _crossfadeRamp?.pause();
     final incoming = _crossfadePlayer;
@@ -2937,6 +3073,7 @@ class JustAudioPlayerService
     _playWhenReady = false;
     _playbackExplicitlySuppressed = true;
     _sourceLoadGeneration = null;
+    _cancelBufferingStallWatchdog();
     final generation = ++_playbackGeneration;
     _activeRemoteTrack = null;
     _remoteQueueRevision++;
@@ -3089,6 +3226,7 @@ class JustAudioPlayerService
     _playWhenReady = false;
     _playbackExplicitlySuppressed = true;
     _sourceLoadGeneration = null;
+    _cancelBufferingStallWatchdog();
     WidgetsBinding.instance.removeObserver(this);
     _playbackGeneration++;
     _remoteQueueRevision++;

@@ -267,6 +267,7 @@ abstract final class RemotePlaybackFailureClassifier {
   };
 
   static const _transientCodes = <String>{
+    'buffering_stall',
     'media_kit_open_failed',
     'playback_source_error',
     'transient_remote_playback',
@@ -330,6 +331,8 @@ abstract final class RemotePlaybackFailureClassifier {
     'sin conexión',
     'error de red',
     'temporalmente',
+    'red lenta',
+    'reconectando',
   ];
 
   static final _refreshableHttpStatus = RegExp(

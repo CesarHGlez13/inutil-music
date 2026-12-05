@@ -48,6 +48,10 @@ extension _PlayerAudioQualityUpgrade on PlayerController {
 
     Future<bool> checkAllowed() async {
       if (_disposed || !shouldContinue()) return false;
+      // On slow/mediocre networks or after a recent playback stall, keep the
+      // lightweight YouTube Opus stream (~50–70 kbps) instead of upgrading to
+      // heavier 320 kbps JioSaavn streams that would rebuffer.
+      if (PlaybackNetworkPressure.instance.preferLowBandwidth) return false;
       if (policy.useSingleProfile) {
         return policy.allowsUpgrade(AudioNetworkKind.wifi);
       }
@@ -262,6 +266,7 @@ extension _PlayerAudioQualityUpgrade on PlayerController {
       final policy = _audioSourceRef.read(audioSourcePolicyProvider);
       _lastAudioQualityUpgradeKey =
           '$entryId:$requestId:${policy.cacheKey}:${network.name}:$recordingKey';
+      if (PlaybackNetworkPressure.instance.preferLowBandwidth) return;
       if (!policy.allowsUpgrade(network)) return;
       final localUri = Uri.tryParse(original.streamUrl ?? '');
       final savedFormat = localUri?.scheme == 'file'

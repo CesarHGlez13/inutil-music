@@ -282,8 +282,9 @@ class _SpotifyFullscreenCanvasPlayerState
     );
     final isPlaying = snapshot.status == PlayerStatus.playing;
     final player = ref.read(playerControllerProvider.notifier);
-    final syncService = ref.watch(inutilPlaybackSyncProvider);
-    final pairedDeviceName = syncService.activeRemoteSpeakerName;
+    final pairedDeviceName = ref.watch(
+      inutilPlaybackSyncProvider.select((s) => s.activeRemoteSpeakerName),
+    );
     final sleepTimer = ref.watch(sleepTimerControllerProvider);
     final shareTrack = snapshot.isExternal
         ? null

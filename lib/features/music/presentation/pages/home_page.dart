@@ -2640,13 +2640,21 @@ class _BottomNavigation extends StatelessWidget {
                                 ),
                           )
                         : transparent
-                        ? ClipRRect(
-                            borderRadius: radius,
-                            child: BackdropFilter(
-                              filter: ImageFilter.blur(sigmaX: 12, sigmaY: 12),
-                              child: mainGlassContent!,
-                            ),
-                          )
+                        ? (AppPlatform.isAndroid
+                              ? ClipRRect(
+                                  borderRadius: radius,
+                                  child: mainGlassContent!,
+                                )
+                              : ClipRRect(
+                                  borderRadius: radius,
+                                  child: BackdropFilter(
+                                    filter: ImageFilter.blur(
+                                      sigmaX: 12,
+                                      sigmaY: 12,
+                                    ),
+                                    child: mainGlassContent!,
+                                  ),
+                                ))
                         : mainGlassContent!;
                     return Row(
                       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -2824,6 +2832,12 @@ class _BottomNavigation extends StatelessWidget {
         child: content,
       ),
     );
+    if (AppPlatform.isAndroid) {
+      return ClipRect(
+        key: const ValueKey('bottom-navigation-glass'),
+        child: surface,
+      );
+    }
     return ClipRect(
       key: const ValueKey('bottom-navigation-glass'),
       child: BackdropFilter(
@@ -3629,12 +3643,12 @@ class _SideNavigation extends StatelessWidget {
         child: surface,
       );
     }
+    final blurSigma = !AppPlatform.isFlutterTest && AppPlatform.isLinux
+        ? (transparent ? 9.0 : 12.0)
+        : (transparent ? 18.0 : 32.0);
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: transparent ? 18 : 32,
-          sigmaY: transparent ? 18 : 32,
-        ),
+        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: surface,
       ),
     );

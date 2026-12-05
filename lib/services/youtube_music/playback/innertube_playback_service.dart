@@ -310,17 +310,20 @@ class InnerTubePlaybackService {
   Object? _webPoUnavailableError;
   bool _disposed = false;
 
-  /// Adaptive slow-connection detection based on recent stream probe latency.
-  /// When latency climbs above [_slowProbeThresholdMs], format ranking favors
-  /// efficient <= [_lowBandwidthBitrateCap] streams (e.g. 48–70 kbps Opus/AAC)
-  /// so playback stays fluid without rebuffering on congested/3G links.
-  static const int lowBandwidthBitrateCap = 96000;
-  static const double _slowProbeThresholdMs = 1100;
-  static const double _fastProbeRecoveryThresholdMs = 450;
+  /// Adaptive slow-connection detection based on recent stream probe latency
+  /// and real playback stalls. When activated, format ranking favors efficient
+  /// <= [lowBandwidthBitrateCap] streams (e.g. 48–70 kbps Opus/AAC, ~7–9 KB/s)
+  /// so playback stays fluid without rebuffering even on mediocre 3G/edge links.
+  static const int lowBandwidthBitrateCap = 76000;
+  static const double _slowProbeThresholdMs = 850;
+  static const double _fastProbeRecoveryThresholdMs = 400;
   double? _probeLatencyEmaMs;
   bool _slowConnectionMode = false;
 
-  bool get isSlowConnectionDetected => _slowConnectionMode;
+  bool get isSlowConnectionDetected =>
+      _slowConnectionMode ||
+      (reportNetworkPressure &&
+          PlaybackNetworkPressure.instance.preferLowBandwidth);
 
   void _recordProbeLatency(Duration elapsed) {
     final ms = elapsed.inMilliseconds.toDouble();
@@ -967,7 +970,7 @@ class InnerTubePlaybackService {
               (!requireAudioOnly || format.isAudioOnly),
         )
         .toList(growable: true);
-    final bitrateCap = _slowConnectionMode ? lowBandwidthBitrateCap : null;
+    final bitrateCap = isSlowConnectionDetected ? lowBandwidthBitrateCap : null;
     final result = <InnerTubeAudioFormat>[];
     while (remaining.isNotEmpty) {
       final preferred = selectPreferredInnerTubeAudio(
