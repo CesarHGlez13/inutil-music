@@ -13,18 +13,192 @@ enum MomentClipMode {
 }
 
 /// Visual backdrop style selected by the user in the full-screen player
-/// (`Canvas`, `Animación`, or `Portada`) so "Compartir momento" mirrors the
-/// exact look active on screen.
+/// (`Canvas`, `Animación`, or `Portada`) or a custom graded user photo
+/// (`Tu foto`) so "Compartir momento" mirrors the exact look active on screen.
 enum MomentVisualStyle {
   canvas,
   animatedCover,
-  hdCover;
+  hdCover,
+  customPhoto;
 
   String get wireValue => switch (this) {
     MomentVisualStyle.canvas => 'canvas',
     MomentVisualStyle.animatedCover => 'animatedCover',
     MomentVisualStyle.hdCover => 'hdCover',
+    MomentVisualStyle.customPhoto => 'customPhoto',
   };
+}
+
+/// Curated 1-tap editorial & gym color-grading presets applied identically in
+/// the Flutter live preview (`ColorFilter.matrix`) and the native Android MP4
+/// exporter (`android.graphics.ColorMatrix`).
+enum MomentPhotoPreset {
+  gymMoody,
+  noirGym,
+  cineWarm,
+  nightPulse,
+  naturalPlus;
+
+  String get wireValue => switch (this) {
+    MomentPhotoPreset.gymMoody => 'gymMoody',
+    MomentPhotoPreset.noirGym => 'noirGym',
+    MomentPhotoPreset.cineWarm => 'cineWarm',
+    MomentPhotoPreset.nightPulse => 'nightPulse',
+    MomentPhotoPreset.naturalPlus => 'naturalPlus',
+  };
+
+  String get label => switch (this) {
+    MomentPhotoPreset.gymMoody => 'Gym Moody',
+    MomentPhotoPreset.noirGym => 'Noir Gym',
+    MomentPhotoPreset.cineWarm => 'Cine Warm',
+    MomentPhotoPreset.nightPulse => 'Night Pulse',
+    MomentPhotoPreset.naturalPlus => 'Natural+',
+  };
+
+  /// Representative preview swatch ARGB for preset chips.
+  int get swatchArgb => switch (this) {
+    MomentPhotoPreset.gymMoody => 0xFF4F6680,
+    MomentPhotoPreset.noirGym => 0xFF3A3D45,
+    MomentPhotoPreset.cineWarm => 0xFFC98B47,
+    MomentPhotoPreset.nightPulse => 0xFF6A58C9,
+    MomentPhotoPreset.naturalPlus => 0xFF56A07B,
+  };
+
+  /// Perimeter vignette alpha multiplier at full preset intensity.
+  double get vignetteStrength => switch (this) {
+    MomentPhotoPreset.gymMoody => 0.56,
+    MomentPhotoPreset.noirGym => 0.62,
+    MomentPhotoPreset.cineWarm => 0.48,
+    MomentPhotoPreset.nightPulse => 0.58,
+    MomentPhotoPreset.naturalPlus => 0.34,
+  };
+
+  /// Subtle ambient accent aura strength (used by `nightPulse`).
+  double get accentAuraStrength => switch (this) {
+    MomentPhotoPreset.nightPulse => 0.22,
+    _ => 0.0,
+  };
+
+  /// Returns a 20-element 5x4 color matrix linearly blended from identity by
+  /// [intensity] (`0.0` = untouched photo, `1.0` = full preset grade).
+  /// Mirrors `MomentPhotoPreset.colorMatrix` in Kotlin 1:1.
+  List<double> colorMatrix(
+    double intensity, {
+    int accentColorArgb = 0xFF6C8CFF,
+  }) {
+    final t = intensity.clamp(0.0, 1.0);
+    final accentR = ((accentColorArgb >> 16) & 0xFF) / 255.0;
+    final accentG = ((accentColorArgb >> 8) & 0xFF) / 255.0;
+    final accentB = (accentColorArgb & 0xFF) / 255.0;
+
+    final target = switch (this) {
+      MomentPhotoPreset.gymMoody => _composeMatrix(
+        contrast: 1.24,
+        saturation: 0.78,
+        rGain: 0.99,
+        gGain: 1.00,
+        bGain: 1.04,
+        rOffset: -10.0,
+        gOffset: -8.0,
+        bOffset: -3.0,
+      ),
+      MomentPhotoPreset.noirGym => _composeMatrix(
+        contrast: 1.36,
+        saturation: 0.0,
+        rGain: 1.02,
+        gGain: 1.00,
+        bGain: 0.98,
+        rOffset: -12.0,
+        gOffset: -12.0,
+        bOffset: -10.0,
+      ),
+      MomentPhotoPreset.cineWarm => _composeMatrix(
+        contrast: 1.18,
+        saturation: 0.92,
+        rGain: 1.06,
+        gGain: 1.01,
+        bGain: 0.91,
+        rOffset: -4.0,
+        gOffset: -6.0,
+        bOffset: -10.0,
+      ),
+      MomentPhotoPreset.nightPulse => _composeMatrix(
+        contrast: 1.26,
+        saturation: 0.80,
+        rGain: 0.96 + 0.10 * accentR,
+        gGain: 0.96 + 0.10 * accentG,
+        bGain: 0.96 + 0.10 * accentB,
+        rOffset: -14.0 + 10.0 * accentR,
+        gOffset: -14.0 + 10.0 * accentG,
+        bOffset: -12.0 + 10.0 * accentB,
+      ),
+      MomentPhotoPreset.naturalPlus => _composeMatrix(
+        contrast: 1.11,
+        saturation: 1.06,
+        rGain: 1.01,
+        gGain: 1.00,
+        bGain: 0.99,
+        rOffset: -3.0,
+        gOffset: -3.0,
+        bOffset: -2.0,
+      ),
+    };
+
+    const identity = <double>[
+      1, 0, 0, 0, 0,
+      0, 1, 0, 0, 0,
+      0, 0, 1, 0, 0,
+      0, 0, 0, 1, 0,
+    ];
+    return List<double>.generate(
+      20,
+      (i) => identity[i] + (target[i] - identity[i]) * t,
+      growable: false,
+    );
+  }
+
+  static List<double> _composeMatrix({
+    required double contrast,
+    required double saturation,
+    required double rGain,
+    required double gGain,
+    required double bGain,
+    required double rOffset,
+    required double gOffset,
+    required double bOffset,
+  }) {
+    const lr = 0.2126;
+    const lg = 0.7152;
+    const lb = 0.0722;
+    final invSat = 1.0 - saturation;
+    final sr = invSat * lr;
+    final sg = invSat * lg;
+    final sb = invSat * lb;
+    final cOff = 128.0 * (1.0 - contrast);
+
+    return <double>[
+      (sr + saturation) * contrast * rGain,
+      sg * contrast * rGain,
+      sb * contrast * rGain,
+      0.0,
+      cOff * rGain + rOffset,
+      sr * contrast * gGain,
+      (sg + saturation) * contrast * gGain,
+      sb * contrast * gGain,
+      0.0,
+      cOff * gGain + gOffset,
+      sr * contrast * bGain,
+      sg * contrast * bGain,
+      (sb + saturation) * contrast * bGain,
+      0.0,
+      cOff * bGain + bOffset,
+      0.0,
+      0.0,
+      0.0,
+      1.0,
+      0.0,
+    ];
+  }
 }
 
 enum MomentExportStage {
@@ -203,6 +377,13 @@ class MomentClipExportRequest {
     this.videoStartOffset = Duration.zero,
     this.artworkSource,
     this.visualStyle = MomentVisualStyle.canvas,
+    this.customPhotoPath,
+    this.photoPreset = MomentPhotoPreset.gymMoody,
+    this.photoFilterIntensity = 0.85,
+    this.photoDimAmount = 0.36,
+    this.photoScale = 1.0,
+    this.photoOffsetX = 0.0,
+    this.photoOffsetY = 0.0,
     this.lyricsOffset = Duration.zero,
     this.lyricsCentered = false,
     this.lyricsProviderLabel,
@@ -219,6 +400,13 @@ class MomentClipExportRequest {
   final Duration videoStartOffset;
   final String? artworkSource;
   final MomentVisualStyle visualStyle;
+  final String? customPhotoPath;
+  final MomentPhotoPreset photoPreset;
+  final double photoFilterIntensity;
+  final double photoDimAmount;
+  final double photoScale;
+  final double photoOffsetX;
+  final double photoOffsetY;
   final int accentColorArgb;
   final Duration start;
   final Duration end;
@@ -233,6 +421,13 @@ class MomentClipExportRequest {
       'jobId': jobId,
       'mode': mode.wireValue,
       'visualStyle': visualStyle.wireValue,
+      'customPhotoPath': customPhotoPath,
+      'photoPreset': photoPreset.wireValue,
+      'photoFilterIntensity': photoFilterIntensity.clamp(0.0, 1.0),
+      'photoDimAmount': photoDimAmount.clamp(0.0, 1.0),
+      'photoScale': photoScale.clamp(1.0, 2.8),
+      'photoOffsetX': photoOffsetX.clamp(-1.5, 1.5),
+      'photoOffsetY': photoOffsetY.clamp(-1.5, 1.5),
       'title': title,
       'artist': artist,
       'album': album,

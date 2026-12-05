@@ -694,6 +694,28 @@ class AppStrings {
     'No se pudo generar el clip. Inténtalo de nuevo.',
     'Could not generate the clip. Please try again.',
   );
+  String get shareMomentBgPhoto => choose('Tu foto', 'Your photo');
+  String get shareMomentTakePhoto => choose('Tomar foto', 'Take photo');
+  String get shareMomentChooseGallery => choose('Galería', 'Gallery');
+  String get shareMomentPhotoPrompt => choose(
+    'Pon tu foto con filtro pro',
+    'Add your photo with pro grading',
+  );
+  String get shareMomentPhotoHint => choose(
+    'Arrastra o pellizca para encuadrar',
+    'Drag or pinch to frame',
+  );
+  String get shareMomentPhotoRequired => choose(
+    'Elige una foto o toma una con la cámara primero.',
+    'Choose a photo or take one with the camera first.',
+  );
+  String get shareMomentPhotoError => choose(
+    'No se pudo abrir la cámara o galería.',
+    'Could not open camera or gallery.',
+  );
+  String get shareMomentFilterIntensity => choose('Filtro', 'Filter');
+  String get shareMomentPhotoDim => choose('Fondo', 'Dim');
+  String get shareMomentPhotoReset => choose('Centrar', 'Reset');
   String shareSongMessage(String title, String artist) =>
       choose('Escucha "$title" de $artist.', 'Listen to "$title" by $artist.');
   String get shareFailed => choose(

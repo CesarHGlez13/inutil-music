@@ -3,6 +3,8 @@ package com.inutilmusic.app.moment
 import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
+import android.graphics.Matrix
+import android.media.ExifInterface
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
@@ -17,6 +19,7 @@ import java.net.URL
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 import java.util.concurrent.atomic.AtomicReference
+import kotlin.math.max
 
 /**
  * Native Android plugin for "Compartir momento".
@@ -135,6 +138,7 @@ class InutilMomentExporterPlugin :
             val finalMp4 = File(request.outputPath)
 
             var artworkBitmap: Bitmap? = null
+            var customPhotoBitmap: Bitmap? = null
             var fallbackBgBitmap: Bitmap? = null
             var renderer: MomentOverlayRenderer? = null
 
@@ -145,14 +149,24 @@ class InutilMomentExporterPlugin :
 
                 // 1. Load artwork bitmap (local file or HTTP) for cover + fallback blur backdrop.
                 artworkBitmap = loadArtworkBitmap(request.artworkSource)
+                if (request.visualStyle == MomentVisualStyle.CUSTOM_PHOTO) {
+                    customPhotoBitmap = loadCustomPhotoBitmap(request.customPhotoPath)
+                }
                 checkNotCancelled()
 
                 // 2. Download optional background Canvas / Video Preview file (fast, typically 1–4 MB).
-                val resolvedVideoFile = downloadVideoIfNeeded(
-                    videoUri = request.videoUri,
-                    dest = bgVideo,
-                    isCancelled = { activeCancelled.get() },
-                )
+                val resolvedVideoFile = if (
+                    request.visualStyle == MomentVisualStyle.CUSTOM_PHOTO ||
+                    request.visualStyle == MomentVisualStyle.HD_COVER
+                ) {
+                    null
+                } else {
+                    downloadVideoIfNeeded(
+                        videoUri = request.videoUri,
+                        dest = bgVideo,
+                        isCancelled = { activeCancelled.get() },
+                    )
+                }
                 checkNotCancelled()
                 emitProgress(request.jobId, "audio", 0.12f)
 
@@ -171,7 +185,7 @@ class InutilMomentExporterPlugin :
                 )
                 checkNotCancelled()
 
-                // 4. Prepare Skia overlay renderer & fallback background.
+                // 4. Prepare Skia overlay renderer & fallback/custom-photo background.
                 emitProgress(request.jobId, "video", 0.36f)
                 renderer = MomentOverlayRenderer(
                     context = context,
@@ -180,7 +194,14 @@ class InutilMomentExporterPlugin :
                     height = profile.height,
                     artworkBitmap = artworkBitmap,
                 )
-                fallbackBgBitmap = renderer.createFallbackBackgroundBitmap(artworkBitmap)
+                fallbackBgBitmap = if (
+                    request.visualStyle == MomentVisualStyle.CUSTOM_PHOTO &&
+                    customPhotoBitmap != null
+                ) {
+                    renderer.createCustomPhotoBackgroundBitmap(customPhotoBitmap)
+                } else {
+                    renderer.createFallbackBackgroundBitmap(artworkBitmap)
+                }
 
                 // 5. Render GPU frames + hardware H.264 encode + AAC mux + MP4 faststart.
                 val compositor = MomentVideoCompositor()
@@ -228,6 +249,7 @@ class InutilMomentExporterPlugin :
             } finally {
                 try { renderer?.release() } catch (_: Throwable) {}
                 try { fallbackBgBitmap?.recycle() } catch (_: Throwable) {}
+                try { customPhotoBitmap?.recycle() } catch (_: Throwable) {}
                 try { artworkBitmap?.recycle() } catch (_: Throwable) {}
                 try { tempDir.deleteRecursively() } catch (_: Throwable) {}
                 if (activeJobId.get() == request.jobId) {
@@ -289,6 +311,79 @@ class InutilMomentExporterPlugin :
             }
         } catch (t: Throwable) {
             Log.w(TAG, "Artwork decode failed ($trimmed): ${t.message}")
+            null
+        }
+    }
+
+    private fun loadCustomPhotoBitmap(path: String?): Bitmap? {
+        val trimmed = path?.trim().orEmpty()
+        if (trimmed.isEmpty()) return null
+        val filePath = if (trimmed.startsWith("file://", true)) {
+            android.net.Uri.parse(trimmed).path ?: return null
+        } else {
+            trimmed
+        }
+        val file = File(filePath)
+        if (!file.exists()) return null
+
+        return try {
+            val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
+            BitmapFactory.decodeFile(file.absolutePath, bounds)
+            val rawW = bounds.outWidth
+            val rawH = bounds.outHeight
+            if (rawW <= 0 || rawH <= 0) return null
+
+            var sampleSize = 1
+            val longest = max(rawW, rawH)
+            while (longest / (sampleSize * 2) >= 2160) {
+                sampleSize *= 2
+            }
+            val decodeOpts = BitmapFactory.Options().apply {
+                inSampleSize = sampleSize
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            val decoded = BitmapFactory.decodeFile(file.absolutePath, decodeOpts) ?: return null
+
+            val orientation = try {
+                ExifInterface(file.absolutePath).getAttributeInt(
+                    ExifInterface.TAG_ORIENTATION,
+                    ExifInterface.ORIENTATION_NORMAL,
+                )
+            } catch (_: Throwable) {
+                ExifInterface.ORIENTATION_NORMAL
+            }
+            val matrix = Matrix()
+            when (orientation) {
+                ExifInterface.ORIENTATION_ROTATE_90 -> matrix.postRotate(90f)
+                ExifInterface.ORIENTATION_ROTATE_180 -> matrix.postRotate(180f)
+                ExifInterface.ORIENTATION_ROTATE_270 -> matrix.postRotate(270f)
+                ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> matrix.postScale(-1f, 1f)
+                ExifInterface.ORIENTATION_FLIP_VERTICAL -> matrix.postScale(1f, -1f)
+                ExifInterface.ORIENTATION_TRANSPOSE -> {
+                    matrix.postRotate(90f)
+                    matrix.postScale(-1f, 1f)
+                }
+                ExifInterface.ORIENTATION_TRANSVERSE -> {
+                    matrix.postRotate(270f)
+                    matrix.postScale(-1f, 1f)
+                }
+                else -> return decoded
+            }
+            val rotated = Bitmap.createBitmap(
+                decoded,
+                0,
+                0,
+                decoded.width,
+                decoded.height,
+                matrix,
+                true,
+            )
+            if (rotated !== decoded) {
+                decoded.recycle()
+            }
+            rotated
+        } catch (t: Throwable) {
+            Log.w(TAG, "Custom photo decode failed ($filePath): ${t.message}")
             null
         }
     }

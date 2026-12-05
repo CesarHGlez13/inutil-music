@@ -5,6 +5,8 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.graphics.Canvas
 import android.graphics.Color
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
 import android.graphics.LinearGradient
 import android.graphics.Paint
 import android.graphics.Path
@@ -310,6 +312,95 @@ class MomentOverlayRenderer(
                 )
             }
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), bg)
+        }
+        return out
+    }
+
+    /**
+     * Renders the user's custom photo framed in 9:16 with their pan/zoom crop,
+     * selected Gym/Editorial 5x4 color grade, optional accent aura (`NIGHT_PULSE`),
+     * and cinematic perimeter vignette so exported MP4s match the live preview 1:1.
+     */
+    fun createCustomPhotoBackgroundBitmap(photo: Bitmap): Bitmap {
+        val out = Bitmap.createBitmap(width, height, Bitmap.Config.ARGB_8888)
+        val canvas = Canvas(out)
+        canvas.drawColor(Color.rgb(8, 10, 14))
+        if (photo.isRecycled || photo.width <= 0 || photo.height <= 0) {
+            return out
+        }
+
+        val w = width.toFloat()
+        val h = height.toFloat()
+        val baseScale = max(w / photo.width.toFloat(), h / photo.height.toFloat())
+        val userScale = request.photoScale.coerceIn(1.0f, 2.8f)
+        val totalScale = baseScale * userScale
+        val drawW = photo.width * totalScale
+        val drawH = photo.height * totalScale
+
+        val maxShiftX = max(0f, (drawW - w) * 0.5f)
+        val maxShiftY = max(0f, (drawH - h) * 0.5f)
+        val shiftX = (request.photoOffsetX * w).coerceIn(-maxShiftX, maxShiftX)
+        val shiftY = (request.photoOffsetY * h).coerceIn(-maxShiftY, maxShiftY)
+
+        val left = (w - drawW) * 0.5f + shiftX
+        val top = (h - drawH) * 0.5f + shiftY
+        val dst = RectF(left, top, left + drawW, top + drawH)
+
+        val intensity = request.photoFilterIntensity.coerceIn(0f, 1f)
+        val matrixValues = request.photoPreset.colorMatrix(
+            intensity = intensity,
+            accentColorArgb = request.accentColorArgb,
+        )
+        val gradedPaint = Paint(Paint.ANTI_ALIAS_FLAG or Paint.FILTER_BITMAP_FLAG).apply {
+            colorFilter = ColorMatrixColorFilter(ColorMatrix(matrixValues))
+        }
+        canvas.drawBitmap(photo, null, dst, gradedPaint)
+
+        // Subtle ambient track-accent aura for Night Pulse.
+        val auraStrength = request.photoPreset.accentAuraStrength * intensity
+        if (auraStrength > 0.01f) {
+            val accent = request.accentColorArgb
+            val ar = Color.red(accent)
+            val ag = Color.green(accent)
+            val ab = Color.blue(accent)
+            val auraPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    w * 0.5f,
+                    h * 0.28f,
+                    h * 0.62f,
+                    intArrayOf(
+                        Color.argb((255f * auraStrength).toInt().coerceIn(0, 140), ar, ag, ab),
+                        Color.argb((255f * auraStrength * 0.35f).toInt().coerceIn(0, 80), ar, ag, ab),
+                        Color.TRANSPARENT,
+                    ),
+                    floatArrayOf(0f, 0.48f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(0f, 0f, w, h, auraPaint)
+        }
+
+        // Cinematic perimeter vignette centered slightly above middle so the
+        // subject pops while edges stay deep and editorial.
+        val vignetteAlpha = (255f * request.photoPreset.vignetteStrength * (0.35f + 0.65f * intensity))
+            .toInt()
+            .coerceIn(0, 210)
+        if (vignetteAlpha > 0) {
+            val vignettePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                shader = RadialGradient(
+                    w * 0.5f,
+                    h * 0.44f,
+                    h * 0.68f,
+                    intArrayOf(
+                        Color.TRANSPARENT,
+                        Color.argb((vignetteAlpha * 0.38f).toInt(), 4, 6, 10),
+                        Color.argb(vignetteAlpha, 4, 6, 10),
+                    ),
+                    floatArrayOf(0.32f, 0.72f, 1f),
+                    Shader.TileMode.CLAMP,
+                )
+            }
+            canvas.drawRect(0f, 0f, w, h, vignettePaint)
         }
         return out
     }
@@ -767,19 +858,21 @@ class MomentOverlayRenderer(
      * track or a song without synchronized lyrics.
      */
     private fun drawEditorialFallbackCenter(canvas: Canvas, clipTimeMs: Long, songTimeMs: Long) {
-        val coverLeft = (designW - 520f) * 0.5f
-        val coverTop = 580f
-        roundedArtworkCenter?.let { cover ->
-            fillPaint.color = Color.argb(110, 0, 0, 0)
-            fillPaint.setShadowLayer(44f, 0f, 20f, Color.argb(165, 0, 0, 0))
-            canvas.drawRoundRect(
-                RectF(coverLeft, coverTop, coverLeft + 520f, coverTop + 520f),
-                44f,
-                44f,
-                fillPaint,
-            )
-            fillPaint.clearShadowLayer()
-            canvas.drawBitmap(cover, coverLeft, coverTop, bitmapPaint)
+        if (request.visualStyle != MomentVisualStyle.CUSTOM_PHOTO) {
+            val coverLeft = (designW - 520f) * 0.5f
+            val coverTop = 580f
+            roundedArtworkCenter?.let { cover ->
+                fillPaint.color = Color.argb(110, 0, 0, 0)
+                fillPaint.setShadowLayer(44f, 0f, 20f, Color.argb(165, 0, 0, 0))
+                canvas.drawRoundRect(
+                    RectF(coverLeft, coverTop, coverLeft + 520f, coverTop + 520f),
+                    44f,
+                    44f,
+                    fillPaint,
+                )
+                fillPaint.clearShadowLayer()
+                canvas.drawBitmap(cover, coverLeft, coverTop, bitmapPaint)
+            }
         }
 
         // Subtle animated minimalist equalizer bars below the cover.
@@ -1071,6 +1164,22 @@ class MomentOverlayRenderer(
             val zoom = 1.06f + 0.055f * (0.5f + 0.5f * sin(t * (2f * PI.toFloat() / 16f)))
             val panX = 0.024f * sin(t * (2f * PI.toFloat() / 20f))
             val panY = 0.018f * cos(t * (2f * PI.toFloat() / 24f))
+            return floatArrayOf(zoom, panX, panY)
+        }
+
+        /**
+         * Subtle, premium Ken Burns slow push-in (`1.00x -> 1.055x`) for custom
+         * user photos so the exported 9:16 Story feels cinematic and alive
+         * without cropping out the subject's framing.
+         */
+        fun computePhotoKenBurnsTransform(clipTimeMs: Long, clipDurationMs: Long): FloatArray {
+            val progress = (clipTimeMs.toFloat() / clipDurationMs.coerceAtLeast(1_000L).toFloat())
+                .coerceIn(0f, 1f)
+            val eased = progress * progress * (3f - 2f * progress)
+            val zoom = 1.0f + 0.055f * eased
+            val t = clipTimeMs / 1000f
+            val panX = 0.008f * sin(t * (2f * PI.toFloat() / 18f)) * eased
+            val panY = 0.006f * cos(t * (2f * PI.toFloat() / 22f)) * eased
             return floatArrayOf(zoom, panX, panY)
         }
     }

@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:image_picker/image_picker.dart';
 import 'package:inutil_music/core/platform/app_platform.dart';
 import 'package:inutil_music/features/music/domain/entities/lyrics.dart';
 import 'package:inutil_music/features/music/presentation/providers/moment_clip_providers.dart';
@@ -374,7 +375,7 @@ void main() {
         );
         expect(appleVideo.portraitFitWidth, isTrue);
 
-        // 2b. Animación selected WITHOUT official video: renders animated HD cover motion.
+        // 2b. Animación selected WITHOUT official video: falls back cleanly to static HD cover.
         await tester.pumpWidget(
           sheetWith(
             visualStyle: MomentVisualStyle.animatedCover,
@@ -384,11 +385,11 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 320));
         expect(find.byType(SpotifyCanvasVideo), findsNothing);
+        expect(find.byType(AnimatedArtworkMotion), findsNothing);
         expect(
-          find.byKey(const ValueKey('moment-animated-cover')),
+          find.byKey(const ValueKey('moment-static-cover')),
           findsOneWidget,
         );
-        expect(find.byType(AnimatedArtworkMotion), findsOneWidget);
 
         // 3. Portada selected: static HD cover only, zero video and zero motion
         //    even if a videoUri is supplied.
@@ -409,12 +410,59 @@ void main() {
       },
     );
 
-    test('MomentClipExportRequest serializes visualStyle wire values', () {
+    test('MomentPhotoPreset produces valid 5x4 matrices and blends cleanly from identity', () {
+      const identity = <double>[
+        1, 0, 0, 0, 0,
+        0, 1, 0, 0, 0,
+        0, 0, 1, 0, 0,
+        0, 0, 0, 1, 0,
+      ];
+      for (final preset in MomentPhotoPreset.values) {
+        final zero = preset.colorMatrix(0.0);
+        expect(zero, hasLength(20));
+        for (var i = 0; i < 20; i++) {
+          expect(zero[i], closeTo(identity[i], 1e-6));
+        }
+
+        final full = preset.colorMatrix(1.0);
+        expect(full, hasLength(20));
+        expect(full[18], closeTo(1.0, 1e-6));
+        expect(full[19], closeTo(0.0, 1e-6));
+      }
+
+      // Noir Gym must desaturate to Rec.709 luminance proportions.
+      final noir = MomentPhotoPreset.noirGym.colorMatrix(1.0);
+      expect(noir[0] / noir[1], closeTo(0.2126 / 0.7152, 1e-3));
+      expect(noir[5] / noir[6], closeTo(0.2126 / 0.7152, 1e-3));
+
+      // Night Pulse responds to track accent color.
+      final redPulse = MomentPhotoPreset.nightPulse.colorMatrix(
+        1.0,
+        accentColorArgb: 0xFFFF2020,
+      );
+      final bluePulse = MomentPhotoPreset.nightPulse.colorMatrix(
+        1.0,
+        accentColorArgb: 0xFF2020FF,
+      );
+      expect(redPulse[4], greaterThan(bluePulse[4]));
+      expect(bluePulse[14], greaterThan(redPulse[14]));
+    });
+
+    test('MomentClipExportRequest serializes visualStyle and custom photo grading payload', () {
       MomentClipExportRequest buildRequest(MomentVisualStyle style) =>
           MomentClipExportRequest(
             jobId: 'job-style-${style.wireValue}',
             mode: MomentClipMode.player,
             visualStyle: style,
+            customPhotoPath: style == MomentVisualStyle.customPhoto
+                ? '/tmp/gym_photo.jpg'
+                : null,
+            photoPreset: MomentPhotoPreset.noirGym,
+            photoFilterIntensity: 0.9,
+            photoDimAmount: 0.45,
+            photoScale: 1.35,
+            photoOffsetX: -0.12,
+            photoOffsetY: 0.08,
             title: 'Song',
             artist: 'Artist',
             audioSource: const MomentExportableAudioSource(
@@ -441,7 +489,129 @@ void main() {
             .toChannelMap(outputPath: '/tmp/out.mp4')['visualStyle'],
         'hdCover',
       );
+
+      final photoMap = buildRequest(
+        MomentVisualStyle.customPhoto,
+      ).toChannelMap(outputPath: '/tmp/out.mp4');
+      expect(photoMap['visualStyle'], 'customPhoto');
+      expect(photoMap['customPhotoPath'], '/tmp/gym_photo.jpg');
+      expect(photoMap['photoPreset'], 'noirGym');
+      expect(photoMap['photoFilterIntensity'], closeTo(0.9, 1e-6));
+      expect(photoMap['photoDimAmount'], closeTo(0.45, 1e-6));
+      expect(photoMap['photoScale'], closeTo(1.35, 1e-6));
+      expect(photoMap['photoOffsetX'], closeTo(-0.12, 1e-6));
+      expect(photoMap['photoOffsetY'], closeTo(0.08, 1e-6));
     });
+
+    testWidgets(
+      'Tu foto flow allows picking camera/gallery, switching Gym presets, and exports customPhoto request',
+      (tester) async {
+        const connectivityChannel = MethodChannel(
+          'dev.fluttercommunity.plus/connectivity_status',
+        );
+        TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+            .setMockMethodCallHandler(connectivityChannel, (_) async => null);
+        addTearDown(() {
+          TestDefaultBinaryMessengerBinding.instance.defaultBinaryMessenger
+              .setMockMethodCallHandler(connectivityChannel, null);
+        });
+
+        final tempDir = Directory.systemTemp.createTempSync('moment_photo_');
+        addTearDown(() {
+          if (tempDir.existsSync()) {
+            tempDir.deleteSync(recursive: true);
+          }
+        });
+        // Minimal valid 1x1 PNG bytes so Image.file + ImageDescriptor decode cleanly.
+        final photoFile = File(p.join(tempDir.path, 'gym_test.png'));
+        photoFile.writeAsBytesSync(const <int>[
+          0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A, 0x00, 0x00, 0x00, 0x0D,
+          0x49, 0x48, 0x44, 0x52, 0x00, 0x00, 0x00, 0x01, 0x00, 0x00, 0x00, 0x01,
+          0x08, 0x02, 0x00, 0x00, 0x00, 0x90, 0x77, 0x53, 0xDE, 0x00, 0x00, 0x00,
+          0x0C, 0x49, 0x44, 0x41, 0x54, 0x08, 0xD7, 0x63, 0xF8, 0xCF, 0xC0, 0x00,
+          0x00, 0x03, 0x01, 0x01, 0x00, 0x18, 0xDD, 0x8D, 0xB0, 0x00, 0x00, 0x00,
+          0x00, 0x49, 0x45, 0x4E, 0x44, 0xAE, 0x42, 0x60, 0x82,
+        ]);
+
+        final fakeService = _FakeMomentClipExportService();
+        ImageSource? capturedSource;
+
+        await tester.pumpWidget(
+          ProviderScope(
+            overrides: [
+              momentClipExportServiceProvider.overrideWithValue(fakeService),
+              playerControllerProvider.overrideWith(_FakePlayerController.new),
+            ],
+            child: MaterialApp(
+              home: MomentShareSheet(
+                initialMode: MomentClipMode.player,
+                visualStyle: MomentVisualStyle.canvas,
+                videoUri: Uri.file('/tmp/should-be-ignored-for-photo.mp4'),
+                photoPickerOverride: (source) async {
+                  capturedSource = source;
+                  return photoFile.path;
+                },
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        // Switch backdrop to "Tu foto".
+        await tester.tap(find.byKey(const ValueKey('moment-visual-photo')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(find.byKey(const ValueKey('moment-photo-camera')), findsOneWidget);
+        expect(find.byKey(const ValueKey('moment-photo-gallery')), findsOneWidget);
+
+        // Tap Camera -> picks our test photo and opens Gym presets + sliders.
+        await tester.tap(find.byKey(const ValueKey('moment-photo-camera')));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
+
+        expect(capturedSource, ImageSource.camera);
+        expect(find.byKey(const ValueKey('moment-custom-photo')), findsOneWidget);
+        expect(find.byType(SpotifyCanvasVideo), findsNothing);
+        expect(
+          find.byKey(const ValueKey('moment-photo-preset-gymMoody')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('moment-photo-preset-noirGym')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('moment-photo-intensity-slider')),
+          findsOneWidget,
+        );
+
+        // Select "Noir Gym" preset and tap Save to inspect exported request.
+        await tester.tap(
+          find.byKey(const ValueKey('moment-photo-preset-noirGym')),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        await tester.tap(find.byKey(const ValueKey('moment-save-button')));
+        await tester.runAsync(
+          () => Future<void>.delayed(const Duration(milliseconds: 80)),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 200));
+
+        final req = fakeService.lastRequest;
+        expect(req, isNotNull);
+        expect(req!.visualStyle, MomentVisualStyle.customPhoto);
+        expect(req.customPhotoPath, photoFile.path);
+        expect(req.photoPreset, MomentPhotoPreset.noirGym);
+        expect(req.videoUri, isNull);
+      },
+    );
   });
 }
 
@@ -457,9 +627,17 @@ class _FakePlayerController extends PlayerController {
     position: Duration(seconds: 29),
     duration: Duration(minutes: 3, seconds: 41),
   );
+
+  @override
+  Future<void> pause({bool notifyPeer = true}) async {}
+
+  @override
+  Future<void> seek(Duration position, {bool notifyPeer = true}) async {}
 }
 
 class _FakeMomentClipExportService implements MomentClipExportService {
+  MomentClipExportRequest? lastRequest;
+
   @override
   bool get isSupported => true;
 
@@ -472,6 +650,7 @@ class _FakeMomentClipExportService implements MomentClipExportService {
     MomentClipExportRequest request, {
     void Function(MomentClipProgress progress)? onProgress,
   }) async {
+    lastRequest = request;
     onProgress?.call(
       MomentClipProgress(
         jobId: request.jobId,
