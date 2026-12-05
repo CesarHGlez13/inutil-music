@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.4+8440 — 2026-12-05
+- Reproducción mucho más estable incluso en redes lentas o inestables: recuperación automática y ajuste inteligente de calidad para evitar cortes.
+- Interfaz más fluida y rápida al desplazarte por Inicio, Artistas, Álbumes y el reproductor a pantalla completa.
+- Nueva sección «Hecho para ti» con mixes personalizados (En repetición, Descubrimiento semanal, Mix diario y Mix sin conexión) y radio infinita mejorada.
+- Nuevo Estudio de Audio con ecualizador visual, modo Party DJ, búsqueda por voz/tarareo mejorada y tarjetas de Letras listas para compartir.
+- Salas de escucha con sincronización más precisa, cola colaborativa desde cualquier pantalla e Inutix Connect más confiable entre teléfono y computadora.
+- Nueva pantalla de bienvenida, selector de gustos y guía interactiva desde el primer inicio.
+
 ## 2.6.3+8403 — 2026-11-28
 - La sección de inicio ahora es «En tu sintonía»: tarjetas más limpias, sin etiquetas.
 - Tu Wrapped es solo tuyo: al iniciar sesión o cambiar de cuenta se limpian automáticamente los datos compartidos heredados.
