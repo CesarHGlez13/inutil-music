@@ -101,6 +101,7 @@ enum MiniPlayerEffectStyle {
   starlight,
   prismGlow,
   heartbeat,
+  snowfall,
   minimal;
 
   String get code => name;
@@ -114,6 +115,7 @@ enum MiniPlayerEffectStyle {
       'starlight' => MiniPlayerEffectStyle.starlight,
       'prismGlow' => MiniPlayerEffectStyle.prismGlow,
       'heartbeat' => MiniPlayerEffectStyle.heartbeat,
+      'snowfall' => MiniPlayerEffectStyle.snowfall,
       'minimal' => MiniPlayerEffectStyle.minimal,
       _ => MiniPlayerEffectStyle.spectrum,
     };
@@ -228,6 +230,7 @@ class SettingsState {
     this.miniPlayerMode = defaultMiniPlayerMode,
     this.miniPlayerBackgroundMode = defaultMiniPlayerBackgroundMode,
     this.miniPlayerEffectStyle = MiniPlayerEffectStyle.spectrum,
+    this.seasonalEffectMode = SeasonalEffectMode.auto,
     this.lyricsTextAlignment = LyricsTextAlignment.normal,
     this.enabledLyricsProviders = defaultLyricsProviders,
     this.lyricsAnimationStyle = LyricsAnimationStyle.smooth,
@@ -277,6 +280,7 @@ class SettingsState {
   final MiniPlayerMode miniPlayerMode;
   final MiniPlayerBackgroundMode miniPlayerBackgroundMode;
   final MiniPlayerEffectStyle miniPlayerEffectStyle;
+  final SeasonalEffectMode seasonalEffectMode;
   final LyricsTextAlignment lyricsTextAlignment;
   final Set<LyricsProvider> enabledLyricsProviders;
   final LyricsAnimationStyle lyricsAnimationStyle;
@@ -331,6 +335,7 @@ class SettingsState {
     MiniPlayerMode? miniPlayerMode,
     MiniPlayerBackgroundMode? miniPlayerBackgroundMode,
     MiniPlayerEffectStyle? miniPlayerEffectStyle,
+    SeasonalEffectMode? seasonalEffectMode,
     LyricsTextAlignment? lyricsTextAlignment,
     Set<LyricsProvider>? enabledLyricsProviders,
     LyricsAnimationStyle? lyricsAnimationStyle,
@@ -387,6 +392,7 @@ class SettingsState {
           miniPlayerBackgroundMode ?? this.miniPlayerBackgroundMode,
       miniPlayerEffectStyle:
           miniPlayerEffectStyle ?? this.miniPlayerEffectStyle,
+      seasonalEffectMode: seasonalEffectMode ?? this.seasonalEffectMode,
       lyricsTextAlignment: lyricsTextAlignment ?? this.lyricsTextAlignment,
       enabledLyricsProviders:
           enabledLyricsProviders ?? this.enabledLyricsProviders,
@@ -458,6 +464,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   static const _miniPlayerBackgroundModeKey =
       'settings.miniPlayerBackgroundMode';
   static const _miniPlayerEffectStyleKey = 'settings.miniPlayerEffectStyle';
+  static const _seasonalEffectModeKey = 'settings.seasonalEffectMode';
   static const _lyricsTextAlignmentKey = 'settings.lyricsAlignment';
   static const _enabledLyricsProvidersKey = 'settings.enabledLyricsProviders';
   static const _lyricsAnimationStyleKey = 'settings.lyricsAnimation';
@@ -618,6 +625,9 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     );
     final miniPlayerEffectStyle = MiniPlayerEffectStyle.fromCode(
       prefs.getString(_miniPlayerEffectStyleKey),
+    );
+    final seasonalEffectMode = SeasonalEffectMode.fromCode(
+      prefs.getString(_seasonalEffectModeKey),
     );
     final lyricsTextAlignment = LyricsTextAlignment.fromCode(
       prefs.getString(_lyricsTextAlignmentKey),
@@ -882,6 +892,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       miniPlayerMode: miniPlayerMode,
       miniPlayerBackgroundMode: miniPlayerBackgroundMode,
       miniPlayerEffectStyle: miniPlayerEffectStyle,
+      seasonalEffectMode: seasonalEffectMode,
       lyricsTextAlignment: lyricsTextAlignment,
       enabledLyricsProviders: enabledLyricsProviders,
       lyricsAnimationStyle: lyricsAnimationStyle,
@@ -1568,6 +1579,16 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     state = AsyncData(current.copyWith(miniPlayerEffectStyle: effectStyle));
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_miniPlayerEffectStyleKey, effectStyle.code);
+  }
+
+  Future<void> setSeasonalEffectMode(SeasonalEffectMode mode) async {
+    final current = state.asData?.value ?? await future;
+    if (current.seasonalEffectMode == mode) {
+      return;
+    }
+    state = AsyncData(current.copyWith(seasonalEffectMode: mode));
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_seasonalEffectModeKey, mode.code);
   }
 
   Future<void> setLyricsRomanizationEnabled(bool enabled) async {

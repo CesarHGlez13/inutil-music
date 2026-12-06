@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
+import 'package:inutil_music/core/theme/inutix_seasonal_theme.dart';
 import 'package:inutil_music/features/music/presentation/providers/music_providers.dart';
 import 'package:inutil_music/features/music/presentation/widgets/player_visual_backdrop_engines.dart';
 
@@ -31,8 +32,8 @@ PlayerVisualBackdropRequest _buildBackdropRequest({
 }
 
 void main() {
-  test('MiniPlayerEffectStyle round-trips all 9 styles via code/fromCode', () {
-    expect(MiniPlayerEffectStyle.values.length, 9);
+  test('MiniPlayerEffectStyle round-trips all 10 styles via code/fromCode', () {
+    expect(MiniPlayerEffectStyle.values.length, 10);
     for (final style in MiniPlayerEffectStyle.values) {
       expect(MiniPlayerEffectStyle.fromCode(style.code), style);
     }
@@ -40,7 +41,76 @@ void main() {
     expect(MiniPlayerEffectStyle.fromCode('starlight'), MiniPlayerEffectStyle.starlight);
     expect(MiniPlayerEffectStyle.fromCode('prismGlow'), MiniPlayerEffectStyle.prismGlow);
     expect(MiniPlayerEffectStyle.fromCode('heartbeat'), MiniPlayerEffectStyle.heartbeat);
+    expect(MiniPlayerEffectStyle.fromCode('snowfall'), MiniPlayerEffectStyle.snowfall);
     expect(MiniPlayerEffectStyle.fromCode('unknown_code'), MiniPlayerEffectStyle.spectrum);
+  });
+
+  test('SeasonalEffectMode resolves calendar dates and manual overrides accurately', () {
+    for (final mode in SeasonalEffectMode.values) {
+      expect(SeasonalEffectMode.fromCode(mode.code), mode);
+    }
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 6)),
+      ActiveSeasonalTheme.christmas,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 31)),
+      ActiveSeasonalTheme.newYear,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2027, 1, 1)),
+      ActiveSeasonalTheme.newYear,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 10, 31)),
+      ActiveSeasonalTheme.halloweenDiaMuertos,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 2)),
+      ActiveSeasonalTheme.halloweenDiaMuertos,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 2, 14)),
+      ActiveSeasonalTheme.valentine,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.none,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.off, now: DateTime(2026, 12, 25)),
+      ActiveSeasonalTheme.none,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.halloweenDiaMuertos, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.halloweenDiaMuertos,
+    );
+  });
+
+  testWidgets('InutixSeasonalOverlay paints all 4 themes across all 3 surface variants cleanly', (tester) async {
+    for (final theme in [
+      ActiveSeasonalTheme.christmas,
+      ActiveSeasonalTheme.newYear,
+      ActiveSeasonalTheme.halloweenDiaMuertos,
+      ActiveSeasonalTheme.valentine,
+    ]) {
+      for (final variant in SeasonalSurfaceVariant.values) {
+        await tester.pumpWidget(
+          MaterialApp(
+            home: SizedBox(
+              width: 390,
+              height: 200,
+              child: InutixSeasonalOverlay(
+                theme: theme,
+                variant: variant,
+              ),
+            ),
+          ),
+        );
+        await tester.pump();
+        expect(tester.takeException(), isNull);
+      }
+    }
   });
 
   test('PlayerVisualTransitionStyle round-trips all 6 styles via code/fromCode', () {

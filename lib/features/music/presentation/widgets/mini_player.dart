@@ -18,6 +18,7 @@ import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_ui.dart';
+import '../../../../core/theme/inutix_seasonal_theme.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../core/widgets/marquee_text.dart';
 import '../../../../core/widgets/liquid_glass_surface.dart';
@@ -202,6 +203,46 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
           subtitle: 'Osciloscopio láser Hi-Fi con haz luminoso continuo',
           icon: Icons.show_chart_rounded,
         ),
+        (
+          style: MiniPlayerEffectStyle.snowfall,
+          title: 'Copos de Nieve',
+          subtitle: 'Nieve invernal en 2 planos con brisa suave y escarcha',
+          icon: Icons.ac_unit_rounded,
+        ),
+      ];
+
+  static const _seasonalPresets =
+      <({SeasonalEffectMode mode, String label, IconData icon})>[
+        (
+          mode: SeasonalEffectMode.auto,
+          label: 'Automático',
+          icon: Icons.auto_awesome_motion_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.christmas,
+          label: 'Navidad',
+          icon: Icons.ac_unit_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.newYear,
+          label: 'Año Nuevo',
+          icon: Icons.celebration_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.halloweenDiaMuertos,
+          label: 'Día de Muertos',
+          icon: Icons.local_florist_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.valentine,
+          label: 'San Valentín',
+          icon: Icons.favorite_outline_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.off,
+          label: 'Desactivado',
+          icon: Icons.block_rounded,
+        ),
       ];
 
   @override
@@ -215,6 +256,9 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
     final currentShape = settings?.appShapeStyle ?? AppShapeStyle.editorial;
     final currentEffect =
         settings?.miniPlayerEffectStyle ?? MiniPlayerEffectStyle.spectrum;
+    final currentSeasonalMode =
+        settings?.seasonalEffectMode ?? SeasonalEffectMode.auto;
+    final resolvedSeasonal = resolveActiveSeasonalTheme(currentSeasonalMode);
     final currentMode = settings?.miniPlayerMode ?? MiniPlayerMode.capsule;
     final activeAccent = currentTheme.primaryAccent;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
@@ -288,6 +332,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                 shapeStyle: currentShape,
                 miniMode: currentMode,
                 effectStyle: currentEffect,
+                seasonalTheme: resolvedSeasonal,
               ),
             ),
             Divider(
@@ -632,6 +677,87 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                           ),
                         ),
                       ),
+                    const SizedBox(height: 16),
+                    const _StudioSectionLabel('EFECTOS DE TEMPORADA'),
+                    const SizedBox(height: 6),
+                    Text(
+                      'Activa nieve, cempasúchil o destellos en fechas especiales (barra superior, mini reproductor y acceso).',
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.56),
+                        fontSize: 12,
+                        height: 1.3,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Wrap(
+                      key: const ValueKey('studio-seasonal-mode-wrap'),
+                      spacing: 8,
+                      runSpacing: 8,
+                      children: [
+                        for (final preset in _seasonalPresets)
+                          Material(
+                            color: currentSeasonalMode == preset.mode
+                                ? activeAccent.withValues(alpha: 0.22)
+                                : Colors.white.withValues(alpha: 0.06),
+                            borderRadius: BorderRadius.circular(999),
+                            clipBehavior: Clip.antiAlias,
+                            child: InkWell(
+                              key: ValueKey(
+                                'studio-seasonal-${preset.mode.code}',
+                              ),
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                unawaited(
+                                  controller.setSeasonalEffectMode(preset.mode),
+                                );
+                              },
+                              child: Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 12,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(999),
+                                  border: Border.all(
+                                    color: currentSeasonalMode == preset.mode
+                                        ? activeAccent.withValues(alpha: 0.72)
+                                        : Colors.white.withValues(alpha: 0.10),
+                                  ),
+                                ),
+                                child: Row(
+                                  mainAxisSize: MainAxisSize.min,
+                                  children: [
+                                    Icon(
+                                      preset.icon,
+                                      size: 15,
+                                      color: currentSeasonalMode == preset.mode
+                                          ? activeAccent
+                                          : Colors.white.withValues(alpha: 0.8),
+                                    ),
+                                    const SizedBox(width: 6),
+                                    Text(
+                                      preset.label,
+                                      style: TextStyle(
+                                        color:
+                                            currentSeasonalMode == preset.mode
+                                            ? Colors.white
+                                            : Colors.white.withValues(
+                                                alpha: 0.82,
+                                              ),
+                                        fontSize: 12.2,
+                                        fontWeight:
+                                            currentSeasonalMode == preset.mode
+                                            ? FontWeight.w800
+                                            : FontWeight.w600,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
                   ],
                 ),
               ),
@@ -653,6 +779,7 @@ class _LiveAppearancePreview extends StatelessWidget {
     required this.shapeStyle,
     required this.miniMode,
     required this.effectStyle,
+    this.seasonalTheme = ActiveSeasonalTheme.none,
   });
 
   final AppVisualTheme visualTheme;
@@ -660,6 +787,7 @@ class _LiveAppearancePreview extends StatelessWidget {
   final AppShapeStyle shapeStyle;
   final MiniPlayerMode miniMode;
   final MiniPlayerEffectStyle effectStyle;
+  final ActiveSeasonalTheme seasonalTheme;
 
   @override
   Widget build(BuildContext context) {
@@ -702,6 +830,7 @@ class _LiveAppearancePreview extends StatelessWidget {
                   accentColor: accent,
                   isDark: true,
                   effectStyle: effectStyle,
+                  seasonalTheme: seasonalTheme,
                 ),
               ),
             ),
@@ -1776,6 +1905,7 @@ class MiniPlayer extends ConsumerWidget {
                       accentColor: effectiveAccent,
                       isDark: isDark,
                       effectStyle: effectStyle,
+                      seasonalTheme: ref.watch(activeSeasonalThemeProvider),
                     ),
                   ),
                 ),
@@ -2637,12 +2767,14 @@ class _MiniEqualizerBackground extends StatefulWidget {
     required this.accentColor,
     required this.isDark,
     this.effectStyle = MiniPlayerEffectStyle.spectrum,
+    this.seasonalTheme = ActiveSeasonalTheme.none,
   });
 
   final bool isPlaying;
   final Color accentColor;
   final bool isDark;
   final MiniPlayerEffectStyle effectStyle;
+  final ActiveSeasonalTheme seasonalTheme;
 
   @override
   State<_MiniEqualizerBackground> createState() =>
@@ -2664,6 +2796,11 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
       ? AnimationBehavior.normal
       : AnimationBehavior.preserve;
 
+  bool get _hasContinuousAmbient =>
+      widget.effectStyle == MiniPlayerEffectStyle.snowfall ||
+      (widget.effectStyle != MiniPlayerEffectStyle.minimal &&
+          widget.seasonalTheme != ActiveSeasonalTheme.none);
+
   @override
   void initState() {
     super.initState();
@@ -2674,7 +2811,8 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
       value: widget.isPlaying ? 1.0 : 0.0,
       animationBehavior: _behavior,
     );
-    if (widget.isPlaying && !AppPlatform.isFlutterTest) {
+    if ((widget.isPlaying || _hasContinuousAmbient) &&
+        !AppPlatform.isFlutterTest) {
       _startTicker();
     }
   }
@@ -2718,11 +2856,15 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
         _energyController.forward();
       } else {
         _energyController.reverse().whenComplete(() {
-          if (mounted && !widget.isPlaying) {
+          if (mounted && !widget.isPlaying && !_hasContinuousAmbient) {
             _stopTicker();
           }
         });
       }
+    } else if (_hasContinuousAmbient && !AppPlatform.isFlutterTest) {
+      _startTicker();
+    } else if (!widget.isPlaying && !_hasContinuousAmbient) {
+      _stopTicker();
     }
   }
 
@@ -2750,6 +2892,7 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
             accentColor: widget.accentColor,
             isDark: widget.isDark,
             effectStyle: widget.effectStyle,
+            seasonalTheme: widget.seasonalTheme,
           ),
         ),
       ),
@@ -2775,6 +2918,7 @@ class _MiniEqualizerPainter extends CustomPainter {
     required this.accentColor,
     required this.isDark,
     required this.effectStyle,
+    this.seasonalTheme = ActiveSeasonalTheme.none,
   });
 
   final double elapsedSeconds;
@@ -2782,6 +2926,7 @@ class _MiniEqualizerPainter extends CustomPainter {
   final Color accentColor;
   final bool isDark;
   final MiniPlayerEffectStyle effectStyle;
+  final ActiveSeasonalTheme seasonalTheme;
 
   static const int _barCount = 26;
 
@@ -2789,6 +2934,37 @@ class _MiniEqualizerPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
 
+    if (effectStyle == MiniPlayerEffectStyle.snowfall) {
+      paintSeasonalParticles(
+        canvas: canvas,
+        size: size,
+        theme: ActiveSeasonalTheme.christmas,
+        elapsedSeconds: elapsedSeconds,
+        particleCount: 22,
+        opacityScale: (0.76 + 0.24 * energy) * (isDark ? 1.0 : 0.72),
+        drawTopFrostRim: true,
+        compactStrip: true,
+      );
+      return;
+    }
+
+    _paintBaseEffect(canvas, size);
+
+    if (seasonalTheme != ActiveSeasonalTheme.none) {
+      paintSeasonalParticles(
+        canvas: canvas,
+        size: size,
+        theme: seasonalTheme,
+        elapsedSeconds: elapsedSeconds,
+        particleCount: 12,
+        opacityScale: (0.48 + 0.14 * energy) * (isDark ? 1.0 : 0.70),
+        drawTopFrostRim: seasonalTheme == ActiveSeasonalTheme.christmas,
+        compactStrip: true,
+      );
+    }
+  }
+
+  void _paintBaseEffect(Canvas canvas, Size size) {
     // Continuous unbounded radian clock (never resets, zero loop seam).
     final t = elapsedSeconds * 2.25;
     final softLight = Color.alphaBlend(
@@ -3326,7 +3502,8 @@ class _MiniEqualizerPainter extends CustomPainter {
       energy != oldDelegate.energy ||
       accentColor != oldDelegate.accentColor ||
       isDark != oldDelegate.isDark ||
-      effectStyle != oldDelegate.effectStyle;
+      effectStyle != oldDelegate.effectStyle ||
+      seasonalTheme != oldDelegate.seasonalTheme;
 }
 
 class _MiniBlurBackground extends StatelessWidget {

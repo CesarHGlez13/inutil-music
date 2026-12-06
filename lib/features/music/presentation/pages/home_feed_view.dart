@@ -229,6 +229,7 @@ class _HomeViewState extends ConsumerState<_HomeView> {
         ? ref.watch(artworkProgressColorProvider(activeCoverUrl)).value
         : null;
     final ambientGlowColor = ambientCoverColor ?? effectiveBrandAccent;
+    final activeSeasonalTheme = ref.watch(activeSeasonalThemeProvider);
 
     return Stack(
       children: [
@@ -691,6 +692,18 @@ class _HomeViewState extends ConsumerState<_HomeView> {
         ],
       ),
         ),
+        if (activeSeasonalTheme != ActiveSeasonalTheme.none)
+          Positioned(
+            top: 0,
+            left: 0,
+            right: 0,
+            height: 175,
+            child: InutixSeasonalOverlay(
+              key: const ValueKey('home-seasonal-header-overlay'),
+              theme: activeSeasonalTheme,
+              variant: SeasonalSurfaceVariant.homeHeader,
+            ),
+          ),
       ],
     );
   }

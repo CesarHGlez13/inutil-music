@@ -30,6 +30,7 @@ import 'audio_route_providers.dart';
 import 'audio_source_providers.dart';
 import 'listening_room_providers.dart';
 import '../../../../core/theme/app_theme.dart';
+import '../../../../core/theme/inutix_seasonal_theme.dart';
 import '../../../../core/utils/bounded_byte_stream.dart';
 import '../../../../core/utils/cached_artwork_image_provider.dart';
 import '../../../../core/utils/image_source.dart';
@@ -3361,6 +3362,16 @@ final secondaryCatalogSearchProvider = Provider<SecondaryCatalogSearchService>((
   final service = SecondaryCatalogSearchService();
   ref.onDispose(() => unawaited(service.dispose()));
   return service;
+});
+
+/// Resolved active seasonal atmospheric theme derived from Settings + date.
+final activeSeasonalThemeProvider = Provider<ActiveSeasonalTheme>((ref) {
+  final mode = ref.watch(
+    settingsControllerProvider.select(
+      (s) => s.value?.seasonalEffectMode ?? SeasonalEffectMode.auto,
+    ),
+  );
+  return resolveActiveSeasonalTheme(mode);
 });
 
 final remoteMusicDataSourceProvider = Provider<RemoteMusicDataSource>((ref) {

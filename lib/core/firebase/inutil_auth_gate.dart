@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../features/music/presentation/providers/music_providers.dart';
 import '../platform/app_platform.dart';
 import '../theme/inutil_design_system.dart';
+import '../theme/inutix_seasonal_theme.dart';
 import 'firebase_auth_service.dart';
 import 'firebase_sync_providers.dart';
 import 'inutil_inactivity_paused_screen.dart';
@@ -373,6 +374,14 @@ class _InutilAuthScreenState extends ConsumerState<InutilAuthScreen>
                     ),
                   ),
                 ),
+              ),
+            ),
+
+            Positioned.fill(
+              child: InutixSeasonalOverlay(
+                key: const ValueKey('auth-seasonal-overlay'),
+                theme: ref.watch(activeSeasonalThemeProvider),
+                variant: SeasonalSurfaceVariant.authScreen,
               ),
             ),
 
