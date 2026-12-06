@@ -148,6 +148,8 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
 
   bool _auditioning = false;
   Timer? _auditionTimer;
+  Timer? _visualLoopTimer;
+  DateTime _visualLoopLastTick = DateTime.now();
   Duration _previewPlayheadOffset = Duration.zero;
   bool _wasPlayingBeforeAudition = false;
 
@@ -219,6 +221,27 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
       );
     }
     unawaited(_loadCapabilities());
+    _startVisualPreviewLoop();
+  }
+
+  void _startVisualPreviewLoop() {
+    if (AppPlatform.isFlutterTest) return;
+    _visualLoopTimer?.cancel();
+    _visualLoopLastTick = DateTime.now();
+    _visualLoopTimer = Timer.periodic(const Duration(milliseconds: 66), (_) {
+      final now = DateTime.now();
+      final elapsed = now.difference(_visualLoopLastTick);
+      _visualLoopLastTick = now;
+      if (!mounted || _exporting || _auditioning) return;
+      final clipDur = _window.duration;
+      if (clipDur <= Duration.zero) return;
+      final nextMs =
+          (_previewPlayheadOffset.inMilliseconds + elapsed.inMilliseconds) %
+          clipDur.inMilliseconds;
+      setState(() {
+        _previewPlayheadOffset = Duration(milliseconds: nextMs);
+      });
+    });
   }
 
   @override
@@ -399,6 +422,8 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
 
   @override
   void dispose() {
+    _visualLoopTimer?.cancel();
+    _visualLoopTimer = null;
     _stopAudition(restorePlayback: false);
     if (_exporting) {
       unawaited(
@@ -484,13 +509,16 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
         const PlayerSnapshot(status: PlayerStatus.idle);
     _wasPlayingBeforeAudition = snapshot.status == PlayerStatus.playing;
     final controller = ref.read(playerControllerProvider.notifier);
+    final resumeOffset = _previewPlayheadOffset < _window.duration
+        ? _previewPlayheadOffset
+        : Duration.zero;
     setState(() {
       _auditioning = true;
-      _previewPlayheadOffset = Duration.zero;
+      _previewPlayheadOffset = resumeOffset;
     });
 
     try {
-      await controller.seek(_window.start);
+      await controller.seek(_window.start + resumeOffset);
       if (!_wasPlayingBeforeAudition) {
         await controller.resume();
       }
@@ -520,10 +548,10 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
   void _stopAudition({required bool restorePlayback}) {
     _auditionTimer?.cancel();
     _auditionTimer = null;
+    _visualLoopLastTick = DateTime.now();
     if (_auditioning && mounted) {
       setState(() {
         _auditioning = false;
-        _previewPlayheadOffset = Duration.zero;
       });
     } else {
       _auditioning = false;
@@ -1009,254 +1037,197 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
       value: SystemUiOverlayStyle.light,
       child: Scaffold(
         backgroundColor: Colors.black,
-        body: Stack(
-          fit: StackFit.expand,
-          children: [
-            // 1. FULL-SCREEN 9:16 LIVE STORY PREVIEW CANVAS
-            // Maximizes the 9:16 vertical preview across the entire viewport
-            // (Instagram Stories / CapCut style) with zero overlaid buttons
-            // colliding against the song title or artwork.
-            Positioned.fill(
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 112),
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: 9 / 16,
-                      child: LayoutBuilder(
-                        builder: (context, previewConstraints) {
-                          final canPanZoom =
-                              _isCustomPhoto &&
-                              _hasCustomPhoto &&
-                              !_exporting &&
-                              _activeTool == null;
-                          return GestureDetector(
-                            onTap: _exporting
-                                ? null
-                                : () {
-                                    if (_activeTool != null) {
-                                      setState(() => _activeTool = null);
-                                    } else {
-                                      _toggleAudition();
-                                    }
-                                  },
-                            onScaleStart: canPanZoom
-                                ? _handlePhotoScaleStart
-                                : null,
-                            onScaleUpdate: canPanZoom
-                                ? (details) => _handlePhotoScaleUpdate(
-                                    details,
-                                    previewConstraints.biggest,
-                                  )
-                                : null,
-                            child: Container(
-                              decoration: BoxDecoration(
-                                borderRadius: BorderRadius.circular(24),
-                                boxShadow: [
-                                  BoxShadow(
-                                    color: accent.withValues(alpha: 0.24),
-                                    blurRadius: 36,
-                                    spreadRadius: 1,
+        body: SafeArea(
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.stretch,
+            children: [
+              // 1. CLEAN TOP BAR (OUTSIDE preview — zero overlap over Story header,
+              //    generous room so "Letras" / "Reproductor" never clips).
+              Padding(
+                padding: const EdgeInsets.fromLTRB(10, 6, 10, 6),
+                child: Row(
+                  children: [
+                    _PreviewCircleButton(
+                      key: const ValueKey('moment-share-close'),
+                      icon: Icons.close_rounded,
+                      tooltip: strings.close,
+                      onTap: _exporting
+                          ? null
+                          : () => Navigator.of(context).maybePop(),
+                    ),
+                    const SizedBox(width: 10),
+                    Expanded(
+                      child: Container(
+                        padding: const EdgeInsets.all(3),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(999),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.14),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            _ModePill(
+                              key: const ValueKey('moment-mode-lyrics'),
+                              label: strings.shareMomentModeLyrics,
+                              icon: Icons.lyrics_rounded,
+                              selected: _mode == MomentClipMode.lyrics,
+                              onTap: _exporting
+                                  ? null
+                                  : () => setState(() {
+                                      _mode = MomentClipMode.lyrics;
+                                      _errorMessage = null;
+                                    }),
+                            ),
+                            _ModePill(
+                              key: const ValueKey('moment-mode-player'),
+                              label: strings.shareMomentModePlayer,
+                              icon: Icons.play_circle_outline_rounded,
+                              selected: _mode == MomentClipMode.player,
+                              onTap: _exporting
+                                  ? null
+                                  : () => setState(() {
+                                      _mode = MomentClipMode.player;
+                                      _errorMessage = null;
+                                    }),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 10),
+                    _PreviewCircleButton(
+                      icon: _auditioning
+                          ? Icons.pause_rounded
+                          : Icons.volume_up_rounded,
+                      tooltip: _auditioning
+                          ? strings.shareMomentPauseAudition
+                          : strings.shareMomentPreviewAudition,
+                      onTap: _exporting ? null : _toggleAudition,
+                    ),
+                  ],
+                ),
+              ),
+
+              // 2. FULL-HEIGHT 9:16 LIVE STORY PREVIEW + OVERLAY TOOL DRAWER
+              //    Zero overlap at top or bottom; drawers overlay cleanly from
+              //    the bottom without shrinking or shifting the 9:16 canvas.
+              Expanded(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Padding(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 8,
+                        vertical: 4,
+                      ),
+                      child: Center(
+                        child: AspectRatio(
+                          aspectRatio: 9 / 16,
+                          child: LayoutBuilder(
+                            builder: (context, previewConstraints) {
+                              final canPanZoom =
+                                  _isCustomPhoto &&
+                                  _hasCustomPhoto &&
+                                  !_exporting &&
+                                  _activeTool == null;
+                              return GestureDetector(
+                                onTap: _exporting
+                                    ? null
+                                    : () {
+                                        if (_activeTool != null) {
+                                          setState(() => _activeTool = null);
+                                        } else {
+                                          _toggleAudition();
+                                        }
+                                      },
+                                onScaleStart: canPanZoom
+                                    ? _handlePhotoScaleStart
+                                    : null,
+                                onScaleUpdate: canPanZoom
+                                    ? (details) => _handlePhotoScaleUpdate(
+                                        details,
+                                        previewConstraints.biggest,
+                                      )
+                                    : null,
+                                child: Container(
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(24),
+                                    boxShadow: [
+                                      BoxShadow(
+                                        color: accent.withValues(alpha: 0.24),
+                                        blurRadius: 32,
+                                        spreadRadius: 1,
+                                      ),
+                                    ],
                                   ),
-                                ],
-                              ),
-                              child: ClipRRect(
-                                borderRadius: BorderRadius.circular(24),
-                                child: RepaintBoundary(
-                                  key: _previewCaptureKey,
-                                  child: _MomentLivePreviewCard(
-                                    mode: _mode,
-                                    visualStyle: _visualStyle,
-                                    title: title,
-                                    artist: artist,
-                                    album: snapshot.album,
-                                    artworkSource: artworkSource,
-                                    artworkFallbackSource: artworkFallback,
-                                    videoUri: widget.videoUri,
-                                    videoStartOffset: widget.videoStartOffset,
-                                    accentColor: accent,
-                                    lyrics: lyrics,
-                                    lyricsOffset: lyricsOffset,
-                                    songTime: previewSongTime,
-                                    trackDuration: _window.trackDuration,
-                                    isPlayingVideo: !_exporting,
-                                    customPhotoPath: _customPhotoPath,
-                                    customPhotoAspect: _customPhotoAspect,
-                                    photoPreset: _photoPreset,
-                                    photoFilterIntensity: _photoFilterIntensity,
-                                    photoDimAmount: _photoDimAmount,
-                                    photoScale: _photoScale,
-                                    photoOffsetX: _photoOffsetX,
-                                    photoOffsetY: _photoOffsetY,
-                                    pickingPhoto: _pickingPhoto,
-                                    strings: strings,
-                                    onPickCamera: () => unawaited(
-                                      _pickCustomPhoto(ImageSource.camera),
-                                    ),
-                                    onPickGallery: () => unawaited(
-                                      _pickCustomPhoto(ImageSource.gallery),
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(24),
+                                    child: RepaintBoundary(
+                                      key: _previewCaptureKey,
+                                      child: _MomentLivePreviewCard(
+                                        mode: _mode,
+                                        visualStyle: _visualStyle,
+                                        title: title,
+                                        artist: artist,
+                                        album: snapshot.album,
+                                        artworkSource: artworkSource,
+                                        artworkFallbackSource: artworkFallback,
+                                        videoUri: widget.videoUri,
+                                        videoStartOffset:
+                                            widget.videoStartOffset,
+                                        accentColor: accent,
+                                        lyrics: lyrics,
+                                        lyricsOffset: lyricsOffset,
+                                        songTime: previewSongTime,
+                                        trackDuration: _window.trackDuration,
+                                        isPlayingVideo: !_exporting,
+                                        customPhotoPath: _customPhotoPath,
+                                        customPhotoAspect: _customPhotoAspect,
+                                        photoPreset: _photoPreset,
+                                        photoFilterIntensity:
+                                            _photoFilterIntensity,
+                                        photoDimAmount: _photoDimAmount,
+                                        photoScale: _photoScale,
+                                        photoOffsetX: _photoOffsetX,
+                                        photoOffsetY: _photoOffsetY,
+                                        pickingPhoto: _pickingPhoto,
+                                        strings: strings,
+                                        onPickCamera: () => unawaited(
+                                          _pickCustomPhoto(ImageSource.camera),
+                                        ),
+                                        onPickGallery: () => unawaited(
+                                          _pickCustomPhoto(ImageSource.gallery),
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
-                          );
-                        },
+                              );
+                            },
+                          ),
+                        ),
                       ),
                     ),
-                  ),
-                ),
-              ),
-            ),
 
-            // Gentle top vignette so floating top controls stay legible without
-            // crowding or darkening the center of the Story.
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              height: 118,
-              child: IgnorePointer(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.72),
-                        Colors.transparent,
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-            ),
+                    if (_activeTool != null)
+                      Positioned.fill(
+                        child: GestureDetector(
+                          behavior: HitTestBehavior.translucent,
+                          onTap: () => setState(() => _activeTool = null),
+                          child: ColoredBox(
+                            color: Colors.black.withValues(alpha: 0.36),
+                          ),
+                        ),
+                      ),
 
-            // 2. FLOATING TOP BAR: Close · Letras/Reproductor · Audio · 1080p·60
-            Positioned(
-              top: 0,
-              left: 0,
-              right: 0,
-              child: SafeArea(
-                bottom: false,
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 4),
-                  child: Row(
-                    children: [
-                      _PreviewCircleButton(
-                        key: const ValueKey('moment-share-close'),
-                        icon: Icons.close_rounded,
-                        tooltip: strings.close,
-                        onTap: _exporting
-                            ? null
-                            : () => Navigator.of(context).maybePop(),
-                      ),
-                      const SizedBox(width: 8),
-                      Expanded(
-                        child: Container(
-                          padding: const EdgeInsets.all(3),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.52),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.16),
-                            ),
-                          ),
-                          child: Row(
-                            children: [
-                              _ModePill(
-                                key: const ValueKey('moment-mode-lyrics'),
-                                label: strings.shareMomentModeLyrics,
-                                icon: Icons.lyrics_rounded,
-                                selected: _mode == MomentClipMode.lyrics,
-                                onTap: _exporting
-                                    ? null
-                                    : () => setState(() {
-                                        _mode = MomentClipMode.lyrics;
-                                        _errorMessage = null;
-                                      }),
-                              ),
-                              _ModePill(
-                                key: const ValueKey('moment-mode-player'),
-                                label: strings.shareMomentModePlayer,
-                                icon: Icons.play_circle_outline_rounded,
-                                selected: _mode == MomentClipMode.player,
-                                onTap: _exporting
-                                    ? null
-                                    : () => setState(() {
-                                        _mode = MomentClipMode.player;
-                                        _errorMessage = null;
-                                      }),
-                              ),
-                            ],
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 7,
-                          vertical: 4,
-                        ),
-                        decoration: BoxDecoration(
-                          color: Colors.black.withValues(alpha: 0.52),
-                          borderRadius: BorderRadius.circular(999),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.16),
-                          ),
-                        ),
-                        child: Text(
-                          '${_capabilities.height >= 1920 ? '1080p' : '720p'}·${_capabilities.fps}',
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 10.5,
-                            fontWeight: FontWeight.w800,
-                          ),
-                        ),
-                      ),
-                      const SizedBox(width: 6),
-                      _PreviewCircleButton(
-                        icon: _auditioning
-                            ? Icons.pause_rounded
-                            : Icons.volume_up_rounded,
-                        tooltip: _auditioning
-                            ? strings.shareMomentPauseAudition
-                            : strings.shareMomentPreviewAudition,
-                        onTap: _exporting ? null : _toggleAudition,
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-            ),
-
-            // 3. FLOATING BOTTOM STUDIO DOCK + SPACIOUS FULL-SIZE TOOL DRAWERS
-            Positioned(
-              left: 0,
-              right: 0,
-              bottom: 0,
-              child: Container(
-                decoration: BoxDecoration(
-                  gradient: LinearGradient(
-                    begin: Alignment.topCenter,
-                    end: Alignment.bottomCenter,
-                    colors: [
-                      Colors.transparent,
-                      Colors.black.withValues(alpha: 0.86),
-                      Colors.black.withValues(alpha: 0.97),
-                    ],
-                    stops: const [0.0, 0.25, 0.65],
-                  ),
-                ),
-                child: SafeArea(
-                  top: false,
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
-                    children: [
-                      // Expandable spacious full-size editing drawer
-                      AnimatedSwitcher(
+                    // Spacious full-size editing drawer overlaying from bottom
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: AnimatedSwitcher(
                         duration: const Duration(milliseconds: 220),
                         switchInCurve: Curves.easeOutCubic,
                         switchOutCurve: Curves.easeInCubic,
@@ -1278,314 +1249,281 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                                 lyrics: lyrics,
                               ),
                       ),
+                    ),
+                  ],
+                ),
+              ),
 
-                      if (_errorMessage != null)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(18, 6, 18, 2),
-                          child: Text(
-                            _errorMessage!,
-                            textAlign: TextAlign.center,
-                            style: const TextStyle(
-                              color: Color(0xFFFF8A80),
-                              fontSize: 12.5,
-                              fontWeight: FontWeight.w600,
-                            ),
+              if (_errorMessage != null)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(18, 6, 18, 2),
+                  child: Text(
+                    _errorMessage!,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                      color: Color(0xFFFF8A80),
+                      fontSize: 12.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                ),
+
+              // 3. CLEAN BOTTOM STUDIO DOCK (OUTSIDE preview — zero overlap
+              //    over the Inutix Music watermark).
+              if (!_exporting)
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
+                  child: Row(
+                    children: [
+                      Expanded(
+                        child: _StudioDockButton(
+                          key: const ValueKey('moment-tool-backdrop'),
+                          icon: _isCustomPhoto
+                              ? Icons.photo_camera_rounded
+                              : _defaultVisualStyleIcon(),
+                          label: spanish ? 'Fondo' : 'Backdrop',
+                          badge: _isCustomPhoto
+                              ? (spanish ? 'Foto' : 'Photo')
+                              : null,
+                          selected:
+                              _activeTool == _MomentEditorTool.backdrop,
+                          accent: accent,
+                          onTap: () =>
+                              _toggleEditorTool(_MomentEditorTool.backdrop),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _StudioDockButton(
+                          key: const ValueKey('moment-tool-filters'),
+                          icon: Icons.auto_fix_high_rounded,
+                          label: spanish ? 'Filtros' : 'Filters',
+                          badge: _isCustomPhoto && _hasCustomPhoto
+                              ? _photoPreset.label.split(' ').first
+                              : null,
+                          selected:
+                              _activeTool == _MomentEditorTool.filters,
+                          accent: accent,
+                          onTap: () {
+                            if (!_isCustomPhoto) {
+                              setState(() {
+                                _visualStyle = MomentVisualStyle.customPhoto;
+                                _activeTool = _hasCustomPhoto
+                                    ? _MomentEditorTool.filters
+                                    : _MomentEditorTool.backdrop;
+                                _errorMessage = null;
+                              });
+                            } else {
+                              _toggleEditorTool(_MomentEditorTool.filters);
+                            }
+                          },
+                        ),
+                      ),
+                      if (lyrics.isNotEmpty) ...[
+                        const SizedBox(width: 8),
+                        Expanded(
+                          child: _StudioDockButton(
+                            key: const ValueKey('moment-tool-lyrics'),
+                            icon: Icons.format_quote_rounded,
+                            label: spanish ? 'Letra' : 'Lyrics',
+                            selected:
+                                _activeTool == _MomentEditorTool.lyrics,
+                            accent: accent,
+                            onTap: () =>
+                                _toggleEditorTool(_MomentEditorTool.lyrics),
                           ),
                         ),
-
-                      // Clean 4-tool icon dock (Fondo · Filtros · Letra · Recorte)
-                      if (!_exporting)
-                        Padding(
-                          padding: const EdgeInsets.fromLTRB(14, 8, 14, 6),
-                          child: Row(
-                            children: [
-                              Expanded(
-                                child: _StudioDockButton(
-                                  key: const ValueKey('moment-tool-backdrop'),
-                                  icon: _isCustomPhoto
-                                      ? Icons.photo_camera_rounded
-                                      : _defaultVisualStyleIcon(),
-                                  label: spanish ? 'Fondo' : 'Backdrop',
-                                  badge: _isCustomPhoto
-                                      ? (spanish ? 'Foto' : 'Photo')
-                                      : null,
-                                  selected:
-                                      _activeTool ==
-                                      _MomentEditorTool.backdrop,
-                                  accent: accent,
-                                  onTap: () => _toggleEditorTool(
-                                    _MomentEditorTool.backdrop,
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _StudioDockButton(
-                                  key: const ValueKey('moment-tool-filters'),
-                                  icon: Icons.auto_fix_high_rounded,
-                                  label: spanish ? 'Filtros' : 'Filters',
-                                  badge: _isCustomPhoto && _hasCustomPhoto
-                                      ? _photoPreset.label.split(' ').first
-                                      : null,
-                                  selected:
-                                      _activeTool == _MomentEditorTool.filters,
-                                  accent: accent,
-                                  onTap: () {
-                                    if (!_isCustomPhoto) {
-                                      setState(() {
-                                        _visualStyle =
-                                            MomentVisualStyle.customPhoto;
-                                        _activeTool = _hasCustomPhoto
-                                            ? _MomentEditorTool.filters
-                                            : _MomentEditorTool.backdrop;
-                                        _errorMessage = null;
-                                      });
-                                    } else {
-                                      _toggleEditorTool(
-                                        _MomentEditorTool.filters,
-                                      );
-                                    }
-                                  },
-                                ),
-                              ),
-                              if (lyrics.isNotEmpty) ...[
-                                const SizedBox(width: 8),
-                                Expanded(
-                                  child: _StudioDockButton(
-                                    key: const ValueKey('moment-tool-lyrics'),
-                                    icon: Icons.format_quote_rounded,
-                                    label: spanish ? 'Letra' : 'Lyrics',
-                                    selected:
-                                        _activeTool ==
-                                        _MomentEditorTool.lyrics,
-                                    accent: accent,
-                                    onTap: () => _toggleEditorTool(
-                                      _MomentEditorTool.lyrics,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                              const SizedBox(width: 8),
-                              Expanded(
-                                child: _StudioDockButton(
-                                  key: const ValueKey('moment-tool-trim'),
-                                  icon: Icons.content_cut_rounded,
-                                  label: spanish ? 'Recorte' : 'Trim',
-                                  badge: '${_window.duration.inSeconds}s',
-                                  selected:
-                                      _activeTool == _MomentEditorTool.trim,
-                                  accent: accent,
-                                  onTap: () =>
-                                      _toggleEditorTool(_MomentEditorTool.trim),
-                                ),
-                              ),
-                            ],
-                          ),
+                      ],
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: _StudioDockButton(
+                          key: const ValueKey('moment-tool-trim'),
+                          icon: Icons.content_cut_rounded,
+                          label: spanish ? 'Recorte' : 'Trim',
+                          badge: '${_window.duration.inSeconds}s',
+                          selected: _activeTool == _MomentEditorTool.trim,
+                          accent: accent,
+                          onTap: () =>
+                              _toggleEditorTool(_MomentEditorTool.trim),
                         ),
-
-                      // Primary export CTA bar (Guardar + Compartir / Exportar HD)
-                      Padding(
-                        padding: const EdgeInsets.fromLTRB(16, 4, 16, 12),
-                        child: _exporting
-                            ? _ExportProgressBar(
-                                label: _stageLabel(strings),
-                                progress: _exportProgress,
-                                accentColor: accent,
-                                cancelLabel: strings.cancel,
-                                onCancel: _cancelActiveExport,
-                              )
-                            : !ref
-                                  .watch(momentClipExportServiceProvider)
-                                  .isSupported
-                            ? Row(
-                                children: [
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      key: const ValueKey(
-                                        'moment-copy-link-button',
-                                      ),
-                                      onPressed: () {
-                                        const linkCodec =
-                                            InutilTrackLinkCodec();
-                                        final startSec =
-                                            _window.start.inSeconds;
-                                        final link =
-                                            linkCodec.tryShareUriFromCandidate(
-                                              snapshot.sourceUrl ?? '',
-                                              startSeconds: startSec,
-                                            ) ??
-                                            linkCodec.tryShareUriFromCandidate(
-                                              snapshot.trackId ?? '',
-                                              startSeconds: startSec,
-                                            );
-                                        final text = link != null
-                                            ? '🎧 $title — $baseArtist\n$link'
-                                            : '🎧 $title — $baseArtist (${formatDuration(_window.start)})';
-                                        unawaited(
-                                          Clipboard.setData(
-                                            ClipboardData(text: text),
-                                          ),
-                                        );
-                                        ScaffoldMessenger.of(
-                                          context,
-                                        ).showSnackBar(
-                                          SnackBar(
-                                            content: Text(
-                                              strings.choose(
-                                                'Enlace del momento copiado',
-                                                'Moment link copied',
-                                              ),
-                                            ),
-                                          ),
-                                        );
-                                      },
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: Colors.white,
-                                        side: BorderSide(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.24,
-                                          ),
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.link_rounded,
-                                        size: 19,
-                                      ),
-                                      label: Text(
-                                        strings.choose('Enlace', 'Link'),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    flex: 2,
-                                    child: FilledButton.icon(
-                                      key: const ValueKey(
-                                        'moment-desktop-export-button',
-                                      ),
-                                      onPressed: () =>
-                                          unawaited(_exportDesktopMoment()),
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: Colors.white,
-                                        foregroundColor: Colors.black,
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.movie_creation_outlined,
-                                        size: 20,
-                                      ),
-                                      label: Text(
-                                        strings.choose(
-                                          'Exportar HD (MP4)',
-                                          'Export HD (MP4)',
-                                        ),
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 14.5,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              )
-                            : Row(
-                                children: [
-                                  Expanded(
-                                    child: OutlinedButton.icon(
-                                      key: const ValueKey('moment-save-button'),
-                                      onPressed: () => unawaited(
-                                        _exportAndDeliver(share: false),
-                                      ),
-                                      style: OutlinedButton.styleFrom(
-                                        foregroundColor: Colors.white,
-                                        backgroundColor: Colors.white
-                                            .withValues(alpha: 0.08),
-                                        side: BorderSide(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.22,
-                                          ),
-                                        ),
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.download_rounded,
-                                        size: 20,
-                                      ),
-                                      label: Text(
-                                        strings.shareMomentSaveAction,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w700,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                  const SizedBox(width: 12),
-                                  Expanded(
-                                    flex: 2,
-                                    child: FilledButton.icon(
-                                      key: _shareButtonKey,
-                                      onPressed: () => unawaited(
-                                        _exportAndDeliver(share: true),
-                                      ),
-                                      style: FilledButton.styleFrom(
-                                        backgroundColor: Colors.white,
-                                        foregroundColor: Colors.black,
-                                        padding: const EdgeInsets.symmetric(
-                                          vertical: 14,
-                                        ),
-                                        shape: RoundedRectangleBorder(
-                                          borderRadius: BorderRadius.circular(
-                                            16,
-                                          ),
-                                        ),
-                                      ),
-                                      icon: const Icon(
-                                        Icons.ios_share_rounded,
-                                        size: 20,
-                                      ),
-                                      label: Text(
-                                        strings.shareMomentShareAction,
-                                        style: const TextStyle(
-                                          fontWeight: FontWeight.w800,
-                                          fontSize: 15,
-                                        ),
-                                      ),
-                                    ),
-                                  ),
-                                ],
-                              ),
                       ),
                     ],
                   ),
                 ),
+
+              // Primary export CTA bar (Guardar + Compartir / Exportar HD)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 4, 16, 10),
+                child: _exporting
+                    ? _ExportProgressBar(
+                        label: _stageLabel(strings),
+                        progress: _exportProgress,
+                        accentColor: accent,
+                        cancelLabel: strings.cancel,
+                        onCancel: _cancelActiveExport,
+                      )
+                    : !ref.watch(momentClipExportServiceProvider).isSupported
+                    ? Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('moment-copy-link-button'),
+                              onPressed: () {
+                                const linkCodec = InutilTrackLinkCodec();
+                                final startSec = _window.start.inSeconds;
+                                final link =
+                                    linkCodec.tryShareUriFromCandidate(
+                                      snapshot.sourceUrl ?? '',
+                                      startSeconds: startSec,
+                                    ) ??
+                                    linkCodec.tryShareUriFromCandidate(
+                                      snapshot.trackId ?? '',
+                                      startSeconds: startSec,
+                                    );
+                                final text = link != null
+                                    ? '🎧 $title — $baseArtist\n$link'
+                                    : '🎧 $title — $baseArtist (${formatDuration(_window.start)})';
+                                unawaited(
+                                  Clipboard.setData(ClipboardData(text: text)),
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      strings.choose(
+                                        'Enlace del momento copiado',
+                                        'Moment link copied',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              icon: const Icon(Icons.link_rounded, size: 19),
+                              label: Text(
+                                strings.choose('Enlace', 'Link'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              key: const ValueKey(
+                                'moment-desktop-export-button',
+                              ),
+                              onPressed: () =>
+                                  unawaited(_exportDesktopMoment()),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: Colors.black,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.movie_creation_outlined,
+                                size: 20,
+                              ),
+                              label: Text(
+                                strings.choose(
+                                  'Exportar HD (MP4)',
+                                  'Export HD (MP4)',
+                                ),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('moment-save-button'),
+                              onPressed: () =>
+                                  unawaited(_exportAndDeliver(share: false)),
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                backgroundColor: Colors.white.withValues(
+                                  alpha: 0.08,
+                                ),
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.22),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.download_rounded,
+                                size: 20,
+                              ),
+                              label: Text(
+                                strings.shareMomentSaveAction,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              key: _shareButtonKey,
+                              onPressed: () =>
+                                  unawaited(_exportAndDeliver(share: true)),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: Colors.black,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.ios_share_rounded,
+                                size: 20,
+                              ),
+                              label: Text(
+                                strings.shareMomentShareAction,
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 15,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );
@@ -1632,14 +1570,43 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
           Row(
             children: [
               Expanded(
-                child: Text(
-                  drawerTitle,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 15.5,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: -0.2,
-                  ),
+                child: Row(
+                  children: [
+                    Flexible(
+                      child: Text(
+                        drawerTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15.5,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.2,
+                        ),
+                      ),
+                    ),
+                    if (tool == _MomentEditorTool.trim) ...[
+                      const SizedBox(width: 8),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 7,
+                          vertical: 2.5,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.10),
+                          borderRadius: BorderRadius.circular(999),
+                        ),
+                        child: Text(
+                          '${_capabilities.height >= 1920 ? '1080p' : '720p'}·${_capabilities.fps}',
+                          style: TextStyle(
+                            color: accent,
+                            fontSize: 10.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
                 ),
               ),
               TextButton(
@@ -2133,7 +2100,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
         const SizedBox(height: 14),
         _MomentTimelineTrimmer(
           window: _window,
-          playheadOffset: _auditioning ? _previewPlayheadOffset : null,
+          playheadOffset: _previewPlayheadOffset,
           accentColor: accent,
           enabled: !_exporting,
           onStartChanged: (start) => _updateWindow(_window.withStart(start)),
@@ -2421,29 +2388,34 @@ class _ModePill extends StatelessWidget {
         onTap: onTap,
         child: AnimatedContainer(
           duration: const Duration(milliseconds: 180),
-          padding: const EdgeInsets.symmetric(vertical: 8),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 8),
           decoration: BoxDecoration(
             color: selected ? Colors.white : Colors.transparent,
             borderRadius: BorderRadius.circular(999),
           ),
-          child: Row(
-            mainAxisAlignment: MainAxisAlignment.center,
-            children: [
-              Icon(
-                icon,
-                size: 16,
-                color: selected ? Colors.black : Colors.white70,
-              ),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: TextStyle(
+          child: FittedBox(
+            fit: BoxFit.scaleDown,
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.center,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  size: 16,
                   color: selected ? Colors.black : Colors.white70,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w700,
                 ),
-              ),
-            ],
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  maxLines: 1,
+                  style: TextStyle(
+                    color: selected ? Colors.black : Colors.white70,
+                    fontSize: 13,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
@@ -2909,12 +2881,13 @@ class _MomentLivePreviewCard extends StatelessWidget {
   }
 
   Widget _buildLyricsPreview(int activeIdx, double progress) {
-    final visibleLines = <({String text, bool active, bool past})>[];
+    final visibleLines = <({int idx, String text, bool active, bool past})>[];
     if (lyrics.isNotEmpty && activeIdx >= 0) {
       final start = math.max(0, activeIdx - 1);
       final end = math.min(lyrics.length - 1, activeIdx + 3);
       for (var i = start; i <= end; i++) {
         visibleLines.add((
+          idx: i,
           text: lyrics[i].text,
           active: i == activeIdx,
           past: i < activeIdx,
@@ -2922,117 +2895,141 @@ class _MomentLivePreviewCard extends StatelessWidget {
       }
     }
 
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 18, 14, 42),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final s = (constraints.maxWidth / 340.0).clamp(0.58, 1.45);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20 * s, 20 * s, 20 * s, 52 * s),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(9 * s),
+                    child: SizedBox(
+                      width: 40 * s,
+                      height: 40 * s,
+                      child: SourceImage(
+                        source: artworkSource,
+                        fallbackSource: artworkFallbackSource,
+                        fit: BoxFit.cover,
+                        cacheWidth: 160,
+                        fallback: const ColoredBox(color: Colors.white12),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 11 * s),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 15.5 * s,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.2,
+                          ),
+                        ),
+                        SizedBox(height: 1.5 * s),
+                        Text(
+                          artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.80),
+                            fontSize: 12.2 * s,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: 12 * s),
               ClipRRect(
-                borderRadius: BorderRadius.circular(6),
-                child: SizedBox(
-                  width: 28,
-                  height: 28,
-                  child: SourceImage(
-                    source: artworkSource,
-                    fallbackSource: artworkFallbackSource,
-                    fit: BoxFit.cover,
-                    cacheWidth: 128,
-                    fallback: const ColoredBox(color: Colors.white12),
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 3 * s,
+                  backgroundColor: Colors.white.withValues(alpha: 0.24),
+                  valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              ),
+              const Spacer(),
+              if (visibleLines.isNotEmpty)
+                ...visibleLines.map(
+                  (line) => Padding(
+                    key: ValueKey('preview-lyric-${line.idx}'),
+                    padding: EdgeInsets.only(bottom: 13 * s),
+                    child: AnimatedDefaultTextStyle(
+                      duration: const Duration(milliseconds: 260),
+                      curve: Curves.easeOutCubic,
+                      style: TextStyle(
+                        color: line.active
+                            ? Colors.white
+                            : Colors.white.withValues(
+                                alpha: line.past ? 0.32 : 0.48,
+                              ),
+                        fontSize: (line.active ? 25.0 : 19.5) * s,
+                        fontWeight: line.active
+                            ? FontWeight.w900
+                            : FontWeight.w700,
+                        height: 1.16,
+                        letterSpacing: -0.35 * s,
+                        shadows: line.active
+                            ? [
+                                Shadow(
+                                  color: accentColor.withValues(alpha: 0.72),
+                                  blurRadius: 16 * s,
+                                ),
+                                Shadow(
+                                  color: Colors.black.withValues(alpha: 0.65),
+                                  blurRadius: 10 * s,
+                                ),
+                              ]
+                            : [
+                                Shadow(
+                                  color: Colors.black.withValues(alpha: 0.45),
+                                  blurRadius: 6 * s,
+                                ),
+                              ],
+                      ),
+                      child: Text(
+                        line.text,
+                        maxLines: 3,
+                        overflow: TextOverflow.ellipsis,
+                      ),
+                    ),
+                  ),
+                )
+              else if (!_hasCustomPhoto)
+                Center(
+                  child: ClipRRect(
+                    borderRadius: BorderRadius.circular(18 * s),
+                    child: SizedBox(
+                      width: 150 * s,
+                      height: 150 * s,
+                      child: SourceImage(
+                        source: artworkSource,
+                        fallbackSource: artworkFallbackSource,
+                        fit: BoxFit.cover,
+                        cacheWidth: 420,
+                        fallback: const ColoredBox(color: Colors.white12),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-              const SizedBox(width: 8),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 11.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    Text(
-                      artist,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.78),
-                        fontSize: 9.5,
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
+              const Spacer(),
             ],
           ),
-          const SizedBox(height: 8),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 2,
-              backgroundColor: Colors.white.withValues(alpha: 0.24),
-              valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
-            ),
-          ),
-          const Spacer(),
-          if (visibleLines.isNotEmpty)
-            ...visibleLines.map(
-              (line) => Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: Text(
-                  line.text,
-                  maxLines: 2,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: line.active
-                        ? Colors.white
-                        : Colors.white.withValues(
-                            alpha: line.past ? 0.30 : 0.44,
-                          ),
-                    fontSize: line.active ? 16 : 14,
-                    fontWeight: FontWeight.w800,
-                    height: 1.18,
-                    shadows: line.active
-                        ? [
-                            Shadow(
-                              color: accentColor.withValues(alpha: 0.65),
-                              blurRadius: 12,
-                            ),
-                          ]
-                        : null,
-                  ),
-                ),
-              ),
-            )
-          else if (!_hasCustomPhoto)
-            Center(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: SizedBox(
-                  width: 110,
-                  height: 110,
-                  child: SourceImage(
-                    source: artworkSource,
-                    fallbackSource: artworkFallbackSource,
-                    fit: BoxFit.cover,
-                    cacheWidth: 320,
-                    fallback: const ColoredBox(color: Colors.white12),
-                  ),
-                ),
-              ),
-            ),
-          const Spacer(),
-        ],
-      ),
+        );
+      },
     );
   }
 
@@ -3040,133 +3037,175 @@ class _MomentLivePreviewCard extends StatelessWidget {
     final activeText = (activeIdx >= 0 && activeIdx < lyrics.length)
         ? lyrics[activeIdx].text
         : '';
-    return Padding(
-      padding: const EdgeInsets.fromLTRB(16, 18, 16, 44),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Center(
-            child: Column(
-              children: [
-                Text(
-                  album?.trim().isNotEmpty == true ? album! : 'REPRODUCIENDO',
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontSize: 8.5,
-                    fontWeight: FontWeight.w600,
-                  ),
-                ),
-                Text(
-                  artist,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontSize: 10.5,
-                    fontWeight: FontWeight.w800,
-                  ),
-                ),
-              ],
-            ),
-          ),
-          const Spacer(),
-          if (activeText.isNotEmpty) ...[
-            Text(
-              activeText,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 13.5,
-                fontWeight: FontWeight.w800,
-                height: 1.18,
-                shadows: [Shadow(color: Colors.black54, blurRadius: 8)],
-              ),
-            ),
-            const SizedBox(height: 10),
-          ],
-          Row(
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final s = (constraints.maxWidth / 340.0).clamp(0.58, 1.45);
+        return Padding(
+          padding: EdgeInsets.fromLTRB(20 * s, 20 * s, 20 * s, 54 * s),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              ClipRRect(
-                borderRadius: BorderRadius.circular(8),
-                child: SizedBox(
-                  width: 36,
-                  height: 36,
-                  child: SourceImage(
-                    source: artworkSource,
-                    fallbackSource: artworkFallbackSource,
-                    fit: BoxFit.cover,
-                    cacheWidth: 128,
-                    fallback: const ColoredBox(color: Colors.white12),
-                  ),
-                ),
-              ),
-              const SizedBox(width: 9),
-              Expanded(
+              Center(
                 child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      title,
+                      album?.trim().isNotEmpty == true
+                          ? album!.toUpperCase()
+                          : 'REPRODUCIENDO',
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w900,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.74),
+                        fontSize: 10.8 * s,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: 0.8 * s,
                       ),
                     ),
+                    SizedBox(height: 2 * s),
                     Text(
                       artist,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.8),
-                        fontSize: 10.5,
-                        fontWeight: FontWeight.w600,
+                        color: Colors.white,
+                        fontSize: 13.8 * s,
+                        fontWeight: FontWeight.w800,
+                        shadows: const [
+                          Shadow(color: Colors.black54, blurRadius: 8),
+                        ],
                       ),
                     ),
                   ],
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 10),
-          ClipRRect(
-            borderRadius: BorderRadius.circular(999),
-            child: LinearProgressIndicator(
-              value: progress,
-              minHeight: 3,
-              backgroundColor: Colors.white.withValues(alpha: 0.25),
-              valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
-            ),
-          ),
-          const SizedBox(height: 4),
-          Row(
-            mainAxisAlignment: MainAxisAlignment.spaceBetween,
-            children: [
-              Text(
-                formatDuration(songTime),
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.72),
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w600,
+              const Spacer(),
+              if (activeText.isNotEmpty) ...[
+                AnimatedSwitcher(
+                  duration: const Duration(milliseconds: 240),
+                  transitionBuilder: (child, anim) => FadeTransition(
+                    opacity: anim,
+                    child: SlideTransition(
+                      position: Tween<Offset>(
+                        begin: const Offset(0, 0.14),
+                        end: Offset.zero,
+                      ).animate(anim),
+                      child: child,
+                    ),
+                  ),
+                  child: Align(
+                    key: ValueKey('player-lyric-$activeIdx'),
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      activeText,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 19.5 * s,
+                        fontWeight: FontWeight.w800,
+                        height: 1.18,
+                        letterSpacing: -0.25 * s,
+                        shadows: [
+                          Shadow(
+                            color: Colors.black.withValues(alpha: 0.72),
+                            blurRadius: 12 * s,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+                SizedBox(height: 14 * s),
+              ],
+              Row(
+                children: [
+                  ClipRRect(
+                    borderRadius: BorderRadius.circular(11 * s),
+                    child: SizedBox(
+                      width: 52 * s,
+                      height: 52 * s,
+                      child: SourceImage(
+                        source: artworkSource,
+                        fallbackSource: artworkFallbackSource,
+                        fit: BoxFit.cover,
+                        cacheWidth: 180,
+                        fallback: const ColoredBox(color: Colors.white12),
+                      ),
+                    ),
+                  ),
+                  SizedBox(width: 12 * s),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 18.5 * s,
+                            fontWeight: FontWeight.w900,
+                            letterSpacing: -0.3 * s,
+                            shadows: const [
+                              Shadow(color: Colors.black54, blurRadius: 8),
+                            ],
+                          ),
+                        ),
+                        SizedBox(height: 2 * s),
+                        Text(
+                          artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.84),
+                            fontSize: 13.5 * s,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+              SizedBox(height: 14 * s),
+              ClipRRect(
+                borderRadius: BorderRadius.circular(999),
+                child: LinearProgressIndicator(
+                  value: progress,
+                  minHeight: 4.2 * s,
+                  backgroundColor: Colors.white.withValues(alpha: 0.25),
+                  valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
                 ),
               ),
-              Text(
-                formatDuration(trackDuration),
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.72),
-                  fontSize: 8.5,
-                  fontWeight: FontWeight.w600,
-                ),
+              SizedBox(height: 6 * s),
+              Row(
+                mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                children: [
+                  Text(
+                    formatDuration(songTime),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.80),
+                      fontSize: 11.2 * s,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                  Text(
+                    formatDuration(trackDuration),
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.80),
+                      fontSize: 11.2 * s,
+                      fontWeight: FontWeight.w700,
+                      fontFeatures: const [FontFeature.tabularFigures()],
+                    ),
+                  ),
+                ],
               ),
             ],
           ),
-        ],
-      ),
+        );
+      },
     );
   }
 }
