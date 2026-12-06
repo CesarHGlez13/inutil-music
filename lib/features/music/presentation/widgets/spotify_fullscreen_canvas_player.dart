@@ -395,23 +395,22 @@ class _SpotifyFullscreenCanvasPlayerState
           ),
         ),
 
-        // 3.5. Subtle top-band seasonal atmosphere ONLY in crisp HD Cover mode
-        //      (never competing with official Canvas / Apple Animated videos,
-        //      and automatically paused while lyrics drawer is open).
-        if (activeCanvasUrl == null)
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: 210,
-            child: InutixSeasonalOverlay(
-              key: const ValueKey('player-hd-seasonal-top-overlay'),
-              theme: ref.watch(activeSeasonalThemeProvider),
-              variant: SeasonalSurfaceVariant.playerTop,
-              countryCode: ref.watch(effectiveSeasonalCountryCodeProvider),
-              enabled: !widget.transitioning && !isLyricsOpen,
-            ),
+        // 3.5. Subtle top-band seasonal atmosphere across both HD Cover and
+        //      Canvas / Animated Cover playback (isolated in RepaintBoundary
+        //      and automatically paused during track transitions or lyrics).
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 210,
+          child: InutixSeasonalOverlay(
+            key: const ValueKey('player-hd-seasonal-top-overlay'),
+            theme: ref.watch(activeSeasonalThemeProvider),
+            variant: SeasonalSurfaceVariant.playerTop,
+            countryCode: ref.watch(effectiveSeasonalCountryCodeProvider),
+            enabled: !widget.transitioning && !isLyricsOpen,
           ),
+        ),
 
         // 4. Foreground Spotify layout:
         // On desktop windows (wide layout), render full desktop width with the
