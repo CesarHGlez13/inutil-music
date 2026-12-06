@@ -119,3 +119,18 @@ final appleHighResCoverUrlProvider = FutureProvider.autoDispose
             ),
           );
     });
+
+/// Monotonic counter incremented whenever the user explicitly taps "Cargar"
+/// in the player visual menu to unlock any previous cover-fallback lock and
+/// retry fetching/downloading Canvas or official Apple Animated Cover videos.
+class PlayerVisualForceReloadNonce extends Notifier<int> {
+  @override
+  int build() => 0;
+
+  void bump() => state = state + 1;
+}
+
+final playerVisualForceReloadNonceProvider =
+    NotifierProvider<PlayerVisualForceReloadNonce, int>(
+      PlayerVisualForceReloadNonce.new,
+    );

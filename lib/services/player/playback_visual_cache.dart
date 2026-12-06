@@ -359,6 +359,95 @@ class PlaybackVisualCache extends ChangeNotifier {
     );
   }
 
+  /// Clears any recent video download backoff for [trackKey] so an explicit
+  /// user "Cargar" request immediately retries downloading/repairing the video.
+  void clearVideoFailure(String trackKey) {
+    final entry = _entries[trackKey];
+    if (entry != null) {
+      entry.videoFailedAt = null;
+    }
+    if (_prewarmEntry?.key == trackKey) {
+      _prewarmEntry!.videoFailedAt = null;
+    }
+  }
+
+  /// Ensures a remote Canvas or Apple Animated Cover (`mvod.itunes.apple.com`)
+  /// video is downloaded locally and, for fragmented Apple fMP4 streams,
+  /// timeline-repaired via [repairFragmentedArtworkMp4] so both ExoPlayer and
+  /// the native Moment exporter can play it immediately as a real video loop.
+  Future<Uri?> ensurePlayableLocalVideo({
+    required String trackKey,
+    required Uri url,
+    String? canonicalTrackKey,
+  }) async {
+    if (_disposed) return null;
+    if (url.scheme == 'file') return url;
+
+    final syncHit = cachedVideoFileSync(
+      trackKey,
+      url,
+      canonicalTrackKey: canonicalTrackKey,
+    );
+    if (syncHit != null) {
+      if (url.host == 'mvod.itunes.apple.com') {
+        try {
+          final f = File.fromUri(syncHit);
+          if (await f.exists() && await f.length() > 0) {
+            await repairFragmentedArtworkMp4(f);
+            return syncHit;
+          }
+        } catch (_) {}
+      } else {
+        return syncHit;
+      }
+    }
+
+    final sc = smartCache;
+    if (sc != null && sc.config.enabled) {
+      try {
+        final hit = await sc.lookupCachedCanvas(
+          trackKey: trackKey,
+          sourceUrl: url,
+          alternateTrackKeys: <String>[
+            if (canonicalTrackKey != null && canonicalTrackKey.isNotEmpty)
+              canonicalTrackKey,
+          ],
+        );
+        if (hit != null && await hit.exists() && await hit.length() > 0) {
+          if (url.host == 'mvod.itunes.apple.com') {
+            await repairFragmentedArtworkMp4(hit);
+          }
+          return Uri.file(hit.path);
+        }
+      } catch (_) {}
+    }
+
+    final transfer = _Transfer();
+    final downloaded = await _download(
+      trackKey,
+      url,
+      'video',
+      _maxVideoBytes,
+      transfer,
+    );
+    if (downloaded == null ||
+        !await downloaded.exists() ||
+        await downloaded.length() <= 0) {
+      return null;
+    }
+
+    final entry = _entries[trackKey];
+    if (entry != null &&
+        (_sameVideoAsset(entry.videoUrl, url) || entry.videoUrl == null)) {
+      entry.videoUrl = url;
+      entry.videoFile = downloaded;
+      entry.videoFromSharedCache = false;
+      entry.videoFailedAt = null;
+      _changed();
+    }
+    return Uri.file(downloaded.path);
+  }
+
   void deactivate() {
     _entries[_activeKey]?.cancelPending();
     _prewarmEntry?.cancelPending();

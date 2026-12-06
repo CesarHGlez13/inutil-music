@@ -161,13 +161,70 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     MomentVisualStyle.hdCover || MomentVisualStyle.customPhoto => null,
   };
 
+  Uri? _pendingAnimatedRepairUri;
+
   void _seedResolvedVideosFromWidget() {
-    if (widget.videoUri != null) {
+    final uri = widget.videoUri;
+    if (uri != null) {
       if (widget.visualStyle == MomentVisualStyle.canvas) {
-        _resolvedCanvasUri = widget.videoUri;
+        if (uri.host == 'mvod.itunes.apple.com') {
+          _pendingAnimatedRepairUri = uri;
+        } else {
+          _resolvedCanvasUri = uri;
+        }
       } else if (widget.visualStyle == MomentVisualStyle.animatedCover) {
-        _resolvedAnimatedUri = widget.videoUri;
+        if (uri.host == 'mvod.itunes.apple.com') {
+          // Apple mvod fMP4 streams require local timeline repair before
+          // ExoPlayer / native MediaExtractor can play them as a looping video.
+          _pendingAnimatedRepairUri = uri;
+        } else {
+          _resolvedAnimatedUri = uri;
+        }
       }
+    }
+  }
+
+  Future<void> _repairPendingAnimatedUri(Uri remoteUri) async {
+    if (_loadingAnimated) return;
+    final snapshot =
+        _frozenSnapshot ??
+        ref.read(playerControllerProvider).value ??
+        const PlayerSnapshot(status: PlayerStatus.idle);
+    final title = (snapshot.title ?? '').trim();
+    final artist = (snapshot.artist ?? '').trim();
+    final visualIdentity =
+        snapshot.trackId ?? snapshot.sourceUrl ?? '$title|$artist';
+    setState(() {
+      _loadingAnimated = true;
+      _animatedUnavailable = false;
+    });
+    try {
+      final repaired = await ref
+          .read(playbackVisualCacheProvider)
+          .ensurePlayableLocalVideo(
+            trackKey: visualIdentity,
+            url: remoteUri,
+          );
+      if (!mounted) return;
+      if (repaired != null) {
+        setState(() {
+          _resolvedAnimatedUri = repaired;
+          _visualStyle = MomentVisualStyle.animatedCover;
+          _loadingAnimated = false;
+          _animatedUnavailable = false;
+        });
+      } else {
+        setState(() {
+          _loadingAnimated = false;
+          _animatedUnavailable = true;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingAnimated = false;
+        _animatedUnavailable = true;
+      });
     }
   }
 
@@ -305,15 +362,30 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
       if (found != null) {
         final visualIdentity =
             snapshot.trackId ?? snapshot.sourceUrl ?? '$title|$artist';
-        final cachedFile = ref
-            .read(playbackVisualCacheProvider)
-            .videoFileFor(visualIdentity, found);
-        setState(() {
-          _resolvedAnimatedUri = cachedFile ?? found;
-          _visualStyle = MomentVisualStyle.animatedCover;
-          _loadingAnimated = false;
-          _animatedUnavailable = false;
-        });
+        final visualCache = ref.read(playbackVisualCacheProvider);
+        Uri? playable = visualCache.cachedVideoFileSync(visualIdentity, found);
+        if (playable == null && found.host == 'mvod.itunes.apple.com') {
+          playable = await visualCache.ensurePlayableLocalVideo(
+            trackKey: visualIdentity,
+            url: found,
+          );
+        } else {
+          playable ??= found;
+        }
+        if (!mounted) return;
+        if (playable != null) {
+          setState(() {
+            _resolvedAnimatedUri = playable;
+            _visualStyle = MomentVisualStyle.animatedCover;
+            _loadingAnimated = false;
+            _animatedUnavailable = false;
+          });
+        } else {
+          setState(() {
+            _loadingAnimated = false;
+            _animatedUnavailable = true;
+          });
+        }
       } else {
         setState(() {
           _loadingAnimated = false;
@@ -407,6 +479,11 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
       );
     }
     unawaited(_loadCapabilities());
+    if (_pendingAnimatedRepairUri != null) {
+      final pending = _pendingAnimatedRepairUri!;
+      _pendingAnimatedRepairUri = null;
+      unawaited(_repairPendingAnimatedUri(pending));
+    }
     _startVisualPreviewLoop();
   }
 
@@ -2985,6 +3062,7 @@ class _MomentLivePreviewCard extends StatelessWidget {
             videoUri != null &&
             visualStyle != MomentVisualStyle.hdCover)
           SpotifyCanvasVideo(
+            key: ValueKey('moment-video-$videoUri'),
             url: videoUri!,
             isPlaying: isPlayingVideo,
             startOffset: videoStartOffset,

@@ -986,6 +986,14 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     } finally {
       if (_preparingUrl == urlKey) {
         _preparingUrl = null;
+        if (mounted) {
+          final nextIdx = _focusedIndex + 1;
+          if (nextIdx < _items.length &&
+              _items[nextIdx].remoteUrl != null &&
+              _items[nextIdx].localFileUri == null) {
+            _ensureLocalVideoForIndex(nextIdx);
+          }
+        }
       }
     }
   }
@@ -1276,46 +1284,8 @@ class _HomeMiniCanvasCard extends StatefulWidget {
   State<_HomeMiniCanvasCard> createState() => _HomeMiniCanvasCardState();
 }
 
-class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard>
-    with SingleTickerProviderStateMixin {
+class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
   bool _pressed = false;
-  late final AnimationController _kenBurnsController = AnimationController(
-    vsync: this,
-    duration: const Duration(milliseconds: 8500),
-  );
-
-  @override
-  void initState() {
-    super.initState();
-    _syncKenBurns();
-  }
-
-  @override
-  void didUpdateWidget(covariant _HomeMiniCanvasCard oldWidget) {
-    super.didUpdateWidget(oldWidget);
-    _syncKenBurns();
-  }
-
-  void _syncKenBurns() {
-    final shouldAnimate =
-        widget.isFocused &&
-        widget.isPlayingVideo &&
-        widget.activeVideoUri == null &&
-        !AppPlatform.isFlutterTest;
-    if (shouldAnimate) {
-      if (!_kenBurnsController.isAnimating) {
-        _kenBurnsController.repeat(reverse: true);
-      }
-    } else if (_kenBurnsController.isAnimating) {
-      _kenBurnsController.stop();
-    }
-  }
-
-  @override
-  void dispose() {
-    _kenBurnsController.dispose();
-    super.dispose();
-  }
 
   void _setPressed(bool next) {
     if (_pressed == next || !mounted) return;
@@ -1327,7 +1297,6 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard>
     final theme = Theme.of(context);
     final visual = appVisualThemeFor(context);
     final isDark = theme.brightness == Brightness.dark;
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final isFocused = widget.isFocused;
     final hasLiveVideo = widget.activeVideoUri != null;
     final isAppleAnimated =
@@ -1397,33 +1366,9 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard>
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Crisp HD artwork base with gentle Ken Burns motion on the
-                  // focused card when no official Canvas/Animated loop exists.
-                  if (isFocused &&
-                      !hasLiveVideo &&
-                      !disableAnimations &&
-                      !AppPlatform.isFlutterTest)
-                    AnimatedBuilder(
-                      animation: _kenBurnsController,
-                      child: coverArt,
-                      builder: (context, child) {
-                        final t = Curves.easeInOutSine.transform(
-                          _kenBurnsController.value,
-                        );
-                        final scale = 1.0 + t * 0.075;
-                        final dx = (t - 0.5) * 8.0;
-                        final dy = (0.5 - t) * 5.0;
-                        return Transform(
-                          alignment: Alignment.center,
-                          transform: Matrix4.identity()
-                            ..translateByDouble(dx, dy, 0.0, 1.0)
-                            ..scaleByDouble(scale, scale, 1.0, 1.0),
-                          child: child,
-                        );
-                      },
-                    )
-                  else
-                    coverArt,
+                  // Crisp HD artwork base: only real official Canvas or Apple
+                  // Animated Cover videos animate; static covers stay crisp HD.
+                  coverArt,
                   // Official looping video plays ONLY on the single focused card.
                   if (widget.activeVideoUri != null)
                     Positioned.fill(

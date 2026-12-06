@@ -20,6 +20,7 @@ class _SpotifyFullscreenCanvasPlayer extends ConsumerStatefulWidget {
     this.visualEngineKind = PlayerVisualEngineKind.hdCover,
     this.visualTransitionStyle = PlayerVisualTransitionStyle.blurMorph,
     this.trackTransitionDirection = 1,
+    this.forceReloadNonce = 0,
     required this.canvasUrl,
     this.canvasCanonicalKey,
     this.isResolvingCanvas = false,
@@ -53,6 +54,7 @@ class _SpotifyFullscreenCanvasPlayer extends ConsumerStatefulWidget {
   final PlayerVisualEngineKind visualEngineKind;
   final PlayerVisualTransitionStyle visualTransitionStyle;
   final int trackTransitionDirection;
+  final int forceReloadNonce;
   final Uri? canvasUrl;
   final String? canvasCanonicalKey;
   final bool isResolvingCanvas;
@@ -348,6 +350,7 @@ class _SpotifyFullscreenCanvasPlayerState
         trackTransitionsEnabled: trackTransitionsEnabled,
         disableAnimations: disableAnimations,
         transitionDirection: widget.trackTransitionDirection,
+        forceReloadNonce: widget.forceReloadNonce,
       ),
     );
     return Stack(

@@ -396,6 +396,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
   PlayerVisualEngineKind? _visualDecisionEngine;
   bool _visualLockedToCover = false;
   Timer? _visualDecisionTimer;
+  int _lastVisualForceReloadNonce = 0;
 
   void _armVisualDecisionBudget({
     required String trackKey,
@@ -420,15 +421,21 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
       _visualDecisionEngine = engineKind;
       _visualLockedToCover = false;
     }
-    if (hasResolvedVideo || !lookupPending || _visualLockedToCover) {
+    if (hasResolvedVideo) {
+      _visualDecisionTimer?.cancel();
+      _visualDecisionTimer = null;
+      _visualLockedToCover = false;
+      return;
+    }
+    if (!lookupPending || _visualLockedToCover) {
       _visualDecisionTimer?.cancel();
       _visualDecisionTimer = null;
       return;
     }
     if (_visualDecisionTimer != null) return;
     final budget = PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals
-        ? const Duration(milliseconds: 450)
-        : const Duration(milliseconds: 900);
+        ? const Duration(milliseconds: 900)
+        : const Duration(milliseconds: 1800);
     _visualDecisionTimer = Timer(budget, () {
       _visualDecisionTimer = null;
       if (!mounted ||
@@ -1099,6 +1106,14 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
       canvasMode: visualEngineKind == PlayerVisualEngineKind.canvas,
       animatedMode: visualEngineKind == PlayerVisualEngineKind.animatedCover,
     );
+    final forceReloadNonce = ref.watch(playerVisualForceReloadNonceProvider);
+    if (forceReloadNonce != _lastVisualForceReloadNonce) {
+      _lastVisualForceReloadNonce = forceReloadNonce;
+      _visualDecisionTimer?.cancel();
+      _visualDecisionTimer = null;
+      _visualLockedToCover = false;
+      visualCache.clearVideoFailure(visualIdentity);
+    }
     final rawEffectiveVideoSourceUrl =
         visualEngineKind == PlayerVisualEngineKind.hdCover
         ? null
@@ -1115,20 +1130,22 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         lookupPending: rawVideoLookupPending,
       );
     }
+    // Temporary budget expiration lets the crisp HD cover appear promptly
+    // instead of holding the previous song's backdrop, while NEVER discarding
+    // a real Canvas or Apple Animated Cover video once its URL resolves.
     final lockedToCover =
         !AppPlatform.isFlutterTest &&
+        rawEffectiveVideoSourceUrl == null &&
         _visualLockedToCover &&
         _visualDecisionTrackKey == visualIdentity &&
         _visualDecisionEngine == visualEngineKind;
     final videoLookupPending = lockedToCover ? false : rawVideoLookupPending;
     final effectiveVideoSourceUrl =
         visualActive
-        ? (lockedToCover
-              ? null
-              : (rawEffectiveVideoSourceUrl ??
-                    (sameRetainedSession && videoLookupPending
-                        ? _liveVisualVideoUrl
-                        : null)))
+        ? (rawEffectiveVideoSourceUrl ??
+              (!lockedToCover && sameRetainedSession && videoLookupPending
+                  ? _liveVisualVideoUrl
+                  : null))
         : (keepWarmWhileCollapsed ? _liveVisualVideoUrl : null);
     final effectiveArtworkSource =
         visualActive
@@ -1405,6 +1422,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
                                 visualTransitionStyle: visualTransitionStyle,
                                 trackTransitionDirection:
                                     _trackTransitionDirection,
+                                forceReloadNonce: forceReloadNonce,
                                 canvasUrl: canvasUrl,
                                 canvasCanonicalKey: canonicalVisualAssetUriKey(
                                   effectiveVideoSourceUrl,

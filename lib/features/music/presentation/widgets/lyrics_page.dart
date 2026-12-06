@@ -14,6 +14,7 @@ import '../../../../core/utils/duration_formatter.dart';
 import '../../../../core/widgets/marquee_text.dart';
 import '../../../../platform_channels/android_screen_channel.dart';
 import '../../../../platform_channels/lyrics_presentation_chrome.dart';
+import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
 import '../../../../services/lyrics/lyrics_romanization_service.dart';
 import '../../../../services/lyrics/lyrics_translation_service.dart';
 import '../../../../services/lyrics/lyrics_service.dart';
@@ -877,10 +878,23 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
         album: snapshot.album ?? '',
         preferVertical: viewport.height >= viewport.width,
       );
-      final appleUrl = ref.read(appleAnimatedArtworkUrlProvider(appleQuery)).value;
+      final peeked = ref
+          .read(appleAnimatedArtworkResolverProvider)
+          .peekCached(
+            AppleAnimatedArtworkTrack(
+              title: appleQuery.title,
+              artist: appleQuery.artist,
+              album: appleQuery.album,
+              duration: Duration.zero,
+              preferVertical: appleQuery.preferVertical,
+            ),
+          )
+          .url;
+      final appleUrl =
+          peeked ?? ref.read(appleAnimatedArtworkUrlProvider(appleQuery)).value;
       if (appleUrl == null) return null;
-      return visualCache.videoFileFor(visualIdentity, appleUrl) ??
-          (appleUrl.host == 'mvod.itunes.apple.com' ? null : appleUrl);
+      return visualCache.cachedVideoFileSync(visualIdentity, appleUrl) ??
+          appleUrl;
     }
 
     if (momentVisualStyle == MomentVisualStyle.canvas) {

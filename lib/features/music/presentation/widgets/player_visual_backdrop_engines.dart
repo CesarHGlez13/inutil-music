@@ -47,6 +47,7 @@ class PlayerVisualBackdropRequest {
     required this.trackTransitionsEnabled,
     required this.disableAnimations,
     this.transitionDirection = 1,
+    this.forceReloadNonce = 0,
   });
 
   final PlayerVisualEngineKind engineKind;
@@ -74,6 +75,10 @@ class PlayerVisualBackdropRequest {
 
   /// `+1` when moving forward (Next), `-1` when moving backward (Previous).
   final int transitionDirection;
+
+  /// Incremented when the user taps "Cargar" in the player visual menu to
+  /// clear any temporary cover fallback and retry loading video artwork.
+  final int forceReloadNonce;
 
   bool get isIdle => trackIdentity == 'idle';
 }
@@ -408,14 +413,14 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
   PlayerVisualTransitionStyle _activeTransitionStyle =
       PlayerVisualTransitionStyle.blurMorph;
 
-  /// Session Visual Lock: once a track commits either its winning video
-  /// (Canvas / Apple Animated Cover) OR falls back to a clean HD still cover
-  /// after [_safetyCommitTimeout], lock that `(trackIdentity, engineKind)` for
-  /// the rest of the song so late network lookups NEVER cause mid-song visual
-  /// swaps (`cover -> animated -> canvas`). Background caches still warm disk
-  /// silently for the next playback.
+  /// Session Visual Lock: once a track commits its real video (Canvas or
+  /// official Apple Animated Cover) OR is explicitly in `hdCover` mode, lock
+  /// that `(trackIdentity, engineKind)` so background refreshes never cause
+  /// redundant video restarts. Temporary HD fallbacks during slow network
+  /// downloads do NOT lock out an arriving official video loop.
   String? _lockedTrackIdentity;
   PlayerVisualEngineKind? _lockedEngineKind;
+  int _lastForceReloadNonce = 0;
 
   Timer? _waitBlurDelayTimer;
   Timer? _safetyCommitTimer;
@@ -544,8 +549,9 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       request: req,
       isReady: true,
     );
-    _lockedTrackIdentity = req.trackIdentity;
-    _lockedEngineKind = req.engineKind;
+    // Do NOT lock out the track on a temporary timeout fallback: if the real
+    // Canvas or Apple Animated Cover video finishes downloading/repairing
+    // shortly after, allow it to crossfade in cleanly over this HD cover.
     _commitStagingSlot();
   }
 
@@ -565,10 +571,12 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       return;
     }
 
-    // Unlock whenever the user switches to a different track OR explicitly
-    // changes the visual engine mode in Settings.
+    // Unlock whenever the user switches to a different track, changes the
+    // visual engine mode, or explicitly taps "Cargar" in the player menu.
     if (request.trackIdentity != _lockedTrackIdentity ||
-        request.engineKind != _lockedEngineKind) {
+        request.engineKind != _lockedEngineKind ||
+        request.forceReloadNonce != _lastForceReloadNonce) {
+      _lastForceReloadNonce = request.forceReloadNonce;
       _lockedTrackIdentity = null;
       _lockedEngineKind = null;
     }
@@ -699,13 +707,13 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
     final previous = _activeSlot;
     _activeSlot = incoming;
 
-    // Lock the track as soon as a real video (Canvas or Apple Animated Cover)
-    // OR an explicit non-pending final cover commits, preventing any mid-song
-    // swap (`cover -> animated -> canvas`).
+    // Lock the track only when a real official video (Canvas or Apple Animated
+    // Cover) OR an explicit `hdCover` mode commits. Temporary HD fallbacks do
+    // NOT lock out a real Canvas / Apple Animated Cover video arriving right
+    // after fMP4 repair finishes.
     if (!incoming.plan.isPendingResolution &&
         (incoming.plan.videoUrl != null ||
-            incoming.request.engineKind == PlayerVisualEngineKind.hdCover ||
-            incoming.sceneKey.startsWith('fallback|'))) {
+            incoming.request.engineKind == PlayerVisualEngineKind.hdCover)) {
       _lockedTrackIdentity = incoming.request.trackIdentity;
       _lockedEngineKind = incoming.request.engineKind;
     }
@@ -717,7 +725,13 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
     }
 
     _outgoingSlot = previous;
-    _activeTransitionStyle = incoming.request.transitionStyle;
+    final sameTrackVideoUpgrade =
+        previous.request.trackIdentity == incoming.request.trackIdentity &&
+        previous.plan.videoUrl == null &&
+        incoming.plan.videoUrl != null;
+    _activeTransitionStyle = sameTrackVideoUpgrade
+        ? PlayerVisualTransitionStyle.blurMorph
+        : incoming.request.transitionStyle;
     _activeTransitionDirection = incoming.request.transitionDirection >= 0
         ? 1
         : -1;

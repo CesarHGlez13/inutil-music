@@ -354,7 +354,11 @@ class _PlayerMenu extends ConsumerWidget {
                     snapshot.artist ?? '',
                     snapshot.duration ?? Duration.zero,
                   );
+                  final canvasPeek = ref
+                      .read(spotifyCanvasResolverProvider)
+                      .peekCached(canvasTrack);
                   final hasCanvasLoaded =
+                      canvasPeek.uri != null ||
                       ref.read(spotifyCanvasUrlProvider(canvasTrack)).value !=
                           null ||
                       ref
@@ -375,11 +379,23 @@ class _PlayerMenu extends ConsumerWidget {
                     album: snapshot.album ?? '',
                     preferVertical: viewport.height >= viewport.width,
                   );
+                  final applePeek = ref
+                      .read(appleAnimatedArtworkResolverProvider)
+                      .peekCached(
+                        AppleAnimatedArtworkTrack(
+                          title: appleQuery.title,
+                          artist: appleQuery.artist,
+                          album: appleQuery.album,
+                          duration: Duration.zero,
+                          preferVertical: appleQuery.preferVertical,
+                        ),
+                      );
                   final hasAnimatedLoaded =
+                      applePeek.url != null ||
                       ref
-                          .read(appleAnimatedArtworkUrlProvider(appleQuery))
-                          .value !=
-                      null;
+                              .read(appleAnimatedArtworkUrlProvider(appleQuery))
+                              .value !=
+                          null;
                   final String visualStatusLabel;
                   var canForceLoadVisual = false;
                   if (currentVisualMode ==
@@ -481,6 +497,9 @@ class _PlayerMenu extends ConsumerWidget {
                       ref.invalidate(
                         appleAnimatedArtworkUrlProvider(appleQuery),
                       );
+                      ref
+                          .read(playerVisualForceReloadNonceProvider.notifier)
+                          .bump();
                       ScaffoldMessenger.maybeOf(actionContext)
                         ?..hideCurrentSnackBar()
                         ..showSnackBar(
@@ -1308,10 +1327,23 @@ Future<void> _openShareMomentFromPlayer({
       album: snapshot.album ?? '',
       preferVertical: viewport.height >= viewport.width,
     );
-    final appleUrl = ref.read(appleAnimatedArtworkUrlProvider(appleQuery)).value;
+    final peeked = ref
+        .read(appleAnimatedArtworkResolverProvider)
+        .peekCached(
+          AppleAnimatedArtworkTrack(
+            title: appleQuery.title,
+            artist: appleQuery.artist,
+            album: appleQuery.album,
+            duration: Duration.zero,
+            preferVertical: appleQuery.preferVertical,
+          ),
+        )
+        .url;
+    final appleUrl =
+        peeked ?? ref.read(appleAnimatedArtworkUrlProvider(appleQuery)).value;
     if (appleUrl == null) return null;
-    return visualCache.videoFileFor(visualIdentity, appleUrl) ??
-        (appleUrl.host == 'mvod.itunes.apple.com' ? null : appleUrl);
+    return visualCache.cachedVideoFileSync(visualIdentity, appleUrl) ??
+        appleUrl;
   }
 
   // Unified deterministic visual cascade:
