@@ -1,5 +1,7 @@
 import 'dart:convert';
 
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/features/music/domain/entities/track_info.dart';
 import 'package:inutil_music/services/downloader/audio_stream_resolver.dart';
@@ -36,6 +38,16 @@ class _FixedSourceResolver implements AudioStreamResolver {
       codec: 'aac',
       bitrate: 96000,
     );
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
+class _TimeoutResolver implements AudioStreamResolver {
+  @override
+  Future<AudioStreamResolution> resolve(TrackInfo track) async {
+    throw TimeoutException('Weak mobile link timed out');
   }
 
   @override
@@ -220,6 +232,68 @@ void main() {
       );
       expect(tier1.calls, 0);
       await chain.dispose();
+    });
+
+    test('transient local network timeouts do NOT trip Tier 1 circuit and trigger slow-network signal', () async {
+      var slowSignals = 0;
+      final timeoutTier1 = _TimeoutResolver();
+      final tier2 = _FixedSourceResolver(AudioStreamSource.jioSaavn);
+      final chain = FallbackAudioResolver(
+        [timeoutTier1, tier2],
+        tripThreshold: 3,
+        onSlowNetworkDetected: () => slowSignals++,
+      );
+      const track = TrackInfo(
+        id: 't1',
+        title: 'Gemini',
+        artist: 'Neptunica',
+        url: 'https://music.youtube.com/watch?v=abc',
+      );
+      for (var i = 0; i < 4; i++) {
+        final r = await chain.resolve(track);
+        expect(r.source, AudioStreamSource.jioSaavn);
+      }
+      expect(chain.isTierCircuitOpen(0), isFalse);
+      expect(slowSignals, 4);
+      await chain.dispose();
+    });
+
+    test('fallbackOnly with allowPrimaryRescueOnFallbackMiss rescues niche tracks via Tier 1', () async {
+      final tier1 = _FixedSourceResolver(AudioStreamSource.innerTube);
+      final tier2 = _AlwaysFailingResolver();
+      final tier3 = _AlwaysFailingResolver();
+      final chain = FallbackAudioResolver(
+        [tier1, tier2, tier3],
+        allowPrimaryRescueOnFallbackMiss: true,
+      );
+      const track = TrackInfo(
+        id: 't1',
+        title: 'Gemini',
+        artist: 'Neptunica, Teknoclash, Lost Identity',
+        url: 'https://music.youtube.com/watch?v=abc',
+      );
+      final res = await chain.resolveWithMode(
+        track,
+        mode: AudioResolutionMode.fallbackOnly,
+      );
+      expect(res.source, AudioStreamSource.innerTube);
+      expect(tier2.calls, 1);
+      expect(tier3.calls, 1);
+      expect(tier1.calls, 1);
+      await chain.dispose();
+    });
+
+    test('userFacingAudioStreamError never leaks secondary catalog client strings', () {
+      const err = AudioStreamResolverException(
+        'All audio stream resolvers failed.',
+        cause: AudioStreamResolverException(
+          'Unable to initialize secondary catalog client.',
+        ),
+      );
+      final msgEs = userFacingAudioStreamError(err, spanish: true);
+      expect(msgEs.toLowerCase(), isNot(contains('secondary')));
+      expect(msgEs.toLowerCase(), isNot(contains('initialize')));
+      expect(msgEs, contains('No se pudo cargar el audio'));
     });
   });
 

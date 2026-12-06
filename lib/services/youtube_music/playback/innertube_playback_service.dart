@@ -924,9 +924,12 @@ class InnerTubePlaybackService {
           profile.playerEndpoint,
           headers: headers,
           body: body,
-          // El primer intento falla rapido; su reintento mantiene el
-          // presupuesto completo de requestTimeout.
-          timeout: attempt == 0 ? firstAttemptTimeout : requestTimeout,
+          // On healthy connections the first attempt fails fast; on slow
+          // networks give the first attempt the full requestTimeout budget so
+          // weak 3G/4G links succeed cleanly without thrashing clients.
+          timeout: (attempt == 0 && !isSlowConnectionDetected)
+              ? firstAttemptTimeout
+              : requestTimeout,
         );
         _ensureCurrent(shouldContinue);
         if (raw.statusCode < 200 || raw.statusCode >= 300) {
@@ -945,6 +948,13 @@ class InnerTubePlaybackService {
         return result;
       } catch (error) {
         lastError = error;
+        if (error is TimeoutException ||
+            error.toString().toLowerCase().contains('timed out')) {
+          _slowConnectionMode = true;
+          if (reportNetworkPressure) {
+            PlaybackNetworkPressure.instance.setSlowNetwork(true);
+          }
+        }
         if (attempt + 1 >= maxRequestAttempts || !_isRetryable(error)) rethrow;
         await retryDelay(Duration(milliseconds: 200 * (attempt + 1)));
         _ensureCurrent(shouldContinue);

@@ -28,6 +28,9 @@ final RegExp _providerOrTechnicalLeakPattern = RegExp(
   r'innertube|youtube|googlevideo|yt-?dlp|jiosaavn|saavn|spotify|apple\s*music|'
   r'mvod\.itunes|tidal|qobuz|deezer|soundcloud|piped|invidious|m8tec|boidu|'
   r'exoplayer|just_audio|media_kit|po_?token|ejs|cipher|https?://|'
+  r'secondary\s*catalog|catalog\s*fallback|unable\s*to\s*initialize|client_id|'
+  r'transcoding|all\s*audio\s*stream|did\s*not\s*return|matching\s*stream|'
+  r'full-?length\s*stream|superseded|session\s*authorization|resolver|'
   r'exception:|socketexception|handshakeexception|httpexception|clientexception',
   caseSensitive: false,
 );

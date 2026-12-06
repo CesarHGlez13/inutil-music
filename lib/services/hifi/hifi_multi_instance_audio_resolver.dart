@@ -50,11 +50,15 @@ class HiFiMultiInstanceAudioResolver
   );
 
   static const int _maxInstancesPerTrack = 3;
-  static const Duration _requestTimeout = Duration(milliseconds: 3800);
+  static const Duration _normalRequestTimeout = Duration(milliseconds: 4200);
+  static const Duration _slowRequestTimeout = Duration(milliseconds: 7500);
   static const Duration _registryRefreshInterval = Duration(hours: 6);
   static const Duration _baseCircuitCooldown = Duration(minutes: 3);
   static const Duration _maxCircuitCooldown = Duration(minutes: 15);
   static const Duration _cacheTtl = Duration(minutes: 12);
+
+  Duration get _effectiveRequestTimeout =>
+      preferLowBitrate() ? _slowRequestTimeout : _normalRequestTimeout;
 
   final bool Function() preferLowBitrate;
   final bool Function() preferHighQuality;
@@ -70,7 +74,7 @@ class HiFiMultiInstanceAudioResolver
 
   HttpClient _client() {
     return _httpClient ??= HttpClient()
-      ..connectionTimeout = const Duration(milliseconds: 3000)
+      ..connectionTimeout = const Duration(milliseconds: 6000)
       ..idleTimeout = const Duration(seconds: 20)
       ..userAgent = 'Mozilla/5.0 (Linux; Android 14) InutixAudio/2.6';
   }
@@ -320,9 +324,10 @@ class HiFiMultiInstanceAudioResolver
   }
 
   Future<Object?> _getJson(Uri uri) async {
-    final request = await _client().getUrl(uri).timeout(_requestTimeout);
+    final timeout = _effectiveRequestTimeout;
+    final request = await _client().getUrl(uri).timeout(timeout);
     request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-    final response = await request.close().timeout(_requestTimeout);
+    final response = await request.close().timeout(timeout);
     if (response.statusCode == 429 ||
         response.statusCode == 403 ||
         response.statusCode >= 500) {
@@ -338,7 +343,7 @@ class HiFiMultiInstanceAudioResolver
     final body = await response
         .transform(utf8.decoder)
         .join()
-        .timeout(_requestTimeout);
+        .timeout(timeout);
     if (body.trimLeft().startsWith('<')) {
       throw const _HiFiRateLimitedOrOfflineError(
         'Instance returned HTML challenge instead of JSON',

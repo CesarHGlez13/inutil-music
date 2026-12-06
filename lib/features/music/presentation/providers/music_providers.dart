@@ -3554,6 +3554,9 @@ final audioStreamResolverProvider = Provider<AudioStreamResolver>((ref) {
       soundCloudFallback,
     ],
     isAuthorized: () => InutilAuthService.instance.canStreamOnline,
+    allowPrimaryRescueOnFallbackMiss: true,
+    onSlowNetworkDetected: () =>
+        PlaybackNetworkPressure.instance.setSlowNetwork(true),
   );
   ref.onDispose(() => unawaited(resolver.dispose()));
   return resolver;

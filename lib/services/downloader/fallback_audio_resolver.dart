@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 
@@ -12,6 +13,10 @@ import 'audio_stream_resolver.dart';
 /// (e.g. carrier block or upstream outage), it is temporarily demoted to the
 /// end of the chain (`3m -> 6m -> 10m` exponential backoff) and healthy tiers
 /// serve subsequent tracks in `<500ms` with zero wasted timeout wait.
+///
+/// Transient device-network timeouts (`TimeoutException` / `SocketException`)
+/// do NOT trip provider circuits — instead they signal [onSlowNetworkDetected]
+/// so downstream resolvers switch immediately to low-bitrate streams.
 class FallbackAudioResolver
     implements AudioStreamResolver, FallbackAwareAudioStreamResolver {
   FallbackAudioResolver(
@@ -21,6 +26,8 @@ class FallbackAudioResolver
     this.baseCooldown = const Duration(minutes: 3),
     this.maxCooldown = const Duration(minutes: 10),
     this.isAuthorized,
+    this.allowPrimaryRescueOnFallbackMiss = false,
+    this.onSlowNetworkDetected,
   }) : _now = now ?? DateTime.now,
        _tierHealth = List<_TierCircuitState>.generate(
          _resolvers.length,
@@ -33,6 +40,8 @@ class FallbackAudioResolver
   final Duration baseCooldown;
   final Duration maxCooldown;
   final bool Function()? isAuthorized;
+  final bool allowPrimaryRescueOnFallbackMiss;
+  final VoidCallback? onSlowNetworkDetected;
   final List<_TierCircuitState> _tierHealth;
 
   @visibleForTesting
@@ -82,7 +91,17 @@ class FallbackAudioResolver
     }
     // Try all healthy tiers first in priority order; keep tripped tiers as
     // last-resort half-open probes if every healthy tier misses the track.
-    final executionOrder = <int>[...healthyIndices, ...openIndices];
+    // In `fallbackOnly` mode, if every secondary tier misses (e.g. niche EDM
+    // or weak mobile network), optionally try primary (tier 0) last so
+    // adaptive low-bitrate Opus (<=76 kbps) can still rescue playback.
+    final executionOrder = <int>[
+      ...healthyIndices,
+      ...openIndices,
+      if (mode == AudioResolutionMode.fallbackOnly &&
+          allowPrimaryRescueOnFallbackMiss &&
+          startIndex > 0)
+        0,
+    ];
 
     Object? lastError;
     for (var pos = 0; pos < executionOrder.length; pos++) {
@@ -120,12 +139,18 @@ class FallbackAudioResolver
           );
         }
         lastError = error;
-        _tierHealth[index].recordFailure(
-          _now(),
-          threshold: tripThreshold,
-          baseCooldown: baseCooldown,
-          maxCooldown: maxCooldown,
-        );
+        if (_isTransientLocalNetworkError(error)) {
+          // Local weak-network timeouts must NOT penalize healthy upstream
+          // providers in the circuit breaker; instead shift into low-bitrate.
+          onSlowNetworkDetected?.call();
+        } else {
+          _tierHealth[index].recordFailure(
+            _now(),
+            threshold: tripThreshold,
+            baseCooldown: baseCooldown,
+            maxCooldown: maxCooldown,
+          );
+        }
       }
       if (pos + 1 < executionOrder.length) {
         onResolverFailure?.call(_sourceForIndex(index), lastError);
@@ -135,6 +160,25 @@ class FallbackAudioResolver
       'All audio stream resolvers failed.',
       cause: lastError,
     );
+  }
+
+  static bool _isTransientLocalNetworkError(Object error) {
+    if (error is TimeoutException ||
+        error is SocketException ||
+        error is HandshakeException) {
+      return true;
+    }
+    if (error is AudioStreamResolverException && error.cause != null) {
+      return _isTransientLocalNetworkError(error.cause!);
+    }
+    final text = error.toString().toLowerCase();
+    return text.contains('timed out') ||
+        text.contains('timeoutexception') ||
+        text.contains('socketexception') ||
+        text.contains('handshakeexception') ||
+        text.contains('connection reset') ||
+        text.contains('connection closed') ||
+        text.contains('failed host lookup');
   }
 
   void _ensureActive(AudioResolverContinuationCallback? shouldContinue) {

@@ -18,8 +18,12 @@ class SoundCloudAudioResolver
     DateTime Function()? now,
   }) : _now = now ?? DateTime.now;
 
-  static const Duration _requestTimeout = Duration(milliseconds: 4500);
+  static const Duration _normalRequestTimeout = Duration(milliseconds: 5000);
+  static const Duration _slowRequestTimeout = Duration(milliseconds: 7500);
   static const Duration _clientIdTtl = Duration(hours: 6);
+
+  Duration get _requestTimeout =>
+      preferLowBitrate() ? _slowRequestTimeout : _normalRequestTimeout;
 
   final bool Function() preferLowBitrate;
   final DateTime Function() _now;
@@ -31,7 +35,7 @@ class SoundCloudAudioResolver
 
   HttpClient _client() {
     return _httpClient ??= HttpClient()
-      ..connectionTimeout = const Duration(milliseconds: 3500)
+      ..connectionTimeout = const Duration(milliseconds: 6000)
       ..idleTimeout = const Duration(seconds: 20)
       ..userAgent =
           'Mozilla/5.0 (Linux; Android 14; Pixel 8) AppleWebKit/537.36 '
@@ -55,7 +59,10 @@ class SoundCloudAudioResolver
       throw const AudioStreamResolverException('Track title is empty.');
     }
 
-    var clientId = await _ensureClientId(forceRefresh: false);
+    var clientId = await _ensureClientId(
+      forceRefresh: false,
+      shouldContinue: shouldContinue,
+    );
     if (clientId == null || _disposed || !_active(shouldContinue)) {
       throw const AudioStreamResolverException(
         'Unable to initialize secondary catalog client.',
@@ -68,7 +75,10 @@ class SoundCloudAudioResolver
       shouldContinue: shouldContinue,
     );
     if (searchResult.authRejected) {
-      clientId = await _ensureClientId(forceRefresh: true);
+      clientId = await _ensureClientId(
+        forceRefresh: true,
+        shouldContinue: shouldContinue,
+      );
       if (clientId != null && !_disposed && _active(shouldContinue)) {
         searchResult = await _searchAndSelect(
           track,
@@ -87,7 +97,10 @@ class SoundCloudAudioResolver
     return resolved;
   }
 
-  Future<String?> _ensureClientId({required bool forceRefresh}) async {
+  Future<String?> _ensureClientId({
+    required bool forceRefresh,
+    AudioResolverContinuationCallback? shouldContinue,
+  }) async {
     final now = _now();
     if (!forceRefresh &&
         _clientId != null &&
@@ -97,12 +110,15 @@ class SoundCloudAudioResolver
     }
     try {
       final html = await _getText(Uri.https('soundcloud.com', '/'));
-      if (html == null || _disposed) return null;
+      if (html == null || _disposed || !_active(shouldContinue)) return null;
       final scriptMatches = RegExp(
         r'https://a-v2\.sndcdn\.com/assets/[^"]+\.js',
       ).allMatches(html).map((m) => m.group(0)!).toList(growable: false);
-      for (final scriptUrl in scriptMatches.reversed.take(6)) {
-        if (_disposed) return null;
+      // On slow mobile networks probe only the last 2 asset bundles where the
+      // public client_id lives instead of downloading 6 multi-MB JS bundles.
+      final maxBundles = preferLowBitrate() ? 2 : 5;
+      for (final scriptUrl in scriptMatches.reversed.take(maxBundles)) {
+        if (_disposed || !_active(shouldContinue)) return null;
         final js = await _getText(Uri.parse(scriptUrl));
         if (js == null) continue;
         final match = RegExp(r'client_id:"([a-zA-Z0-9]{20,40})"').firstMatch(js);
