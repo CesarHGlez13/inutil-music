@@ -73,7 +73,19 @@ enum SeasonalEffectMode {
   autumn('autumn'),
 
   /// Manual preview / always-on Colombia Día de las Velitas (paper lanterns & candles).
-  velitas('velitas');
+  velitas('velitas'),
+
+  /// Manual preview / always-on US 4th of July (Statue of Liberty silhouette with live torch flame + red/white/blue fireworks & 5-point stars).
+  usIndependence('us_independence'),
+
+  /// Manual preview / always-on US Memorial Day & Veterans Day (remembrance red poppies & silver honor stars).
+  usMemorial('us_memorial'),
+
+  /// Manual preview / always-on US Juneteenth (Liberty Nova Star & Pan-African freedom sparks).
+  juneteenth('juneteenth'),
+
+  /// Manual preview / always-on Easter (decorated pastel eggs & spring blossoms).
+  easter('easter');
 
   const SeasonalEffectMode(this.code);
   final String code;
@@ -93,6 +105,10 @@ enum SeasonalEffectMode {
     'halloween' => SeasonalEffectMode.halloween,
     'autumn' => SeasonalEffectMode.autumn,
     'velitas' => SeasonalEffectMode.velitas,
+    'us_independence' => SeasonalEffectMode.usIndependence,
+    'us_memorial' => SeasonalEffectMode.usMemorial,
+    'juneteenth' => SeasonalEffectMode.juneteenth,
+    'easter' => SeasonalEffectMode.easter,
     _ => SeasonalEffectMode.auto,
   };
 }
@@ -113,6 +129,10 @@ enum ActiveSeasonalTheme {
   halloweenMist,
   autumn,
   velitas,
+  usIndependence,
+  usMemorial,
+  juneteenth,
+  easter,
 }
 
 /// Detects the user's ISO-3166 country code from the OS locale with zero
@@ -305,9 +325,7 @@ bool _isRegionalPatrioticDay(String cc, int month, int day) {
           (month == 5 && day == 5) || // Batalla de Puebla (Cinco de Mayo)
           (month == 9 && (day == 15 || day == 16)) || // Independencia
           (month == 11 && day == 20), // Revolución Mexicana
-    'US' =>
-      (month == 7 && (day == 3 || day == 4)) || // Independence Day
-          (month == 5 && day == 5), // Cinco de Mayo (uses MX tricolor palette)
+    'US' => month == 5 && day == 5, // Cinco de Mayo (uses MX tricolor palette)
     'CO' =>
       (month == 7 && day == 20) || // Independencia
           (month == 8 && day == 7), // Batalla de Boyacá
@@ -384,6 +402,14 @@ ActiveSeasonalTheme resolveActiveSeasonalTheme(
       return ActiveSeasonalTheme.autumn;
     case SeasonalEffectMode.velitas:
       return ActiveSeasonalTheme.velitas;
+    case SeasonalEffectMode.usIndependence:
+      return ActiveSeasonalTheme.usIndependence;
+    case SeasonalEffectMode.usMemorial:
+      return ActiveSeasonalTheme.usMemorial;
+    case SeasonalEffectMode.juneteenth:
+      return ActiveSeasonalTheme.juneteenth;
+    case SeasonalEffectMode.easter:
+      return ActiveSeasonalTheme.easter;
     case SeasonalEffectMode.auto:
       final date = now ?? DateTime.now();
       final m = date.month;
@@ -411,7 +437,30 @@ ActiveSeasonalTheme resolveActiveSeasonalTheme(
       if (m == 12 || (m == 1 && d <= 6)) {
         return ActiveSeasonalTheme.christmas;
       }
-      // 6. Regional Independence / Civic Patriotic Dates (MX, US, LATAM)
+      // 6. United States bespoke federal & cultural holidays (US only)
+      if (cc == 'US') {
+        // 4th of July (Jul 3–4): Statue of Liberty + patriotic fireworks
+        if (m == 7 && (d == 3 || d == 4)) {
+          return ActiveSeasonalTheme.usIndependence;
+        }
+        // Juneteenth (Jun 19)
+        if (m == 6 && d == 19) {
+          return ActiveSeasonalTheme.juneteenth;
+        }
+        // Memorial Day (last Monday of May) & Veterans Day (Nov 11)
+        if ((m == 5 && d == lastWeekdayOfMonth(date.year, 5, DateTime.monday)) ||
+            (m == 11 && d == 11)) {
+          return ActiveSeasonalTheme.usMemorial;
+        }
+        // Easter weekend (Sat–Sun of Gregorian Easter)
+        final easter = easterSunday(date.year);
+        final dayOnly = DateTime(date.year, m, d);
+        if (!dayOnly.isBefore(easter.subtract(const Duration(days: 1))) &&
+            !dayOnly.isAfter(easter)) {
+          return ActiveSeasonalTheme.easter;
+        }
+      }
+      // 7. Regional Independence / Civic Patriotic Dates (MX, LATAM, US Cinco de Mayo)
       if (_isRegionalPatrioticDay(cc, m, d)) {
         return ActiveSeasonalTheme.patriotic;
       }
@@ -520,8 +569,21 @@ String? resolveSeasonalGreeting({
     if (m == 3 && d == 17) {
       return withName('¡Feliz San Patricio', "Happy St. Patrick's Day");
     }
+    final easter = easterSunday(now.year);
+    if (m == easter.month && d == easter.day) {
+      return withName('¡Felices Pascuas', 'Happy Easter');
+    }
     if (m == 5 && d == 5) return withName('¡Feliz 5 de Mayo', 'Happy Cinco de Mayo');
+    if (m == 5 && d == lastWeekdayOfMonth(now.year, 5, DateTime.monday)) {
+      return neutralWithName('Memorial Day', 'Memorial Day');
+    }
+    if (m == 6 && d == 19) {
+      return withName('¡Feliz Juneteenth', 'Happy Juneteenth');
+    }
     if (m == 7 && d == 4) return withName('¡Feliz 4 de Julio', 'Happy 4th of July');
+    if (m == 11 && d == 11) {
+      return neutralWithName('Día de los Veteranos', 'Veterans Day');
+    }
     if (m == 11 && d == usThanksgivingDay(now.year)) {
       return withName('Feliz Día de Gracias', 'Happy Thanksgiving');
     }
@@ -820,6 +882,42 @@ void paintSeasonalParticles({
         opacityScale,
         compactStrip: compactStrip,
       );
+    case ActiveSeasonalTheme.usIndependence:
+      _paintUsIndependenceScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
+    case ActiveSeasonalTheme.usMemorial:
+      _paintUsMemorialScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
+    case ActiveSeasonalTheme.juneteenth:
+      _paintJuneteenthScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
+    case ActiveSeasonalTheme.easter:
+      _paintEasterScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
     case ActiveSeasonalTheme.halloweenDiaMuertos:
       _paintDiaMuertosScene(
         canvas,
@@ -848,15 +946,17 @@ void paintSeasonalParticles({
         compactStrip: compactStrip,
       );
     case ActiveSeasonalTheme.patriotic:
+      final effectivePatrioticCc = resolvePatrioticPaletteCountryCode(
+        countryCode: countryCode,
+      );
       _paintPatrioticCelebration(
         canvas,
         size,
         elapsedSeconds,
         particleCount,
         opacityScale,
-        regionalPatrioticPalette(
-          resolvePatrioticPaletteCountryCode(countryCode: countryCode),
-        ),
+        regionalPatrioticPalette(effectivePatrioticCc),
+        countryCode: effectivePatrioticCc,
         compactStrip: compactStrip,
       );
     case ActiveSeasonalTheme.autumn:
@@ -1169,12 +1269,24 @@ void _paintPatrioticCelebration(
   int count,
   double opacityScale,
   List<Color> palette, {
+  required String countryCode,
   required bool compactStrip,
 }) {
   final fillPaint = Paint()..style = PaintingStyle.fill;
   final strokePaint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
+
+  // 0) Iconic subtle regional landmark silhouette on the right flank (non-compact)
+  if (!compactStrip && size.height >= 110) {
+    _paintRegionalLandmarkSilhouette(
+      canvas,
+      size,
+      t,
+      countryCode,
+      opacityScale,
+    );
+  }
 
   // A) Overhead catenary bunting / papel picado (non-compact surfaces)
   if (!compactStrip && size.height >= 110) {
@@ -2504,6 +2616,724 @@ void _paintVelitasScene(
       alpha: (0.72 * fade * twinkle * opacityScale).clamp(0.0, 1.0),
     );
     canvas.drawCircle(Offset(x, y), r, fillPaint);
+  }
+}
+
+// ============================================================================
+// REGIONAL LANDMARK SILHOUETTES (subtle architectural elegance on right flank)
+//   • US: Statue of Liberty (7-ray crown + raised torch with live flame)
+//   • MX: Ángel de la Independencia (Winged Victory atop column)
+//   • BR: Cristo Redentor atop Corcovado
+//   • AR: Obelisco de Buenos Aires + radiant Sol de Mayo
+//   • PE: Machu Picchu / Huayna Picchu silhouette
+//   • CO: Golden Macondo butterflies soaring with national colors
+// ============================================================================
+void _paintRegionalLandmarkSilhouette(
+  Canvas canvas,
+  Size size,
+  double t,
+  String countryCode,
+  double opacityScale,
+) {
+  final cc = countryCode.toUpperCase();
+  if (cc == 'US') {
+    _drawStatueOfLibertySilhouette(canvas, size, t, opacityScale);
+    return;
+  }
+
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  final baseX = size.width * 0.87;
+  final baseY = size.height * 0.96;
+  final h = math.min(size.height * 0.68, 128.0);
+  final alpha = (0.30 * opacityScale).clamp(0.0, 1.0);
+
+  if (cc == 'MX') {
+    // Ángel de la Independencia: pedestal + fluted column + golden Winged Victory
+    final colW = h * 0.095;
+    fillPaint.color = const Color(0xFFE2E8F0).withValues(alpha: alpha * 0.80);
+    // Pedestal steps
+    canvas.drawRect(
+      Rect.fromLTWH(baseX - colW * 1.45, baseY - h * 0.16, colW * 2.9, h * 0.16),
+      fillPaint,
+    );
+    canvas.drawRect(
+      Rect.fromLTWH(baseX - colW * 1.05, baseY - h * 0.24, colW * 2.1, h * 0.08),
+      fillPaint,
+    );
+    // Column shaft
+    canvas.drawRect(
+      Rect.fromLTWH(baseX - colW * 0.52, baseY - h * 0.72, colW * 1.04, h * 0.48),
+      fillPaint,
+    );
+    // Capital
+    canvas.drawRect(
+      Rect.fromLTWH(baseX - colW * 0.82, baseY - h * 0.76, colW * 1.64, h * 0.045),
+      fillPaint,
+    );
+
+    // Golden Winged Victory (Victoria Alada) + gentle sunlit aura
+    final angelY = baseY - h * 0.76;
+    final shimmer = 0.85 + 0.15 * math.sin(t * 2.1);
+    fillPaint.color = const Color(0xFFFACC15).withValues(alpha: alpha * 0.42 * shimmer);
+    canvas.drawCircle(Offset(baseX, angelY - h * 0.14), h * 0.22, fillPaint);
+
+    fillPaint.color = const Color(0xFFFBBF24).withValues(alpha: (alpha * 1.35 * shimmer).clamp(0.0, 1.0));
+    // Sculpted silhouette with raised right arm holding laurel wreath & outstretched wings
+    final angel = Path()
+      ..moveTo(baseX - h * 0.035, angelY)
+      ..lineTo(baseX + h * 0.035, angelY)
+      ..lineTo(baseX + h * 0.025, angelY - h * 0.14)
+      // Raised arm with laurel crown
+      ..lineTo(baseX + h * 0.095, angelY - h * 0.23)
+      ..lineTo(baseX + h * 0.078, angelY - h * 0.25)
+      ..lineTo(baseX + h * 0.015, angelY - h * 0.17)
+      // Head
+      ..lineTo(baseX, angelY - h * 0.215)
+      ..lineTo(baseX - h * 0.02, angelY - h * 0.17)
+      // Sweeping left & right angel wings
+      ..lineTo(baseX - h * 0.15, angelY - h * 0.26)
+      ..quadraticBezierTo(baseX - h * 0.11, angelY - h * 0.14, baseX - h * 0.025, angelY - h * 0.11)
+      ..close();
+    canvas.drawPath(angel, fillPaint);
+    // Second upper wing
+    final backWing = Path()
+      ..moveTo(baseX - h * 0.01, angelY - h * 0.15)
+      ..lineTo(baseX - h * 0.11, angelY - h * 0.29)
+      ..quadraticBezierTo(baseX - h * 0.04, angelY - h * 0.23, baseX + h * 0.01, angelY - h * 0.17)
+      ..close();
+    canvas.drawPath(backWing, fillPaint);
+    // Tiny laurel ring held aloft
+    strokePaint
+      ..color = const Color(0xFFFEF08A).withValues(alpha: (alpha * 1.45 * shimmer).clamp(0.0, 1.0))
+      ..strokeWidth = 1.2;
+    canvas.drawCircle(Offset(baseX + h * 0.105, angelY - h * 0.245), h * 0.026, strokePaint);
+  } else if (cc == 'BR') {
+    // Cristo Redentor silhouette atop Corcovado peak
+    final hill = Path()
+      ..moveTo(baseX - h * 0.42, baseY)
+      ..quadraticBezierTo(baseX, baseY - h * 0.42, baseX + h * 0.36, baseY)
+      ..close();
+    fillPaint.color = const Color(0xFF10B981).withValues(alpha: alpha * 0.45);
+    canvas.drawPath(hill, fillPaint);
+
+    final topY = baseY - h * 0.21;
+    final shimmer = 0.86 + 0.14 * math.sin(t * 1.8);
+    fillPaint.color = const Color(0xFFFACC15).withValues(alpha: alpha * 0.35 * shimmer);
+    canvas.drawCircle(Offset(baseX, topY - h * 0.38), h * 0.24, fillPaint);
+
+    fillPaint.color = const Color(0xFFF8FAFC).withValues(alpha: (alpha * 1.15).clamp(0.0, 1.0));
+    final cristo = Path()
+      ..moveTo(baseX - h * 0.055, topY)
+      ..lineTo(baseX + h * 0.055, topY)
+      ..lineTo(baseX + h * 0.045, topY - h * 0.36)
+      ..lineTo(baseX + h * 0.28, topY - h * 0.36)
+      ..lineTo(baseX + h * 0.28, topY - h * 0.42)
+      ..lineTo(baseX + h * 0.04, topY - h * 0.42)
+      ..lineTo(baseX + h * 0.032, topY - h * 0.50)
+      ..lineTo(baseX - h * 0.032, topY - h * 0.50)
+      ..lineTo(baseX - h * 0.04, topY - h * 0.42)
+      ..lineTo(baseX - h * 0.28, topY - h * 0.42)
+      ..lineTo(baseX - h * 0.28, topY - h * 0.36)
+      ..lineTo(baseX - h * 0.045, topY - h * 0.36)
+      ..close();
+    canvas.drawPath(cristo, fillPaint);
+  } else if (cc == 'AR' || cc == 'UY') {
+    // Obelisco de Buenos Aires + glowing Sol de Mayo behind apex
+    final sunX = baseX - h * 0.16;
+    final sunY = baseY - h * 0.68;
+    final sunR = h * 0.11;
+    fillPaint.color = const Color(0xFFFBBF24).withValues(alpha: (alpha * 0.95).clamp(0.0, 1.0));
+    canvas.drawCircle(Offset(sunX, sunY), sunR, fillPaint);
+    strokePaint
+      ..color = const Color(0xFFFDE68A).withValues(alpha: (alpha * 0.85).clamp(0.0, 1.0))
+      ..strokeWidth = 1.05;
+    for (var r = 0; r < 12; r++) {
+      final a = r * (math.pi / 6.0) + t * 0.15;
+      canvas.drawLine(
+        Offset(sunX + math.cos(a) * (sunR * 1.15), sunY + math.sin(a) * (sunR * 1.15)),
+        Offset(sunX + math.cos(a) * (sunR * 1.85), sunY + math.sin(a) * (sunR * 1.85)),
+        strokePaint,
+      );
+    }
+    fillPaint.color = const Color(0xFFE0F2FE).withValues(alpha: (alpha * 1.10).clamp(0.0, 1.0));
+    final obelisk = Path()
+      ..moveTo(baseX - h * 0.065, baseY)
+      ..lineTo(baseX + h * 0.065, baseY)
+      ..lineTo(baseX + h * 0.036, baseY - h * 0.78)
+      ..lineTo(baseX, baseY - h * 0.88)
+      ..lineTo(baseX - h * 0.036, baseY - h * 0.78)
+      ..close();
+    canvas.drawPath(obelisk, fillPaint);
+  } else if (cc == 'PE') {
+    // Huayna Picchu peak + Andean stepped terraces silhouette
+    final peak = Path()
+      ..moveTo(baseX - h * 0.52, baseY)
+      ..lineTo(baseX - h * 0.30, baseY - h * 0.36)
+      ..lineTo(baseX - h * 0.18, baseY - h * 0.30)
+      ..lineTo(baseX + h * 0.04, baseY - h * 0.72)
+      ..quadraticBezierTo(baseX + h * 0.12, baseY - h * 0.78, baseX + h * 0.18, baseY - h * 0.64)
+      ..lineTo(baseX + h * 0.42, baseY)
+      ..close();
+    fillPaint.color = const Color(0xFFE2E8F0).withValues(alpha: alpha * 0.65);
+    canvas.drawPath(peak, fillPaint);
+  } else if (cc == 'CO') {
+    // 2 golden Macondo butterflies gliding across the upper right sky
+    for (var b = 0; b < 2; b++) {
+      final bx = size.width * (0.72 + b * 0.14) + math.sin(t * 1.3 + b * 2.1) * 10.0;
+      final by = size.height * (0.42 + b * 0.16) + math.cos(t * 1.9 + b) * 7.0;
+      final flap = 0.28 + 0.72 * math.sin(t * 7.0 + b * 2.4).abs();
+      final s = 6.5 + b * 1.5;
+      fillPaint.color = const Color(0xFFFACC15).withValues(alpha: (alpha * 2.0).clamp(0.0, 1.0));
+      for (final side in const [-1.0, 1.0]) {
+        final wing = Path()
+          ..moveTo(bx, by)
+          ..cubicTo(bx + side * s * 0.9 * flap, by - s * 0.95, bx + side * s * 1.25 * flap, by - s * 0.1, bx, by + s * 0.25)
+          ..close();
+        canvas.drawPath(wing, fillPaint);
+      }
+    }
+  }
+}
+
+void _drawStatueOfLibertySilhouette(
+  Canvas canvas,
+  Size size,
+  double t,
+  double opacityScale, {
+  bool prominent = false,
+}) {
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  final h = math.min(size.height * (prominent ? 0.80 : 0.70), prominent ? 144.0 : 126.0);
+  final cx = size.width * 0.85;
+  final baseY = size.height * 0.99;
+  final copperPatina = const Color(0xFF2DD4BF);
+  final deepCopper = const Color(0xFF0F766E);
+  final baseAlpha = ((prominent ? 0.52 : 0.34) * opacityScale).clamp(0.0, 1.0);
+
+  // Subtle patriotic copper-teal backlight aura
+  fillPaint.color = copperPatina.withValues(alpha: (baseAlpha * 0.24).clamp(0.0, 1.0));
+  canvas.drawCircle(Offset(cx, baseY - h * 0.52), h * 0.44, fillPaint);
+
+  // Draped toga body + raised right arm + tablet arm
+  final body = Path()
+    ..moveTo(cx - h * 0.19, baseY)
+    ..lineTo(cx - h * 0.14, baseY - h * 0.42)
+    // Left arm holding the July IV tablet
+    ..lineTo(cx - h * 0.22, baseY - h * 0.44)
+    ..lineTo(cx - h * 0.20, baseY - h * 0.56)
+    ..lineTo(cx - h * 0.10, baseY - h * 0.57)
+    // Neck & shoulder
+    ..lineTo(cx - h * 0.04, baseY - h * 0.62)
+    ..lineTo(cx + h * 0.04, baseY - h * 0.62)
+    // Raised right arm lifting the torch high above the crown
+    ..lineTo(cx + h * 0.11, baseY - h * 0.85)
+    ..lineTo(cx + h * 0.165, baseY - h * 0.84)
+    ..lineTo(cx + h * 0.11, baseY - h * 0.56)
+    ..lineTo(cx + h * 0.17, baseY)
+    ..close();
+
+  fillPaint.shader = LinearGradient(
+    begin: Alignment.topCenter,
+    end: Alignment.bottomCenter,
+    colors: [
+      copperPatina.withValues(alpha: (baseAlpha * 1.08).clamp(0.0, 1.0)),
+      deepCopper.withValues(alpha: (baseAlpha * 0.92).clamp(0.0, 1.0)),
+    ],
+  ).createShader(Rect.fromLTWH(cx - h * 0.3, baseY - h, h * 0.6, h));
+  canvas.drawPath(body, fillPaint);
+
+  // Head + 7-ray Liberty Crown (the unmistakable silhouette)
+  final headCenter = Offset(cx, baseY - h * 0.675);
+  final headR = h * 0.068;
+  canvas.drawCircle(headCenter, headR, fillPaint);
+  fillPaint.shader = null;
+
+  // 7 radiating spikes of the Liberty Crown spanning -162° to -18°
+  strokePaint
+    ..color = const Color(0xFF99F6E4).withValues(alpha: (baseAlpha * 1.18).clamp(0.0, 1.0))
+    ..strokeWidth = prominent ? 1.55 : 1.2;
+  for (var r = 0; r < 7; r++) {
+    final angle = -math.pi * 0.90 + r * (math.pi * 0.80 / 6.0);
+    final spikeLen = headR * (r == 3 ? 2.45 : (r == 2 || r == 4 ? 2.25 : 1.95));
+    canvas.drawLine(
+      Offset(headCenter.dx + math.cos(angle) * headR * 0.82, headCenter.dy + math.sin(angle) * headR * 0.82),
+      Offset(headCenter.dx + math.cos(angle) * spikeLen, headCenter.dy + math.sin(angle) * spikeLen),
+      strokePaint,
+    );
+  }
+
+  // Torch cup + LIVE flickering golden Liberty flame!
+  final torchX = cx + h * 0.14;
+  final torchY = baseY - h * 0.855;
+  final cup = Path()
+    ..moveTo(torchX - h * 0.042, torchY - h * 0.025)
+    ..lineTo(torchX + h * 0.042, torchY - h * 0.025)
+    ..lineTo(torchX + h * 0.022, torchY + h * 0.028)
+    ..lineTo(torchX - h * 0.022, torchY + h * 0.028)
+    ..close();
+  fillPaint.color = const Color(0xFFF59E0B).withValues(alpha: (baseAlpha * 1.4).clamp(0.0, 1.0));
+  canvas.drawPath(cup, fillPaint);
+
+  final flicker = 0.82 + 0.18 * math.sin(t * 7.8) * math.cos(t * 3.4);
+  final sway = math.sin(t * 5.2) * (h * 0.015);
+  final flameH = h * 0.125 * (0.90 + 0.16 * flicker);
+  final flameW = flameH * 0.44;
+  final flameBaseY = torchY - h * 0.022;
+
+  // Radiant beacon halo around the torch
+  fillPaint.color = const Color(0xFFFBBF24).withValues(
+    alpha: ((prominent ? 0.34 : 0.24) * flicker * opacityScale).clamp(0.0, 1.0),
+  );
+  canvas.drawCircle(Offset(torchX + sway * 0.4, flameBaseY - flameH * 0.45), flameH * 1.75, fillPaint);
+
+  final flame = Path()
+    ..moveTo(torchX, flameBaseY)
+    ..cubicTo(torchX - flameW, flameBaseY - flameH * 0.22, torchX - flameW * 0.65, flameBaseY - flameH * 0.72, torchX + sway, flameBaseY - flameH)
+    ..cubicTo(torchX + flameW * 0.65, flameBaseY - flameH * 0.72, torchX + flameW, flameBaseY - flameH * 0.22, torchX, flameBaseY)
+    ..close();
+  fillPaint.color = const Color(0xFFFFA500).withValues(alpha: (0.92 * flicker * opacityScale).clamp(0.0, 1.0));
+  canvas.drawPath(flame, fillPaint);
+  fillPaint.color = const Color(0xFFFFFBEB).withValues(alpha: (0.96 * opacityScale).clamp(0.0, 1.0));
+  canvas.drawCircle(Offset(torchX + sway * 0.3, flameBaseY - flameH * 0.35), flameW * 0.42, fillPaint);
+}
+
+void _drawFivePointStar(
+  Canvas canvas,
+  Offset center,
+  double outerRadius,
+  double rotation,
+  Paint paint,
+) {
+  final innerRadius = outerRadius * 0.42;
+  final path = Path();
+  for (var i = 0; i < 10; i++) {
+    final r = i.isEven ? outerRadius : innerRadius;
+    final angle = rotation + i * (math.pi / 5.0) - math.pi / 2.0;
+    final px = center.dx + math.cos(angle) * r;
+    final py = center.dy + math.sin(angle) * r;
+    if (i == 0) {
+      path.moveTo(px, py);
+    } else {
+      path.lineTo(px, py);
+    }
+  }
+  path.close();
+  canvas.drawPath(path, paint);
+}
+
+// ============================================================================
+// 14. US 4TH OF JULY (Jul 3–4 · US only) — Statue of Liberty with 7-ray crown
+//     & live torch flame + red/white/blue ballistic fireworks + 5-point stars
+// ============================================================================
+void _paintUsIndependenceScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  const usBurstColors = <List<Color>>[
+    [Color(0xFFFFFFFF), Color(0xFFEF4444), Color(0xFFB91C1C)], // Ruby red
+    [Color(0xFFFFFFFF), Color(0xFF60A5FA), Color(0xFF2563EB)], // Sapphire blue
+    [Color(0xFFFFFFFF), Color(0xFFE2E8F0), Color(0xFF93C5FD)], // Silver starlight
+  ];
+
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+
+  // A) Patriotic red/white/blue ballistic fireworks bursting in the sky
+  final shellCount = compactStrip ? 3 : 4;
+  for (var s = 0; s < shellCount; s++) {
+    final cycleDur = 3.0 + _hash(s * 31 + 7) * 1.4;
+    final shifted = t + _hash(s * 59 + 11) * cycleDur;
+    final cycleIdx = (shifted / cycleDur).floor();
+    final u = (shifted % cycleDur) / cycleDur;
+
+    final hSeed = s * 89 + cycleIdx * 37;
+    // Keep fireworks centered/left on full surfaces so they frame Lady Liberty
+    final maxXFrac = compactStrip ? 0.86 : 0.72;
+    final targetX = (0.10 + _hash(hSeed + 1) * (maxXFrac - 0.10)) * size.width;
+    final targetY =
+        (compactStrip ? (0.28 + _hash(hSeed + 2) * 0.34) : (0.18 + _hash(hSeed + 2) * 0.36)) *
+        size.height;
+    final colors = usBurstColors[(s + cycleIdx) % usBurstColors.length];
+
+    if (u < 0.20) {
+      final p = u / 0.20;
+      final eased = 1.0 - math.pow(1.0 - p, 2.2).toDouble();
+      final prevEased = 1.0 - math.pow(1.0 - (p - 0.16).clamp(0.0, 1.0), 2.2).toDouble();
+      strokePaint
+        ..color = colors[1].withValues(alpha: (0.72 * opacityScale).clamp(0.0, 1.0))
+        ..strokeWidth = compactStrip ? 1.1 : 1.4;
+      canvas.drawLine(
+        Offset(targetX, size.height + (targetY - size.height) * prevEased),
+        Offset(targetX, size.height + (targetY - size.height) * eased),
+        strokePaint,
+      );
+    } else {
+      final dt = (u - 0.20) / 0.80;
+      final maxR = (compactStrip ? size.height * 0.52 : math.min(size.width * 0.16, size.height * 0.35)) *
+          (0.75 + _hash(hSeed + 4) * 0.42);
+      final gravity = maxR * 0.65;
+      final rays = compactStrip ? 12 : 16;
+
+      for (var r = 0; r < rays; r++) {
+        final angle = (r / rays) * math.pi * 2.0 + (_hash(hSeed + r * 7) - 0.5) * 0.2;
+        final dNow = maxR * (1.0 - math.exp(-3.2 * dt)) * (r % 2 == 0 ? 1.0 : 0.68);
+        final dtPrev = (dt - 0.085).clamp(0.0, 1.0);
+        final dPrev = maxR * (1.0 - math.exp(-3.2 * dtPrev)) * (r % 2 == 0 ? 1.0 : 0.68);
+        final xNow = targetX + math.cos(angle) * dNow;
+        final yNow = targetY + math.sin(angle) * dNow + 0.5 * gravity * dt * dt;
+        final xPrev = targetX + math.cos(angle) * dPrev;
+        final yPrev = targetY + math.sin(angle) * dPrev + 0.5 * gravity * dtPrev * dtPrev;
+
+        final fade = math.pow(1.0 - dt, 1.35).toDouble();
+        final alpha = (0.86 * fade * opacityScale).clamp(0.0, 1.0);
+        if (alpha <= 0.015) continue;
+
+        strokePaint
+          ..color = (dt < 0.22 ? colors[0] : colors[1]).withValues(alpha: alpha * 0.85)
+          ..strokeWidth = (compactStrip ? 0.95 : 1.25) * (1.0 - dt * 0.4);
+        canvas.drawLine(Offset(xPrev, yPrev), Offset(xNow, yNow), strokePaint);
+        fillPaint.color = colors[0].withValues(alpha: (alpha * 0.92).clamp(0.0, 1.0));
+        canvas.drawCircle(Offset(xNow, yNow), compactStrip ? 0.95 : 1.3, fillPaint);
+      }
+    }
+  }
+
+  // B) Twinkling 5-point American stars drifting gently
+  final starCount = compactStrip ? 5 : 9;
+  for (var i = 0; i < starCount; i++) {
+    final sx = _hash(i * 43 + 5) * (compactStrip ? size.width : size.width * 0.76);
+    final sy = _hash(i * 61 + 17) * size.height * 0.75 + size.height * 0.08;
+    final twinkle = 0.45 + 0.55 * (0.5 + 0.5 * math.sin(t * 2.6 + i * 1.9));
+    final col = i % 3 == 0
+        ? Colors.white
+        : (i % 3 == 1 ? const Color(0xFF93C5FD) : const Color(0xFFFCA5A5));
+    fillPaint.color = col.withValues(alpha: (0.72 * twinkle * opacityScale).clamp(0.0, 1.0));
+    _drawFivePointStar(
+      canvas,
+      Offset(sx, sy),
+      (compactStrip ? 2.6 : 3.8) + (i % 2) * 1.4,
+      math.sin(t * 0.4 + i) * 0.18,
+      fillPaint,
+    );
+  }
+
+  // C) Iconic Statue of Liberty silhouette on the right flank (or glowing torch on mini strip)
+  if (!compactStrip && size.height >= 100) {
+    _drawStatueOfLibertySilhouette(canvas, size, t, opacityScale, prominent: true);
+  } else {
+    // Compact mini-player strip: copper Liberty torch + live golden flame on right edge
+    final tx = size.width - 26.0;
+    final ty = size.height * 0.64;
+    final flicker = 0.84 + 0.16 * math.sin(t * 7.4);
+    fillPaint.color = const Color(0xFF2DD4BF).withValues(alpha: (0.65 * opacityScale).clamp(0.0, 1.0));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(Rect.fromCenter(center: Offset(tx, ty + 6), width: 4.5, height: 12), const Radius.circular(1.5)),
+      fillPaint,
+    );
+    fillPaint.color = const Color(0xFFFBBF24).withValues(alpha: (0.34 * flicker * opacityScale).clamp(0.0, 1.0));
+    canvas.drawCircle(Offset(tx, ty - 4), 10.0, fillPaint);
+    fillPaint.color = const Color(0xFFFFA500).withValues(alpha: (0.90 * flicker * opacityScale).clamp(0.0, 1.0));
+    canvas.drawOval(Rect.fromCenter(center: Offset(tx, ty - 4), width: 4.6, height: 8.5 * flicker), fillPaint);
+  }
+}
+
+// ============================================================================
+// 15. US MEMORIAL DAY & VETERANS DAY (Last Mon May & Nov 11 · US only) —
+//     Dignified falling red remembrance poppies + silver 5-point honor stars
+// ============================================================================
+void _paintUsMemorialScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+
+  // A) Slow, dignified 4-petal red remembrance poppies with obsidian center
+  final poppyCount = compactStrip ? 4 : math.max(7, count ~/ 3);
+  for (var i = 0; i < poppyCount; i++) {
+    final depth = (i % 3) / 2.0;
+    final seedX = _hash(i * 47 + 13);
+    final seedY = _hash(i * 61 + 23);
+    final phase = _hash(i * 83 + 9) * math.pi * 2.0;
+
+    final speed = (compactStrip ? 0.08 : 0.032) * (0.60 + depth * 0.55);
+    final yNorm = (seedY + t * speed) % 1.0;
+    final sway = math.sin(t * 0.65 + phase) * (compactStrip ? 9.0 : 18.0);
+    final x = ((seedX * size.width) + sway + size.width) % size.width;
+    final y = yNorm * size.height;
+
+    final fade = (yNorm / 0.16).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.24).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+
+    final alpha = ((0.38 + depth * 0.44) * fade * opacityScale).clamp(0.0, 1.0);
+    final r = (compactStrip ? 4.4 : 6.8) + depth * (compactStrip ? 1.8 : 3.2);
+    final rot = t * 0.35 + phase;
+    final tilt3d = 0.68 + 0.32 * math.cos(t * 0.9 + phase).abs();
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(rot);
+    canvas.scale(1.0, tilt3d);
+
+    // 4 broad overlapping crimson poppy petals
+    for (var p = 0; p < 4; p++) {
+      canvas.save();
+      canvas.rotate(p * (math.pi / 2.0));
+      fillPaint.color = (p.isEven ? const Color(0xFFDC2626) : const Color(0xFFEF4444))
+          .withValues(alpha: alpha);
+      canvas.drawCircle(Offset(0, -r * 0.52), r * 0.52, fillPaint);
+      canvas.restore();
+    }
+    // Signature dark charcoal poppy center
+    fillPaint.color = const Color(0xFF18181B).withValues(alpha: (alpha * 0.92).clamp(0.0, 1.0));
+    canvas.drawCircle(Offset.zero, r * 0.28, fillPaint);
+    canvas.restore();
+  }
+
+  // B) Quiet silver 5-point honor stars ascending softly
+  final starCount = compactStrip ? 4 : 8;
+  for (var s = 0; s < starCount; s++) {
+    final seedX = _hash(s * 37 + 19);
+    final seedY = _hash(s * 53 + 7);
+    final phase = _hash(s * 71 + 11) * math.pi * 2.0;
+    final yNorm = 1.0 - ((seedY + t * (compactStrip ? 0.07 : 0.028)) % 1.0);
+    final x = ((seedX * size.width) + math.sin(t * 0.5 + phase) * 8.0 + size.width) % size.width;
+    final y = yNorm * size.height;
+    final fade = (yNorm / 0.20).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.22).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+
+    final twinkle = 0.55 + 0.45 * math.sin(t * 2.0 + phase);
+    fillPaint.color = const Color(0xFFE2E8F0).withValues(
+      alpha: (0.68 * fade * twinkle * opacityScale).clamp(0.0, 1.0),
+    );
+    _drawFivePointStar(
+      canvas,
+      Offset(x, y),
+      compactStrip ? 2.6 : 4.0,
+      math.sin(t * 0.3 + phase) * 0.2,
+      fillPaint,
+    );
+  }
+}
+
+// ============================================================================
+// 16. US JUNETEENTH (Jun 19 · US only) — Juneteenth Liberty Nova Star with
+//     bursting horizon arc + rising red/gold/emerald freedom embers
+// ============================================================================
+void _paintJuneteenthScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  const palette = <Color>[
+    Color(0xFFDC2626), // Crimson red
+    Color(0xFFFACC15), // Liberation gold
+    Color(0xFF16A34A), // Emerald green
+    Color(0xFFF8FAFC), // Star white
+  ];
+
+  // A) Iconic Juneteenth Nova Burst + 5-point Freedom Star on the upper right
+  final cx = size.width * (compactStrip ? 0.84 : 0.82);
+  final cy = size.height * (compactStrip ? 0.48 : 0.42);
+  final pulse = 0.88 + 0.12 * math.sin(t * 2.2);
+  final starR = (compactStrip ? 7.5 : 13.5) * pulse;
+
+  // Radiant 12-point outer nova outline (inspired by the official Juneteenth flag)
+  final nova = Path();
+  for (var k = 0; k < 24; k++) {
+    final r = k.isEven ? starR * 1.95 : starR * 1.28;
+    final a = t * 0.18 + k * (math.pi / 12.0);
+    final px = cx + math.cos(a) * r;
+    final py = cy + math.sin(a) * r;
+    if (k == 0) {
+      nova.moveTo(px, py);
+    } else {
+      nova.lineTo(px, py);
+    }
+  }
+  nova.close();
+  strokePaint
+    ..color = const Color(0xFFFACC15).withValues(alpha: (0.48 * pulse * opacityScale).clamp(0.0, 1.0))
+    ..strokeWidth = compactStrip ? 0.9 : 1.3;
+  canvas.drawPath(nova, strokePaint);
+
+  fillPaint.color = const Color(0xFFFACC15).withValues(alpha: (0.18 * pulse * opacityScale).clamp(0.0, 1.0));
+  canvas.drawCircle(Offset(cx, cy), starR * 2.1, fillPaint);
+
+  fillPaint.color = Colors.white.withValues(alpha: (0.92 * opacityScale).clamp(0.0, 1.0));
+  _drawFivePointStar(canvas, Offset(cx, cy), starR, 0, fillPaint);
+
+  // Subtle new-horizon curved arc across the lower band (non-compact)
+  if (!compactStrip) {
+    final horizon = Path()
+      ..moveTo(0, size.height * 0.92)
+      ..quadraticBezierTo(size.width * 0.5, size.height * 0.72, size.width, size.height * 0.92);
+    strokePaint
+      ..color = const Color(0xFFFACC15).withValues(alpha: (0.18 * opacityScale).clamp(0.0, 1.0))
+      ..strokeWidth = 1.2;
+    canvas.drawPath(horizon, strokePaint);
+  }
+
+  // B) Rising red/gold/emerald celebration sparks & mini 5-point stars
+  final sparkCount = math.max(8, count);
+  for (var i = 0; i < sparkCount; i++) {
+    final depth = (i % 3) / 2.0;
+    final seedX = _hash(i * 41 + 11);
+    final seedY = _hash(i * 67 + 19);
+    final phase = _hash(i * 83 + 5) * math.pi * 2.0;
+    final speed = (compactStrip ? 0.13 : 0.052) * (0.62 + depth * 0.65);
+    final yNorm = 1.0 - ((seedY + t * speed) % 1.0);
+    final sway = math.sin(t * 0.9 + phase) * (compactStrip ? 8.0 : 15.0);
+    final x = ((seedX * size.width) + sway + size.width) % size.width;
+    final y = yNorm * size.height;
+
+    final fade = (yNorm / 0.16).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.22).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+
+    final col = palette[i % palette.length];
+    final alpha = ((0.38 + depth * 0.44) * fade * opacityScale).clamp(0.0, 1.0);
+    fillPaint.color = col.withValues(alpha: alpha);
+    if (i % 3 == 0) {
+      _drawFivePointStar(canvas, Offset(x, y), (compactStrip ? 2.4 : 3.6) + depth * 1.4, t * 0.5 + phase, fillPaint);
+    } else {
+      canvas.drawCircle(Offset(x, y), (compactStrip ? 1.4 : 2.1) + depth * 1.4, fillPaint);
+    }
+  }
+}
+
+// ============================================================================
+// 17. EASTER (Astronomical Easter Weekend · US) — Decorated pastel Easter eggs
+//     with zigzag stripes & polka dots + tiny spring wildflowers
+// ============================================================================
+void _paintEasterScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  const eggColors = <Color>[
+    Color(0xFFC4B5FD), // Pastel lavender
+    Color(0xFF99F6E4), // Mint aqua
+    Color(0xFFFECDD3), // Blossom pink
+    Color(0xFFFDE68A), // Buttercup yellow
+    Color(0xFFBAE6FD), // Sky pastel
+  ];
+  const accentColors = <Color>[
+    Color(0xFF7C3AED),
+    Color(0xFF0D9488),
+    Color(0xFFE11D48),
+    Color(0xFFD97706),
+    Color(0xFF0284C7),
+  ];
+
+  // A) Gently bobbing decorated Easter eggs (true egg profile + zigzag / dots)
+  final eggCount = compactStrip ? 4 : math.max(7, count ~/ 3);
+  for (var i = 0; i < eggCount; i++) {
+    final depth = (i % 3) / 2.0;
+    final seedX = _hash(i * 43 + 7);
+    final seedY = _hash(i * 59 + 17);
+    final phase = _hash(i * 79 + 11) * math.pi * 2.0;
+
+    final speed = (compactStrip ? 0.085 : 0.034) * (0.62 + depth * 0.55);
+    final yNorm = 1.0 - ((seedY + t * speed) % 1.0);
+    final sway = math.sin(t * 0.85 + phase) * (compactStrip ? 9.0 : 16.0);
+    final x = ((seedX * size.width) + sway + size.width) % size.width;
+    final y = yNorm * size.height;
+
+    final fade = (yNorm / 0.16).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.22).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+
+    final alpha = ((0.42 + depth * 0.42) * fade * opacityScale).clamp(0.0, 1.0);
+    final rx = (compactStrip ? 4.2 : 6.2) + depth * (compactStrip ? 1.5 : 2.8);
+    final ry = rx * 1.32;
+    final tilt = math.sin(t * 1.1 + phase) * 0.26;
+    final baseCol = eggColors[i % eggColors.length];
+    final stripeCol = accentColors[i % accentColors.length];
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(tilt);
+
+    // Authentic tapered egg contour (narrower at top, rounder at bottom)
+    final egg = Path()
+      ..moveTo(0, -ry)
+      ..cubicTo(rx * 0.88, -ry * 0.82, rx * 1.06, ry * 0.18, rx * 0.82, ry * 0.72)
+      ..cubicTo(rx * 0.52, ry * 1.08, -rx * 0.52, ry * 1.08, -rx * 0.82, ry * 0.72)
+      ..cubicTo(-rx * 1.06, ry * 0.18, -rx * 0.88, -ry * 0.82, 0, -ry)
+      ..close();
+
+    fillPaint.color = baseCol.withValues(alpha: alpha * 0.86);
+    canvas.drawPath(egg, fillPaint);
+
+    // Decorative zigzag band or polka dots clipped neatly inside the egg
+    canvas.save();
+    canvas.clipPath(egg);
+    if (i.isEven) {
+      final zig = Path()..moveTo(-rx * 1.1, 0);
+      for (var z = -3; z <= 3; z++) {
+        zig.lineTo(z * (rx * 0.36), z.isEven ? -ry * 0.14 : ry * 0.14);
+      }
+      strokePaint
+        ..color = stripeCol.withValues(alpha: (alpha * 0.78).clamp(0.0, 1.0))
+        ..strokeWidth = compactStrip ? 0.9 : 1.25;
+      canvas.drawPath(zig, strokePaint);
+    } else {
+      fillPaint.color = stripeCol.withValues(alpha: (alpha * 0.70).clamp(0.0, 1.0));
+      canvas.drawCircle(Offset(-rx * 0.35, -ry * 0.12), rx * 0.16, fillPaint);
+      canvas.drawCircle(Offset(rx * 0.35, -ry * 0.12), rx * 0.16, fillPaint);
+      canvas.drawCircle(Offset(0, ry * 0.30), rx * 0.18, fillPaint);
+    }
+    canvas.restore();
+    canvas.restore();
+  }
+
+  // B) Tiny spring 5-petal wildflowers drifting around the eggs
+  final flowerCount = compactStrip ? 4 : 8;
+  for (var f = 0; f < flowerCount; f++) {
+    final fx = _hash(f * 37 + 19) * size.width;
+    final fy = ((_hash(f * 53 + 3) + t * 0.03) % 1.0) * size.height;
+    final fade = (fy / (size.height * 0.18)).clamp(0.0, 1.0) *
+        ((size.height - fy) / (size.height * 0.24)).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+    final r = compactStrip ? 2.6 : 3.8;
+    fillPaint.color = Colors.white.withValues(alpha: (0.58 * fade * opacityScale).clamp(0.0, 1.0));
+    for (var p = 0; p < 5; p++) {
+      final a = t * 0.4 + p * (math.pi * 2.0 / 5.0);
+      canvas.drawCircle(Offset(fx + math.cos(a) * r * 0.65, fy + math.sin(a) * r * 0.65), r * 0.42, fillPaint);
+    }
+    fillPaint.color = const Color(0xFFFACC15).withValues(alpha: (0.85 * fade * opacityScale).clamp(0.0, 1.0));
+    canvas.drawCircle(Offset(fx, fy), r * 0.35, fillPaint);
   }
 }
 

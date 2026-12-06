@@ -284,6 +284,26 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
           icon: Icons.local_fire_department_rounded,
         ),
         (
+          mode: SeasonalEffectMode.usIndependence,
+          label: '4 de Julio (US)',
+          icon: Icons.star_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.usMemorial,
+          label: 'Memorial (US)',
+          icon: Icons.military_tech_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.juneteenth,
+          label: 'Juneteenth (US)',
+          icon: Icons.flare_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.easter,
+          label: 'Pascua / Easter',
+          icon: Icons.egg_rounded,
+        ),
+        (
           mode: SeasonalEffectMode.off,
           label: 'Desactivado',
           icon: Icons.block_rounded,

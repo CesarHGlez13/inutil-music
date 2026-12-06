@@ -48,13 +48,29 @@ void main() {
   });
 
   test('SeasonalEffectMode resolves global and regional MX/US/LATAM calendar dates accurately', () {
-    expect(SeasonalEffectMode.values.length, 15);
+    expect(SeasonalEffectMode.values.length, 19);
     for (final mode in SeasonalEffectMode.values) {
       expect(SeasonalEffectMode.fromCode(mode.code), mode);
     }
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.halloween, now: DateTime(2026, 7, 15)),
       ActiveSeasonalTheme.halloweenMist,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.usIndependence, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.usIndependence,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.usMemorial, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.usMemorial,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.juneteenth, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.juneteenth,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.easter, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.easter,
     );
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.threeKings, now: DateTime(2026, 7, 15)),
@@ -154,15 +170,39 @@ void main() {
     expect(resolvePatrioticPaletteCountryCode(countryCode: 'US', now: DateTime(2026, 5, 5)), 'MX');
     expect(resolvePatrioticPaletteCountryCode(countryCode: 'US', now: DateTime(2026, 7, 4)), 'US');
 
-    // United States regional holidays (4th of July, Thanksgiving, en_US Halloween vs es_US Día de Muertos)
+    // United States regional holidays (4th of July Statue of Liberty, Memorial/Veterans, Juneteenth, Easter, Thanksgiving, en_US Halloween vs es_US Día de Muertos)
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 4), countryCode: 'US', languageCode: 'en'),
-      ActiveSeasonalTheme.patriotic,
+      ActiveSeasonalTheme.usIndependence,
     );
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 4), countryCode: 'MX'),
       ActiveSeasonalTheme.none,
     );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 5, 25), countryCode: 'US'),
+      ActiveSeasonalTheme.usMemorial,
+    ); // Last Monday of May 2026 = May 25
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 11), countryCode: 'US'),
+      ActiveSeasonalTheme.usMemorial,
+    ); // Veterans Day
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 11), countryCode: 'MX'),
+      ActiveSeasonalTheme.none,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 6, 19), countryCode: 'US'),
+      ActiveSeasonalTheme.juneteenth,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 6, 19), countryCode: 'MX'),
+      ActiveSeasonalTheme.none,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 4, 5), countryCode: 'US'),
+      ActiveSeasonalTheme.easter,
+    ); // Easter Sunday 2026 = Apr 5
     expect(usThanksgivingDay(2026), 26); // 4th Thursday of Nov 2026 = Nov 26
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 26), countryCode: 'US', languageCode: 'en'),
@@ -228,6 +268,18 @@ void main() {
       'Día de Muertos · Humberto',
     );
     expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 6, 19), countryCode: 'US', spanish: false, firstName: 'Humberto'),
+      'Happy Juneteenth, Humberto',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 5, 25), countryCode: 'US', spanish: false, firstName: 'Humberto'),
+      'Memorial Day · Humberto',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 4, 5), countryCode: 'US', spanish: false, firstName: 'Humberto'),
+      'Happy Easter, Humberto',
+    );
+    expect(
       resolveSeasonalGreeting(now: DateTime(2026, 7, 4), countryCode: 'US', spanish: false, firstName: 'Humberto'),
       'Happy 4th of July, Humberto',
     );
@@ -253,11 +305,11 @@ void main() {
     }
   });
 
-  testWidgets('InutixSeasonalOverlay paints all 13 active themes across all 3 surface variants cleanly', (tester) async {
+  testWidgets('InutixSeasonalOverlay paints all 17 active themes across all 3 surface variants cleanly', (tester) async {
     final activeThemes = ActiveSeasonalTheme.values
         .where((t) => t != ActiveSeasonalTheme.none)
         .toList();
-    expect(activeThemes.length, 13);
+    expect(activeThemes.length, 17);
     for (final theme in activeThemes) {
       for (final variant in SeasonalSurfaceVariant.values) {
         await tester.pumpWidget(
@@ -279,27 +331,29 @@ void main() {
     }
   });
 
-  test('paintSeasonalParticles renders multi-phase physics cleanly for all 13 active themes', () {
+  test('paintSeasonalParticles renders multi-phase physics and landmarks cleanly for all 17 active themes', () {
     final activeThemes = ActiveSeasonalTheme.values
         .where((t) => t != ActiveSeasonalTheme.none)
         .toList();
     for (final theme in activeThemes) {
       for (final compact in [false, true]) {
         final size = compact ? const Size(360, 56) : const Size(390, 175);
-        for (final t in [0.0, 0.35, 1.1, 2.4, 3.9]) {
-          final recorder = ui.PictureRecorder();
-          final canvas = Canvas(recorder);
-          paintSeasonalParticles(
-            canvas: canvas,
-            size: size,
-            theme: theme,
-            elapsedSeconds: t,
-            particleCount: compact ? 14 : 26,
-            countryCode: 'CO',
-            compactStrip: compact,
-          );
-          final picture = recorder.endRecording();
-          picture.dispose();
+        for (final cc in ['MX', 'US', 'BR', 'AR', 'PE', 'CO']) {
+          for (final t in [0.0, 0.35, 1.1, 2.4, 3.9]) {
+            final recorder = ui.PictureRecorder();
+            final canvas = Canvas(recorder);
+            paintSeasonalParticles(
+              canvas: canvas,
+              size: size,
+              theme: theme,
+              elapsedSeconds: t,
+              particleCount: compact ? 14 : 26,
+              countryCode: cc,
+              compactStrip: compact,
+            );
+            final picture = recorder.endRecording();
+            picture.dispose();
+          }
         }
       }
     }
