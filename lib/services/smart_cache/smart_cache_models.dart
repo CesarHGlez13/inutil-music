@@ -135,6 +135,7 @@ class SmartCacheConfig {
     this.preferWhileCharging = false,
     this.mobilePolicy = SmartCacheMobilePolicy.essentialOnly,
     this.mobileDailyLimitMb = 50,
+    this.autoScaleCap = true,
     this.maxCacheBytes = defaultMaxCacheBytes,
     this.mediaVaultBaseUrl = '',
   });
@@ -142,17 +143,31 @@ class SmartCacheConfig {
   static const int mb = 1024 * 1024;
   static const int gb = 1024 * mb;
 
-  static const int defaultMaxCacheBytes = 500 * mb;
+  static const int defaultMaxCacheBytes = 1536 * mb;
   static const int minCustomCacheBytes = 50 * mb;
+  static const int maxAutoCacheBytes = 5 * gb;
   static const int maxCustomCacheBytes = 8 * gb;
 
+  /// Dynamically picks an optimal Smart Cache storage cap (up to 5 GB) based
+  /// on available free device storage while always preserving comfortable
+  /// headroom on the device.
+  static int recommendedCapBytesForFreeSpace(int deviceFreeBytes) {
+    if (deviceFreeBytes <= 0) return defaultMaxCacheBytes;
+    if (deviceFreeBytes < 4 * gb) return 500 * mb;
+    if (deviceFreeBytes < 10 * gb) return 1 * gb;
+    if (deviceFreeBytes < 20 * gb) return 2 * gb;
+    if (deviceFreeBytes < 35 * gb) return 3 * gb;
+    if (deviceFreeBytes < 50 * gb) return 4 * gb;
+    return maxAutoCacheBytes;
+  }
+
   static const List<int> presetCapBytes = <int>[
-    100 * mb,
-    250 * mb,
     500 * mb,
     1 * gb,
     2 * gb,
     3 * gb,
+    4 * gb,
+    5 * gb,
   ];
 
   static const List<int> mobileDailyCapPresetsMb = <int>[
@@ -170,7 +185,14 @@ class SmartCacheConfig {
   final bool preferWhileCharging;
   final SmartCacheMobilePolicy mobilePolicy;
   final int mobileDailyLimitMb;
+  final bool autoScaleCap;
   final int maxCacheBytes;
+
+  /// Effective cap honoring [autoScaleCap] when enabled and [deviceFreeBytes]
+  /// is reported by the host OS.
+  int effectiveMaxBytes(int deviceFreeBytes) => autoScaleCap
+      ? recommendedCapBytesForFreeSpace(deviceFreeBytes)
+      : maxCacheBytes;
 
   /// Optional private Inutix Media Vault base URL (e.g. https://api.inutix.com)
   /// per HANDOFF_CONTRACT.md. Empty string means local Smart Cache + existing
@@ -185,6 +207,7 @@ class SmartCacheConfig {
     bool? preferWhileCharging,
     SmartCacheMobilePolicy? mobilePolicy,
     int? mobileDailyLimitMb,
+    bool? autoScaleCap,
     int? maxCacheBytes,
     String? mediaVaultBaseUrl,
   }) {
@@ -196,6 +219,7 @@ class SmartCacheConfig {
       preferWhileCharging: preferWhileCharging ?? this.preferWhileCharging,
       mobilePolicy: mobilePolicy ?? this.mobilePolicy,
       mobileDailyLimitMb: mobileDailyLimitMb ?? this.mobileDailyLimitMb,
+      autoScaleCap: autoScaleCap ?? this.autoScaleCap,
       maxCacheBytes: maxCacheBytes ?? this.maxCacheBytes,
       mediaVaultBaseUrl: mediaVaultBaseUrl ?? this.mediaVaultBaseUrl,
     );
@@ -209,6 +233,7 @@ class SmartCacheConfig {
     'preferWhileCharging': preferWhileCharging,
     'mobilePolicy': mobilePolicy.storageValue,
     'mobileDailyLimitMb': mobileDailyLimitMb,
+    'autoScaleCap': autoScaleCap,
     'maxCacheBytes': maxCacheBytes,
     'mediaVaultBaseUrl': mediaVaultBaseUrl,
   };
@@ -219,7 +244,13 @@ class SmartCacheConfig {
     if (raw == null || raw.trim().isEmpty) return const SmartCacheConfig();
     try {
       final map = jsonDecode(raw) as Map<String, dynamic>;
-      final cap = (map['maxCacheBytes'] as num?)?.toInt() ?? defaultMaxCacheBytes;
+      final rawCap = (map['maxCacheBytes'] as num?)?.toInt();
+      // Migrate legacy unmodified 500 MB default automatically to adaptive
+      // device-aware scaling (up to 5 GB) unless the user picked a custom cap.
+      final autoScale =
+          map['autoScaleCap'] as bool? ??
+          (rawCap == null || rawCap == 500 * mb);
+      final cap = rawCap ?? defaultMaxCacheBytes;
       return SmartCacheConfig(
         enabled: map['enabled'] as bool? ?? true,
         wifiPrefetchEnabled: map['wifiPrefetchEnabled'] as bool? ?? true,
@@ -230,6 +261,7 @@ class SmartCacheConfig {
           map['mobilePolicy'] as String?,
         ),
         mobileDailyLimitMb: (map['mobileDailyLimitMb'] as num?)?.toInt() ?? 50,
+        autoScaleCap: autoScale,
         maxCacheBytes: cap.clamp(minCustomCacheBytes, maxCustomCacheBytes),
         mediaVaultBaseUrl: (map['mediaVaultBaseUrl'] as String? ?? '').trim(),
       );

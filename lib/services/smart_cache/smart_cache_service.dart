@@ -130,10 +130,15 @@ class InutixSmartCacheService extends ChangeNotifier {
     await _refreshStatusInternal();
   }
 
+  int get effectiveMaxCacheBytes =>
+      _config.effectiveMaxBytes(_device.deviceFreeBytes);
+
   Future<void> updateConfig(SmartCacheConfig next) async {
     await initialize();
-    final capShrank = next.maxCacheBytes < _config.maxCacheBytes;
+    final previousCap = effectiveMaxCacheBytes;
     _config = next;
+    final nextCap = effectiveMaxCacheBytes;
+    final capShrank = nextCap < previousCap;
     try {
       final prefs = await _prefsProvider();
       await prefs.setString(_configPrefsKey, next.encode());
@@ -142,7 +147,7 @@ class InutixSmartCacheService extends ChangeNotifier {
       cancelPendingPrefetch();
     }
     if (capShrank) {
-      await _store.enforceMaxBytes(next.maxCacheBytes);
+      await _store.enforceMaxBytes(nextCap);
     }
     await _refreshStatusInternal();
   }
@@ -155,7 +160,7 @@ class InutixSmartCacheService extends ChangeNotifier {
   Future<void> _refreshStatusInternal() async {
     _device = await _deviceReader.read();
     _stats = await _store.computeStats(
-      maxBytes: _config.maxCacheBytes,
+      maxBytes: effectiveMaxCacheBytes,
       deviceFreeBytes: _device.deviceFreeBytes,
       pendingCount: _pendingCount,
       mobileBytesUsedToday: _mobileBytesUsedToday,
@@ -341,7 +346,7 @@ class InutixSmartCacheService extends ChangeNotifier {
       extension: extension,
       affinityScore: affinityScore,
     );
-    await _store.enforceMaxBytes(_config.maxCacheBytes);
+    await _store.enforceMaxBytes(effectiveMaxCacheBytes);
     await refreshStatus();
     return _store.lookupByCacheKey(entry.cacheKey);
   }
@@ -531,7 +536,7 @@ class InutixSmartCacheService extends ChangeNotifier {
         _pendingCount = (_pendingCount - 1).clamp(0, 10000);
       }
 
-      await _store.enforceMaxBytes(_config.maxCacheBytes);
+      await _store.enforceMaxBytes(effectiveMaxCacheBytes);
       _lastSyncAt = _clock();
       try {
         final prefs = await _prefsProvider();

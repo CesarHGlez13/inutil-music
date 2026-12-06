@@ -33,6 +33,7 @@ import '../providers/player/related_radio_queue_extender.dart';
 import '../providers/smart_cache_provider.dart';
 import '../providers/spotify_canvas_provider.dart';
 import '../providers/taste_profile_provider.dart';
+import '../providers/video_preview_provider.dart';
 import 'source_image.dart';
 import 'spotify_canvas_video.dart';
 import 'track_change_transition.dart';
@@ -568,14 +569,21 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
     final mediaVault = ref.read(inutixMediaVaultClientProvider);
     final spotifyResolver = ref.read(spotifyCanvasResolverProvider);
     final appleResolver = ref.read(appleAnimatedArtworkResolverProvider);
-    // Audio-first priority: while audio is starting or its buffer headroom is
-    // low (<5s), only already-cached Smart Cache mini-canvases resolve (0 bytes);
-    // remote lookups wait until audio is comfortably buffered.
-    var networkAllowsVideo = true;
-    if (smartCache.config.enabled) {
+    final settings = ref.read(settingsControllerProvider).value;
+    final userAllowsVisualVideo =
+        (settings?.spotifyCanvasEnabled ?? true) ||
+        (settings?.appleAnimatedArtworkEnabled ?? false);
+    // Allow resolving & playing the single focused card's official Canvas /
+    // Apple Animated video whenever the user has visual videos enabled and the
+    // device is online (not blocked by Smart Cache's background-prefetch
+    // `essentialOnly` cellular gate, since this is an explicit foreground card).
+    var networkAllowsVideo = userAllowsVisualVideo;
+    if (networkAllowsVideo && smartCache.config.enabled) {
       try {
-        networkAllowsVideo = await smartCache
-            .shouldDownloadPlaybackVideoOnCurrentNetwork();
+        await smartCache.initialize();
+        if (smartCache.deviceSnapshot.isOffline) {
+          networkAllowsVideo = false;
+        }
       } catch (_) {}
     }
     if (!mounted || gen != _probeGeneration) return;
@@ -820,6 +828,37 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
       }
     } catch (_) {}
 
+    // 4. Official Music Video preview clip fallback when neither Spotify Canvas
+    //    nor Apple Animated Cover exists for this track.
+    try {
+      final clip = await ref
+          .read(videoPreviewResolverProvider)
+          .resolveForTrack(
+            title: candidate.title,
+            artist: candidate.artist,
+            videoId: candidate.videoId.isNotEmpty ? candidate.videoId : null,
+          );
+      final previewUri = clip?.videoUrl;
+      if (previewUri != null) {
+        final localUri = await _existingLocalFileUri(
+          candidate.key,
+          previewUri,
+          smartCache,
+        );
+        _lookupCache[candidate.key] = _CachedMiniCanvasLookup(
+          previewUri,
+          _OfficialMiniCanvasKind.spotifyCanvas,
+          now.add(const Duration(hours: 2)),
+        );
+        return _ResolvedMiniCanvas(
+          candidate: candidate,
+          remoteUrl: previewUri,
+          kind: _OfficialMiniCanvasKind.spotifyCanvas,
+          localFileUri: localUri,
+        );
+      }
+    } catch (_) {}
+
     _lookupCache[candidate.key] = _CachedMiniCanvasLookup(
       null,
       null,
@@ -933,10 +972,8 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
       if (PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) {
         return;
       }
-      if (smartCache.config.enabled) {
-        final allowed = await smartCache
-            .shouldDownloadPlaybackVideoOnCurrentNetwork();
-        if (!allowed) return;
+      if (smartCache.config.enabled && smartCache.deviceSnapshot.isOffline) {
+        return;
       }
 
       final bytes = await _downloadVideoBytes(url);

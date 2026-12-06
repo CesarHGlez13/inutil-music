@@ -5199,9 +5199,104 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     if (mode == PlaybackShuffleMode.discovery && enable) {
       _applyDiscoveryShuffleOrdering();
       _publishPlaybackQueue();
-    } else if (mode == PlaybackShuffleMode.smart && enable) {
+    } else if (enable && _shuffleAvoidRecent) {
+      _applyAvoidRecentOrdering();
+      _publishPlaybackQueue();
+    }
+    if (mode == PlaybackShuffleMode.smart && enable) {
       unawaited(_injectSmartShuffleRecommendations());
     }
+  }
+
+  bool _shuffleAvoidRecent = true;
+
+  bool get shuffleAvoidRecent => _shuffleAvoidRecent;
+
+  int get upcomingShuffleCount => _shufflePlan.length;
+
+  int get smartShuffleInjectedCount => _queue
+      .where((item) => item.logicalEntryId?.startsWith('smart:') ?? false)
+      .length;
+
+  void setShuffleAvoidRecent(bool enabled) {
+    if (_shuffleAvoidRecent == enabled) return;
+    _shuffleAvoidRecent = enabled;
+    if (_shuffleEnabled && _shufflePlan.length > 1) {
+      if (enabled) {
+        _applyAvoidRecentOrdering();
+        if (shuffleMode == PlaybackShuffleMode.discovery) {
+          _applyDiscoveryShuffleOrdering();
+        }
+        _publishPlaybackQueue();
+      }
+    }
+  }
+
+  /// Immediately re-randomizes the upcoming shuffle queue without interrupting
+  /// the currently playing track.
+  int reshuffleNow() {
+    if (isLiveQueueActive || _queue.length <= 1) return 0;
+    if (!_shuffleEnabled) {
+      setShuffleMode(PlaybackShuffleMode.standard);
+      return _shufflePlan.length;
+    }
+    _resetQueueNavigation();
+    _resetShuffleHistory();
+    _ensureShufflePlan();
+    if (_shuffleAvoidRecent) {
+      _applyAvoidRecentOrdering();
+    }
+    if (shuffleMode == PlaybackShuffleMode.discovery) {
+      _applyDiscoveryShuffleOrdering();
+    }
+    _publishPlaybackQueue();
+    _syncPlaybackOptions();
+    _remotePrefetch.invalidate();
+    unawaited(_warmUpcomingRemoteTracks(_playRequestId));
+    return _shufflePlan.length;
+  }
+
+  /// Moves tracks already heard in the recent listening history toward the back
+  /// of the upcoming shuffle plan ("Menos repeticiones" Spotify behavior).
+  void _applyAvoidRecentOrdering() {
+    if (_queue.length <= 2 || _shufflePlan.length <= 1) return;
+    final recent = ref.read(historyProvider).value ?? const <LocalTrack>[];
+    if (recent.isEmpty) return;
+    final recentKeys = <String>{
+      for (final t in recent.take(35)) ...[
+        if (t.sourceId != null && t.sourceId!.trim().isNotEmpty)
+          t.sourceId!.trim().toLowerCase(),
+        '${t.title.trim().toLowerCase()}|${t.artist.trim().toLowerCase()}',
+      ],
+    };
+    final fresh = <int>[];
+    final repeated = <int>[];
+    for (final idx in _shufflePlan) {
+      if (idx < 0 || idx >= _queue.length) continue;
+      final item = _queue[idx];
+      final key =
+          '${item.presentation.title.trim().toLowerCase()}|${item.presentation.artist.trim().toLowerCase()}';
+      if (recentKeys.contains(item.id.toLowerCase()) ||
+          recentKeys.contains(key)) {
+        repeated.add(idx);
+      } else {
+        fresh.add(idx);
+      }
+    }
+    if (fresh.isEmpty || repeated.isEmpty) return;
+    _queueNavigation.restoreShuffleState(
+      playedIndices: _shufflePlayedIndices,
+      plan: <int>[...fresh, ...repeated],
+    );
+  }
+
+  /// Fetches and interleaves fresh Smart Shuffle recommendations on demand.
+  Future<int> boostSmartShuffleRecommendations() async {
+    if (isLiveQueueActive || _queue.isEmpty) return 0;
+    if (shuffleMode != PlaybackShuffleMode.smart) {
+      setShuffleMode(PlaybackShuffleMode.smart);
+    }
+    return _injectSmartShuffleRecommendations();
   }
 
   /// Spreads tracks by the same artist apart in the upcoming shuffle plan so
@@ -5238,17 +5333,17 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   /// Fetches up to 6 curated related tracks matching the currently playing song
   /// and interleaves them every 2 tracks in the upcoming shuffle plan (Spotify
   /// Smart Shuffle).
-  Future<void> _injectSmartShuffleRecommendations() async {
+  Future<int> _injectSmartShuffleRecommendations() async {
     if (_smartShuffleFetching ||
         _disposed ||
         isLiveQueueActive ||
         _queue.isEmpty ||
         _queueIndex < 0 ||
         _queueIndex >= _queue.length) {
-      return;
+      return 0;
     }
     final searchService = ref.read(youtubeMusicSearchProvider);
-    if (searchService is! YouTubeMusicRelated) return;
+    if (searchService is! YouTubeMusicRelated) return 0;
 
     final current = _queue[_queueIndex];
     const linkCodec = InutilTrackLinkCodec();
@@ -5261,7 +5356,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         linkCodec.extractVideoId(currentLocal?.sourceUrl ?? '') ??
         linkCodec.extractVideoId(currentLocal?.sourceId ?? '');
     if (seedVideoId == null && current.presentation.title.trim().isEmpty) {
-      return;
+      return 0;
     }
 
     _smartShuffleFetching = true;
@@ -5283,7 +5378,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       if (resolvedSeed == null ||
           _disposed ||
           shuffleMode != PlaybackShuffleMode.smart) {
-        return;
+        return 0;
       }
 
       final page = await (searchService as YouTubeMusicRelated).getNext(
@@ -5294,7 +5389,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       if (_disposed ||
           shuffleMode != PlaybackShuffleMode.smart ||
           page.songs.isEmpty) {
-        return;
+        return 0;
       }
 
       final existingKeys = <String>{
@@ -5327,7 +5422,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       if (freshItems.isEmpty ||
           _disposed ||
           shuffleMode != PlaybackShuffleMode.smart) {
-        return;
+        return 0;
       }
 
       final firstNewIndex = _queue.length;
@@ -5365,8 +5460,10 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       );
       _publishPlaybackQueue();
       unawaited(_warmUpcomingRemoteTracks(_playRequestId));
+      return freshItems.length;
     } catch (_) {
       // Non-fatal: keep normal shuffle if related endpoint is unreachable.
+      return 0;
     } finally {
       _smartShuffleFetching = false;
     }

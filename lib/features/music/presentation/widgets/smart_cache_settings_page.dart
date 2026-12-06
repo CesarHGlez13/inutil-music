@@ -173,9 +173,12 @@ class _SmartCacheSettingsPageState
               key: const ValueKey('smart-cache-storage-cap'),
               icon: Icons.sd_storage_outlined,
               title: 'Límite máximo de caché',
-              valueLabel: formatSmartCacheBytes(config.maxCacheBytes),
-              subtitle:
-                  'Al llenarse, elimina automáticamente lo menos usado (LRU).',
+              valueLabel: config.autoScaleCap
+                  ? 'Auto · ${formatSmartCacheBytes(stats.maxBytes)}'
+                  : formatSmartCacheBytes(config.maxCacheBytes),
+              subtitle: config.autoScaleCap
+                  ? 'Se ajusta al espacio libre del dispositivo (hasta 5 GB).'
+                  : 'Al llenarse, elimina automáticamente lo menos usado (LRU).',
               enabled: config.enabled,
               onTap: () => _pickStorageCap(context, service),
             ),
@@ -339,6 +342,10 @@ class _SmartCacheSettingsPageState
       showDragHandle: true,
       builder: (ctx) {
         final current = service.config.maxCacheBytes;
+        final isAuto = service.config.autoScaleCap;
+        final autoBytes = service.config.effectiveMaxBytes(
+          service.deviceSnapshot.deviceFreeBytes,
+        );
         return SafeArea(
           child: SingleChildScrollView(
             child: Column(
@@ -354,10 +361,22 @@ class _SmartCacheSettingsPageState
                     ),
                   ),
                 ),
+                ListTile(
+                  leading: const Icon(Icons.auto_awesome_rounded),
+                  title: Text(
+                    'Automático (${formatSmartCacheBytes(autoBytes)})',
+                  ),
+                  subtitle: const Text(
+                    'Aumenta según el espacio disponible (hasta 5 GB)',
+                  ),
+                  trailing: isAuto ? const Icon(Icons.check_rounded) : null,
+                  onTap: () => Navigator.of(ctx).pop(-2),
+                ),
+                const Divider(height: 1),
                 for (final cap in SmartCacheConfig.presetCapBytes)
                   ListTile(
                     title: Text(formatSmartCacheBytes(cap)),
-                    trailing: cap == current
+                    trailing: !isAuto && cap == current
                         ? const Icon(Icons.check_rounded)
                         : null,
                     onTap: () => Navigator.of(ctx).pop(cap),
@@ -378,11 +397,18 @@ class _SmartCacheSettingsPageState
       },
     );
     if (selected == null) return;
+    if (selected == -2) {
+      await service.updateConfig(
+        service.config.copyWith(autoScaleCap: true),
+      );
+      return;
+    }
     if (selected == -1 && context.mounted) {
       final custom = await _promptCustomCapMb(context, service);
       if (custom != null) {
         await service.updateConfig(
           service.config.copyWith(
+            autoScaleCap: false,
             maxCacheBytes: (custom * SmartCacheConfig.mb).clamp(
               SmartCacheConfig.minCustomCacheBytes,
               SmartCacheConfig.maxCustomCacheBytes,
@@ -394,7 +420,7 @@ class _SmartCacheSettingsPageState
     }
     if (selected > 0) {
       await service.updateConfig(
-        service.config.copyWith(maxCacheBytes: selected),
+        service.config.copyWith(autoScaleCap: false, maxCacheBytes: selected),
       );
     }
   }

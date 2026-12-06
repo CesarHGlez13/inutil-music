@@ -124,9 +124,13 @@ class AppStrings {
   String get home => choose('Inicio', 'Home');
   String homeGreeting({required int hour}) {
     assert(hour >= 0 && hour < 24);
-    return hour < 12
-        ? choose('Buenos días', 'Good morning')
-        : choose('Buenas tardes', 'Good afternoon');
+    if (hour >= 5 && hour < 12) {
+      return choose('Buenos días', 'Good morning');
+    }
+    if (hour >= 12 && hour < 19) {
+      return choose('Buenas tardes', 'Good afternoon');
+    }
+    return choose('Buenas noches', 'Good evening');
   }
 
   String get refreshHomeRecommendations =>

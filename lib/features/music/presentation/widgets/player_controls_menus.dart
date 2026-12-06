@@ -491,6 +491,91 @@ class _PlayerMenu extends ConsumerWidget {
                     return;
                   }
                   switch (value) {
+                    case 'visual-mode:open-picker':
+                      final pickedMode =
+                          await showPlaybackMenuBottomSheet<String>(
+                            context: actionContext,
+                            builder: (pickerCtx) => _PlayerVisualModePickerSheet(
+                              strings: strings,
+                              currentMode: currentVisualMode,
+                              visualStatusLabel: visualStatusLabel,
+                              canForceLoadVisual:
+                                  canForceLoadVisual &&
+                                  (AppPlatform.supportsRemoteArtworkVideo ||
+                                      AppPlatform.isFlutterTest),
+                              supportsRemoteVideo:
+                                  AppPlatform.supportsRemoteArtworkVideo ||
+                                  AppPlatform.isFlutterTest,
+                            ),
+                          );
+                      if (pickedMode == null || !actionContext.mounted) return;
+                      if (pickedMode == 'visual-mode:force-load') {
+                        PlaybackNetworkPressure.instance
+                            .reportHealthyPlayback();
+                        ref.invalidate(spotifyCanvasUrlProvider(canvasTrack));
+                        ref.invalidate(
+                          appleAnimatedArtworkUrlProvider(appleQuery),
+                        );
+                        ref
+                            .read(playerVisualForceReloadNonceProvider.notifier)
+                            .bump();
+                        ScaffoldMessenger.maybeOf(actionContext)
+                          ?..hideCurrentSnackBar()
+                          ..showSnackBar(
+                            SnackBar(
+                              behavior: SnackBarBehavior.floating,
+                              duration: const Duration(milliseconds: 2200),
+                              content: Text(
+                                spanish
+                                    ? 'Buscando Canvas / portada animada para esta canción…'
+                                    : 'Fetching Canvas / animated cover for this track…',
+                              ),
+                            ),
+                          );
+                      } else if (pickedMode == 'visual-mode:canvas') {
+                        unawaited(
+                          ref
+                              .read(settingsControllerProvider.notifier)
+                              .setPlayerVisualBackdropMode(
+                                PlayerVisualBackdropMode.videoCanvas,
+                              ),
+                        );
+                      } else if (pickedMode == 'visual-mode:animated') {
+                        unawaited(
+                          ref
+                              .read(settingsControllerProvider.notifier)
+                              .setPlayerVisualBackdropMode(
+                                PlayerVisualBackdropMode.appleAnimatedArtwork,
+                              ),
+                        );
+                      } else if (pickedMode == 'visual-mode:hd') {
+                        unawaited(
+                          ref
+                              .read(settingsControllerProvider.notifier)
+                              .setPlayerVisualBackdropMode(
+                                PlayerVisualBackdropMode.staticCover,
+                              ),
+                        );
+                      }
+                      return;
+                    case 'visual-transition:open-picker':
+                      final pickedStyle =
+                          await showPlaybackMenuBottomSheet<
+                            PlayerVisualTransitionStyle
+                          >(
+                            context: actionContext,
+                            builder: (_) => _PlayerTransitionPickerSheet(
+                              strings: strings,
+                              currentStyle: currentTransitionStyle,
+                            ),
+                          );
+                      if (pickedStyle == null || !actionContext.mounted) return;
+                      unawaited(
+                        ref
+                            .read(settingsControllerProvider.notifier)
+                            .setPlayerVisualTransitionStyle(pickedStyle),
+                      );
+                      return;
                     case 'visual-mode:force-load':
                       PlaybackNetworkPressure.instance.reportHealthyPlayback();
                       ref.invalidate(spotifyCanvasUrlProvider(canvasTrack));
@@ -836,53 +921,6 @@ class _PlayerOptionsMenu extends StatelessWidget {
         visualBackdropMode == PlayerVisualBackdropMode.videoCanvas;
     final isAnimatedSelected =
         visualBackdropMode == PlayerVisualBackdropMode.appleAnimatedArtwork;
-    final isHdSelected = !isCanvasSelected && !isAnimatedSelected;
-
-    Widget visualPill({
-      required String key,
-      required String value,
-      required IconData icon,
-      required String label,
-      required bool selected,
-      required bool enabled,
-    }) {
-      final bg = selected
-          ? scheme.primary
-          : foreground.withValues(alpha: 0.08);
-      final fg = selected
-          ? scheme.onPrimary
-          : foreground.withValues(alpha: enabled ? 0.86 : 0.35);
-      return Expanded(
-        child: Material(
-          color: bg,
-          borderRadius: BorderRadius.circular(12),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: ValueKey(key),
-            onTap: enabled ? () => Navigator.of(context).pop(value) : null,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 18, color: fg),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: fg,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
-                    ),
-                  ),
-                ],
-              ),
-            ),
-          ),
-        ),
-      );
-    }
 
     Widget action({
       required String key,
@@ -939,214 +977,226 @@ class _PlayerOptionsMenu extends StatelessWidget {
               ],
             ),
             const SizedBox(height: 10),
-            Text(
-              strings.playerMenuVisualModeTitle,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: foreground.withValues(alpha: 0.65),
-                fontWeight: FontWeight.w700,
-              ),
-            ),
-            const SizedBox(height: 8),
-            Row(
-              key: const ValueKey('player-menu-visual-mode-strip'),
-              children: [
-                visualPill(
-                  key: 'player-menu-visual-canvas',
-                  value: 'visual-mode:canvas',
-                  icon: Icons.movie_filter_rounded,
-                  label: strings.playerMenuModeCanvas,
-                  selected: isCanvasSelected,
-                  enabled: supportsRemoteVideo,
-                ),
-                const SizedBox(width: 8),
-                visualPill(
-                  key: 'player-menu-visual-animated',
-                  value: 'visual-mode:animated',
-                  icon: Icons.auto_awesome_rounded,
-                  label: strings.playerMenuModeAnimated,
-                  selected: isAnimatedSelected,
-                  enabled: supportsRemoteVideo,
-                ),
-                const SizedBox(width: 8),
-                visualPill(
-                  key: 'player-menu-visual-hd',
-                  value: 'visual-mode:hd',
-                  icon: Icons.hd_rounded,
-                  label: strings.playerMenuModeHdCover,
-                  selected: isHdSelected,
-                  enabled: true,
-                ),
-              ],
-            ),
-            if (visualStatusLabel != null) ...[
-              const SizedBox(height: 8),
-              Container(
-                key: const ValueKey('player-menu-visual-status'),
-                padding: const EdgeInsets.symmetric(
-                  horizontal: 11,
-                  vertical: 7,
-                ),
-                decoration: BoxDecoration(
-                  color: foreground.withValues(alpha: 0.06),
-                  borderRadius: BorderRadius.circular(12),
-                  border: Border.all(
-                    color: foreground.withValues(alpha: 0.09),
-                  ),
-                ),
-                child: Row(
-                  children: [
-                    Icon(
-                      Icons.info_outline_rounded,
-                      size: 14,
-                      color: scheme.primary,
+            Builder(
+              builder: (context) {
+                final spanish = strings.language != 'en';
+                final activeVisualLabel = isCanvasSelected
+                    ? strings.choose('Automático', 'Automatic')
+                    : isAnimatedSelected
+                    ? strings.playerMenuModeAnimated
+                    : strings.playerMenuModeHdCover;
+                final activeVisualIcon = isCanvasSelected
+                    ? Icons.auto_awesome_motion_rounded
+                    : isAnimatedSelected
+                    ? Icons.auto_awesome_rounded
+                    : Icons.hd_rounded;
+                final (IconData activeTransIcon, String activeTransLabel) =
+                    switch (visualTransitionStyle) {
+                      PlayerVisualTransitionStyle.blurMorph => (
+                        Icons.blur_on_rounded,
+                        strings.playerVisualTransitionBlurMorph,
+                      ),
+                      PlayerVisualTransitionStyle.directionalSlide => (
+                        Icons.swipe_rounded,
+                        strings.playerVisualTransitionSlide,
+                      ),
+                      PlayerVisualTransitionStyle.spatialFlip => (
+                        Icons.threed_rotation_rounded,
+                        strings.choose('Giro 3D', '3D Flip'),
+                      ),
+                      PlayerVisualTransitionStyle.cinematicZoom => (
+                        Icons.zoom_in_map_rounded,
+                        strings.choose('Zoom Cine', 'Cine Zoom'),
+                      ),
+                      PlayerVisualTransitionStyle.deckLift => (
+                        Icons.layers_rounded,
+                        strings.choose('Elevación', 'Deck Lift'),
+                      ),
+                      PlayerVisualTransitionStyle.prismSweep => (
+                        Icons.flare_rounded,
+                        strings.choose('Destello', 'Prism Sweep'),
+                      ),
+                    };
+
+                return Container(
+                  key: const ValueKey('player-menu-visual-compact-card'),
+                  decoration: BoxDecoration(
+                    color: foreground.withValues(alpha: 0.055),
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: foreground.withValues(alpha: 0.09),
                     ),
-                    const SizedBox(width: 7),
-                    Expanded(
-                      child: Text(
-                        visualStatusLabel!,
-                        maxLines: 2,
-                        overflow: TextOverflow.ellipsis,
-                        style: theme.textTheme.bodySmall?.copyWith(
-                          color: foreground.withValues(alpha: 0.80),
-                          fontSize: 11.5,
-                          fontWeight: FontWeight.w600,
+                  ),
+                  clipBehavior: Clip.antiAlias,
+                  child: Column(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      InkWell(
+                        key: const ValueKey('player-menu-visual-mode-strip'),
+                        onTap: () => Navigator.of(
+                          context,
+                        ).pop('visual-mode:open-picker'),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 12, 10, 12),
+                          child: Row(
+                            children: [
+                              Icon(
+                                activeVisualIcon,
+                                size: 20,
+                                color: scheme.primary,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      strings.playerMenuVisualModeTitle,
+                                      style: theme.textTheme.bodyMedium
+                                          ?.copyWith(
+                                            color: foreground,
+                                            fontWeight: FontWeight.w700,
+                                          ),
+                                    ),
+                                    if (visualStatusLabel != null) ...[
+                                      const SizedBox(height: 2),
+                                      Text(
+                                        visualStatusLabel!,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: theme.textTheme.bodySmall
+                                            ?.copyWith(
+                                              color: foreground.withValues(
+                                                alpha: 0.65,
+                                              ),
+                                              fontSize: 11.5,
+                                            ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                              if (canForceLoadVisual) ...[
+                                TextButton(
+                                  key: const ValueKey(
+                                    'player-menu-visual-force-load',
+                                  ),
+                                  onPressed: () => Navigator.of(
+                                    context,
+                                  ).pop('visual-mode:force-load'),
+                                  style: TextButton.styleFrom(
+                                    foregroundColor: scheme.primary,
+                                    visualDensity: VisualDensity.compact,
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 8,
+                                      vertical: 4,
+                                    ),
+                                    minimumSize: Size.zero,
+                                    tapTargetSize:
+                                        MaterialTapTargetSize.shrinkWrap,
+                                  ),
+                                  child: Text(
+                                    spanish ? 'Cargar' : 'Load',
+                                    style: const TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w800,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 2),
+                              ],
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.primary.withValues(alpha: 0.16),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  activeVisualLabel,
+                                  style: TextStyle(
+                                    color: scheme.primary,
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: foreground.withValues(alpha: 0.45),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
-                    ),
-                    if (canForceLoadVisual) ...[
-                      const SizedBox(width: 6),
-                      TextButton(
-                        key: const ValueKey('player-menu-visual-force-load'),
-                        onPressed: () => Navigator.of(
+                      Divider(
+                        height: 1,
+                        indent: 14,
+                        endIndent: 14,
+                        color: foreground.withValues(alpha: 0.08),
+                      ),
+                      InkWell(
+                        key: const ValueKey('player-menu-transition-strip'),
+                        onTap: () => Navigator.of(
                           context,
-                        ).pop('visual-mode:force-load'),
-                        style: TextButton.styleFrom(
-                          foregroundColor: scheme.primary,
-                          visualDensity: VisualDensity.compact,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 8,
-                            vertical: 4,
-                          ),
-                          minimumSize: Size.zero,
-                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                        ),
-                        child: Text(
-                          strings.choose('Cargar', 'Load'),
-                          style: const TextStyle(
-                            fontSize: 11.5,
-                            fontWeight: FontWeight.w800,
+                        ).pop('visual-transition:open-picker'),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(14, 11, 10, 11),
+                          child: Row(
+                            children: [
+                              Icon(
+                                activeTransIcon,
+                                size: 20,
+                                color: scheme.primary,
+                              ),
+                              const SizedBox(width: 12),
+                              Expanded(
+                                child: Text(
+                                  strings.playerVisualTransitionTitle,
+                                  style: theme.textTheme.bodyMedium?.copyWith(
+                                    color: foreground,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 9,
+                                  vertical: 4,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: foreground.withValues(alpha: 0.08),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  activeTransLabel,
+                                  style: TextStyle(
+                                    color: foreground.withValues(alpha: 0.88),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                              const SizedBox(width: 4),
+                              Icon(
+                                Icons.chevron_right_rounded,
+                                size: 18,
+                                color: foreground.withValues(alpha: 0.45),
+                              ),
+                            ],
                           ),
                         ),
                       ),
                     ],
-                  ],
-                ),
-              ),
-            ],
-            const SizedBox(height: 12),
-            Text(
-              strings.playerVisualTransitionTitle,
-              style: theme.textTheme.labelMedium?.copyWith(
-                color: foreground.withValues(alpha: 0.65),
-                fontWeight: FontWeight.w700,
-              ),
+                  ),
+                );
+              },
             ),
-            const SizedBox(height: 8),
-            SizedBox(
-              height: 36,
-              child: ListView(
-                key: const ValueKey('player-menu-transition-strip'),
-                scrollDirection: Axis.horizontal,
-                children: [
-                  for (final item in <({
-                    PlayerVisualTransitionStyle style,
-                    IconData icon,
-                    String label,
-                  })>[
-                    (
-                      style: PlayerVisualTransitionStyle.blurMorph,
-                      icon: Icons.blur_on_rounded,
-                      label: strings.playerVisualTransitionBlurMorph,
-                    ),
-                    (
-                      style: PlayerVisualTransitionStyle.directionalSlide,
-                      icon: Icons.swipe_rounded,
-                      label: strings.playerVisualTransitionSlide,
-                    ),
-                    (
-                      style: PlayerVisualTransitionStyle.spatialFlip,
-                      icon: Icons.threed_rotation_rounded,
-                      label: strings.choose('Giro 3D', '3D Flip'),
-                    ),
-                    (
-                      style: PlayerVisualTransitionStyle.cinematicZoom,
-                      icon: Icons.zoom_in_map_rounded,
-                      label: strings.choose('Zoom Cine', 'Cine Zoom'),
-                    ),
-                    (
-                      style: PlayerVisualTransitionStyle.deckLift,
-                      icon: Icons.layers_rounded,
-                      label: strings.choose('Elevación', 'Deck Lift'),
-                    ),
-                    (
-                      style: PlayerVisualTransitionStyle.prismSweep,
-                      icon: Icons.flare_rounded,
-                      label: strings.choose('Destello', 'Prism Sweep'),
-                    ),
-                  ])
-                    Padding(
-                      padding: const EdgeInsets.only(right: 8),
-                      child: Material(
-                        color: visualTransitionStyle == item.style
-                            ? scheme.primary
-                            : foreground.withValues(alpha: 0.08),
-                        borderRadius: BorderRadius.circular(999),
-                        clipBehavior: Clip.antiAlias,
-                        child: InkWell(
-                          key: ValueKey(
-                            'player-menu-transition-${item.style.code}',
-                          ),
-                          onTap: () => Navigator.of(
-                            context,
-                          ).pop('visual-transition:${item.style.code}'),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 7,
-                            ),
-                            child: Row(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Icon(
-                                  item.icon,
-                                  size: 15,
-                                  color: visualTransitionStyle == item.style
-                                      ? scheme.onPrimary
-                                      : foreground.withValues(alpha: 0.84),
-                                ),
-                                const SizedBox(width: 6),
-                                Text(
-                                  item.label,
-                                  style: theme.textTheme.labelMedium?.copyWith(
-                                    color: visualTransitionStyle == item.style
-                                        ? scheme.onPrimary
-                                        : foreground.withValues(alpha: 0.86),
-                                    fontWeight:
-                                        visualTransitionStyle == item.style
-                                        ? FontWeight.w800
-                                        : FontWeight.w600,
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                        ),
-                      ),
-                    ),
-                ],
-              ),
-            ),
-            const SizedBox(height: 12),
+            const SizedBox(height: 10),
             Divider(height: 1, color: foreground.withValues(alpha: 0.10)),
             const SizedBox(height: 6),
             if (AppPlatform.isMobileTargetPlatform(
@@ -1274,6 +1324,377 @@ class _PlayerOptionsMenu extends StatelessWidget {
                   : strings.addToFavorites,
               color: isFavorite ? Theme.of(context).colorScheme.primary : null,
             ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayerVisualModePickerSheet extends StatelessWidget {
+  const _PlayerVisualModePickerSheet({
+    required this.strings,
+    required this.currentMode,
+    required this.visualStatusLabel,
+    required this.canForceLoadVisual,
+    required this.supportsRemoteVideo,
+  });
+
+  final AppStrings strings;
+  final PlayerVisualBackdropMode currentMode;
+  final String? visualStatusLabel;
+  final bool canForceLoadVisual;
+  final bool supportsRemoteVideo;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final foreground = AppColors.menuForegroundFor(context);
+    final spanish = strings.language != 'en';
+    final isAuto = currentMode == PlayerVisualBackdropMode.videoCanvas;
+    final isAnimated =
+        currentMode == PlayerVisualBackdropMode.appleAnimatedArtwork;
+    final isHd = !isAuto && !isAnimated;
+
+    Widget row({
+      required String key,
+      required String value,
+      required IconData icon,
+      required String title,
+      required String subtitle,
+      required bool selected,
+      required bool enabled,
+      String? badge,
+    }) {
+      return Padding(
+        padding: const EdgeInsets.only(bottom: 8),
+        child: Material(
+          color: selected
+              ? scheme.primary.withValues(alpha: 0.16)
+              : foreground.withValues(alpha: 0.055),
+          borderRadius: BorderRadius.circular(16),
+          clipBehavior: Clip.antiAlias,
+          child: InkWell(
+            key: ValueKey(key),
+            onTap: enabled ? () => Navigator.of(context).pop(value) : null,
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(16),
+                border: Border.all(
+                  color: selected
+                      ? scheme.primary.withValues(alpha: 0.65)
+                      : foreground.withValues(alpha: 0.08),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    icon,
+                    size: 20,
+                    color: selected
+                        ? scheme.primary
+                        : foreground.withValues(alpha: enabled ? 0.80 : 0.35),
+                  ),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Row(
+                          children: [
+                            Flexible(
+                              child: Text(
+                                title,
+                                style: theme.textTheme.titleSmall?.copyWith(
+                                  color: foreground.withValues(
+                                    alpha: enabled ? 1.0 : 0.40,
+                                  ),
+                                  fontWeight: FontWeight.w800,
+                                ),
+                              ),
+                            ),
+                            if (badge != null) ...[
+                              const SizedBox(width: 6),
+                              Container(
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 6,
+                                  vertical: 1.5,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: scheme.primary.withValues(alpha: 0.18),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  badge,
+                                  style: TextStyle(
+                                    fontSize: 9.5,
+                                    fontWeight: FontWeight.w800,
+                                    color: scheme.primary,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ],
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          subtitle,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: foreground.withValues(alpha: 0.68),
+                            fontSize: 11.8,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  if (selected)
+                    Icon(
+                      Icons.check_circle_rounded,
+                      size: 20,
+                      color: scheme.primary,
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    strings.playerMenuVisualModeTitle,
+                    style: theme.textTheme.titleLarge?.copyWith(
+                      color: foreground,
+                    ),
+                  ),
+                ),
+                if (canForceLoadVisual)
+                  TextButton.icon(
+                    onPressed: () =>
+                        Navigator.of(context).pop('visual-mode:force-load'),
+                    icon: const Icon(Icons.refresh_rounded, size: 16),
+                    label: Text(spanish ? 'Cargar' : 'Load'),
+                  ),
+              ],
+            ),
+            if (visualStatusLabel != null) ...[
+              const SizedBox(height: 4),
+              Text(
+                visualStatusLabel!,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  color: foreground.withValues(alpha: 0.65),
+                ),
+              ),
+            ],
+            const SizedBox(height: 14),
+            row(
+              key: 'player-menu-visual-canvas',
+              value: 'visual-mode:canvas',
+              icon: Icons.auto_awesome_motion_rounded,
+              title: spanish ? 'Automático' : 'Automatic',
+              badge: spanish ? 'Recomendado' : 'Recommended',
+              subtitle: spanish
+                  ? 'Elige Canvas → Portada animada → Portada HD según disponibilidad y red.'
+                  : 'Picks Canvas → Animated cover → HD cover based on availability and network.',
+              selected: isAuto,
+              enabled: supportsRemoteVideo,
+            ),
+            row(
+              key: 'player-menu-visual-animated',
+              value: 'visual-mode:animated',
+              icon: Icons.auto_awesome_rounded,
+              title: strings.playerMenuModeAnimated,
+              subtitle: spanish
+                  ? 'Prioriza el video oficial de portada animada del álbum.'
+                  : 'Prioritizes the album official animated cover video.',
+              selected: isAnimated,
+              enabled: supportsRemoteVideo,
+            ),
+            row(
+              key: 'player-menu-visual-hd',
+              value: 'visual-mode:hd',
+              icon: Icons.hd_rounded,
+              title: strings.playerMenuModeHdCover,
+              subtitle: spanish
+                  ? 'Carátula HD nítida sin consumo de video ni batería extra.'
+                  : 'Crisp HD artwork with zero video data usage.',
+              selected: isHd,
+              enabled: true,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _PlayerTransitionPickerSheet extends StatelessWidget {
+  const _PlayerTransitionPickerSheet({
+    required this.strings,
+    required this.currentStyle,
+  });
+
+  final AppStrings strings;
+  final PlayerVisualTransitionStyle currentStyle;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final scheme = theme.colorScheme;
+    final foreground = AppColors.menuForegroundFor(context);
+    final spanish = strings.language != 'en';
+
+    final items = <({
+      PlayerVisualTransitionStyle style,
+      IconData icon,
+      String title,
+      String subtitle,
+    })>[
+      (
+        style: PlayerVisualTransitionStyle.blurMorph,
+        icon: Icons.blur_on_rounded,
+        title: strings.playerVisualTransitionBlurMorph,
+        subtitle: spanish
+            ? 'Fundido editorial suave con micro-escala.'
+            : 'Smooth editorial cross-dissolve.',
+      ),
+      (
+        style: PlayerVisualTransitionStyle.directionalSlide,
+        icon: Icons.swipe_rounded,
+        title: strings.playerVisualTransitionSlide,
+        subtitle: spanish
+            ? 'Desplazamiento direccional al pasar o retroceder.'
+            : 'Directional slide synced with Next/Previous.',
+      ),
+      (
+        style: PlayerVisualTransitionStyle.spatialFlip,
+        icon: Icons.threed_rotation_rounded,
+        title: spanish ? 'Giro 3D' : '3D Flip',
+        subtitle: spanish
+            ? 'Perspectiva espacial estilo Cover Flow.'
+            : 'Spatial 3D Cover Flow perspective flip.',
+      ),
+      (
+        style: PlayerVisualTransitionStyle.cinematicZoom,
+        icon: Icons.zoom_in_map_rounded,
+        title: spanish ? 'Zoom Cine' : 'Cine Zoom',
+        subtitle: spanish
+            ? 'Profundidad atmosférica tipo IMAX al cambiar.'
+            : 'Atmospheric IMAX-style depth zoom.',
+      ),
+      (
+        style: PlayerVisualTransitionStyle.deckLift,
+        icon: Icons.layers_rounded,
+        title: spanish ? 'Elevación' : 'Deck Lift',
+        subtitle: spanish
+            ? 'La nueva pista asciende sobre la anterior en profundidad.'
+            : 'Next artwork rises smoothly over the outgoing card.',
+      ),
+      (
+        style: PlayerVisualTransitionStyle.prismSweep,
+        icon: Icons.flare_rounded,
+        title: spanish ? 'Destello' : 'Prism Sweep',
+        subtitle: spanish
+            ? 'Haz luminoso prismático con el acento de la portada.'
+            : 'Luminous optical prism sweep tinted by the cover.',
+      ),
+    ];
+
+    return SafeArea(
+      top: false,
+      child: SingleChildScrollView(
+        padding: const EdgeInsets.fromLTRB(20, 4, 20, 22),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          crossAxisAlignment: CrossAxisAlignment.stretch,
+          children: [
+            Text(
+              strings.playerVisualTransitionTitle,
+              style: theme.textTheme.titleLarge?.copyWith(color: foreground),
+            ),
+            const SizedBox(height: 12),
+            for (final item in items)
+              Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: Material(
+                  color: currentStyle == item.style
+                      ? scheme.primary.withValues(alpha: 0.16)
+                      : foreground.withValues(alpha: 0.055),
+                  borderRadius: BorderRadius.circular(16),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    key: ValueKey('player-menu-transition-${item.style.code}'),
+                    onTap: () => Navigator.of(context).pop(item.style),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 11,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(16),
+                        border: Border.all(
+                          color: currentStyle == item.style
+                              ? scheme.primary.withValues(alpha: 0.65)
+                              : foreground.withValues(alpha: 0.08),
+                        ),
+                      ),
+                      child: Row(
+                        children: [
+                          Icon(
+                            item.icon,
+                            size: 20,
+                            color: currentStyle == item.style
+                                ? scheme.primary
+                                : foreground.withValues(alpha: 0.80),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  item.title,
+                                  style: theme.textTheme.titleSmall?.copyWith(
+                                    color: foreground,
+                                    fontWeight: FontWeight.w800,
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  item.subtitle,
+                                  style: theme.textTheme.bodySmall?.copyWith(
+                                    color: foreground.withValues(alpha: 0.66),
+                                    fontSize: 11.6,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          if (currentStyle == item.style)
+                            Icon(
+                              Icons.check_circle_rounded,
+                              size: 20,
+                              color: scheme.primary,
+                            ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
           ],
         ),
       ),

@@ -212,6 +212,11 @@ class _HomeViewState extends ConsumerState<_HomeView> {
             libraryTracks.isNotEmpty ||
             recommendations.isNotEmpty);
     final userName = _resolveUserName();
+    final firstName = userName?.trim().split(RegExp(r'\s+')).first;
+    final greetingBase = strings.homeGreeting(hour: DateTime.now().hour);
+    final homeGreetingText = (firstName != null && firstName.isNotEmpty)
+        ? '$greetingBase, $firstName'
+        : greetingBase;
     final userInitial = (userName != null && userName.trim().isNotEmpty)
         ? userName.trim()[0].toUpperCase()
         : 'I';
@@ -300,12 +305,12 @@ class _HomeViewState extends ConsumerState<_HomeView> {
             Expanded(
               child: Text(
                 key: const ValueKey('home-tab-title'),
-                AppConstants.appName,
+                homeGreetingText,
                 maxLines: 1,
                 overflow: TextOverflow.ellipsis,
                 style: appTabTitleStyle(context).copyWith(
-                  fontSize: 22.0,
-                  letterSpacing: -0.55,
+                  fontSize: 20.5,
+                  letterSpacing: -0.45,
                   height: 1.12,
                 ),
               ),

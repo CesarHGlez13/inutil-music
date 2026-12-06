@@ -793,13 +793,13 @@ class _PlayerVisualModeCard extends StatelessWidget {
 
     final activeSubtitle = isCanvas
         ? strings.choose(
-            'Cascada automática: Canvas → Portada animada → Portada HD nítida (nunca fondo borroso vacío).',
-            'Automatic cascade: Canvas → Animated cover → crisp HD cover (never an empty blurred backdrop).',
+            'Automático: elige Canvas → Portada animada → Portada HD según disponibilidad y red.',
+            'Automatic: chooses Canvas → Animated cover → HD cover based on availability and network.',
           )
         : isAnimated
         ? strings.choose(
-            'Prioriza Portada animada oficial (3:4 o 1:1) → Portada HD nítida si el álbum no tiene animación.',
-            'Prioritizes official Animated cover (3:4 or 1:1) → crisp HD cover if the album has no animation.',
+            'Prioriza el video oficial de portada animada → Portada HD si el álbum no tiene animación.',
+            'Prioritizes official animated cover video → HD cover if the album has no animation.',
           )
         : strings.choose(
             'Siempre Portada HD nítida · 0 MB de descargas de video y ahorro máximo de batería.',
@@ -903,8 +903,8 @@ class _PlayerVisualModeCard extends StatelessWidget {
             children: [
               option(
                 key: const ValueKey('player-cover-mode-canvas'),
-                icon: Icons.movie_filter_rounded,
-                label: strings.playerMenuModeCanvas,
+                icon: Icons.auto_awesome_motion_rounded,
+                label: strings.choose('Automático', 'Automatic'),
                 selected: isCanvas,
                 enabled: supportsVideo,
                 onTap: () => unawaited(
@@ -988,160 +988,210 @@ class _PlayerVisualTransitionCard extends StatelessWidget {
           : 'Luminous optical prism sweep gliding across the frame to reveal the next track.',
     };
 
-    Widget option({
-      required Key key,
-      required IconData icon,
-      required String label,
-      required bool selected,
-      required VoidCallback onTap,
-    }) {
-      final bg = selected
-          ? scheme.primary
-          : (dark
-                ? Colors.white.withValues(alpha: 0.06)
-                : Colors.black.withValues(alpha: 0.04));
-      final fg = selected
-          ? scheme.onPrimary
-          : scheme.onSurface.withValues(alpha: 0.84);
-      return Expanded(
-        child: Material(
-          color: bg,
-          borderRadius: BorderRadius.circular(12),
-          clipBehavior: Clip.antiAlias,
-          child: InkWell(
-            key: key,
-            onTap: onTap,
-            child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
-              child: Column(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Icon(icon, size: 18, color: fg),
-                  const SizedBox(height: 4),
-                  Text(
-                    label,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: theme.textTheme.labelMedium?.copyWith(
-                      color: fg,
-                      fontSize: 11.5,
-                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
+    final activeLabel = switch (style) {
+      PlayerVisualTransitionStyle.blurMorph =>
+        strings.playerVisualTransitionBlurMorph,
+      PlayerVisualTransitionStyle.directionalSlide =>
+        strings.playerVisualTransitionSlide,
+      PlayerVisualTransitionStyle.spatialFlip =>
+        spanish ? 'Giro 3D' : '3D Flip',
+      PlayerVisualTransitionStyle.cinematicZoom =>
+        spanish ? 'Zoom Cine' : 'Cine Zoom',
+      PlayerVisualTransitionStyle.deckLift =>
+        spanish ? 'Elevación' : 'Deck Lift',
+      PlayerVisualTransitionStyle.prismSweep =>
+        spanish ? 'Destello' : 'Prism Sweep',
+    };
+
+    Future<void> openPicker() async {
+      final options = <({
+        PlayerVisualTransitionStyle value,
+        Key key,
+        IconData icon,
+        String label,
+        String subtitle,
+      })>[
+        (
+          value: PlayerVisualTransitionStyle.blurMorph,
+          key: const ValueKey('player-visual-transition-blur-morph'),
+          icon: Icons.blur_on_rounded,
+          label: strings.playerVisualTransitionBlurMorph,
+          subtitle: strings.playerVisualTransitionBlurMorphDescription,
+        ),
+        (
+          value: PlayerVisualTransitionStyle.directionalSlide,
+          key: const ValueKey('player-visual-transition-slide'),
+          icon: Icons.swipe_rounded,
+          label: strings.playerVisualTransitionSlide,
+          subtitle: strings.playerVisualTransitionSlideDescription,
+        ),
+        (
+          value: PlayerVisualTransitionStyle.spatialFlip,
+          key: const ValueKey('player-visual-transition-spatial-flip'),
+          icon: Icons.threed_rotation_rounded,
+          label: spanish ? 'Giro 3D' : '3D Flip',
+          subtitle: spanish
+              ? 'Perspectiva espacial estilo Cover Flow al cambiar de pista.'
+              : 'Spatial 3D Cover Flow perspective flip.',
+        ),
+        (
+          value: PlayerVisualTransitionStyle.cinematicZoom,
+          key: const ValueKey('player-visual-transition-cinematic-zoom'),
+          icon: Icons.zoom_in_map_rounded,
+          label: spanish ? 'Zoom Cine' : 'Cine Zoom',
+          subtitle: spanish
+              ? 'Zoom con profundidad atmosférica tipo IMAX.'
+              : 'Atmospheric IMAX-style depth zoom.',
+        ),
+        (
+          value: PlayerVisualTransitionStyle.deckLift,
+          key: const ValueKey('player-visual-transition-deck-lift'),
+          icon: Icons.layers_rounded,
+          label: spanish ? 'Elevación' : 'Deck Lift',
+          subtitle: spanish
+              ? 'La nueva canción sube en tarjeta editorial con suavidad.'
+              : 'Editorial card deck lift when advancing tracks.',
+        ),
+        (
+          value: PlayerVisualTransitionStyle.prismSweep,
+          key: const ValueKey('player-visual-transition-prism-sweep'),
+          icon: Icons.flare_rounded,
+          label: spanish ? 'Destello' : 'Prism Sweep',
+          subtitle: spanish
+              ? 'Haz luminoso prismático que barre la pantalla.'
+              : 'Luminous optical prism sweep across the frame.',
+        ),
+      ];
+
+      final picked = await showModalBottomSheet<PlayerVisualTransitionStyle>(
+        context: context,
+        showDragHandle: true,
+        isScrollControlled: true,
+        builder: (ctx) => SafeArea(
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.fromLTRB(16, 0, 16, 20),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.stretch,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(4, 2, 4, 12),
+                  child: Text(
+                    strings.playerVisualTransitionTitle,
+                    style: theme.textTheme.titleMedium?.copyWith(
+                      fontWeight: FontWeight.w800,
                     ),
                   ),
-                ],
-              ),
+                ),
+                for (final item in options)
+                  ListTile(
+                    key: item.key,
+                    shape: RoundedRectangleBorder(
+                      borderRadius: BorderRadius.circular(14),
+                    ),
+                    selected: style == item.value,
+                    selectedTileColor: scheme.primary.withValues(alpha: 0.14),
+                    leading: Icon(
+                      item.icon,
+                      color: style == item.value ? scheme.primary : null,
+                    ),
+                    title: Text(
+                      item.label,
+                      style: const TextStyle(fontWeight: FontWeight.w700),
+                    ),
+                    subtitle: Text(
+                      item.subtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                    ),
+                    trailing: style == item.value
+                        ? Icon(Icons.check_circle_rounded, color: scheme.primary)
+                        : null,
+                    onTap: () => Navigator.of(ctx).pop(item.value),
+                  ),
+              ],
             ),
           ),
         ),
       );
+      if (picked != null) {
+        unawaited(onChanged(picked));
+      }
     }
 
-    return Container(
-      padding: const EdgeInsets.all(14),
-      decoration: BoxDecoration(
-        color: dark
-            ? Colors.white.withValues(alpha: 0.045)
-            : scheme.surfaceContainerHighest.withValues(alpha: 0.55),
-        borderRadius: BorderRadius.circular(16),
-        border: Border.all(
-          color: scheme.outlineVariant.withValues(alpha: dark ? 0.28 : 0.45),
-        ),
-      ),
-      child: Column(
-        crossAxisAlignment: CrossAxisAlignment.start,
-        children: [
-          Row(
+    return Material(
+      color: dark
+          ? Colors.white.withValues(alpha: 0.045)
+          : scheme.surfaceContainerHighest.withValues(alpha: 0.55),
+      borderRadius: BorderRadius.circular(16),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: () => unawaited(openPicker()),
+        child: Container(
+          padding: const EdgeInsets.all(14),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(16),
+            border: Border.all(
+              color: scheme.outlineVariant.withValues(
+                alpha: dark ? 0.28 : 0.45,
+              ),
+            ),
+          ),
+          child: Row(
             children: [
-              Icon(activeIcon, size: 20, color: scheme.primary),
-              const SizedBox(width: 10),
+              Icon(activeIcon, size: 22, color: scheme.primary),
+              const SizedBox(width: 12),
               Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      strings.playerVisualTransitionTitle,
+                      style: theme.textTheme.titleSmall?.copyWith(
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      activeSubtitle,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: theme.textTheme.bodySmall?.copyWith(
+                        color: scheme.onSurfaceVariant,
+                        height: 1.25,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 10,
+                  vertical: 5,
+                ),
+                decoration: BoxDecoration(
+                  color: scheme.primary.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(999),
+                ),
                 child: Text(
-                  strings.playerVisualTransitionTitle,
-                  style: theme.textTheme.titleSmall?.copyWith(
-                    fontWeight: FontWeight.w700,
+                  activeLabel,
+                  style: TextStyle(
+                    color: scheme.primary,
+                    fontSize: 11.5,
+                    fontWeight: FontWeight.w800,
                   ),
                 ),
               ),
-            ],
-          ),
-          const SizedBox(height: 6),
-          Text(
-            activeSubtitle,
-            style: theme.textTheme.bodySmall?.copyWith(
-              color: scheme.onSurfaceVariant,
-              height: 1.3,
-            ),
-          ),
-          const SizedBox(height: 12),
-          Row(
-            children: [
-              option(
-                key: const ValueKey('player-visual-transition-blur-morph'),
-                icon: Icons.blur_on_rounded,
-                label: strings.playerVisualTransitionBlurMorph,
-                selected: style == PlayerVisualTransitionStyle.blurMorph,
-                onTap: () => unawaited(
-                  onChanged(PlayerVisualTransitionStyle.blurMorph),
-                ),
-              ),
-              const SizedBox(width: 8),
-              option(
-                key: const ValueKey('player-visual-transition-slide'),
-                icon: Icons.swipe_rounded,
-                label: strings.playerVisualTransitionSlide,
-                selected: style == PlayerVisualTransitionStyle.directionalSlide,
-                onTap: () => unawaited(
-                  onChanged(PlayerVisualTransitionStyle.directionalSlide),
-                ),
-              ),
-              const SizedBox(width: 8),
-              option(
-                key: const ValueKey('player-visual-transition-spatial-flip'),
-                icon: Icons.threed_rotation_rounded,
-                label: spanish ? 'Giro 3D' : '3D Flip',
-                selected: style == PlayerVisualTransitionStyle.spatialFlip,
-                onTap: () => unawaited(
-                  onChanged(PlayerVisualTransitionStyle.spatialFlip),
-                ),
+              const SizedBox(width: 4),
+              Icon(
+                Icons.chevron_right_rounded,
+                size: 18,
+                color: scheme.onSurfaceVariant,
               ),
             ],
           ),
-          const SizedBox(height: 8),
-          Row(
-            children: [
-              option(
-                key: const ValueKey('player-visual-transition-cinematic-zoom'),
-                icon: Icons.zoom_in_map_rounded,
-                label: spanish ? 'Zoom Cine' : 'Cine Zoom',
-                selected: style == PlayerVisualTransitionStyle.cinematicZoom,
-                onTap: () => unawaited(
-                  onChanged(PlayerVisualTransitionStyle.cinematicZoom),
-                ),
-              ),
-              const SizedBox(width: 8),
-              option(
-                key: const ValueKey('player-visual-transition-deck-lift'),
-                icon: Icons.layers_rounded,
-                label: spanish ? 'Elevación' : 'Deck Lift',
-                selected: style == PlayerVisualTransitionStyle.deckLift,
-                onTap: () => unawaited(
-                  onChanged(PlayerVisualTransitionStyle.deckLift),
-                ),
-              ),
-              const SizedBox(width: 8),
-              option(
-                key: const ValueKey('player-visual-transition-prism-sweep'),
-                icon: Icons.flare_rounded,
-                label: spanish ? 'Destello' : 'Prism Sweep',
-                selected: style == PlayerVisualTransitionStyle.prismSweep,
-                onTap: () => unawaited(
-                  onChanged(PlayerVisualTransitionStyle.prismSweep),
-                ),
-              ),
-            ],
-          ),
-        ],
+        ),
       ),
     );
   }
