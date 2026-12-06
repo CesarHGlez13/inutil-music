@@ -10,7 +10,7 @@ import '../platform/app_platform.dart';
 /// & country preview selector (`true` during validation) or collapses into a
 /// single clean on/off toggle (`false` for production so regional holidays
 /// trigger automatically and invisibly for each user's country).
-const bool kShowSeasonalQaPreviewStudio = true;
+const bool kShowSeasonalQaPreviewStudio = false;
 
 /// Supported ISO-3166 country codes available in the QA regional simulator.
 const List<({String code, String label})> kSeasonalQaCountries = [
@@ -452,15 +452,19 @@ ActiveSeasonalTheme resolveActiveSeasonalTheme(
             (m == 11 && d == 11)) {
           return ActiveSeasonalTheme.usMemorial;
         }
-        // Easter weekend (Sat–Sun of Gregorian Easter)
-        final easter = easterSunday(date.year);
-        final dayOnly = DateTime(date.year, m, d);
+      }
+      // 7. Easter (Gregorian Easter Sunday in MX/LATAM; Sat–Sun in US)
+      final easter = easterSunday(date.year);
+      final dayOnly = DateTime(date.year, m, d);
+      if (cc == 'US') {
         if (!dayOnly.isBefore(easter.subtract(const Duration(days: 1))) &&
             !dayOnly.isAfter(easter)) {
           return ActiveSeasonalTheme.easter;
         }
+      } else if (dayOnly == easter) {
+        return ActiveSeasonalTheme.easter;
       }
-      // 7. Regional Independence / Civic Patriotic Dates (MX, LATAM, US Cinco de Mayo)
+      // 8. Regional Independence / Civic Patriotic Dates (MX, LATAM, US Cinco de Mayo)
       if (_isRegionalPatrioticDay(cc, m, d)) {
         return ActiveSeasonalTheme.patriotic;
       }
@@ -564,14 +568,15 @@ String? resolveSeasonalGreeting({
       return neutralWithName('Revolución Mexicana', 'Mexican Revolution');
     }
   }
+  // Easter Sunday (shared across US, MX, and LATAM)
+  final easter = easterSunday(now.year);
+  if (m == easter.month && d == easter.day) {
+    return withName('¡Felices Pascuas', 'Happy Easter', 'Feliz Páscoa');
+  }
   // United States peak dates
   if (cc == 'US') {
     if (m == 3 && d == 17) {
       return withName('¡Feliz San Patricio', "Happy St. Patrick's Day");
-    }
-    final easter = easterSunday(now.year);
-    if (m == easter.month && d == easter.day) {
-      return withName('¡Felices Pascuas', 'Happy Easter');
     }
     if (m == 5 && d == 5) return withName('¡Feliz 5 de Mayo', 'Happy Cinco de Mayo');
     if (m == 5 && d == lastWeekdayOfMonth(now.year, 5, DateTime.monday)) {

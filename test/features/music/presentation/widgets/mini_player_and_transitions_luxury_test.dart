@@ -199,10 +199,15 @@ void main() {
       resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 6, 19), countryCode: 'MX'),
       ActiveSeasonalTheme.none,
     );
+    expect(kShowSeasonalQaPreviewStudio, isFalse);
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 4, 5), countryCode: 'US'),
       ActiveSeasonalTheme.easter,
     ); // Easter Sunday 2026 = Apr 5
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 4, 5), countryCode: 'MX'),
+      ActiveSeasonalTheme.easter,
+    ); // Easter Sunday also triggers across MX & LATAM
     expect(usThanksgivingDay(2026), 26); // 4th Thursday of Nov 2026 = Nov 26
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 26), countryCode: 'US', languageCode: 'en'),
