@@ -89,6 +89,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   bool _awaitingPlayback = false;
   bool _nativeLoadIntentObserved = false;
   bool _resumeNeedsReload = false;
+  DateTime? _lastPlayRequestAt;
   Duration? _resumePlaybackPosition;
   DateTime _lastResumePersistAt = DateTime.fromMillisecondsSinceEpoch(0);
   String? _lastPersistedTrackKey;
@@ -750,7 +751,58 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       ),
     );
     _lastSnapshotForPersist = restoredDecorated;
+    if (!AppPlatform.isFlutterTest && currentItem.local == null) {
+      unawaited(
+        _warmRestoredSessionInBackground(
+          currentTrack: currentItem.remote,
+          upcomingTracks: [
+            for (
+              var idx = safeIndex + 1;
+              idx < restoredItems.length && idx <= safeIndex + 2;
+              idx++
+            )
+              if (restoredItems[idx].remote != null) restoredItems[idx].remote!,
+          ],
+          requestId: _playRequestId,
+        ),
+      );
+    }
     return restoredDecorated;
+  }
+
+  Future<void> _warmRestoredSessionInBackground({
+    required TrackInfo? currentTrack,
+    required List<TrackInfo> upcomingTracks,
+    required int requestId,
+  }) async {
+    if (currentTrack == null || _disposed) return;
+    final cache = ref.read(remotePlaybackCacheProvider);
+    final targets = <TrackInfo>[currentTrack, ...upcomingTracks];
+    try {
+      for (final track in targets) {
+        if (_disposed || !_isCurrentPlayRequest(requestId)) return;
+        if (await _libraryDownloadFor(track) != null) continue;
+        if (cache.isEnabled && await cache.cachedFile(track) != null) {
+          continue;
+        }
+        final resolved = await _resolveTrackWithPreResolvedHighQuality(
+          track,
+          resolveYoutube: () => _resolveRemoteTrack(
+            track,
+            shouldContinue: () =>
+                !_disposed && _isCurrentPlayRequest(requestId),
+          ),
+          shouldContinue: () => !_disposed && _isCurrentPlayRequest(requestId),
+          budgetOverride: const Duration(milliseconds: 3500),
+        );
+        if (_disposed || !_isCurrentPlayRequest(requestId)) return;
+        if (cache.isEnabled) {
+          await cache.warmResolved(resolved.playable);
+        }
+      }
+    } catch (error) {
+      debugPrint('[PlayerController] restored session warmup skipped: $error');
+    }
   }
 
   SavedPlaybackSession? _buildSavedPlaybackSession(PlayerSnapshot? snapshot) {
@@ -1186,6 +1238,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
 
   void _requestPlayback() {
     _cancelPlaybackRecoveryTimer();
+    _lastPlayRequestAt = DateTime.now();
     _userPaused = false;
     _resumeNeedsReload = false;
     _resumePlaybackPosition = null;
@@ -4581,9 +4634,15 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       }
       return;
     }
-    final snapshot =
-        state.value ?? ref.read(playerServiceProvider).currentSnapshot;
+    final service = ref.read(playerServiceProvider);
+    final serviceSnapshot = service.currentSnapshot;
+    final snapshot = state.value ?? serviceSnapshot;
+    final serviceNeedsReload =
+        serviceSnapshot.status == PlayerStatus.idle ||
+        serviceSnapshot.status == PlayerStatus.stopped ||
+        serviceSnapshot.status == PlayerStatus.failed;
     if ((_resumeNeedsReload ||
+            serviceNeedsReload ||
             snapshot.status == PlayerStatus.failed ||
             snapshot.status == PlayerStatus.stopped ||
             snapshot.status == PlayerStatus.completed ||
@@ -4606,7 +4665,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     _explicitlyStopped = false;
     _requestPlayback();
     state = AsyncData(snapshot.copyWith(playWhenReady: true));
-    await ref.read(playerServiceProvider).resume();
+    await service.resume();
     unawaited(_warmUpcomingRemoteTracks(_playRequestId));
   }
 
@@ -4634,6 +4693,19 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     }
     final snapshot =
         state.value ?? ref.read(playerServiceProvider).currentSnapshot;
+    final isStartingLoad =
+        snapshot.status == PlayerStatus.loading ||
+        (snapshot.status == PlayerStatus.paused && snapshot.wantsToPlay);
+    final lastRequestAt = _lastPlayRequestAt;
+    if (!AppPlatform.isFlutterTest &&
+        isStartingLoad &&
+        lastRequestAt != null &&
+        DateTime.now().difference(lastRequestAt) <
+            const Duration(milliseconds: 900)) {
+      // Prevent impatient rapid double-taps right after pressing Play from
+      // self-cancelling the in-flight cache/stream load before audio starts.
+      return;
+    }
     if (snapshot.wantsToPlay) {
       await pause();
     } else {

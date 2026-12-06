@@ -1694,6 +1694,7 @@ class MiniPlayer extends ConsumerWidget {
         ? 64.0
         : 52.0;
     final isPlaying = presentation.status == PlayerStatus.playing;
+    final isLoadingAudio = presentation.status == PlayerStatus.loading;
     final playControlSize = compactMobile ? 50.0 : 54.0;
     final playIconSize = compactMobile
         ? isPlaying
@@ -1853,7 +1854,18 @@ class MiniPlayer extends ConsumerWidget {
         iconSize: playIconSize,
         padding: EdgeInsets.zero,
         constraints: BoxConstraints.tight(Size.square(playControlSize)),
-        icon: compactMobile
+        icon: isLoadingAudio
+            ? SizedBox(
+                width: compactMobile ? 22 : 24,
+                height: compactMobile ? 22 : 24,
+                child: CircularProgressIndicator(
+                  strokeWidth: 2.4,
+                  color:
+                      liquidLightTextColor ??
+                      AppColors.playbackControlForegroundFor(context),
+                ),
+              )
+            : compactMobile
             ? Transform.translate(
                 offset: !isPlaying ? const Offset(1.0, 0) : Offset.zero,
                 child: Icon(

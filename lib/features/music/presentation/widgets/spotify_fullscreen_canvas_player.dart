@@ -283,6 +283,10 @@ class _SpotifyFullscreenCanvasPlayerState
       MediaQuery.paddingOf(context).bottom,
     );
     final isPlaying = snapshot.status == PlayerStatus.playing;
+    final isLoadingAudio =
+        snapshot.status == PlayerStatus.loading ||
+        (snapshot.status == PlayerStatus.paused &&
+            snapshot.playWhenReady == true);
     final player = ref.read(playerControllerProvider.notifier);
     final pairedDeviceName = ref.watch(
       inutilPlaybackSyncProvider.select((s) => s.activeRemoteSpeakerName),
@@ -788,9 +792,14 @@ class _SpotifyFullscreenCanvasPlayerState
                                                   key: const ValueKey(
                                                     'player-primary-control',
                                                   ),
-                                                  tooltip: isPlaying
-                                                      ? strings.pause
-                                                      : strings.play,
+                                                  tooltip: isLoadingAudio
+                                                      ? strings.choose(
+                                                          'Cargando…',
+                                                          'Loading…',
+                                                        )
+                                                      : (isPlaying
+                                                            ? strings.pause
+                                                            : strings.play),
                                                   style: IconButton.styleFrom(
                                                     backgroundColor: Colors.white,
                                                     disabledBackgroundColor:
@@ -801,11 +810,24 @@ class _SpotifyFullscreenCanvasPlayerState
                                                   disabledColor: Colors.black45,
                                                   iconSize: 32,
                                                   padding: EdgeInsets.zero,
-                                                  icon: Icon(
-                                                    isPlaying
-                                                        ? Icons.pause_rounded
-                                                        : Icons.play_arrow_rounded,
-                                                  ),
+                                                  icon: isLoadingAudio
+                                                      ? const SizedBox(
+                                                          width: 22,
+                                                          height: 22,
+                                                          child:
+                                                              CircularProgressIndicator(
+                                                                strokeWidth: 2.6,
+                                                                color:
+                                                                    Colors.black,
+                                                              ),
+                                                        )
+                                                      : Icon(
+                                                          isPlaying
+                                                              ? Icons
+                                                                    .pause_rounded
+                                                              : Icons
+                                                                    .play_arrow_rounded,
+                                                        ),
                                                   onPressed: hasTrack
                                                       ? () => player
                                                             .togglePlayPause()
@@ -1228,7 +1250,9 @@ class _SpotifyFullscreenCanvasPlayerState
                         dimension: 66,
                         child: IconButton(
                           key: const ValueKey('player-primary-control'),
-                          tooltip: isPlaying ? strings.pause : strings.play,
+                          tooltip: isLoadingAudio
+                              ? strings.choose('Cargando…', 'Loading…')
+                              : (isPlaying ? strings.pause : strings.play),
                           style: IconButton.styleFrom(
                             backgroundColor: Colors.white,
                             disabledBackgroundColor: Colors.white38,
@@ -1238,11 +1262,20 @@ class _SpotifyFullscreenCanvasPlayerState
                           disabledColor: Colors.black45,
                           iconSize: 38,
                           padding: EdgeInsets.zero,
-                          icon: Icon(
-                            isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                          ),
+                          icon: isLoadingAudio
+                              ? const SizedBox(
+                                  width: 26,
+                                  height: 26,
+                                  child: CircularProgressIndicator(
+                                    strokeWidth: 2.8,
+                                    color: Colors.black,
+                                  ),
+                                )
+                              : Icon(
+                                  isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                ),
                           onPressed: hasTrack
                               ? () => player.togglePlayPause()
                               : null,

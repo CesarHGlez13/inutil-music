@@ -3040,6 +3040,15 @@ class JustAudioPlayerService
 
   @override
   Future<void> resume() async {
+    if (!_sourceLoadPending &&
+        _player.processingState == ProcessingState.idle &&
+        _player.sequence.isEmpty) {
+      // Do not claim `playing` on an idle deck with no audio source loaded;
+      // surface `stopped` so PlayerController reloads the active queue track.
+      _playWhenReady = false;
+      _emit(_snapshot.copyWith(status: PlayerStatus.stopped));
+      return;
+    }
     _playIntentRevision++;
     _playWhenReady = true;
     _playbackExplicitlySuppressed = false;
