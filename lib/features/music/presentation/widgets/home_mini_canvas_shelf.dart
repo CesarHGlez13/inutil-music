@@ -450,7 +450,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
         .clamp(0, _items.length - 1);
     if (rawIndex != _focusedIndex) {
       setState(() => _focusedIndex = rawIndex);
-      _ensureLocalVideoForIndex(rawIndex);
+      _ensureLocalVideoForBestCandidates();
     }
   }
 
@@ -649,7 +649,7 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
 
       if (updatedAny && mounted) {
         setState(() {});
-        _ensureLocalVideoForIndex(_focusedIndex);
+        _ensureLocalVideoForBestCandidates();
       }
     }
 
@@ -778,17 +778,26 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
       } catch (_) {}
     }
 
-    // 3. Official Apple Music vertical animated artwork (m8tec / boidu.dev).
-    // Only queried when current network allows playback video downloads.
+    // 3. Official Apple Music animated artwork (vertical 3:4 first, then
+    //    square 1:1 fallback so covers still animate cleanly with BoxFit.cover).
     if (!allowRemoteLookup) return null;
     try {
-      final appleUri = await appleResolver.resolve(
+      var appleUri = await appleResolver.resolve(
         AppleAnimatedArtworkTrack(
           title: candidate.title,
           artist: candidate.artist,
           album: candidate.album,
           duration: candidate.duration,
           preferVertical: true,
+        ),
+      );
+      appleUri ??= await appleResolver.resolve(
+        AppleAnimatedArtworkTrack(
+          title: candidate.title,
+          artist: candidate.artist,
+          album: candidate.album,
+          duration: candidate.duration,
+          preferVertical: false,
         ),
       );
       if (appleUri != null) {
@@ -848,6 +857,48 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
       } catch (_) {}
     }
     return null;
+  }
+
+  void _ensureLocalVideoForBestCandidates() {
+    if (_items.isEmpty) return;
+    final bestIdx = _selectActiveVideoIndex();
+    if (bestIdx != null) {
+      _ensureLocalVideoForIndex(bestIdx);
+      return;
+    }
+    _ensureLocalVideoForIndex(_focusedIndex);
+  }
+
+  /// Picks the single best visible card to host the active hardware video
+  /// decoder: prefers [_focusedIndex] if it has an official Canvas or Apple
+  /// Animated Cover, otherwise falls back to the closest visible neighbor
+  /// (`±1..2`) that resolved an official video so the shelf comes alive right
+  /// away even if track 0 has no official video.
+  int? _selectActiveVideoIndex() {
+    if (_items.isEmpty) return null;
+    bool hasVideo(int idx) =>
+        idx >= 0 &&
+        idx < _items.length &&
+        (_items[idx].localFileUri != null || _items[idx].remoteUrl != null);
+
+    if (hasVideo(_focusedIndex)) return _focusedIndex;
+    for (var delta = 1; delta <= 2; delta++) {
+      final right = _focusedIndex + delta;
+      if (hasVideo(right)) return right;
+      final left = _focusedIndex - delta;
+      if (hasVideo(left)) return left;
+    }
+    return null;
+  }
+
+  Uri? _playableUriFor(_ResolvedMiniCanvas item) {
+    if (item.localFileUri != null) return item.localFileUri;
+    final remote = item.remoteUrl;
+    if (remote == null) return null;
+    // Fragmented Apple mvod MP4s need local moov repair before playback;
+    // standard Spotify Canvas / Vault MP4s can stream immediately while caching.
+    if (remote.host == 'mvod.itunes.apple.com') return null;
+    return remote;
   }
 
   void _ensureLocalVideoForIndex(int index) {
@@ -1166,13 +1217,12 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
                       itemBuilder: (context, index) {
                         final item = _items[index];
                         final isFocused = index == _focusedIndex;
-                        // Keep the single focused mini-canvas decoder mounted and
-                        // paused via `isPlaying: canPlayVideo` instead of tearing it
-                        // down on every mini-player <-> full-screen toggle (which
-                        // otherwise ran synchronous ExoPlayer.release()/build() on
-                        // the Android UI thread right during the transition).
-                        final activeVideoUri = isFocused
-                            ? item.localFileUri
+                        final activeVideoIdx = _selectActiveVideoIndex();
+                        // Keep at most ONE hardware video decoder active on the
+                        // focused card (or nearest visible card with official
+                        // Canvas / Apple Animated Cover if focused has none).
+                        final activeVideoUri = index == activeVideoIdx
+                            ? _playableUriFor(item)
                             : null;
                         return _HomeMiniCanvasCard(
                           key: ValueKey(
@@ -1226,8 +1276,46 @@ class _HomeMiniCanvasCard extends StatefulWidget {
   State<_HomeMiniCanvasCard> createState() => _HomeMiniCanvasCardState();
 }
 
-class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
+class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard>
+    with SingleTickerProviderStateMixin {
   bool _pressed = false;
+  late final AnimationController _kenBurnsController = AnimationController(
+    vsync: this,
+    duration: const Duration(milliseconds: 8500),
+  );
+
+  @override
+  void initState() {
+    super.initState();
+    _syncKenBurns();
+  }
+
+  @override
+  void didUpdateWidget(covariant _HomeMiniCanvasCard oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    _syncKenBurns();
+  }
+
+  void _syncKenBurns() {
+    final shouldAnimate =
+        widget.isFocused &&
+        widget.isPlayingVideo &&
+        widget.activeVideoUri == null &&
+        !AppPlatform.isFlutterTest;
+    if (shouldAnimate) {
+      if (!_kenBurnsController.isAnimating) {
+        _kenBurnsController.repeat(reverse: true);
+      }
+    } else if (_kenBurnsController.isAnimating) {
+      _kenBurnsController.stop();
+    }
+  }
+
+  @override
+  void dispose() {
+    _kenBurnsController.dispose();
+    super.dispose();
+  }
 
   void _setPressed(bool next) {
     if (_pressed == next || !mounted) return;
@@ -1239,8 +1327,11 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
     final theme = Theme.of(context);
     final visual = appVisualThemeFor(context);
     final isDark = theme.brightness == Brightness.dark;
+    final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final isFocused = widget.isFocused;
     final hasLiveVideo = widget.activeVideoUri != null;
+    final isAppleAnimated =
+        widget.item.kind == _OfficialMiniCanvasKind.appleAnimated;
     final playButtonFill = isFocused
         ? visual.primaryAccent
         : Colors.white.withValues(alpha: 0.22);
@@ -1250,10 +1341,28 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
               : Colors.white)
         : Colors.white;
     final topBadgeLabel = hasLiveVideo
-        ? 'Canvas'
+        ? (isAppleAnimated
+              ? (widget.spanish ? 'Animada' : 'Animated')
+              : 'Canvas')
         : isFocused
         ? (widget.spanish ? 'Tu vibra' : 'Your vibe')
         : null;
+
+    final coverArt = SourceImage(
+      source: widget.item.candidate.coverSource,
+      fallbackSource: widget.item.candidate.coverFallbackSource,
+      fit: BoxFit.cover,
+      cacheWidth: 420,
+      fallback: Container(
+        color: visual.surfaceElevatedDark,
+        alignment: Alignment.center,
+        child: Icon(
+          Icons.music_note_rounded,
+          size: 32,
+          color: Colors.white.withValues(alpha: 0.45),
+        ),
+      ),
+    );
 
     return RepaintBoundary(
       child: AnimatedScale(
@@ -1288,23 +1397,33 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
               child: Stack(
                 fit: StackFit.expand,
                 children: [
-                  // Crisp HD artwork base so every card looks sharp immediately
-                  // even while unfocused or decoding the first video frame.
-                  SourceImage(
-                    source: widget.item.candidate.coverSource,
-                    fallbackSource: widget.item.candidate.coverFallbackSource,
-                    fit: BoxFit.cover,
-                    cacheWidth: 420,
-                    fallback: Container(
-                      color: visual.surfaceElevatedDark,
-                      alignment: Alignment.center,
-                      child: Icon(
-                        Icons.music_note_rounded,
-                        size: 32,
-                        color: Colors.white.withValues(alpha: 0.45),
-                      ),
-                    ),
-                  ),
+                  // Crisp HD artwork base with gentle Ken Burns motion on the
+                  // focused card when no official Canvas/Animated loop exists.
+                  if (isFocused &&
+                      !hasLiveVideo &&
+                      !disableAnimations &&
+                      !AppPlatform.isFlutterTest)
+                    AnimatedBuilder(
+                      animation: _kenBurnsController,
+                      child: coverArt,
+                      builder: (context, child) {
+                        final t = Curves.easeInOutSine.transform(
+                          _kenBurnsController.value,
+                        );
+                        final scale = 1.0 + t * 0.075;
+                        final dx = (t - 0.5) * 8.0;
+                        final dy = (0.5 - t) * 5.0;
+                        return Transform(
+                          alignment: Alignment.center,
+                          transform: Matrix4.identity()
+                            ..translateByDouble(dx, dy, 0.0, 1.0)
+                            ..scaleByDouble(scale, scale, 1.0, 1.0),
+                          child: child,
+                        );
+                      },
+                    )
+                  else
+                    coverArt,
                   // Official looping video plays ONLY on the single focused card.
                   if (widget.activeVideoUri != null)
                     Positioned.fill(

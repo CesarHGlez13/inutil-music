@@ -1,5 +1,6 @@
 import 'player_lyrics_icon.dart';
 import 'player_controls_capsule.dart';
+import 'player_shuffle_mode_sheet.dart';
 
 import 'dart:async';
 import 'dart:math' as math;
@@ -759,6 +760,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
           isRemote: snapshot.isRemote,
           isExternal: snapshot.isExternal,
           shuffleEnabled: snapshot.shuffleEnabled,
+          shuffleMode: snapshot.effectiveShuffleMode,
           repeatMode: snapshot.repeatMode,
           hasError:
               player.hasError ||
@@ -800,6 +802,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
       isRemote: presentation.isRemote,
       isExternal: presentation.isExternal,
       shuffleEnabled: presentation.shuffleEnabled,
+      shuffleMode: presentation.shuffleMode,
       repeatMode: presentation.repeatMode,
     );
     final artwork = ref.watch(playbackArtworkProvider);

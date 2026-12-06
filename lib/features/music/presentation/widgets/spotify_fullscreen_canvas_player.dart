@@ -689,14 +689,62 @@ class _SpotifyFullscreenCanvasPlayerState
                                                 key: const ValueKey(
                                                   'player-shuffle-control',
                                                 ),
-                                                tooltip: snapshot.shuffleEnabled
-                                                    ? strings.deactivateShuffle
-                                                    : strings.activateShuffle,
+                                                tooltip: switch (snapshot
+                                                    .effectiveShuffleMode) {
+                                                  PlaybackShuffleMode.off =>
+                                                    strings.activateShuffle,
+                                                  PlaybackShuffleMode
+                                                      .standard =>
+                                                    strings.choose(
+                                                      'Aleatorio · toca para Inteligente (mantén para modos)',
+                                                      'Shuffle · tap for Smart Shuffle (hold for modes)',
+                                                    ),
+                                                  PlaybackShuffleMode.smart =>
+                                                    strings.choose(
+                                                      'Aleatorio inteligente activo (mantén para modos)',
+                                                      'Smart Shuffle on (hold for modes)',
+                                                    ),
+                                                  PlaybackShuffleMode
+                                                      .discovery =>
+                                                    strings.choose(
+                                                      'Sin repetir artista activo (mantén para modos)',
+                                                      'Artist-spread shuffle on (hold for modes)',
+                                                    ),
+                                                },
                                                 icon: Icons.shuffle_rounded,
                                                 active: snapshot.shuffleEnabled,
+                                                sparkleBadge:
+                                                    snapshot
+                                                            .effectiveShuffleMode ==
+                                                        PlaybackShuffleMode
+                                                            .smart ||
+                                                    snapshot
+                                                            .effectiveShuffleMode ==
+                                                        PlaybackShuffleMode
+                                                            .discovery,
                                                 activeColor: effectiveAccent,
                                                 onPressed: hasTrack
-                                                    ? () => player.toggleShuffle()
+                                                    ? () {
+                                                        HapticFeedback.selectionClick();
+                                                        final next = player
+                                                            .cycleShuffleMode();
+                                                        showShuffleModeFeedback(
+                                                          context,
+                                                          next,
+                                                          spanish:
+                                                              strings
+                                                                  .language !=
+                                                              'en',
+                                                        );
+                                                      }
+                                                    : null,
+                                                onLongPress: hasTrack
+                                                    ? () => unawaited(
+                                                        showPlayerShuffleModeSheet(
+                                                          context,
+                                                          ref,
+                                                        ),
+                                                      )
                                                     : null,
                                               ),
                                               IconButton(
@@ -1105,14 +1153,44 @@ class _SpotifyFullscreenCanvasPlayerState
                     children: [
                       _SpotifyToggleControl(
                         key: const ValueKey('player-shuffle-control'),
-                        tooltip: snapshot.shuffleEnabled
-                            ? strings.deactivateShuffle
-                            : strings.activateShuffle,
+                        tooltip: switch (snapshot.effectiveShuffleMode) {
+                          PlaybackShuffleMode.off => strings.activateShuffle,
+                          PlaybackShuffleMode.standard => strings.choose(
+                            'Aleatorio · toca para Inteligente (mantén para modos)',
+                            'Shuffle · tap for Smart Shuffle (hold for modes)',
+                          ),
+                          PlaybackShuffleMode.smart => strings.choose(
+                            'Aleatorio inteligente activo (mantén para modos)',
+                            'Smart Shuffle on (hold for modes)',
+                          ),
+                          PlaybackShuffleMode.discovery => strings.choose(
+                            'Sin repetir artista activo (mantén para modos)',
+                            'Artist-spread shuffle on (hold for modes)',
+                          ),
+                        },
                         icon: Icons.shuffle_rounded,
                         active: snapshot.shuffleEnabled,
+                        sparkleBadge:
+                            snapshot.effectiveShuffleMode ==
+                                PlaybackShuffleMode.smart ||
+                            snapshot.effectiveShuffleMode ==
+                                PlaybackShuffleMode.discovery,
                         activeColor: effectiveAccent,
                         onPressed: hasTrack
-                            ? () => player.toggleShuffle()
+                            ? () {
+                                HapticFeedback.selectionClick();
+                                final next = player.cycleShuffleMode();
+                                showShuffleModeFeedback(
+                                  context,
+                                  next,
+                                  spanish: strings.language != 'en',
+                                );
+                              }
+                            : null,
+                        onLongPress: hasTrack
+                            ? () => unawaited(
+                                showPlayerShuffleModeSheet(context, ref),
+                              )
                             : null,
                       ),
                       IconButton(
@@ -1662,43 +1740,70 @@ class _SpotifyToggleControl extends StatelessWidget {
     required this.active,
     required this.activeColor,
     required this.onPressed,
+    this.sparkleBadge = false,
+    this.onLongPress,
     super.key,
   });
 
   final String tooltip;
   final IconData icon;
   final bool active;
+  final bool sparkleBadge;
   final Color activeColor;
   final VoidCallback? onPressed;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        IconButton(
-          tooltip: tooltip,
-          color: active ? activeColor : Colors.white.withValues(alpha: 0.78),
-          disabledColor: Colors.white30,
-          iconSize: 26,
-          padding: EdgeInsets.zero,
-          constraints: const BoxConstraints.tightFor(width: 44, height: 40),
-          onPressed: onPressed,
-          icon: Icon(icon),
-        ),
-        AnimatedOpacity(
-          duration: const Duration(milliseconds: 180),
-          opacity: active ? 1 : 0,
-          child: Container(
-            width: 4,
-            height: 4,
-            decoration: BoxDecoration(
-              color: activeColor,
-              shape: BoxShape.circle,
+    final effectiveColor = active
+        ? activeColor
+        : Colors.white.withValues(alpha: 0.78);
+    return GestureDetector(
+      onLongPress: onLongPress,
+      behavior: HitTestBehavior.translucent,
+      child: Column(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          IconButton(
+            tooltip: tooltip,
+            color: effectiveColor,
+            disabledColor: Colors.white30,
+            iconSize: 26,
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 44, height: 40),
+            onPressed: onPressed,
+            icon: Stack(
+              clipBehavior: Clip.none,
+              alignment: Alignment.center,
+              children: [
+                Icon(icon),
+                if (sparkleBadge)
+                  Positioned(
+                    top: -4,
+                    right: -6,
+                    child: Icon(
+                      Icons.auto_awesome_rounded,
+                      size: 12,
+                      color: activeColor,
+                    ),
+                  ),
+              ],
             ),
           ),
-        ),
-      ],
+          AnimatedOpacity(
+            duration: const Duration(milliseconds: 180),
+            opacity: active ? 1 : 0,
+            child: Container(
+              width: sparkleBadge ? 6 : 4,
+              height: 4,
+              decoration: BoxDecoration(
+                color: activeColor,
+                borderRadius: BorderRadius.circular(999),
+              ),
+            ),
+          ),
+        ],
+      ),
     );
   }
 }

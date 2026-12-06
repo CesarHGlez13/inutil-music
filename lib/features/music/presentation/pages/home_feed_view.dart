@@ -1106,22 +1106,22 @@ class _HomeSocialHubStrip extends ConsumerWidget {
 
     return Padding(
       key: const ValueKey('home-social-hub-strip'),
-      padding: const EdgeInsets.fromLTRB(0, 2, 0, 14),
+      padding: const EdgeInsets.fromLTRB(0, 18, 0, 22),
       child: SizedBox(
-        height: 68,
+        height: 76,
         child: ListView.separated(
           scrollDirection: Axis.horizontal,
           padding: const EdgeInsets.symmetric(
             horizontal: appTabTitleHorizontalPadding,
           ),
           itemCount: cards.length,
-          separatorBuilder: (_, _) => const SizedBox(width: 10),
+          separatorBuilder: (_, _) => const SizedBox(width: 12),
           itemBuilder: (context, index) {
             final item = cards[index];
             final fill = isDark
                 ? Color.alphaBlend(
                     item.accent.withValues(
-                      alpha: item.highlighted ? 0.22 : 0.11,
+                      alpha: item.highlighted ? 0.24 : 0.12,
                     ),
                     visual.surfaceDark,
                   )
@@ -1129,23 +1129,23 @@ class _HomeSocialHubStrip extends ConsumerWidget {
             return Material(
               key: ValueKey(item.key),
               color: fill,
-              borderRadius: BorderRadius.circular(16),
+              borderRadius: BorderRadius.circular(18),
               child: InkWell(
-                borderRadius: BorderRadius.circular(16),
+                borderRadius: BorderRadius.circular(18),
                 onTap: item.onTap,
                 child: Container(
-                  width: 172,
+                  width: 198,
                   padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 10,
+                    horizontal: 14,
+                    vertical: 12,
                   ),
                   decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
+                    borderRadius: BorderRadius.circular(18),
                     border: Border.all(
                       color: item.highlighted
                           ? item.accent.withValues(alpha: 0.65)
                           : (isDark
-                                ? Colors.white.withValues(alpha: 0.10)
+                                ? Colors.white.withValues(alpha: 0.09)
                                 : theme.colorScheme.outlineVariant.withValues(
                                     alpha: 0.35,
                                   )),
@@ -1155,15 +1155,15 @@ class _HomeSocialHubStrip extends ConsumerWidget {
                   child: Row(
                     children: [
                       Container(
-                        width: 34,
-                        height: 34,
+                        width: 38,
+                        height: 38,
                         decoration: BoxDecoration(
-                          color: item.accent.withValues(alpha: 0.18),
-                          borderRadius: BorderRadius.circular(10),
+                          color: item.accent.withValues(alpha: 0.20),
+                          borderRadius: BorderRadius.circular(12),
                         ),
-                        child: Icon(item.icon, size: 18, color: item.accent),
+                        child: Icon(item.icon, size: 19, color: item.accent),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 12),
                       Expanded(
                         child: Column(
                           mainAxisAlignment: MainAxisAlignment.center,
@@ -1174,22 +1174,30 @@ class _HomeSocialHubStrip extends ConsumerWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.labelLarge?.copyWith(
-                                fontSize: 12.5,
+                                fontSize: 13,
                                 fontWeight: FontWeight.w800,
                                 letterSpacing: -0.2,
                               ),
                             ),
-                            const SizedBox(height: 1),
+                            const SizedBox(height: 2),
                             Text(
                               item.subtitle,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: theme.textTheme.bodySmall?.copyWith(
-                                fontSize: 10.8,
+                                fontSize: 11.2,
                                 color: theme.colorScheme.onSurfaceVariant,
                               ),
                             ),
                           ],
+                        ),
+                      ),
+                      const SizedBox(width: 4),
+                      Icon(
+                        Icons.chevron_right_rounded,
+                        size: 16,
+                        color: theme.colorScheme.onSurfaceVariant.withValues(
+                          alpha: 0.65,
                         ),
                       ),
                     ],

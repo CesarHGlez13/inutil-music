@@ -317,6 +317,8 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
           album: player.value?.album,
           duration: player.value?.duration,
           shuffleEnabled: player.value?.shuffleEnabled ?? false,
+          shuffleMode:
+              player.value?.effectiveShuffleMode ?? PlaybackShuffleMode.off,
           repeatMode: player.value?.repeatMode ?? PlaybackRepeatMode.off,
         ),
       ),
@@ -728,15 +730,40 @@ class _PlaybackQueuePanelState extends ConsumerState<_PlaybackQueuePanel> {
                         Expanded(
                           child: _QueueQuickControlChip(
                             key: const ValueKey('queue-quick-shuffle'),
-                            icon: Icons.shuffle_rounded,
-                            label: strings.choose('Aleatorio', 'Shuffle'),
+                            icon:
+                                playback.shuffleMode ==
+                                    PlaybackShuffleMode.smart
+                                ? Icons.auto_awesome_rounded
+                                : playback.shuffleMode ==
+                                      PlaybackShuffleMode.discovery
+                                ? Icons.explore_rounded
+                                : Icons.shuffle_rounded,
+                            label: switch (playback.shuffleMode) {
+                              PlaybackShuffleMode.smart => strings.choose(
+                                'Inteligente',
+                                'Smart',
+                              ),
+                              PlaybackShuffleMode.discovery => strings.choose(
+                                'Sin repetir',
+                                'Spread',
+                              ),
+                              _ => strings.choose('Aleatorio', 'Shuffle'),
+                            },
                             active: playback.shuffleEnabled,
                             onTap: () {
                               HapticFeedback.selectionClick();
-                              ref
+                              final next = ref
                                   .read(playerControllerProvider.notifier)
-                                  .toggleShuffle();
+                                  .cycleShuffleMode();
+                              showShuffleModeFeedback(
+                                context,
+                                next,
+                                spanish: strings.language != 'en',
+                              );
                             },
+                            onLongPress: () => unawaited(
+                              showPlayerShuffleModeSheet(context, ref),
+                            ),
                           ),
                         ),
                         const SizedBox(width: 6),
@@ -867,12 +894,14 @@ class _QueueQuickControlChip extends StatelessWidget {
     required this.label,
     required this.active,
     required this.onTap,
+    this.onLongPress,
   });
 
   final IconData icon;
   final String label;
   final bool active;
   final VoidCallback onTap;
+  final VoidCallback? onLongPress;
 
   @override
   Widget build(BuildContext context) {
@@ -888,6 +917,7 @@ class _QueueQuickControlChip extends StatelessWidget {
       clipBehavior: Clip.antiAlias,
       child: InkWell(
         onTap: onTap,
+        onLongPress: onLongPress,
         child: Container(
           height: 34,
           padding: const EdgeInsets.symmetric(horizontal: 8),

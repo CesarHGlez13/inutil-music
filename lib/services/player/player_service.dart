@@ -7,6 +7,15 @@ enum PlayerStatus { idle, loading, playing, paused, completed, stopped, failed }
 
 enum PlaybackRepeatMode { off, all, one }
 
+/// Spotify-inspired shuffle modes:
+/// - [off]: sequential queue order.
+/// - [standard]: classic Fisher-Yates shuffle on the current queue.
+/// - [smart]: shuffles the queue AND interleaves curated related tracks matching
+///   the current vibe (Spotify Smart Shuffle).
+/// - [discovery]: anti-artist-clustering shuffle that spreads repeated artists
+///   apart and surfaces lesser-played tracks first.
+enum PlaybackShuffleMode { off, standard, smart, discovery }
+
 const _unsetPlayerSnapshotValue = Object();
 
 class PlayerSnapshot {
@@ -27,6 +36,7 @@ class PlayerSnapshot {
     this.isRemote = false,
     this.isExternal = false,
     this.shuffleEnabled = false,
+    this.shuffleMode,
     this.repeatMode = PlaybackRepeatMode.off,
   });
 
@@ -52,7 +62,15 @@ class PlayerSnapshot {
   final bool isRemote;
   final bool isExternal;
   final bool shuffleEnabled;
+  final PlaybackShuffleMode? shuffleMode;
   final PlaybackRepeatMode repeatMode;
+
+  /// Effective shuffle mode, always consistent with [shuffleEnabled].
+  PlaybackShuffleMode get effectiveShuffleMode =>
+      shuffleMode ??
+      (shuffleEnabled
+          ? PlaybackShuffleMode.standard
+          : PlaybackShuffleMode.off);
 
   PlayerSnapshot copyWith({
     PlayerStatus? status,
@@ -71,8 +89,24 @@ class PlayerSnapshot {
     bool? isRemote,
     bool? isExternal,
     bool? shuffleEnabled,
+    PlaybackShuffleMode? shuffleMode,
     PlaybackRepeatMode? repeatMode,
   }) {
+    final resolvedShuffleEnabled =
+        shuffleEnabled ??
+        (shuffleMode != null
+            ? shuffleMode != PlaybackShuffleMode.off
+            : this.shuffleEnabled);
+    final resolvedShuffleMode =
+        shuffleMode ??
+        (shuffleEnabled != null
+            ? (shuffleEnabled
+                  ? (this.shuffleMode != null &&
+                            this.shuffleMode != PlaybackShuffleMode.off
+                        ? this.shuffleMode
+                        : PlaybackShuffleMode.standard)
+                  : PlaybackShuffleMode.off)
+            : this.shuffleMode);
     return PlayerSnapshot(
       status: status ?? this.status,
       playWhenReady: identical(playWhenReady, _unsetPlayerSnapshotValue)
@@ -109,7 +143,8 @@ class PlayerSnapshot {
           : errorMessage as String?,
       isRemote: isRemote ?? this.isRemote,
       isExternal: isExternal ?? this.isExternal,
-      shuffleEnabled: shuffleEnabled ?? this.shuffleEnabled,
+      shuffleEnabled: resolvedShuffleEnabled,
+      shuffleMode: resolvedShuffleMode,
       repeatMode: repeatMode ?? this.repeatMode,
     );
   }

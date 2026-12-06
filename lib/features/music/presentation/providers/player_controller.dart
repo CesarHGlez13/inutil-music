@@ -5147,12 +5147,240 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     await ref.read(playerServiceProvider).setVolume(clamped);
   }
 
+  PlaybackShuffleMode _shuffleMode = PlaybackShuffleMode.off;
+
+  PlaybackShuffleMode get shuffleMode => _shuffleEnabled
+      ? (_shuffleMode == PlaybackShuffleMode.off
+            ? PlaybackShuffleMode.standard
+            : _shuffleMode)
+      : PlaybackShuffleMode.off;
+
   void toggleShuffle() {
     setShuffleEnabled(!_shuffleEnabled);
   }
 
+  /// Spotify-style 3-step cycle on tap:
+  /// `Off → Aleatorio → Aleatorio inteligente ✨ → Off`.
+  PlaybackShuffleMode cycleShuffleMode() {
+    final next = switch (shuffleMode) {
+      PlaybackShuffleMode.off => PlaybackShuffleMode.standard,
+      PlaybackShuffleMode.standard => PlaybackShuffleMode.smart,
+      PlaybackShuffleMode.smart ||
+      PlaybackShuffleMode.discovery => PlaybackShuffleMode.off,
+    };
+    setShuffleMode(next);
+    return next;
+  }
+
+  void setShuffleMode(
+    PlaybackShuffleMode mode, {
+    bool fromRemoteCommand = false,
+  }) {
+    if (isLiveQueueActive && mode != PlaybackShuffleMode.off) return;
+    final enable = mode != PlaybackShuffleMode.off;
+    final previousMode = shuffleMode;
+    _shuffleMode = mode;
+
+    if (_shuffleEnabled != enable) {
+      setShuffleEnabled(enable, fromRemoteCommand: fromRemoteCommand);
+    } else if (enable && previousMode != mode) {
+      _resetQueueNavigation();
+      _resetShuffleHistory();
+      _ensureShufflePlan();
+      if (mode == PlaybackShuffleMode.discovery) {
+        _applyDiscoveryShuffleOrdering();
+      }
+      _publishPlaybackQueue();
+      _syncPlaybackOptions();
+      _remotePrefetch.invalidate();
+      unawaited(_warmUpcomingRemoteTracks(_playRequestId));
+    } else {
+      _syncPlaybackOptions();
+    }
+
+    if (mode == PlaybackShuffleMode.discovery && enable) {
+      _applyDiscoveryShuffleOrdering();
+      _publishPlaybackQueue();
+    } else if (mode == PlaybackShuffleMode.smart && enable) {
+      unawaited(_injectSmartShuffleRecommendations());
+    }
+  }
+
+  /// Spreads tracks by the same artist apart in the upcoming shuffle plan so
+  /// the listener never gets clustered streaks of the same artist.
+  void _applyDiscoveryShuffleOrdering() {
+    if (_queue.length <= 2 || _shufflePlan.length <= 1) return;
+    final remaining = List<int>.from(_shufflePlan);
+    final spaced = <int>[];
+    String lastArtist = _queueIndex >= 0 && _queueIndex < _queue.length
+        ? (_queue[_queueIndex].presentation.artist).trim().toLowerCase()
+        : '';
+
+    while (remaining.isNotEmpty) {
+      var pickedPos = remaining.indexWhere((idx) {
+        if (idx < 0 || idx >= _queue.length) return false;
+        final artist = _queue[idx].presentation.artist.trim().toLowerCase();
+        return artist.isEmpty || artist != lastArtist;
+      });
+      if (pickedPos < 0) pickedPos = 0;
+      final chosen = remaining.removeAt(pickedPos);
+      spaced.add(chosen);
+      if (chosen >= 0 && chosen < _queue.length) {
+        lastArtist = _queue[chosen].presentation.artist.trim().toLowerCase();
+      }
+    }
+    _queueNavigation.restoreShuffleState(
+      playedIndices: _shufflePlayedIndices,
+      plan: spaced,
+    );
+  }
+
+  bool _smartShuffleFetching = false;
+
+  /// Fetches up to 6 curated related tracks matching the currently playing song
+  /// and interleaves them every 2 tracks in the upcoming shuffle plan (Spotify
+  /// Smart Shuffle).
+  Future<void> _injectSmartShuffleRecommendations() async {
+    if (_smartShuffleFetching ||
+        _disposed ||
+        isLiveQueueActive ||
+        _queue.isEmpty ||
+        _queueIndex < 0 ||
+        _queueIndex >= _queue.length) {
+      return;
+    }
+    final searchService = ref.read(youtubeMusicSearchProvider);
+    if (searchService is! YouTubeMusicRelated) return;
+
+    final current = _queue[_queueIndex];
+    const linkCodec = InutilTrackLinkCodec();
+    final currentTrack = current.remote;
+    final currentLocal = current.local;
+    final seedVideoId =
+        (currentTrack != null
+            ? linkCodec.tryFromTrack(currentTrack)?.videoId
+            : null) ??
+        linkCodec.extractVideoId(currentLocal?.sourceUrl ?? '') ??
+        linkCodec.extractVideoId(currentLocal?.sourceId ?? '');
+    if (seedVideoId == null && current.presentation.title.trim().isEmpty) {
+      return;
+    }
+
+    _smartShuffleFetching = true;
+    try {
+      String? resolvedSeed = seedVideoId;
+      if (resolvedSeed == null) {
+        final query =
+            '${current.presentation.title} ${current.presentation.artist}'
+                .trim();
+        final matches = await searchService.searchSongs(query, limit: 3);
+        for (final m in matches) {
+          final id = linkCodec.extractVideoId(m.videoId);
+          if (id != null) {
+            resolvedSeed = id;
+            break;
+          }
+        }
+      }
+      if (resolvedSeed == null ||
+          _disposed ||
+          shuffleMode != PlaybackShuffleMode.smart) {
+        return;
+      }
+
+      final page = await (searchService as YouTubeMusicRelated).getNext(
+        resolvedSeed,
+        radio: true,
+        limit: 16,
+      );
+      if (_disposed ||
+          shuffleMode != PlaybackShuffleMode.smart ||
+          page.songs.isEmpty) {
+        return;
+      }
+
+      final existingKeys = <String>{
+        for (final item in _queue) ...[
+          item.id.toLowerCase(),
+          '${item.presentation.title.trim().toLowerCase()}|${item.presentation.artist.trim().toLowerCase()}',
+        ],
+      };
+
+      final freshItems = <_QueueItem>[];
+      for (final song in page.songs) {
+        final track = trackInfoFromInnerTubeSong(song);
+        final key =
+            '${track.title.trim().toLowerCase()}|${track.artist.trim().toLowerCase()}';
+        if (existingKeys.contains(track.id.toLowerCase()) ||
+            existingKeys.contains(key)) {
+          continue;
+        }
+        existingKeys.add(track.id.toLowerCase());
+        existingKeys.add(key);
+        freshItems.add(
+          _QueueItem.remote(
+            track,
+            logicalEntryId: 'smart:${track.id.isNotEmpty ? track.id : track.url}',
+          ),
+        );
+        if (freshItems.length >= 6) break;
+      }
+
+      if (freshItems.isEmpty ||
+          _disposed ||
+          shuffleMode != PlaybackShuffleMode.smart) {
+        return;
+      }
+
+      final firstNewIndex = _queue.length;
+      _queue.addAll(freshItems);
+      final insertedIndices = List<int>.generate(
+        freshItems.length,
+        (i) => firstNewIndex + i,
+      );
+
+      // Interleave 1 Smart Shuffle pick after every 2 existing upcoming tracks.
+      final basePlan = List<int>.from(_shufflePlan);
+      final mergedPlan = <int>[];
+      var freshCursor = 0;
+      var baseCursor = 0;
+      if (basePlan.isEmpty) {
+        mergedPlan.addAll(insertedIndices);
+      } else {
+        while (baseCursor < basePlan.length) {
+          mergedPlan.add(basePlan[baseCursor++]);
+          if (baseCursor < basePlan.length) {
+            mergedPlan.add(basePlan[baseCursor++]);
+          }
+          if (freshCursor < insertedIndices.length) {
+            mergedPlan.add(insertedIndices[freshCursor++]);
+          }
+        }
+        while (freshCursor < insertedIndices.length) {
+          mergedPlan.add(insertedIndices[freshCursor++]);
+        }
+      }
+
+      _queueNavigation.restoreShuffleState(
+        playedIndices: _shufflePlayedIndices,
+        plan: mergedPlan,
+      );
+      _publishPlaybackQueue();
+      unawaited(_warmUpcomingRemoteTracks(_playRequestId));
+    } catch (_) {
+      // Non-fatal: keep normal shuffle if related endpoint is unreachable.
+    } finally {
+      _smartShuffleFetching = false;
+    }
+  }
+
   void setShuffleEnabled(bool enabled, {bool fromRemoteCommand = false}) {
     if (isLiveQueueActive && enabled) return;
+    if (!enabled) {
+      _shuffleMode = PlaybackShuffleMode.off;
+    } else if (_shuffleMode == PlaybackShuffleMode.off) {
+      _shuffleMode = PlaybackShuffleMode.standard;
+    }
     final sync = InutilPlaybackSyncService.instance;
     if (!fromRemoteCommand && !sync.isCurrentDeviceActive) {
       _shuffleEnabled = enabled;
@@ -5829,6 +6057,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         // previous cover during a mixed local/stream transition.
         thumbnailUrl: pending.thumbnailUrl ?? snapshot.thumbnailUrl,
         shuffleEnabled: _shuffleEnabled,
+        shuffleMode: shuffleMode,
         repeatMode: _repeatMode,
       );
     }
@@ -5872,6 +6101,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     return snapshot.copyWith(
       playWhenReady: _playWhenReady,
       shuffleEnabled: _shuffleEnabled,
+      shuffleMode: shuffleMode,
       repeatMode: _repeatMode,
     );
   }

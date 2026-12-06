@@ -310,13 +310,21 @@ void main() {
       expect(find.text('Inutix Music'), findsWidgets);
       expect(find.byKey(const ValueKey('moment-mode-lyrics')), findsOneWidget);
       expect(find.byKey(const ValueKey('moment-mode-player')), findsOneWidget);
-      expect(find.byKey(const ValueKey('moment-duration-15s')), findsOneWidget);
-      expect(find.byKey(const ValueKey('moment-duration-30s')), findsOneWidget);
+
+      // Full-screen Story Studio: open Letra drawer to verify lyric anchors.
+      await tester.tap(find.byKey(const ValueKey('moment-tool-lyrics')));
+      await tester.pumpAndSettle();
       expect(find.byKey(const ValueKey('moment-lyric-anchor-0')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('moment-mode-player')));
       await tester.pumpAndSettle();
       expect(find.text('Nadie Sabe Lo Que Tiene'), findsWidgets);
+
+      // Open Recorte drawer to verify duration presets and live range update.
+      await tester.tap(find.byKey(const ValueKey('moment-tool-trim')));
+      await tester.pumpAndSettle();
+      expect(find.byKey(const ValueKey('moment-duration-15s')), findsOneWidget);
+      expect(find.byKey(const ValueKey('moment-duration-30s')), findsOneWidget);
 
       await tester.tap(find.byKey(const ValueKey('moment-duration-20s')));
       await tester.pumpAndSettle();
@@ -558,16 +566,27 @@ void main() {
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
-        // Switch backdrop to "Tu foto".
+        // Open Fondo drawer and switch backdrop to "Tu foto".
+        await tester.tap(find.byKey(const ValueKey('moment-tool-backdrop')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
         await tester.tap(find.byKey(const ValueKey('moment-visual-photo')));
         await tester.pump();
         await tester.pump(const Duration(milliseconds: 250));
 
-        expect(find.byKey(const ValueKey('moment-photo-camera')), findsOneWidget);
-        expect(find.byKey(const ValueKey('moment-photo-gallery')), findsOneWidget);
+        expect(
+          find.byKey(const ValueKey('moment-photo-retake-camera')),
+          findsOneWidget,
+        );
+        expect(
+          find.byKey(const ValueKey('moment-photo-retake-gallery')),
+          findsOneWidget,
+        );
 
-        // Tap Camera -> picks our test photo and opens Gym presets + sliders.
-        await tester.tap(find.byKey(const ValueKey('moment-photo-camera')));
+        // Tap Camera -> picks our test photo.
+        await tester.tap(
+          find.byKey(const ValueKey('moment-photo-retake-camera')),
+        );
         await tester.runAsync(
           () => Future<void>.delayed(const Duration(milliseconds: 80)),
         );
@@ -577,6 +596,11 @@ void main() {
         expect(capturedSource, ImageSource.camera);
         expect(find.byKey(const ValueKey('moment-custom-photo')), findsOneWidget);
         expect(find.byType(SpotifyCanvasVideo), findsNothing);
+
+        // Open full-size Filtros drawer -> presets + full-width sliders ready.
+        await tester.tap(find.byKey(const ValueKey('moment-tool-filters')));
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 250));
         expect(
           find.byKey(const ValueKey('moment-photo-preset-gymMoody')),
           findsOneWidget,
@@ -585,15 +609,6 @@ void main() {
           find.byKey(const ValueKey('moment-photo-preset-noirGym')),
           findsOneWidget,
         );
-        // 1-Tap Gym UX: sliders stay collapsed until user taps "Ajustar".
-        expect(
-          find.byKey(const ValueKey('moment-photo-intensity-slider')),
-          findsNothing,
-        );
-        await tester.tap(
-          find.byKey(const ValueKey('moment-photo-tune-toggle')),
-        );
-        await tester.pump();
         expect(
           find.byKey(const ValueKey('moment-photo-intensity-slider')),
           findsOneWidget,

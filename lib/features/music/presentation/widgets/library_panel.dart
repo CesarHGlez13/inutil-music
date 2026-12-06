@@ -3,6 +3,7 @@ import 'dart:io';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart' show ScrollCacheExtent;
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:path/path.dart' as p;
 
@@ -1229,7 +1230,9 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
   }
 }
 
-class _LibraryRootView extends StatelessWidget {
+enum _LibraryFilterTab { all, playlists, downloads, live }
+
+class _LibraryRootView extends StatefulWidget {
   const _LibraryRootView({
     required this.artworkRotationSeed,
     required this.bottomContentPadding,
@@ -1261,156 +1264,323 @@ class _LibraryRootView extends StatelessWidget {
   final ValueChanged<RemoteSubscribedArtist> onOpenArtist;
 
   @override
+  State<_LibraryRootView> createState() => _LibraryRootViewState();
+}
+
+class _LibraryRootViewState extends State<_LibraryRootView> {
+  _LibraryFilterTab _filter = _LibraryFilterTab.all;
+  bool _gridView = false;
+
+  @override
   Widget build(BuildContext context) {
-    final localTracks = tracks.value ?? const <LocalTrack>[];
+    final strings = widget.strings;
+    final spanish = strings.language != 'en';
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final accent = visual.primaryAccent;
+    final localTracks = widget.tracks.value ?? const <LocalTrack>[];
     final catalogsById = <String, CatalogPlaylist>{
-      for (final catalog in catalogPlaylists.value ?? const <CatalogPlaylist>[])
+      for (final catalog
+          in widget.catalogPlaylists.value ?? const <CatalogPlaylist>[])
         catalog.playlist.id: catalog,
     };
     final followedArtists =
-        subscribedArtists.value ?? const <RemoteSubscribedArtist>[];
+        widget.subscribedArtists.value ?? const <RemoteSubscribedArtist>[];
+    final playlistItems = widget.playlists.value ?? const <Playlist>[];
+
+    final showQuickTiles =
+        _filter == _LibraryFilterTab.all ||
+        _filter == _LibraryFilterTab.downloads ||
+        (_filter == _LibraryFilterTab.live && widget.supportsTikTokLive);
+    final showDownloadsTile =
+        _filter == _LibraryFilterTab.all ||
+        _filter == _LibraryFilterTab.downloads;
+    final showLiveTile =
+        widget.supportsTikTokLive &&
+        (_filter == _LibraryFilterTab.all || _filter == _LibraryFilterTab.live);
+    final showPlaylists =
+        _filter == _LibraryFilterTab.all ||
+        _filter == _LibraryFilterTab.playlists;
+    final showArtists =
+        followedArtists.isNotEmpty && _filter == _LibraryFilterTab.all;
+
+    final filterTabs = <(_LibraryFilterTab, String)>[
+      (_LibraryFilterTab.all, spanish ? 'Todo' : 'All'),
+      (_LibraryFilterTab.playlists, spanish ? 'Playlists' : 'Playlists'),
+      (_LibraryFilterTab.downloads, spanish ? 'Descargadas' : 'Downloads'),
+      if (widget.supportsTikTokLive) (_LibraryFilterTab.live, 'LIVE'),
+    ];
 
     return ScrolledUnderTabFrame(
       surfaceKey: const ValueKey('library-tab-header-surface'),
-      header: Text(
-        key: const ValueKey('library-tab-title'),
-        strings.library,
-        maxLines: 1,
-        overflow: TextOverflow.ellipsis,
-        style: appTabTitleStyle(context),
+      header: Row(
+        children: [
+          Expanded(
+            child: Text(
+              key: const ValueKey('library-tab-title'),
+              strings.library,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: appTabTitleStyle(context),
+            ),
+          ),
+          _NeutralLibraryIconButton(
+            key: const ValueKey('library-view-mode-toggle'),
+            tooltip: _gridView
+                ? (spanish ? 'Vista lista' : 'List view')
+                : (spanish ? 'Vista cuadrícula' : 'Grid view'),
+            icon: _gridView
+                ? Icons.view_agenda_outlined
+                : Icons.grid_view_rounded,
+            onPressed: () {
+              HapticFeedback.selectionClick();
+              setState(() => _gridView = !_gridView);
+            },
+          ),
+          const SizedBox(width: 8),
+          _NeutralLibraryIconButton(
+            key: const ValueKey('library-create-playlist-button'),
+            tooltip: strings.newPlaylist,
+            icon: Icons.add_rounded,
+            onPressed: widget.onCreatePlaylist,
+          ),
+        ],
       ),
       scrollKey: const ValueKey('library-root-scroll'),
       scrollCacheExtent: const ScrollCacheExtent.pixels(800),
       slivers: [
+        // Quick filter pills row (Todo / Playlists / Descargadas / LIVE)
         SliverToBoxAdapter(
           child: Padding(
-            padding: const EdgeInsets.only(top: appTabFirstSectionTopGap),
-            child: tracks.when(
-              data: (items) => Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 6),
-                child: _LibraryEntry(
-                  key: const ValueKey('library-downloads-entry'),
-                  icon: Icons.library_music_rounded,
-                  title: strings.downloadedSongs,
-                  subtitle: strings.songCountWithDuration(
-                    items.length,
-                    sumKnownDurations(items.map((track) => track.duration)),
-                  ),
-                  onTap: onOpenDownloads,
+            padding: const EdgeInsets.fromLTRB(0, 12, 0, 16),
+            child: SizedBox(
+              height: 36,
+              child: ListView.separated(
+                scrollDirection: Axis.horizontal,
+                padding: const EdgeInsets.symmetric(
+                  horizontal: appTabTitleHorizontalPadding,
                 ),
-              ),
-              loading: () => const _LoadingRow(),
-              error: (error, _) => _ErrorRow(error: error),
-            ),
-          ),
-        ),
-        if (supportsTikTokLive) ...[
-          const SliverToBoxAdapter(child: SizedBox(height: 8)),
-          SliverToBoxAdapter(
-            child: _LibraryLiveEntry(strings: strings, onOpenLive: onOpenLive),
-          ),
-        ],
-        const SliverToBoxAdapter(child: SizedBox(height: 28)),
-        SliverToBoxAdapter(
-          child: Padding(
-            padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Row(
-              children: [
-                Expanded(child: _SectionTitle(strings.playlist)),
-                Consumer(
-                  // La etiqueta del importador sólo se muestra cuando el
-                  // encabezado tiene sitio: en móviles estrechos el botón
-                  // queda como icono con tooltip y la fila deja de desbordar.
-                  builder: (context, ref, _) {
-                    final showLabel = MediaQuery.sizeOf(context).width >= 460;
-                    final theme = Theme.of(context);
-                    final colors = theme.colorScheme;
-                    final accent = colors.primary;
-                    final button = OutlinedButton.icon(
-                      key: const ValueKey('library-import-spotify-button'),
-                      onPressed: () =>
-                          showInutilSpotifyImportDialog(context, ref),
-                      icon: Icon(
-                        Icons.queue_music_rounded,
-                        size: 17,
-                        color: accent,
-                      ),
-                      label: showLabel
-                          ? const Text(
-                              'Importar Spotify',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                fontSize: 12,
-                                fontWeight: FontWeight.w700,
-                              ),
-                            )
-                          : const SizedBox.shrink(),
-                      style: OutlinedButton.styleFrom(
-                        foregroundColor: colors.onSurface,
-                        backgroundColor: colors.surfaceContainerHighest
-                            .withValues(alpha: 0.84),
-                        side: BorderSide(
-                          color: colors.outlineVariant.withValues(alpha: 0.8),
-                        ),
+                itemCount: filterTabs.length,
+                separatorBuilder: (_, _) => const SizedBox(width: 8),
+                itemBuilder: (context, index) {
+                  final (tab, label) = filterTabs[index];
+                  final selected = _filter == tab;
+                  return Material(
+                    key: ValueKey('library-filter-${tab.name}'),
+                    color: selected
+                        ? accent
+                        : (isDark
+                              ? Colors.white.withValues(alpha: 0.08)
+                              : theme.colorScheme.surfaceContainerHighest),
+                    borderRadius: BorderRadius.circular(999),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(999),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _filter = tab);
+                      },
+                      child: Padding(
                         padding: const EdgeInsets.symmetric(
-                          horizontal: 11,
-                          vertical: 6,
+                          horizontal: 15,
+                          vertical: 7,
                         ),
-                        minimumSize: const Size(0, 34),
-                        shape: RoundedRectangleBorder(
-                          borderRadius: BorderRadius.circular(
-                            appChipRadiusFor(context),
+                        child: Center(
+                          child: Text(
+                            label,
+                            style: TextStyle(
+                              color: selected
+                                  ? (accent.computeLuminance() > 0.42
+                                        ? const Color(0xFF0A0A0A)
+                                        : Colors.white)
+                                  : theme.colorScheme.onSurface.withValues(
+                                      alpha: 0.88,
+                                    ),
+                              fontSize: 12.5,
+                              fontWeight: selected
+                                  ? FontWeight.w800
+                                  : FontWeight.w600,
+                            ),
                           ),
                         ),
                       ),
-                    );
-                    // Sin etiqueta el botón es sólo un icono: el tooltip
-                    // conserva accesible su significado.
-                    return showLabel
-                        ? button
-                        : Tooltip(message: 'Importar Spotify', child: button);
-                  },
-                ),
-                const SizedBox(width: 8),
-                _NeutralLibraryIconButton(
-                  key: const ValueKey('library-create-playlist-button'),
-                  tooltip: strings.newPlaylist,
-                  icon: Icons.add_rounded,
-                  onPressed: onCreatePlaylist,
-                ),
-              ],
+                    ),
+                  );
+                },
+              ),
             ),
           ),
         ),
-        const SliverToBoxAdapter(child: SizedBox(height: 10)),
-        playlists.when(
-          data: (items) => _PlaylistList(
-            artworkRotationSeed: artworkRotationSeed,
-            playlists: items,
-            libraryTracks: localTracks,
-            catalogPlaylists: catalogsById,
-            strings: strings,
-            onOpenPlaylist: onOpenPlaylist,
+        // Bento quick-access cards (Descargadas + LIVE side-by-side)
+        if (showQuickTiles)
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 12),
+              child: Row(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  if (showDownloadsTile)
+                    Expanded(
+                      child: widget.tracks.when(
+                        data: (items) => _LibraryBentoCard(
+                          key: const ValueKey('library-downloads-entry'),
+                          icon: Icons.download_done_rounded,
+                          accent: accent,
+                          title: strings.downloadedSongs,
+                          subtitle: strings.songCountWithDuration(
+                            items.length,
+                            sumKnownDurations(
+                              items.map((track) => track.duration),
+                            ),
+                          ),
+                          badge: spanish ? 'Sin conexión' : 'Offline',
+                          compact: showLiveTile,
+                          onTap: widget.onOpenDownloads,
+                        ),
+                        loading: () => const _LoadingRow(),
+                        error: (error, _) => _ErrorRow(error: error),
+                      ),
+                    ),
+                  if (showDownloadsTile && showLiveTile)
+                    const SizedBox(width: 10),
+                  if (showLiveTile)
+                    Expanded(
+                      child: _LibraryLiveEntry(
+                        strings: strings,
+                        compact: showDownloadsTile,
+                        onOpenLive: widget.onOpenLive,
+                      ),
+                    ),
+                ],
+              ),
+            ),
           ),
-          loading: () => const SliverToBoxAdapter(child: _LoadingRow()),
-          error: (error, _) =>
-              SliverToBoxAdapter(child: _ErrorRow(error: error)),
-        ),
-        if (followedArtists.isNotEmpty) ...[
+        if (showPlaylists) ...[
+          const SliverToBoxAdapter(child: SizedBox(height: 24)),
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Row(
+                      children: [
+                        Flexible(child: _SectionTitle(strings.playlist)),
+                        if (playlistItems.isNotEmpty) ...[
+                          const SizedBox(width: 8),
+                          Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 8,
+                              vertical: 2,
+                            ),
+                            decoration: BoxDecoration(
+                              color: isDark
+                                  ? Colors.white.withValues(alpha: 0.08)
+                                  : theme.colorScheme.surfaceContainerHighest,
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Text(
+                              '${playlistItems.length}',
+                              style: TextStyle(
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                  Consumer(
+                    builder: (context, ref, _) {
+                      final showLabel =
+                          MediaQuery.sizeOf(context).width >= 390;
+                      final colors = theme.colorScheme;
+                      final button = OutlinedButton.icon(
+                        key: const ValueKey('library-import-spotify-button'),
+                        onPressed: () =>
+                            showInutilSpotifyImportDialog(context, ref),
+                        icon: Icon(
+                          Icons.queue_music_rounded,
+                          size: 16,
+                          color: accent,
+                        ),
+                        label: showLabel
+                            ? Text(
+                                spanish ? 'Importar' : 'Import',
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              )
+                            : const SizedBox.shrink(),
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: colors.onSurface,
+                          backgroundColor: isDark
+                              ? Colors.white.withValues(alpha: 0.07)
+                              : colors.surfaceContainerHighest.withValues(
+                                  alpha: 0.84,
+                                ),
+                          side: BorderSide(
+                            color: isDark
+                                ? Colors.white.withValues(alpha: 0.12)
+                                : colors.outlineVariant.withValues(alpha: 0.5),
+                          ),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 6,
+                          ),
+                          minimumSize: const Size(0, 34),
+                          shape: RoundedRectangleBorder(
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                        ),
+                      );
+                      return showLabel
+                          ? button
+                          : Tooltip(
+                              message: 'Importar Spotify',
+                              child: button,
+                            );
+                    },
+                  ),
+                ],
+              ),
+            ),
+          ),
+          const SliverToBoxAdapter(child: SizedBox(height: 12)),
+          widget.playlists.when(
+            data: (items) => _PlaylistList(
+              artworkRotationSeed: widget.artworkRotationSeed,
+              playlists: items,
+              libraryTracks: localTracks,
+              catalogPlaylists: catalogsById,
+              strings: strings,
+              gridView: _gridView,
+              onOpenPlaylist: widget.onOpenPlaylist,
+            ),
+            loading: () => const SliverToBoxAdapter(child: _LoadingRow()),
+            error: (error, _) =>
+                SliverToBoxAdapter(child: _ErrorRow(error: error)),
+          ),
+        ],
+        if (showArtists) ...[
           const SliverToBoxAdapter(child: SizedBox(height: 28)),
           SliverToBoxAdapter(
             child: LibrarySubscribedArtistsShelf(
               title: strings.choose('Artistas', 'Artists'),
               artists: followedArtists,
-              onOpenArtist: onOpenArtist,
+              onOpenArtist: widget.onOpenArtist,
             ),
           ),
         ],
         SliverToBoxAdapter(
           child: SizedBox(
             key: const ValueKey('library-scroll-bottom-reserve'),
-            height: bottomContentPadding + 24,
+            height: widget.bottomContentPadding + 36,
           ),
         ),
       ],
@@ -1418,11 +1588,174 @@ class _LibraryRootView extends StatelessWidget {
   }
 }
 
+class _LibraryBentoCard extends StatelessWidget {
+  const _LibraryBentoCard({
+    super.key,
+    required this.icon,
+    required this.accent,
+    required this.title,
+    required this.subtitle,
+    required this.onTap,
+    this.badge,
+    this.isLive = false,
+    this.compact = false,
+  });
+
+  final IconData icon;
+  final Color accent;
+  final String title;
+  final String subtitle;
+  final String? badge;
+  final bool isLive;
+  final bool compact;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final cardColor = appListCardSurface(context);
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 180),
+      curve: Curves.easeOutCubic,
+      decoration: ShapeDecoration(
+        color: cardColor,
+        shape: RoundedRectangleBorder(
+          borderRadius: BorderRadius.circular(20),
+          side: BorderSide(
+            color: isDark
+                ? accent.withValues(alpha: 0.22)
+                : theme.colorScheme.outlineVariant.withValues(alpha: 0.32),
+            width: 0.9,
+          ),
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(20),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: onTap,
+          borderRadius: BorderRadius.circular(20),
+          child: Padding(
+            padding: EdgeInsets.all(compact ? 13 : 16),
+            child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Row(
+                children: [
+                  Container(
+                    width: compact ? 36 : 40,
+                    height: compact ? 36 : 40,
+                    decoration: BoxDecoration(
+                      gradient: LinearGradient(
+                        begin: Alignment.topLeft,
+                        end: Alignment.bottomRight,
+                        colors: [
+                          accent.withValues(alpha: 0.92),
+                          accent.withValues(alpha: 0.52),
+                        ],
+                      ),
+                      borderRadius: BorderRadius.circular(12),
+                    ),
+                    child: Icon(
+                      icon,
+                      size: compact ? 18 : 20,
+                      color: accent.computeLuminance() > 0.42
+                          ? const Color(0xFF0A0A0A)
+                          : Colors.white,
+                    ),
+                  ),
+                  if (badge != null) ...[
+                    const SizedBox(width: 8),
+                    Expanded(
+                      child: Align(
+                        alignment: Alignment.centerRight,
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 7,
+                            vertical: 3,
+                          ),
+                          decoration: BoxDecoration(
+                            color: accent.withValues(alpha: 0.16),
+                            borderRadius: BorderRadius.circular(999),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              if (isLive) ...[
+                                Container(
+                                  width: 6,
+                                  height: 6,
+                                  decoration: BoxDecoration(
+                                    color: accent,
+                                    shape: BoxShape.circle,
+                                  ),
+                                ),
+                                const SizedBox(width: 4),
+                              ],
+                              Flexible(
+                                child: Text(
+                                  badge!,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    fontSize: 9.8,
+                                    fontWeight: FontWeight.w800,
+                                    color: isDark ? Colors.white : accent,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+              const SizedBox(height: 12),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontSize: 14.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.25,
+                ),
+              ),
+              const SizedBox(height: 3),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 11.5,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    ),
+    );
+  }
+}
+
 class _LibraryLiveEntry extends ConsumerWidget {
-  const _LibraryLiveEntry({required this.strings, required this.onOpenLive});
+  const _LibraryLiveEntry({
+    required this.strings,
+    required this.onOpenLive,
+    this.compact = false,
+  });
 
   final AppStrings strings;
   final VoidCallback onOpenLive;
+  final bool compact;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -1430,19 +1763,20 @@ class _LibraryLiveEntry extends ConsumerWidget {
       tiktokLiveControllerProvider.select(_selectLibraryLiveQueue),
     );
     return liveQueue.when(
-      data: (items) => Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 6),
-        child: _LibraryEntry(
-          key: const ValueKey('library-live-entry'),
-          icon: Icons.sensors_rounded,
-          title: strings.liveQueue,
-          subtitle: strings.liveQueueSummary(
-            items.length,
-            items.where((item) => item.isReady).length,
-            items.where((item) => item.isPending).length,
-          ),
-          onTap: onOpenLive,
+      data: (items) => _LibraryBentoCard(
+        key: const ValueKey('library-live-entry'),
+        icon: Icons.sensors_rounded,
+        accent: const Color(0xFFFF4D6D),
+        title: strings.liveQueue,
+        subtitle: strings.liveQueueSummary(
+          items.length,
+          items.where((item) => item.isReady).length,
+          items.where((item) => item.isPending).length,
         ),
+        badge: items.isNotEmpty ? '${items.length}' : null,
+        isLive: true,
+        compact: compact,
+        onTap: onOpenLive,
       ),
       loading: () => const _LoadingRow(),
       error: (error, _) => _ErrorRow(error: error),
@@ -4005,6 +4339,7 @@ class _PlaylistList extends StatelessWidget {
     required this.catalogPlaylists,
     required this.strings,
     required this.onOpenPlaylist,
+    this.gridView = false,
   });
 
   final List<Playlist> playlists;
@@ -4012,6 +4347,7 @@ class _PlaylistList extends StatelessWidget {
   final List<LocalTrack> libraryTracks;
   final Map<String, CatalogPlaylist> catalogPlaylists;
   final AppStrings strings;
+  final bool gridView;
   final ValueChanged<String> onOpenPlaylist;
 
   @override
@@ -4019,7 +4355,7 @@ class _PlaylistList extends StatelessWidget {
     if (playlists.isEmpty) {
       return SliverToBoxAdapter(
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 6),
+          padding: const EdgeInsets.symmetric(horizontal: 16, vertical: 12),
           child: Text(
             strings.noLocalPlaylists,
             style: TextStyle(color: AppColors.contentSubtitleFor(context)),
@@ -4030,25 +4366,59 @@ class _PlaylistList extends StatelessWidget {
 
     final tracksById = {for (final track in libraryTracks) track.id: track};
 
-    return SliverList.builder(
-      itemCount: playlists.length,
-      itemBuilder: (context, index) {
-        final playlist = playlists[index];
-        return Padding(
-          padding: const EdgeInsets.fromLTRB(6, 0, 6, appCardGap),
-          child: RepaintBoundary(
-            child: _PlaylistSummaryRow(
-              playlist: playlist,
-              catalog: catalogPlaylists[playlist.id],
-              libraryTracks: libraryTracks,
-              tracksById: tracksById,
-              artworkRotationSeed: artworkRotationSeed,
-              strings: strings,
-              onTap: () => onOpenPlaylist(playlist.id),
-            ),
+    if (gridView) {
+      return SliverPadding(
+        padding: const EdgeInsets.symmetric(horizontal: 12),
+        sliver: SliverGrid.builder(
+          gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+            crossAxisCount: 2,
+            mainAxisSpacing: 14,
+            crossAxisSpacing: 12,
+            childAspectRatio: 0.78,
           ),
-        );
-      },
+          itemCount: playlists.length,
+          itemBuilder: (context, index) {
+            final playlist = playlists[index];
+            return RepaintBoundary(
+              child: _PlaylistSummaryRow(
+                playlist: playlist,
+                catalog: catalogPlaylists[playlist.id],
+                libraryTracks: libraryTracks,
+                tracksById: tracksById,
+                artworkRotationSeed: artworkRotationSeed,
+                strings: strings,
+                gridView: true,
+                onTap: () => onOpenPlaylist(playlist.id),
+              ),
+            );
+          },
+        ),
+      );
+    }
+
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 12),
+      sliver: SliverList.builder(
+        itemCount: playlists.length,
+        itemBuilder: (context, index) {
+          final playlist = playlists[index];
+          return Padding(
+            padding: const EdgeInsets.only(bottom: 10),
+            child: RepaintBoundary(
+              child: _PlaylistSummaryRow(
+                playlist: playlist,
+                catalog: catalogPlaylists[playlist.id],
+                libraryTracks: libraryTracks,
+                tracksById: tracksById,
+                artworkRotationSeed: artworkRotationSeed,
+                strings: strings,
+                gridView: false,
+                onTap: () => onOpenPlaylist(playlist.id),
+              ),
+            ),
+          );
+        },
+      ),
     );
   }
 }
@@ -4062,6 +4432,7 @@ class _PlaylistSummaryRow extends ConsumerWidget {
     required this.artworkRotationSeed,
     required this.strings,
     required this.onTap,
+    this.gridView = false,
   });
 
   final Playlist playlist;
@@ -4070,6 +4441,7 @@ class _PlaylistSummaryRow extends ConsumerWidget {
   final Map<String, LocalTrack> tracksById;
   final int artworkRotationSeed;
   final AppStrings strings;
+  final bool gridView;
   final VoidCallback onTap;
 
   @override
@@ -4110,6 +4482,16 @@ class _PlaylistSummaryRow extends ConsumerWidget {
               rotationSeed: artworkRotationSeed,
             ),
     );
+    if (gridView) {
+      return _PlaylistGridCard(
+        key: ValueKey('library-playlist-${playlist.id}'),
+        playlist: playlist,
+        thumbnailSources: thumbnailSources,
+        subtitle: strings.songCountWithDuration(itemCount, duration),
+        strings: strings,
+        onTap: onTap,
+      );
+    }
     return _PlaylistRow(
       key: ValueKey('library-playlist-${playlist.id}'),
       playlist: playlist,
@@ -4117,6 +4499,137 @@ class _PlaylistSummaryRow extends ConsumerWidget {
       subtitle: strings.songCountWithDuration(itemCount, duration),
       strings: strings,
       onTap: onTap,
+    );
+  }
+}
+
+class _PlaylistGridCard extends StatelessWidget {
+  const _PlaylistGridCard({
+    required this.playlist,
+    required this.thumbnailSources,
+    required this.subtitle,
+    required this.strings,
+    required this.onTap,
+    super.key,
+  });
+
+  final Playlist playlist;
+  final List<PlaylistArtworkSource> thumbnailSources;
+  final String subtitle;
+  final AppStrings strings;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final title = playlist.isFavorites ? strings.favorites : playlist.name;
+
+    return Material(
+      color: isDark
+          ? Colors.white.withValues(alpha: 0.045)
+          : theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(20),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(20),
+        child: Container(
+          padding: const EdgeInsets.all(10),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(20),
+            border: Border.all(
+              color: isDark
+                  ? Colors.white.withValues(alpha: 0.07)
+                  : theme.colorScheme.outlineVariant.withValues(alpha: 0.28),
+              width: 0.8,
+            ),
+          ),
+          child: Column(
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Expanded(
+                child: LayoutBuilder(
+                  builder: (context, constraints) {
+                    final side = constraints.biggest.shortestSide;
+                    return Center(
+                      child: PlaylistArtworkEditor(
+                        playlist: playlist,
+                        child: Stack(
+                          children: [
+                            if (thumbnailSources.isEmpty)
+                              Container(
+                                width: side,
+                                height: side,
+                                decoration: BoxDecoration(
+                                  borderRadius: BorderRadius.circular(14),
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topLeft,
+                                    end: Alignment.bottomRight,
+                                    colors: [
+                                      visual.primaryAccent.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                      visual.surfaceElevatedDark,
+                                    ],
+                                  ),
+                                ),
+                                child: Icon(
+                                  playlist.isFavorites
+                                      ? Icons.favorite_rounded
+                                      : Icons.queue_music_rounded,
+                                  size: 36,
+                                  color: Colors.white,
+                                ),
+                              )
+                            else
+                              PlaylistArtworkMosaic(
+                                key: ValueKey(
+                                  'library-playlist-artwork-${playlist.id}',
+                                ),
+                                sources: thumbnailSources,
+                                size: side,
+                                borderRadius: 14,
+                              ),
+                            if (playlist.isFavorites)
+                              const Positioned(
+                                top: 6,
+                                right: 6,
+                                child: FavoriteStarBadge(iconSize: 16),
+                              ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              const SizedBox(height: 10),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.titleSmall?.copyWith(
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.2,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: theme.textTheme.bodySmall?.copyWith(
+                  fontSize: 11.2,
+                  color: theme.colorScheme.onSurfaceVariant,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }
@@ -4139,37 +4652,91 @@ class _PlaylistRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return _LibraryEntry(
-      icon: playlist.isFavorites
-          ? Icons.favorite_rounded
-          : Icons.queue_music_rounded,
-      leading: PlaylistArtworkEditor(
-        playlist: playlist,
-        child: thumbnailSources.isEmpty
-            ? _FolderIcon(
-                icon: playlist.isFavorites
-                    ? Icons.favorite_rounded
-                    : Icons.queue_music_rounded,
-              )
-            : Stack(
-                children: [
-                  _PlaylistCover(
-                    key: ValueKey('library-playlist-artwork-${playlist.id}'),
-                    sources: thumbnailSources,
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final title = playlist.isFavorites ? strings.favorites : playlist.name;
+
+    return Material(
+      color: isDark
+          ? Colors.white.withValues(alpha: 0.05)
+          : theme.colorScheme.surfaceContainerLow,
+      borderRadius: BorderRadius.circular(18),
+      clipBehavior: Clip.antiAlias,
+      child: DecoratedBox(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(18),
+          border: Border.all(
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.07)
+                : theme.colorScheme.outlineVariant.withValues(alpha: 0.28),
+            width: 0.8,
+          ),
+        ),
+        child: ListTile(
+          minTileHeight: _libraryArtworkRowMinHeight,
+          minVerticalPadding: 7,
+          contentPadding: _libraryOverviewContentPadding,
+          horizontalTitleGap: 14,
+          leading: PlaylistArtworkEditor(
+            playlist: playlist,
+            child: thumbnailSources.isEmpty
+                ? _FolderIcon(
+                    icon: playlist.isFavorites
+                        ? Icons.favorite_rounded
+                        : Icons.queue_music_rounded,
+                  )
+                : Stack(
+                    children: [
+                      PlaylistArtworkMosaic(
+                        key: ValueKey(
+                          'library-playlist-artwork-${playlist.id}',
+                        ),
+                        sources: thumbnailSources,
+                        size: _libraryOverviewArtworkSize,
+                        borderRadius: 14,
+                      ),
+                      if (playlist.isFavorites)
+                        const Positioned(
+                          top: 2,
+                          right: 2,
+                          child: FavoriteStarBadge(iconSize: 15),
+                        ),
+                    ],
                   ),
-                  if (playlist.isFavorites)
-                    const Positioned(
-                      top: 1,
-                      right: 1,
-                      child: FavoriteStarBadge(iconSize: 15),
-                    ),
-                ],
+          ),
+          title: Row(
+            children: [
+              if (playlist.isFavorites) ...[
+                Icon(
+                  Icons.push_pin_rounded,
+                  size: 13,
+                  color: visual.primaryAccent,
+                ),
+                const SizedBox(width: 5),
+              ],
+              Expanded(
+                child: MarqueeText(
+                  title,
+                  style: appListCardTitleStyle(context).copyWith(fontSize: 15.2),
+                ),
               ),
+            ],
+          ),
+          subtitle: Text(
+            subtitle,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: appListCardSubtitleStyle(context).copyWith(fontSize: 12.2),
+          ),
+          trailing: Icon(
+            Icons.chevron_right_rounded,
+            size: 20,
+            color: theme.colorScheme.onSurfaceVariant.withValues(alpha: 0.6),
+          ),
+          onTap: onTap,
+        ),
       ),
-      title: playlist.isFavorites ? strings.favorites : playlist.name,
-      subtitle: subtitle,
-      trailing: const Icon(Icons.chevron_right_rounded),
-      onTap: onTap,
     );
   }
 }
@@ -4188,47 +4755,6 @@ List<PlaylistArtworkSource> _playlistThumbnailSources(
     candidates: sources,
     rotationSeed: rotationSeed,
   );
-}
-
-class _LibraryEntry extends StatelessWidget {
-  const _LibraryEntry({
-    required this.icon,
-    required this.title,
-    required this.subtitle,
-    required this.onTap,
-    this.leading,
-    this.trailing,
-    super.key,
-  });
-
-  final IconData icon;
-  final String title;
-  final String subtitle;
-  final VoidCallback onTap;
-  final Widget? leading;
-  final Widget? trailing;
-
-  @override
-  Widget build(BuildContext context) {
-    return _FolderShell(
-      child: ListTile(
-        minTileHeight: _libraryArtworkRowMinHeight,
-        minVerticalPadding: 7,
-        contentPadding: _libraryOverviewContentPadding,
-        horizontalTitleGap: 10,
-        leading: leading ?? _FolderIcon(icon: icon),
-        title: MarqueeText(title, style: appListCardTitleStyle(context)),
-        subtitle: Text(
-          subtitle,
-          maxLines: 2,
-          overflow: TextOverflow.ellipsis,
-          style: appListCardSubtitleStyle(context),
-        ),
-        trailing: trailing ?? const Icon(Icons.chevron_right_rounded),
-        onTap: onTap,
-      ),
-    );
-  }
 }
 
 /// The photo stays in the scrollable header; the list only inherits its tone.
@@ -4378,24 +4904,6 @@ class _PlaylistArtworkHeader extends ConsumerWidget {
           ),
         );
       },
-    );
-  }
-}
-
-class _PlaylistCover extends StatelessWidget {
-  const _PlaylistCover({required this.sources, super.key});
-
-  final List<PlaylistArtworkSource> sources;
-
-  @override
-  Widget build(BuildContext context) {
-    if (sources.isEmpty) {
-      return const _FolderIcon(icon: Icons.queue_music_rounded);
-    }
-    return PlaylistArtworkMosaic(
-      sources: sources,
-      size: _libraryOverviewArtworkSize,
-      borderRadius: appArtworkRadius,
     );
   }
 }
