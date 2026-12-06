@@ -1917,17 +1917,15 @@ class _InutilAccountSettingsCard extends ConsumerWidget {
           children: [
             Row(
               children: [
-                CircleAvatar(
-                  radius: 22,
-                  backgroundColor: colors.primary.withValues(alpha: 0.16),
-                  foregroundColor: colors.primary,
-                  child: Text(
-                    initial,
-                    style: theme.textTheme.titleMedium?.copyWith(
-                      fontWeight: FontWeight.w800,
-                      color: colors.primary,
-                    ),
-                  ),
+                UserProfileAvatar(
+                  key: const ValueKey('settings-account-card-avatar'),
+                  size: 46,
+                  initial: initial,
+                  showEditBadge: true,
+                  onTap: () {
+                    HapticFeedback.selectionClick();
+                    ProfileAvatarPickerSheet.show(context, initial: initial);
+                  },
                 ),
                 const SizedBox(width: 12),
                 Expanded(

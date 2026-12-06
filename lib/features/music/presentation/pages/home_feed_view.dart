@@ -287,36 +287,11 @@ class _HomeViewState extends ConsumerState<_HomeView> {
               children: [
                 GestureDetector(
                   onTap: () => InutilAccountDialog.show(context),
-                  child: Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          Color.alphaBlend(
-                            effectiveBrandAccent.withValues(alpha: 0.22),
-                            visualTheme.avatarFill,
-                          ),
-                          visualTheme.avatarFill,
-                        ],
-                      ),
-                      border: Border.all(
-                        color: effectiveBrandAccent.withValues(alpha: 0.42),
-                        width: 1.0,
-                      ),
-                    ),
-                    alignment: Alignment.center,
-                    child: Text(
-                      userInitial,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
+                  child: UserProfileAvatar(
+                    key: const ValueKey('home-header-user-avatar'),
+                    size: 36,
+                    initial: userInitial,
+                    accentColor: effectiveBrandAccent,
                   ),
                 ),
             const SizedBox(width: 10),

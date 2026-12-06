@@ -37,6 +37,7 @@ import 'smart_cache_settings_page.dart';
 import 'player_style_gallery.dart';
 import 'youtube_music_settings_account_card.dart';
 import 'inutil_account_dialog.dart';
+import 'user_profile_avatar.dart';
 import 'inutil_audio_effects_sheet.dart';
 import 'inutix_trust_onboarding_sheet.dart';
 import 'inutil_connect_sheet.dart';

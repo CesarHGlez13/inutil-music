@@ -540,30 +540,38 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       try {
         final lyricsPhotoPending =
             prefs.getBool(lyricsSharePhotoPendingKey) ?? false;
-        final lost = await ImagePicker().retrieveLostData();
+        final avatarPhotoPending =
+            prefs.getBool(profileAvatarPhotoPendingKey) ?? false;
+        // If another feature owns the pending Android photo picker result
+        // (lyrics share card or profile avatar), leave retrieveLostData() alone
+        // so it can never overwrite the user's app wallpaper.
         if (lyricsPhotoPending) {
           await prefs.remove(lyricsSharePhotoPendingKey);
         }
-        // A lyric-card image belongs only to its editor. After activity death
-        // its recovered result must never replace the user's app wallpaper.
-        final files = lyricsPhotoPending ? null : lost.files;
-        if (files != null && files.isNotEmpty) {
-          final recoveredName = await appBackgroundService.saveFile(
-            File(files.first.path),
-          );
-          if (await prefs.setString(_appBackgroundFileNameKey, recoveredName)) {
-            final previousName = appBackgroundFileName;
-            appBackgroundFileName = recoveredName;
-            appBackgroundPath = await appBackgroundService.resolve(
-              recoveredName,
+        if (!lyricsPhotoPending && !avatarPhotoPending) {
+          final lost = await ImagePicker().retrieveLostData();
+          final files = lost.files;
+          if (files != null && files.isNotEmpty) {
+            final recoveredName = await appBackgroundService.saveFile(
+              File(files.first.path),
             );
-            try {
-              await appBackgroundService.delete(previousName);
-            } catch (error) {
-              debugPrint('Could not remove old app background: $error');
+            if (await prefs.setString(
+              _appBackgroundFileNameKey,
+              recoveredName,
+            )) {
+              final previousName = appBackgroundFileName;
+              appBackgroundFileName = recoveredName;
+              appBackgroundPath = await appBackgroundService.resolve(
+                recoveredName,
+              );
+              try {
+                await appBackgroundService.delete(previousName);
+              } catch (error) {
+                debugPrint('Could not remove old app background: $error');
+              }
+            } else {
+              await appBackgroundService.delete(recoveredName);
             }
-          } else {
-            await appBackgroundService.delete(recoveredName);
           }
         }
       } catch (error) {

@@ -8,6 +8,7 @@ import '../../../../core/firebase/music_qr_scanner_screen.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../providers/music_providers.dart';
+import 'user_profile_avatar.dart';
 
 /// Menú moderno de cuenta de usuario de Inutix Music, integrado con el tema
 /// activo (Carbón, Original, Negro Puro, Spotify) y las formas globales.
@@ -245,26 +246,15 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
         Row(
           crossAxisAlignment: CrossAxisAlignment.center,
           children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: visual.avatarFill,
-                border: Border.all(
-                  color: fg.withValues(alpha: 0.12),
-                  width: 1,
-                ),
-              ),
-              alignment: Alignment.center,
-              child: Text(
-                initial,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 21,
-                  fontWeight: FontWeight.w800,
-                ),
-              ),
+            UserProfileAvatar(
+              key: const ValueKey('account-dialog-user-avatar'),
+              size: 60,
+              initial: initial,
+              showEditBadge: true,
+              onTap: () {
+                HapticFeedback.selectionClick();
+                ProfileAvatarPickerSheet.show(context, initial: initial);
+              },
             ),
             const SizedBox(width: 14),
             Expanded(
@@ -288,6 +278,33 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(color: mutedFg, fontSize: 13),
+                  ),
+                  const SizedBox(height: 5),
+                  GestureDetector(
+                    key: const ValueKey('account-dialog-change-avatar-button'),
+                    onTap: () {
+                      HapticFeedback.selectionClick();
+                      ProfileAvatarPickerSheet.show(context, initial: initial);
+                    },
+                    child: Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.camera_alt_outlined,
+                          size: 13.5,
+                          color: visual.primaryAccent,
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          'Cambiar foto o avatar',
+                          style: TextStyle(
+                            color: visual.primaryAccent,
+                            fontSize: 12.2,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
                   ),
                 ],
               ),

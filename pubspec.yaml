@@ -124,6 +124,7 @@ flutter:
     - LICENSE
     - THIRD_PARTY_NOTICES.md
     - assets/icons/inutil_icon.png
+    - assets/avatars/
     - assets/fonts/Roboto-LICENSE.txt
     - assets/fonts/Nunito-OFL.txt
     - assets/fonts/Lora-OFL.txt

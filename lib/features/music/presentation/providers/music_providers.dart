@@ -75,6 +75,7 @@ import '../../../../services/sharing/youtube_music_playlist_share_service.dart';
 import '../../../../services/sharing/youtube_music_link.dart';
 import '../../../../services/storage/backup_service.dart';
 import '../../../../services/storage/app_background_image_service.dart';
+import '../../../../services/storage/profile_avatar_service.dart';
 import '../../../../services/storage/library_csv_import_service.dart';
 import '../../../../services/storage/library_csv_service.dart';
 import '../../../../services/storage/library_operation_coordinator.dart';

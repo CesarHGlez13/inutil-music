@@ -56,6 +56,7 @@ import '../widgets/experience_personalizing_screen.dart';
 import '../widgets/hum_search_sheet.dart';
 import '../widgets/taste_onboarding_sheet.dart';
 import '../widgets/inutil_account_dialog.dart';
+import '../widgets/user_profile_avatar.dart';
 import '../widgets/inutil_spotify_import_dialog.dart';
 import '../widgets/desktop_now_playing_rail.dart';
 import '../widgets/inutil_connect_sheet.dart';
