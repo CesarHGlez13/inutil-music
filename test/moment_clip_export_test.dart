@@ -585,6 +585,15 @@ void main() {
           find.byKey(const ValueKey('moment-photo-preset-noirGym')),
           findsOneWidget,
         );
+        // 1-Tap Gym UX: sliders stay collapsed until user taps "Ajustar".
+        expect(
+          find.byKey(const ValueKey('moment-photo-intensity-slider')),
+          findsNothing,
+        );
+        await tester.tap(
+          find.byKey(const ValueKey('moment-photo-tune-toggle')),
+        );
+        await tester.pump();
         expect(
           find.byKey(const ValueKey('moment-photo-intensity-slider')),
           findsOneWidget,

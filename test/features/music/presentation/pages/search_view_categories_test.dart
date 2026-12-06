@@ -2876,6 +2876,7 @@ class _RecordingPlayerController extends PlayerController {
     List<TrackInfo>? queue,
     String? queueSourceId,
     int? initialQueueIndex,
+    Duration? initialPosition,
   }) async {
     lastTrack = track;
     lastQueue = queue == null ? null : List.unmodifiable(queue);

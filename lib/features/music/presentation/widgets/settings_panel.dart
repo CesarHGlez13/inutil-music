@@ -233,6 +233,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
   final _downloadPathFocusNode = FocusNode();
   final _tiktokLiveFocusNode = FocusNode();
   String _settingsSearchQuery = '';
+  bool _showAdvancedSettings = false;
   bool _backupBusy = false;
   bool _recommendationClearBusy = false;
   bool _releaseCheckBusy = false;
@@ -1166,69 +1167,159 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                 title: strings.playback,
                 items: playbackItems,
               ),
-            if (storageItems.isNotEmpty)
-              _buildFilteredGroup(title: strings.storage, items: storageItems),
-            if (privacyItems.isNotEmpty)
-              _buildFilteredGroup(
-                title: strings.privacyAndRecommendations,
-                items: privacyItems,
-              ),
-            if (hasAnyIntegrationMatch)
-              Consumer(
-                builder: (context, scopedRef, _) {
-                  final tiktokLive = supportsTikTokLive
-                      ? scopedRef.watch(tiktokLiveControllerProvider)
-                      : null;
-                  final liveState = tiktokLive?.value;
-                  final integrationItems = <Widget>[
-                    if (showAudioSourcesCard)
-                      _SettingsEntryCard(
-                        key: const ValueKey('settings-card-audio-sources'),
-                        glyph: InutilGlyph.sources,
-                        title: strings.audioSources,
-                        subtitle: strings.audioSourcesSummary,
-                        onTap: () => _openRoute(_SettingsRoute.audioSources),
-                      ),
-                    if (showSupportedLinksCard)
-                      _SettingsEntryCard(
-                        key: const ValueKey('settings-card-supported-links'),
-                        glyph: InutilGlyph.link,
-                        title: strings.supportedLinks,
-                        subtitle: strings.supportedLinksSummary,
-                        onTap: _openSupportedLinksSettings,
-                      ),
-                    if (tiktokLive != null && showTikTokCards) ...[
-                      _SettingsEntryCard(
-                        key: const ValueKey('settings-card-live'),
-                        glyph: InutilGlyph.live,
-                        title: strings.liveConnection,
-                        subtitle:
-                            liveState?.message ?? strings.liveConnectionSummary,
-                        status: switch (liveState?.status) {
-                          TikTokLiveStatus.connected => true,
-                          TikTokLiveStatus.error ||
-                          TikTokLiveStatus.liveEnded => false,
-                          _ => null,
-                        },
-                        onTap: () => _openRoute(_SettingsRoute.live),
-                      ),
-                      _LiveRequestStorageCard(
-                        state: liveState,
-                        strings: strings,
-                        onChanged: (value) => scopedRef
-                            .read(tiktokLiveControllerProvider.notifier)
-                            .setSaveRequestsToLibrary(value),
-                      ),
-                    ],
-                  ];
-                  return _buildFilteredGroup(
-                    title: strings.integrations,
-                    items: integrationItems,
-                  );
-                },
-              ),
             if (generalItems.isNotEmpty)
               _buildFilteredGroup(title: strings.general, items: generalItems),
+            if (storageItems.isNotEmpty ||
+                privacyItems.isNotEmpty ||
+                hasAnyIntegrationMatch) ...[
+              if (!isSearching)
+                Padding(
+                  padding: const EdgeInsets.only(top: 4, bottom: 10),
+                  child: Material(
+                    key: const ValueKey('settings-advanced-toggle'),
+                    color: Theme.of(context).brightness == Brightness.dark
+                        ? Colors.white.withValues(alpha: 0.06)
+                        : Theme.of(
+                            context,
+                          ).colorScheme.surfaceContainerHighest.withValues(
+                            alpha: 0.7,
+                          ),
+                    borderRadius: BorderRadius.circular(18),
+                    child: InkWell(
+                      borderRadius: BorderRadius.circular(18),
+                      onTap: () => setState(
+                        () => _showAdvancedSettings = !_showAdvancedSettings,
+                      ),
+                      child: Padding(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 16,
+                          vertical: 14,
+                        ),
+                        child: Row(
+                          children: [
+                            Icon(
+                              Icons.tune_rounded,
+                              size: 20,
+                              color: Theme.of(context).colorScheme.primary,
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  Text(
+                                    strings.choose(
+                                      'Ajustes avanzados',
+                                      'Advanced settings',
+                                    ),
+                                    style: Theme.of(context)
+                                        .textTheme
+                                        .titleSmall
+                                        ?.copyWith(fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    strings.choose(
+                                      'Caché, calidad de red, algoritmo, fuentes e integraciones',
+                                      'Cache, network quality, algorithm, sources & integrations',
+                                    ),
+                                    style: Theme.of(context).textTheme.bodySmall
+                                        ?.copyWith(
+                                          color: Theme.of(
+                                            context,
+                                          ).colorScheme.onSurfaceVariant,
+                                        ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const SizedBox(width: 8),
+                            Icon(
+                              _showAdvancedSettings
+                                  ? Icons.keyboard_arrow_up_rounded
+                                  : Icons.keyboard_arrow_down_rounded,
+                              color: Theme.of(
+                                context,
+                              ).colorScheme.onSurfaceVariant,
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              if (isSearching || _showAdvancedSettings) ...[
+                if (storageItems.isNotEmpty)
+                  _buildFilteredGroup(
+                    title: strings.storage,
+                    items: storageItems,
+                  ),
+                if (privacyItems.isNotEmpty)
+                  _buildFilteredGroup(
+                    title: strings.privacyAndRecommendations,
+                    items: privacyItems,
+                  ),
+                if (hasAnyIntegrationMatch)
+                  Consumer(
+                    builder: (context, scopedRef, _) {
+                      final tiktokLive = supportsTikTokLive
+                          ? scopedRef.watch(tiktokLiveControllerProvider)
+                          : null;
+                      final liveState = tiktokLive?.value;
+                      final integrationItems = <Widget>[
+                        if (showAudioSourcesCard)
+                          _SettingsEntryCard(
+                            key: const ValueKey('settings-card-audio-sources'),
+                            glyph: InutilGlyph.sources,
+                            title: strings.audioSources,
+                            subtitle: strings.audioSourcesSummary,
+                            onTap: () =>
+                                _openRoute(_SettingsRoute.audioSources),
+                          ),
+                        if (showSupportedLinksCard)
+                          _SettingsEntryCard(
+                            key: const ValueKey(
+                              'settings-card-supported-links',
+                            ),
+                            glyph: InutilGlyph.link,
+                            title: strings.supportedLinks,
+                            subtitle: strings.supportedLinksSummary,
+                            onTap: _openSupportedLinksSettings,
+                          ),
+                        if (tiktokLive != null && showTikTokCards) ...[
+                          _SettingsEntryCard(
+                            key: const ValueKey('settings-card-live'),
+                            glyph: InutilGlyph.live,
+                            title: strings.liveConnection,
+                            subtitle:
+                                liveState?.message ??
+                                strings.liveConnectionSummary,
+                            status: switch (liveState?.status) {
+                              TikTokLiveStatus.connected => true,
+                              TikTokLiveStatus.error ||
+                              TikTokLiveStatus.liveEnded => false,
+                              _ => null,
+                            },
+                            onTap: () => _openRoute(_SettingsRoute.live),
+                          ),
+                          _LiveRequestStorageCard(
+                            state: liveState,
+                            strings: strings,
+                            onChanged: (value) => scopedRef
+                                .read(tiktokLiveControllerProvider.notifier)
+                                .setSaveRequestsToLibrary(value),
+                          ),
+                        ],
+                      ];
+                      return _buildFilteredGroup(
+                        title: strings.integrations,
+                        items: integrationItems,
+                      );
+                    },
+                  ),
+              ],
+            ],
           ],
         ),
       ),

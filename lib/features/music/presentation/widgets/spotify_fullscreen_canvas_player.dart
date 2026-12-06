@@ -1180,85 +1180,66 @@ class _SpotifyFullscreenCanvasPlayerState
 
                   const SizedBox(height: 12),
 
-                  // Bottom utility row: Devices (left), Sleep Timer + Share + Queue (right).
+                  // Bottom utility row: crisp micro-labeled controls so every action
+                  // is self-explanatory at a glance without hunting tooltips.
                   Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      InkWell(
+                      _CanvasLabeledUtilityButton(
+                        tooltip: pairedDeviceName != null
+                            ? 'Escuchando en $pairedDeviceName'
+                            : 'Dispositivos',
+                        label: pairedDeviceName ?? 'Dispositivos',
+                        active: pairedDeviceName != null,
+                        activeColor: effectiveAccent,
                         onTap: () => InutilConnectSheet.show(context),
-                        borderRadius: BorderRadius.circular(10),
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 4,
-                            vertical: 6,
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              InutilIcon(
-                                InutilGlyph.devices,
-                                size: 21,
-                                filled: pairedDeviceName != null,
-                                color: pairedDeviceName != null
-                                    ? effectiveAccent
-                                    : Colors.white.withValues(alpha: 0.88),
-                              ),
-                              if (pairedDeviceName != null) ...[
-                                const SizedBox(width: 6),
-                                ConstrainedBox(
-                                  constraints: const BoxConstraints(
-                                    maxWidth: 150,
-                                  ),
-                                  child: Text(
-                                    pairedDeviceName,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: TextStyle(
-                                      color: effectiveAccent,
-                                      fontSize: 12.5,
-                                      fontWeight: FontWeight.w700,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ],
-                          ),
+                        icon: InutilIcon(
+                          InutilGlyph.devices,
+                          size: 20,
+                          filled: pairedDeviceName != null,
+                          color: pairedDeviceName != null
+                              ? effectiveAccent
+                              : Colors.white.withValues(alpha: 0.90),
                         ),
                       ),
-                      const Spacer(),
                       if (supportsAudioEffectsSheet)
-                        _buildAudioEffectsButton(
-                          context,
-                          effectiveAccent: effectiveAccent,
-                          playbackSpeed: playbackSpeed,
-                          equalizer: equalizer,
+                        _CanvasLabeledUtilityButton(
+                          tooltip: strings.equalizerAndAudio,
+                          label: 'Audio',
+                          active:
+                              (playbackSpeed - 1.0).abs() > 0.001 ||
+                              equalizer.hasActiveProcessing,
+                          activeColor: effectiveAccent,
+                          onTap: () => InutilAudioEffectsSheet.show(context),
+                          icon: InutilIcon(
+                            InutilGlyph.equalizer,
+                            size: 20,
+                            filled:
+                                (playbackSpeed - 1.0).abs() > 0.001 ||
+                                equalizer.hasActiveProcessing,
+                            color:
+                                ((playbackSpeed - 1.0).abs() > 0.001 ||
+                                    equalizer.hasActiveProcessing)
+                                ? effectiveAccent
+                                : Colors.white.withValues(alpha: 0.90),
+                          ),
                         ),
-                      IconButton(
+                      _CanvasLabeledUtilityButton(
                         key: const ValueKey('spotify-canvas-sleep-timer'),
                         tooltip: 'Temporizador de sueño',
-                        onPressed: () => InutilSleepTimerSheet.show(context),
-                        icon: Row(
-                          mainAxisSize: MainAxisSize.min,
-                          children: [
-                            InutilIcon(
-                              InutilGlyph.sleepTimer,
-                              size: 21,
-                              filled: sleepTimer.isActive,
-                              color: sleepTimer.isActive
-                                  ? effectiveAccent
-                                  : Colors.white.withValues(alpha: 0.88),
-                            ),
-                            if (sleepTimer.isActive) ...[
-                              const SizedBox(width: 4),
-                              Text(
-                                '${sleepTimer.remaining.inMinutes + 1}m',
-                                style: TextStyle(
-                                  color: effectiveAccent,
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w800,
-                                ),
-                              ),
-                            ],
-                          ],
+                        label: sleepTimer.isActive
+                            ? '${sleepTimer.remaining.inMinutes + 1}m'
+                            : 'Dormir',
+                        active: sleepTimer.isActive,
+                        activeColor: effectiveAccent,
+                        onTap: () => InutilSleepTimerSheet.show(context),
+                        icon: InutilIcon(
+                          InutilGlyph.sleepTimer,
+                          size: 20,
+                          filled: sleepTimer.isActive,
+                          color: sleepTimer.isActive
+                              ? effectiveAccent
+                              : Colors.white.withValues(alpha: 0.90),
                         ),
                       ),
                       if (shareTrack != null ||
@@ -1266,12 +1247,13 @@ class _SpotifyFullscreenCanvasPlayerState
                               hasTrack))
                         InutixGuideAnchorTarget(
                           id: InutixGuideAnchors.playerShareMomentId,
-                          child: IconButton(
+                          child: _CanvasLabeledUtilityButton(
                             key: const ValueKey('spotify-canvas-share-button'),
                             tooltip: strings.shareSong,
-                            color: Colors.white.withValues(alpha: 0.88),
-                            iconSize: 21,
-                            onPressed: () {
+                            label: strings.choose('Compartir', 'Share'),
+                            active: false,
+                            activeColor: effectiveAccent,
+                            onTap: () {
                               final momentSupported = ref
                                   .read(momentClipExportServiceProvider)
                                   .isSupported;
@@ -1304,19 +1286,26 @@ class _SpotifyFullscreenCanvasPlayerState
                                 ),
                               );
                             },
-                            icon: const Icon(Icons.share_outlined),
+                            icon: Icon(
+                              Icons.share_outlined,
+                              size: 20,
+                              color: Colors.white.withValues(alpha: 0.90),
+                            ),
                           ),
                         ),
-                      IconButton(
+                      _CanvasLabeledUtilityButton(
                         tooltip: 'Cola de reproducción',
-                        onPressed: onToggleQueue,
+                        label: strings.choose('Cola', 'Queue'),
+                        active: queueVisible,
+                        activeColor: effectiveAccent,
+                        onTap: onToggleQueue,
                         icon: InutilIcon(
                           InutilGlyph.queue,
-                          size: 22,
+                          size: 20,
                           filled: queueVisible,
                           color: queueVisible
                               ? effectiveAccent
-                              : Colors.white.withValues(alpha: 0.88),
+                              : Colors.white.withValues(alpha: 0.90),
                         ),
                       ),
                     ],
@@ -1329,51 +1318,62 @@ class _SpotifyFullscreenCanvasPlayerState
                     ),
                   ],
 
-                  const SizedBox(height: 8),
+                  const SizedBox(height: 6),
 
-                  // Bottom "Muestra de la letra" peek card with interactive vertical drag.
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: openLyricsDrawer,
-                    onVerticalDragUpdate: (details) {
-                      handleLyricsDragUpdate(details.primaryDelta ?? 0);
-                    },
-                    onVerticalDragEnd: (details) {
-                      handleLyricsDragEnd(details.velocity.pixelsPerSecond.dy);
-                    },
-                    onVerticalDragCancel: () => handleLyricsDragEnd(0),
-                    child: Material(
-                      color: Colors.white.withValues(alpha: 0.12),
-                      borderRadius: BorderRadius.circular(16),
-                      child: Container(
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 16,
-                          vertical: 12,
-                        ),
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(16),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.12),
+                  // Sleek compact "Letras" peek pill so the Canvas/cover breathes.
+                  Center(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: openLyricsDrawer,
+                      onVerticalDragUpdate: (details) {
+                        handleLyricsDragUpdate(details.primaryDelta ?? 0);
+                      },
+                      onVerticalDragEnd: (details) {
+                        handleLyricsDragEnd(
+                          details.velocity.pixelsPerSecond.dy,
+                        );
+                      },
+                      onVerticalDragCancel: () => handleLyricsDragEnd(0),
+                      child: Material(
+                        color: Colors.white.withValues(alpha: 0.13),
+                        borderRadius: BorderRadius.circular(999),
+                        child: Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 16,
+                            vertical: 7.5,
                           ),
-                        ),
-                        child: Row(
-                          children: [
-                            const Expanded(
-                              child: Text(
-                                'Muestra de la letra',
-                                style: TextStyle(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            border: Border.all(
+                              color: Colors.white.withValues(alpha: 0.16),
+                            ),
+                          ),
+                          child: Row(
+                            mainAxisSize: MainAxisSize.min,
+                            children: [
+                              Icon(
+                                Icons.lyrics_rounded,
+                                size: 15,
+                                color: Colors.white.withValues(alpha: 0.92),
+                              ),
+                              const SizedBox(width: 7),
+                              Text(
+                                strings.lyrics,
+                                style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 14.5,
+                                  fontSize: 13,
                                   fontWeight: FontWeight.w800,
+                                  letterSpacing: 0.1,
                                 ),
                               ),
-                            ),
-                            Icon(
-                              Icons.translate_rounded,
-                              size: 19,
-                              color: Colors.white.withValues(alpha: 0.88),
-                            ),
-                          ],
+                              const SizedBox(width: 6),
+                              Icon(
+                                Icons.keyboard_arrow_up_rounded,
+                                size: 17,
+                                color: Colors.white.withValues(alpha: 0.80),
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
@@ -2126,6 +2126,62 @@ class _PlayerLiveOverlaysBarState
           ),
       ],
     ),
+    );
+  }
+}
+
+class _CanvasLabeledUtilityButton extends StatelessWidget {
+  const _CanvasLabeledUtilityButton({
+    required this.tooltip,
+    required this.label,
+    required this.active,
+    required this.activeColor,
+    required this.icon,
+    required this.onTap,
+    super.key,
+  });
+
+  final String tooltip;
+  final String label;
+  final bool active;
+  final Color activeColor;
+  final Widget icon;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Tooltip(
+      message: tooltip,
+      child: InkWell(
+        onTap: onTap,
+        borderRadius: BorderRadius.circular(12),
+        child: Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 4),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              icon,
+              const SizedBox(height: 3),
+              ConstrainedBox(
+                constraints: const BoxConstraints(maxWidth: 68),
+                child: Text(
+                  label,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: active
+                        ? activeColor
+                        : Colors.white.withValues(alpha: 0.72),
+                    fontSize: 9.8,
+                    fontWeight: active ? FontWeight.w800 : FontWeight.w600,
+                    letterSpacing: 0.05,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
     );
   }
 }

@@ -1190,13 +1190,55 @@ class _SearchBrowseCategoriesSliver extends StatelessWidget {
   final bool loadArtwork;
   final ValueChanged<SearchBrowseCategory> onSelected;
 
+  static bool _isOffSeasonCategory(SearchBrowseCategory category, DateTime now) {
+    final lower = '${category.id} ${category.title}'.toLowerCase();
+    if ((lower.contains('hanukkah') ||
+            lower.contains('navidad') ||
+            lower.contains('christmas') ||
+            lower.contains('villancic')) &&
+        now.month != DateTime.december) {
+      return true;
+    }
+    if (lower.contains('halloween') && now.month != DateTime.october) {
+      return true;
+    }
+    if ((lower.contains('valentine') || lower.contains('san valent')) &&
+        now.month != DateTime.february) {
+      return true;
+    }
+    return false;
+  }
+
+  static bool _isSeasonalCategory(SearchBrowseCategory category) {
+    final lower = '${category.id} ${category.title}'.toLowerCase();
+    return lower.contains('hanukkah') ||
+        lower.contains('navidad') ||
+        lower.contains('christmas') ||
+        lower.contains('holiday') ||
+        lower.contains('festiv') ||
+        lower.contains('halloween') ||
+        lower.contains('valentine') ||
+        lower.contains('san valent');
+  }
+
   @override
   Widget build(BuildContext context) {
+    final now = DateTime.now();
+    final filtered = categories
+        .where((c) => !_isOffSeasonCategory(c, now))
+        .toList(growable: false);
+    final effectiveCategories = filtered.isEmpty ? categories : filtered;
+    // Keep everyday moods (Workout, Focus, Party, Pop, Chill) ahead of
+    // seasonal tiles so Explorar stays useful year-round.
+    final orderedCategories = <SearchBrowseCategory>[
+      ...effectiveCategories.where((c) => !_isSeasonalCategory(c)),
+      ...effectiveCategories.where(_isSeasonalCategory),
+    ];
     final textScaler = MediaQuery.textScalerOf(context);
     final cardExtent = (textScaler.scale(20) * 2 + 28)
         .clamp(96.0, 220.0)
         .toDouble();
-    final visuals = _SearchBrowseVisual.forCategories(categories);
+    final visuals = _SearchBrowseVisual.forCategories(orderedCategories);
 
     return SliverPadding(
       padding: const EdgeInsets.fromLTRB(6, 0, 6, 18),
@@ -1209,7 +1251,7 @@ class _SearchBrowseCategoriesSliver extends StatelessWidget {
           mainAxisSpacing: 10,
         ),
         delegate: SliverChildBuilderDelegate((context, index) {
-          final category = categories[index];
+          final category = orderedCategories[index];
           return _SearchBrowseCategoryCard(
             key: ValueKey('search-browse-card-${category.id}'),
             category: category,
@@ -1217,7 +1259,7 @@ class _SearchBrowseCategoriesSliver extends StatelessWidget {
             visual: visuals[index],
             onTap: () => onSelected(category),
           );
-        }, childCount: categories.length),
+        }, childCount: orderedCategories.length),
       ),
     );
   }
@@ -1383,7 +1425,7 @@ class _SearchBrowseCategoryCardState
                       child: SourceImage(
                         key: ValueKey('search-browse-cover-${category.id}'),
                         source: _artwork,
-                        opacity: isDark ? 0.56 : 0.42,
+                        opacity: isDark ? 0.44 : 0.34,
                         cacheWidth: 384,
                         fallback: const SizedBox.shrink(),
                       ),
@@ -1397,11 +1439,11 @@ class _SearchBrowseCategoryCardState
                             begin: AlignmentDirectional.centerStart,
                             end: AlignmentDirectional.centerEnd,
                             colors: [
-                              baseSurface.withValues(alpha: 0.92),
-                              baseSurface.withValues(alpha: 0.52),
-                              baseSurface.withValues(alpha: 0.18),
+                              baseSurface.withValues(alpha: isDark ? 0.96 : 0.94),
+                              baseSurface.withValues(alpha: isDark ? 0.76 : 0.72),
+                              baseSurface.withValues(alpha: isDark ? 0.36 : 0.28),
                             ],
-                            stops: const [0.0, 0.55, 1.0],
+                            stops: const [0.0, 0.58, 1.0],
                           ),
                         ),
                       ),
@@ -1474,6 +1516,15 @@ class _SearchBrowseCategoryCardState
                           fontWeight: FontWeight.w800,
                           letterSpacing: -0.2,
                           height: 1.12,
+                          shadows: isDark
+                              ? const [
+                                  Shadow(
+                                    color: Color(0xB8000000),
+                                    blurRadius: 10,
+                                    offset: Offset(0, 1),
+                                  ),
+                                ]
+                              : null,
                         ),
                       ),
                     ),

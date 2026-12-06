@@ -117,6 +117,7 @@ void main() {
       );
       final dataSaving = find.byKey(const ValueKey('storage-data-saving'));
       final backup = find.byKey(const ValueKey('settings-card-storage'));
+      await _expandAdvancedIfCollapsed(tester);
       await tester.scrollUntilVisible(
         dataSaving,
         220,
@@ -197,8 +198,36 @@ Future<void> _open(WidgetTester tester, String key) async {
   await tester.pumpAndSettle();
 }
 
+Future<void> _expandAdvancedIfCollapsed(WidgetTester tester) async {
+  final toggle = find.byKey(const ValueKey('settings-advanced-toggle'));
+  if (toggle.evaluate().isEmpty) {
+    try {
+      await tester.scrollUntilVisible(
+        toggle,
+        220,
+        scrollable: find.byType(Scrollable).first,
+      );
+    } catch (_) {
+      return;
+    }
+  }
+  if (toggle.evaluate().isNotEmpty &&
+      find.byKey(const ValueKey('storage-data-saving')).evaluate().isEmpty &&
+      find
+          .byKey(const ValueKey('settings-card-audio-sources'))
+          .evaluate()
+          .isEmpty) {
+    await tester.ensureVisible(toggle);
+    await tester.tap(toggle);
+    await tester.pumpAndSettle();
+  }
+}
+
 Future<void> _reveal(WidgetTester tester, String key) async {
   final target = find.byKey(ValueKey(key));
+  if (target.evaluate().isEmpty) {
+    await _expandAdvancedIfCollapsed(tester);
+  }
   await tester.scrollUntilVisible(
     target,
     220,

@@ -11,6 +11,7 @@ import 'package:flutter/rendering.dart';
 import 'package:video_player/video_player.dart';
 import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
+import '../../../../services/player/playback_network_pressure.dart';
 import '../../../../services/player/visual_load_diagnostics.dart';
 import 'artwork_inset_detector.dart';
 import 'inutil_canvas_engine.dart';
@@ -358,6 +359,21 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
       // por ranuras MediaCodec al abrir el siguiente vídeo.
       await previousCanvas.dispose();
       if (!mounted || generation != _generation) return;
+    }
+
+    // Under degraded network or recent audio buffering stalls, yield bandwidth
+    // and GPU decoding silently for uncached remote videos so the crisp static
+    // cover stays rock-solid while audio takes 100% priority. Local cached
+    // `file://` videos always open in 0 ms.
+    final isRemoteVideo =
+        widget.url.scheme == 'http' || widget.url.scheme == 'https';
+    if (isRemoteVideo && PlaybackNetworkPressure.instance.preferLowBandwidth) {
+      logVisualLoad(
+        'remote canvas yielded silently under low-bandwidth pressure',
+        track: widget.identity ?? widget.url.toString(),
+      );
+      _setReady(false);
+      return;
     }
 
     if (InutilCanvasEngine.shouldUseNativeAndroidEngine(

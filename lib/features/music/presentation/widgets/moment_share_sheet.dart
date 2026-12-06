@@ -119,6 +119,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
   double _gestureStartOffsetX = 0.0;
   double _gestureStartOffsetY = 0.0;
   bool _pickingPhoto = false;
+  bool _showPhotoFineTune = false;
 
   bool get _isCustomPhoto => _visualStyle == MomentVisualStyle.customPhoto;
   bool get _hasCustomPhoto =>
@@ -910,39 +911,46 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
         body: SafeArea(
           child: Column(
             children: [
-              // Top header: close, title, HD capability pill.
+              // Top header: close, full non-truncating title, compact HD pill.
               Padding(
-                padding: const EdgeInsets.fromLTRB(10, 6, 14, 4),
+                padding: const EdgeInsets.fromLTRB(8, 6, 12, 4),
                 child: Row(
                   children: [
                     IconButton(
                       key: const ValueKey('moment-share-close'),
                       tooltip: strings.close,
                       color: Colors.white,
+                      visualDensity: VisualDensity.compact,
                       onPressed: _exporting
                           ? null
                           : () => Navigator.of(context).maybePop(),
                       icon: const Icon(Icons.close_rounded),
                     ),
-                    const SizedBox(width: 4),
+                    const SizedBox(width: 2),
                     Expanded(
-                      child: Text(
-                        strings.shareMoment,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16.5,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.2,
+                      child: Align(
+                        alignment: Alignment.centerLeft,
+                        child: FittedBox(
+                          fit: BoxFit.scaleDown,
+                          alignment: Alignment.centerLeft,
+                          child: Text(
+                            strings.shareMoment,
+                            maxLines: 1,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 16.5,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.2,
+                            ),
+                          ),
                         ),
                       ),
                     ),
                     const SizedBox(width: 8),
                     Container(
                       padding: const EdgeInsets.symmetric(
-                        horizontal: 9,
-                        vertical: 4,
+                        horizontal: 8,
+                        vertical: 3.5,
                       ),
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.10),
@@ -956,15 +964,15 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                         children: [
                           Icon(
                             Icons.hd_rounded,
-                            size: 15,
+                            size: 14,
                             color: accent.withValues(alpha: 0.95),
                           ),
-                          const SizedBox(width: 4),
+                          const SizedBox(width: 3),
                           Text(
-                            _capabilities.badgeLabel,
+                            '${_capabilities.height >= 1920 ? '1080p' : '720p'}·${_capabilities.fps}',
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 11.5,
+                              fontSize: 11,
                               fontWeight: FontWeight.w700,
                             ),
                           ),
@@ -1234,114 +1242,183 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                 ),
               ),
 
-              // Compact 1-tap Gym / Editorial photo pre-edit strip (presets + 2 slim sliders).
+              // Compact 1-tap Gym / Editorial photo pre-edit strip:
+              // Presets are 1-tap ready; compact "Ajustar" pill stays anchored on the right.
               if (_isCustomPhoto && _hasCustomPhoto) ...[
-                SizedBox(
-                  height: 32,
-                  child: ListView.separated(
-                    padding: const EdgeInsets.symmetric(horizontal: 18),
-                    scrollDirection: Axis.horizontal,
-                    itemCount: MomentPhotoPreset.values.length,
-                    separatorBuilder: (_, _) => const SizedBox(width: 7),
-                    itemBuilder: (context, index) {
-                      final preset = MomentPhotoPreset.values[index];
-                      final selected = _photoPreset == preset;
-                      return GestureDetector(
-                        key: ValueKey('moment-photo-preset-${preset.wireValue}'),
-                        onTap: _exporting
-                            ? null
-                            : () => setState(() {
-                                _photoPreset = preset;
-                                _errorMessage = null;
-                              }),
-                        child: AnimatedContainer(
-                          duration: const Duration(milliseconds: 160),
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 10,
-                            vertical: 5,
-                          ),
-                          decoration: BoxDecoration(
-                            color: selected
-                                ? Colors.white
-                                : Colors.white.withValues(alpha: 0.09),
-                            borderRadius: BorderRadius.circular(999),
-                            border: Border.all(
-                              color: selected
-                                  ? Colors.white
-                                  : Colors.white.withValues(alpha: 0.16),
-                            ),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              Container(
-                                width: 10,
-                                height: 10,
-                                decoration: BoxDecoration(
-                                  shape: BoxShape.circle,
-                                  color: preset == MomentPhotoPreset.nightPulse
-                                      ? accent
-                                      : Color(preset.swatchArgb),
-                                  border: Border.all(
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 18),
+                  child: SizedBox(
+                    height: 32,
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: ListView.separated(
+                            scrollDirection: Axis.horizontal,
+                            itemCount: MomentPhotoPreset.values.length,
+                            separatorBuilder: (_, _) =>
+                                const SizedBox(width: 7),
+                            itemBuilder: (context, index) {
+                              final preset = MomentPhotoPreset.values[index];
+                              final selected = _photoPreset == preset;
+                              return GestureDetector(
+                                key: ValueKey(
+                                  'moment-photo-preset-${preset.wireValue}',
+                                ),
+                                onTap: _exporting
+                                    ? null
+                                    : () => setState(() {
+                                        _photoPreset = preset;
+                                        _errorMessage = null;
+                                      }),
+                                child: AnimatedContainer(
+                                  duration: const Duration(milliseconds: 160),
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 10,
+                                    vertical: 5,
+                                  ),
+                                  decoration: BoxDecoration(
                                     color: selected
-                                        ? Colors.black26
-                                        : Colors.white54,
-                                    width: 1,
+                                        ? Colors.white
+                                        : Colors.white.withValues(alpha: 0.09),
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
+                                      color: selected
+                                          ? Colors.white
+                                          : Colors.white.withValues(
+                                              alpha: 0.16,
+                                            ),
+                                    ),
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Container(
+                                        width: 10,
+                                        height: 10,
+                                        decoration: BoxDecoration(
+                                          shape: BoxShape.circle,
+                                          color:
+                                              preset ==
+                                                  MomentPhotoPreset.nightPulse
+                                              ? accent
+                                              : Color(preset.swatchArgb),
+                                          border: Border.all(
+                                            color: selected
+                                                ? Colors.black26
+                                                : Colors.white54,
+                                            width: 1,
+                                          ),
+                                        ),
+                                      ),
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        preset.label,
+                                        style: TextStyle(
+                                          color: selected
+                                              ? Colors.black
+                                              : Colors.white.withValues(
+                                                  alpha: 0.88,
+                                                ),
+                                          fontSize: 11.5,
+                                          fontWeight: FontWeight.w700,
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ),
-                              ),
-                              const SizedBox(width: 6),
-                              Text(
-                                preset.label,
-                                style: TextStyle(
-                                  color: selected
-                                      ? Colors.black
-                                      : Colors.white.withValues(alpha: 0.88),
-                                  fontSize: 11.5,
-                                  fontWeight: FontWeight.w700,
+                              );
+                            },
+                          ),
+                        ),
+                        const SizedBox(width: 8),
+                        GestureDetector(
+                          key: const ValueKey('moment-photo-tune-toggle'),
+                          onTap: _exporting
+                              ? null
+                              : () => setState(
+                                  () => _showPhotoFineTune = !_showPhotoFineTune,
                                 ),
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 160),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: _showPhotoFineTune
+                                  ? accent.withValues(alpha: 0.34)
+                                  : Colors.white.withValues(alpha: 0.10),
+                              borderRadius: BorderRadius.circular(999),
+                              border: Border.all(
+                                color: _showPhotoFineTune
+                                    ? Colors.white.withValues(alpha: 0.72)
+                                    : Colors.white.withValues(alpha: 0.18),
                               ),
-                            ],
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  Icons.tune_rounded,
+                                  size: 13,
+                                  color: _showPhotoFineTune
+                                      ? Colors.white
+                                      : Colors.white70,
+                                ),
+                                const SizedBox(width: 4),
+                                Text(
+                                  strings.choose('Ajustar', 'Tune'),
+                                  style: TextStyle(
+                                    color: _showPhotoFineTune
+                                        ? Colors.white
+                                        : Colors.white.withValues(alpha: 0.85),
+                                    fontSize: 11.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ],
+                            ),
                           ),
                         ),
-                      );
-                    },
+                      ],
+                    ),
                   ),
                 ),
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
-                  child: Row(
-                    children: [
-                      Expanded(
-                        child: _CompactPhotoSlider(
-                          sliderKey: const ValueKey(
-                            'moment-photo-intensity-slider',
+                if (_showPhotoFineTune)
+                  Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 4, 18, 4),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: _CompactPhotoSlider(
+                            sliderKey: const ValueKey(
+                              'moment-photo-intensity-slider',
+                            ),
+                            icon: Icons.auto_fix_high_rounded,
+                            label: strings.shareMomentFilterIntensity,
+                            value: _photoFilterIntensity,
+                            accentColor: accent,
+                            enabled: !_exporting,
+                            onChanged: (v) =>
+                                setState(() => _photoFilterIntensity = v),
                           ),
-                          icon: Icons.auto_fix_high_rounded,
-                          label: strings.shareMomentFilterIntensity,
-                          value: _photoFilterIntensity,
-                          accentColor: accent,
-                          enabled: !_exporting,
-                          onChanged: (v) =>
-                              setState(() => _photoFilterIntensity = v),
                         ),
-                      ),
-                      const SizedBox(width: 10),
-                      Expanded(
-                        child: _CompactPhotoSlider(
-                          sliderKey: const ValueKey('moment-photo-dim-slider'),
-                          icon: Icons.contrast_rounded,
-                          label: strings.shareMomentPhotoDim,
-                          value: _photoDimAmount,
-                          accentColor: accent,
-                          enabled: !_exporting,
-                          onChanged: (v) =>
-                              setState(() => _photoDimAmount = v),
+                        const SizedBox(width: 10),
+                        Expanded(
+                          child: _CompactPhotoSlider(
+                            sliderKey: const ValueKey('moment-photo-dim-slider'),
+                            icon: Icons.contrast_rounded,
+                            label: strings.shareMomentPhotoDim,
+                            value: _photoDimAmount,
+                            accentColor: accent,
+                            enabled: !_exporting,
+                            onChanged: (v) =>
+                                setState(() => _photoDimAmount = v),
+                          ),
                         ),
-                      ),
-                    ],
+                      ],
+                    ),
                   ),
-                ),
               ],
 
               // Quick lyric-line anchor chips (when lyrics exist).
@@ -1480,10 +1557,82 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                   ),
                 ),
 
-              // Bottom export controls or live export progress.
+              // Bottom export controls or live export progress (with honest
+              // desktop link-copy parity where native GPU MP4 export is Android-only).
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
-                child: _exporting
+                child: !ref.watch(momentClipExportServiceProvider).isSupported
+                    ? Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: [
+                          Text(
+                            strings.choose(
+                              'La exportación MP4 HD por GPU está disponible en Android. En escritorio puedes copiar el enlace directo a este segundo.',
+                              'GPU HD MP4 export is available on Android. On desktop you can copy the direct link to this exact timestamp.',
+                            ),
+                            textAlign: TextAlign.center,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w500,
+                            ),
+                          ),
+                          const SizedBox(height: 8),
+                          FilledButton.icon(
+                            key: const ValueKey('moment-copy-link-button'),
+                            onPressed: () {
+                              const linkCodec = InutilTrackLinkCodec();
+                              final startSec = _window.start.inSeconds;
+                              final link =
+                                  linkCodec.tryShareUriFromCandidate(
+                                    snapshot.sourceUrl ?? '',
+                                    startSeconds: startSec,
+                                  ) ??
+                                  linkCodec.tryShareUriFromCandidate(
+                                    snapshot.trackId ?? '',
+                                    startSeconds: startSec,
+                                  );
+                              final text = link != null
+                                  ? '🎧 $title — $baseArtist\n$link'
+                                  : '🎧 $title — $baseArtist (${formatDuration(_window.start)})';
+                              unawaited(
+                                Clipboard.setData(ClipboardData(text: text)),
+                              );
+                              ScaffoldMessenger.of(context).showSnackBar(
+                                SnackBar(
+                                  content: Text(
+                                    strings.choose(
+                                      'Enlace del momento copiado',
+                                      'Moment link copied',
+                                    ),
+                                  ),
+                                ),
+                              );
+                            },
+                            style: FilledButton.styleFrom(
+                              backgroundColor: Colors.white,
+                              foregroundColor: Colors.black,
+                              padding: const EdgeInsets.symmetric(vertical: 13),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                            ),
+                            icon: const Icon(Icons.link_rounded, size: 20),
+                            label: Text(
+                              strings.choose(
+                                'Copiar enlace del momento',
+                                'Copy moment link',
+                              ),
+                              style: const TextStyle(
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14.5,
+                              ),
+                            ),
+                          ),
+                        ],
+                      )
+                    : _exporting
                     ? _ExportProgressBar(
                         label: _stageLabel(strings),
                         progress: _exportProgress,

@@ -4459,19 +4459,6 @@ class _HomeView extends ConsumerStatefulWidget {
 class _HomeViewState extends ConsumerState<_HomeView> {
   _HomeFeedFilter _filter = _HomeFeedFilter.all;
 
-  String _contextualGreeting({String? userName}) {
-    final hour = DateTime.now().hour;
-    final base = (hour >= 5 && hour < 12)
-        ? 'Buenos días'
-        : (hour >= 12 && hour < 20)
-        ? 'Buenas tardes'
-        : 'Buenas noches';
-    final trimmed = userName?.trim() ?? '';
-    if (trimmed.isEmpty) return base;
-    final firstName = trimmed.split(RegExp(r'\s+')).first;
-    return '$base, $firstName';
-  }
-
   String? _resolveUserName() {
     final firebaseProfile = ref.watch(
       inutilAuthProvider.select((auth) {
@@ -4750,38 +4737,16 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 ),
             const SizedBox(width: 10),
             Expanded(
-              child: Column(
-                crossAxisAlignment: CrossAxisAlignment.start,
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  FittedBox(
-                    fit: BoxFit.scaleDown,
-                    alignment: Alignment.centerLeft,
-                    child: Text(
-                      _contextualGreeting(userName: userName),
-                      maxLines: 1,
-                      style: theme.textTheme.labelMedium?.copyWith(
-                        color: isDark
-                            ? const Color(0xFFB8B8C4)
-                            : colors.onSurfaceVariant,
-                        fontSize: 12.8,
-                        fontWeight: FontWeight.w600,
-                        letterSpacing: 0.05,
-                      ),
-                    ),
-                  ),
-                  Text(
-                    key: const ValueKey('home-tab-title'),
-                    AppConstants.appName,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: appTabTitleStyle(context).copyWith(
-                      fontSize: 20.5,
-                      letterSpacing: -0.5,
-                      height: 1.15,
-                    ),
-                  ),
-                ],
+              child: Text(
+                key: const ValueKey('home-tab-title'),
+                AppConstants.appName,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: appTabTitleStyle(context).copyWith(
+                  fontSize: 22.0,
+                  letterSpacing: -0.55,
+                  height: 1.12,
+                ),
               ),
             ),
             const SizedBox(width: 6),
@@ -4916,6 +4881,10 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 currentlyPlayingKey: currentlyPlayingKey,
                 onOpenPlayer: widget.onOpenPlayer,
               ),
+            ),
+          if (_filter == _HomeFeedFilter.all && !AppPlatform.isFlutterTest)
+            const SliverToBoxAdapter(
+              child: _HomeSocialHubStrip(),
             ),
           if (showLivingMixes)
             SliverToBoxAdapter(
@@ -5507,6 +5476,167 @@ class _HomeToolsHubSheet extends ConsumerWidget {
               ),
             ],
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Dedicated visual showcase for Inutix Music's social & memory differentiators
+/// (Salas en vivo, Echo Memory, Máquina del Tiempo) — cleanly separated from
+/// the top feed filters so each feature has its own clear home.
+class _HomeSocialHubStrip extends ConsumerWidget {
+  const _HomeSocialHubStrip();
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final theme = Theme.of(context);
+    final isDark = theme.brightness == Brightness.dark;
+    final visual = appVisualThemeFor(context);
+    final strings = ref.watch(appStringsProvider);
+    final spanish = strings.language != 'en';
+    final activeRoomCode =
+        ref.watch(
+          listeningRoomStateProvider.select((s) => s.asData?.value?.code),
+        ) ??
+        ref.read(listeningRoomServiceProvider).room?.code;
+
+    final cards = <({
+      String key,
+      IconData icon,
+      String title,
+      String subtitle,
+      Color accent,
+      bool highlighted,
+      VoidCallback onTap,
+    })>[
+      (
+        key: 'home-social-rooms',
+        icon: Icons.groups_rounded,
+        title: activeRoomCode != null
+            ? '${spanish ? 'Sala' : 'Room'} · $activeRoomCode'
+            : (spanish ? 'Salas en vivo' : 'Listening Rooms'),
+        subtitle: activeRoomCode != null
+            ? (spanish ? 'Conectado ahora' : 'Live now')
+            : (spanish ? 'Escucha en grupo' : 'Listen together'),
+        accent: visual.primaryAccent,
+        highlighted: activeRoomCode != null,
+        onTap: () => unawaited(ListeningRoomSheet.show(context)),
+      ),
+      (
+        key: 'home-social-echo-memory',
+        icon: Icons.auto_stories_rounded,
+        title: 'Echo Memory',
+        subtitle: spanish ? 'Notas en tus temas' : 'Song memories',
+        accent: const Color(0xFFE07A5F),
+        highlighted: false,
+        onTap: () => unawaited(EchoMemoriesGallerySheet.show(context)),
+      ),
+      (
+        key: 'home-social-time-machine',
+        icon: Icons.history_toggle_off_rounded,
+        title: spanish ? 'Máquina del Tiempo' : 'Time Machine',
+        subtitle: spanish ? 'Revive otras fechas' : 'Revisit past dates',
+        accent: const Color(0xFF64B5F6),
+        highlighted: false,
+        onTap: () => unawaited(TimeMachineSheet.show(context)),
+      ),
+    ];
+
+    return Padding(
+      key: const ValueKey('home-social-hub-strip'),
+      padding: const EdgeInsets.fromLTRB(0, 2, 0, 14),
+      child: SizedBox(
+        height: 68,
+        child: ListView.separated(
+          scrollDirection: Axis.horizontal,
+          padding: const EdgeInsets.symmetric(
+            horizontal: appTabTitleHorizontalPadding,
+          ),
+          itemCount: cards.length,
+          separatorBuilder: (_, _) => const SizedBox(width: 10),
+          itemBuilder: (context, index) {
+            final item = cards[index];
+            final fill = isDark
+                ? Color.alphaBlend(
+                    item.accent.withValues(
+                      alpha: item.highlighted ? 0.22 : 0.11,
+                    ),
+                    visual.surfaceDark,
+                  )
+                : theme.colorScheme.surfaceContainerLow;
+            return Material(
+              key: ValueKey(item.key),
+              color: fill,
+              borderRadius: BorderRadius.circular(16),
+              child: InkWell(
+                borderRadius: BorderRadius.circular(16),
+                onTap: item.onTap,
+                child: Container(
+                  width: 172,
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 12,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    border: Border.all(
+                      color: item.highlighted
+                          ? item.accent.withValues(alpha: 0.65)
+                          : (isDark
+                                ? Colors.white.withValues(alpha: 0.10)
+                                : theme.colorScheme.outlineVariant.withValues(
+                                    alpha: 0.35,
+                                  )),
+                      width: item.highlighted ? 1.2 : 0.85,
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: item.accent.withValues(alpha: 0.18),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(item.icon, size: 18, color: item.accent),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              item.title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.labelLarge?.copyWith(
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.2,
+                              ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              item.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: theme.textTheme.bodySmall?.copyWith(
+                                fontSize: 10.8,
+                                color: theme.colorScheme.onSurfaceVariant,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            );
+          },
         ),
       ),
     );

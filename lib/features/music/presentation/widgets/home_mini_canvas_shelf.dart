@@ -12,6 +12,7 @@ import '../../../../core/theme/app_ui.dart';
 import '../../../../core/utils/image_source.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
 import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
+import '../../../../core/widgets/liquid_glass_surface.dart';
 import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
 import '../../../../services/media_vault/inutix_media_vault_client.dart';
 import '../../../../services/player/fragmented_artwork_mp4.dart';
@@ -378,6 +379,9 @@ class HomeMiniCanvasShelf extends ConsumerStatefulWidget {
 }
 
 class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
+  static final ValueNotifier<bool> _idleScrollMotion = ValueNotifier<bool>(
+    false,
+  );
   static const int _maxShelfItems = 8;
   static const int _minShelfItems = 3;
   static const int _probeBatchSize = 2;
@@ -1073,7 +1077,10 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
 
     final tickerEnabled = TickerMode.valuesOf(context).enabled;
     final routeCurrent = ModalRoute.of(context)?.isCurrent ?? true;
-    final canPlayVideo = tickerEnabled && routeCurrent;
+    final scrollMotion = !AppPlatform.isFlutterTest && AppPlatform.isLinux
+        ? LiquidGlassMotionScope.maybeOf(context)
+        : null;
+    final baseCanPlay = tickerEnabled && routeCurrent;
     final spanish =
         Localizations.maybeLocaleOf(context)?.languageCode != 'en';
 
@@ -1139,38 +1146,51 @@ class _HomeMiniCanvasShelfState extends ConsumerState<HomeMiniCanvasShelf> {
             ),
           ),
           const SizedBox(height: appSectionTitleGap),
-          SizedBox(
-            height: _cardHeight,
-            child: HorizontalShelfScroll(
-              child: ListView.separated(
-                controller: _scrollController,
-                scrollDirection: Axis.horizontal,
-                padding: const EdgeInsets.symmetric(
-                  horizontal: _horizontalPadding,
+          RepaintBoundary(
+            child: SizedBox(
+              height: _cardHeight,
+              child: HorizontalShelfScroll(
+                child: ValueListenableBuilder<bool>(
+                  valueListenable: scrollMotion ?? _idleScrollMotion,
+                  builder: (context, scrolling, _) {
+                    final canPlayVideo = baseCanPlay && !scrolling;
+                    return ListView.separated(
+                      controller: _scrollController,
+                      scrollDirection: Axis.horizontal,
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: _horizontalPadding,
+                      ),
+                      itemCount: _items.length,
+                      separatorBuilder: (_, _) =>
+                          const SizedBox(width: _cardGap),
+                      itemBuilder: (context, index) {
+                        final item = _items[index];
+                        final isFocused = index == _focusedIndex;
+                        // Keep the single focused mini-canvas decoder mounted and
+                        // paused via `isPlaying: canPlayVideo` instead of tearing it
+                        // down on every mini-player <-> full-screen toggle (which
+                        // otherwise ran synchronous ExoPlayer.release()/build() on
+                        // the Android UI thread right during the transition).
+                        final activeVideoUri = isFocused
+                            ? item.localFileUri
+                            : null;
+                        return _HomeMiniCanvasCard(
+                          key: ValueKey(
+                            'home-mini-canvas-card-${item.candidate.key}',
+                          ),
+                          item: item,
+                          width: _cardWidth,
+                          height: _cardHeight,
+                          isFocused: isFocused,
+                          activeVideoUri: activeVideoUri,
+                          isPlayingVideo: canPlayVideo,
+                          spanish: spanish,
+                          onTap: () => _playItem(item),
+                        );
+                      },
+                    );
+                  },
                 ),
-                itemCount: _items.length,
-                separatorBuilder: (_, _) => const SizedBox(width: _cardGap),
-                itemBuilder: (context, index) {
-                  final item = _items[index];
-                  final isFocused = index == _focusedIndex;
-                  // Keep the single focused mini-canvas decoder mounted and
-                  // paused via `isPlaying: canPlayVideo` instead of tearing it
-                  // down on every mini-player <-> full-screen toggle (which
-                  // otherwise ran synchronous ExoPlayer.release()/build() on
-                  // the Android UI thread right during the transition).
-                  final activeVideoUri = isFocused ? item.localFileUri : null;
-                  return _HomeMiniCanvasCard(
-                    key: ValueKey('home-mini-canvas-card-${item.candidate.key}'),
-                    item: item,
-                    width: _cardWidth,
-                    height: _cardHeight,
-                    isFocused: isFocused,
-                    activeVideoUri: activeVideoUri,
-                    isPlayingVideo: canPlayVideo,
-                    spanish: spanish,
-                    onTap: () => _playItem(item),
-                  );
-                },
               ),
             ),
           ),
@@ -1309,12 +1329,12 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
                         gradient: LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
-                          stops: [0.0, 0.42, 0.72, 1.0],
+                          stops: [0.0, 0.36, 0.70, 1.0],
                           colors: [
-                            Color(0x2A000000),
-                            Color(0x00000000),
-                            Color(0x5A000000),
-                            Color(0xE8000000),
+                            Color(0x14000000),
+                            Color(0x28000000),
+                            Color(0x94000000),
+                            Color(0xF2000000),
                           ],
                         ),
                       ),
@@ -1381,11 +1401,12 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
                       ),
                     ),
                   ),
-                  // Bottom track metadata + play badge.
+                  // Bottom track metadata + play badge with generous edge padding
+                  // so titles never clip against card corners.
                   Positioned(
-                    left: 11,
-                    right: 11,
-                    bottom: 11,
+                    left: 12,
+                    right: 10,
+                    bottom: 12,
                     child: Row(
                       crossAxisAlignment: CrossAxisAlignment.end,
                       children: [
@@ -1397,17 +1418,18 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
                               Text(
                                 widget.item.candidate.title,
                                 maxLines: 2,
+                                softWrap: true,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 13.2,
+                                  fontSize: 12.6,
                                   fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.25,
-                                  height: 1.15,
+                                  letterSpacing: -0.2,
+                                  height: 1.16,
                                   shadows: [
                                     Shadow(
-                                      color: Color(0x99000000),
-                                      blurRadius: 8,
+                                      color: Color(0xCC000000),
+                                      blurRadius: 10,
                                     ),
                                   ],
                                 ),
@@ -1418,8 +1440,8 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.80),
-                                  fontSize: 11.2,
+                                  color: Colors.white.withValues(alpha: 0.84),
+                                  fontSize: 11.0,
                                   fontWeight: FontWeight.w500,
                                   height: 1.15,
                                 ),
@@ -1427,7 +1449,7 @@ class _HomeMiniCanvasCardState extends State<_HomeMiniCanvasCard> {
                             ],
                           ),
                         ),
-                        const SizedBox(width: 6),
+                        const SizedBox(width: 8),
                         Container(
                           width: 31,
                           height: 31,
