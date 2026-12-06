@@ -178,6 +178,30 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
           subtitle: 'Anillos finos emanando desde la carátula',
           icon: Icons.album_outlined,
         ),
+        (
+          style: MiniPlayerEffectStyle.liquidSilk,
+          title: 'Seda Líquida',
+          subtitle: 'Cintas iridiscentes de cristal fluido en 3 capas',
+          icon: Icons.water_rounded,
+        ),
+        (
+          style: MiniPlayerEffectStyle.prismGlow,
+          title: 'Prisma Óptico',
+          subtitle: 'Refracción luminosa y reflejo especular en el borde',
+          icon: Icons.lens_blur_rounded,
+        ),
+        (
+          style: MiniPlayerEffectStyle.starlight,
+          title: 'Polvo Estelar',
+          subtitle: 'Constelación bokeh con paralaje y destellos suaves',
+          icon: Icons.auto_awesome_rounded,
+        ),
+        (
+          style: MiniPlayerEffectStyle.heartbeat,
+          title: 'Trazo Estudio',
+          subtitle: 'Osciloscopio láser Hi-Fi con haz luminoso continuo',
+          icon: Icons.show_chart_rounded,
+        ),
       ];
 
   @override
@@ -2821,6 +2845,26 @@ class _MiniEqualizerPainter extends CustomPainter {
       return;
     }
 
+    if (effectStyle == MiniPlayerEffectStyle.liquidSilk) {
+      _paintLiquidSilk(canvas, size, t, softLight);
+      return;
+    }
+
+    if (effectStyle == MiniPlayerEffectStyle.prismGlow) {
+      _paintPrismGlow(canvas, size, t, softLight);
+      return;
+    }
+
+    if (effectStyle == MiniPlayerEffectStyle.starlight) {
+      _paintStarlight(canvas, size, t, softLight);
+      return;
+    }
+
+    if (effectStyle == MiniPlayerEffectStyle.heartbeat) {
+      _paintStudioTrace(canvas, size, t, softLight);
+      return;
+    }
+
     // Default: MiniPlayerEffectStyle.spectrum — ultra-light single-shader bars
     const barWidth = 2.6;
     const horizontalInset = 14.0;
@@ -2945,6 +2989,329 @@ class _MiniEqualizerPainter extends CustomPainter {
           ..style = PaintingStyle.stroke
           ..strokeWidth = 1.25
           ..color = softLight.withValues(alpha: alpha),
+      );
+    }
+  }
+
+  /// Luxury 3-layer iridescent liquid silk ribbons (Apple VisionOS style),
+  /// strictly continuous via unbounded radian clock [t].
+  void _paintLiquidSilk(
+    Canvas canvas,
+    Size size,
+    double t,
+    Color softLight,
+  ) {
+    final hsl = HSLColor.fromColor(accentColor);
+    final warmShift = hsl
+        .withHue((hsl.hue + 28.0) % 360.0)
+        .withSaturation((hsl.saturation * 0.92).clamp(0.25, 0.95))
+        .withLightness((hsl.lightness + 0.14).clamp(0.35, 0.85))
+        .toColor();
+    final coolShift = hsl
+        .withHue((hsl.hue + 325.0) % 360.0)
+        .withSaturation((hsl.saturation * 0.88).clamp(0.25, 0.95))
+        .withLightness((hsl.lightness + 0.10).clamp(0.35, 0.82))
+        .toColor();
+    final ribbonColors = [accentColor, warmShift, coolShift];
+    const steps = 32;
+    final motion = 0.25 + 0.75 * energy;
+
+    for (var layer = 0; layer < 3; layer++) {
+      final topPath = Path();
+      final fillPath = Path()..moveTo(0, size.height);
+      final speed = layer == 0
+          ? 0.62
+          : (layer == 1 ? -0.48 : 0.36);
+      final baseY = size.height * (0.50 + layer * 0.14);
+      final amp = size.height * (0.22 - layer * 0.03) * motion;
+
+      for (var s = 0; s <= steps; s++) {
+        final u = s / steps;
+        final x = u * size.width;
+        final waveA = math.sin(u * math.pi * (1.8 + layer * 0.45) + t * speed + layer * 1.4);
+        final waveB = math.cos(u * math.pi * (3.1 - layer * 0.35) - t * speed * 0.72);
+        final y = baseY + (0.64 * waveA + 0.36 * waveB) * amp;
+        if (s == 0) {
+          topPath.moveTo(x, y);
+        } else {
+          topPath.lineTo(x, y);
+        }
+        fillPath.lineTo(x, y);
+      }
+      fillPath
+        ..lineTo(size.width, size.height)
+        ..close();
+
+      final col = ribbonColors[layer];
+      final fillAlpha = ((isDark ? 0.22 : 0.14) - layer * 0.03) * motion;
+      canvas.drawPath(
+        fillPath,
+        Paint()
+          ..shader = LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [
+              col.withValues(alpha: fillAlpha.clamp(0.04, 0.28)),
+              col.withValues(alpha: 0.0),
+            ],
+          ).createShader(Offset.zero & size),
+      );
+      // Specular silk crest highlight
+      canvas.drawPath(
+        topPath,
+        Paint()
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = layer == 0 ? 1.5 : 1.0
+          ..shader = LinearGradient(
+            colors: [
+              Colors.transparent,
+              softLight.withValues(
+                alpha: ((layer == 0 ? 0.52 : 0.28) * motion).clamp(0.0, 0.60),
+              ),
+              col.withValues(alpha: (0.34 * motion).clamp(0.0, 0.45)),
+              Colors.transparent,
+            ],
+            stops: const [0.0, 0.32, 0.68, 1.0],
+          ).createShader(Offset.zero & size),
+      );
+    }
+  }
+
+  /// Luxury optical prism refraction sweeping smoothly across glass + top
+  /// specular hairline shimmer (Apple Titanium / Dynamic Island feel).
+  void _paintPrismGlow(
+    Canvas canvas,
+    Size size,
+    double t,
+    Color softLight,
+  ) {
+    final hsl = HSLColor.fromColor(accentColor);
+    final prismA = hsl
+        .withHue((hsl.hue + 42.0) % 360.0)
+        .withLightness((hsl.lightness + 0.18).clamp(0.45, 0.88))
+        .toColor();
+    final prismB = hsl
+        .withHue((hsl.hue + 312.0) % 360.0)
+        .withLightness((hsl.lightness + 0.14).clamp(0.42, 0.85))
+        .toColor();
+    final motion = 0.30 + 0.70 * energy;
+
+    // 3 overlapping continuous chromatic caustic pools
+    final p1x = size.width * (0.24 + 0.28 * math.sin(t * 0.34));
+    final p2x = size.width * (0.56 + 0.26 * math.cos(t * 0.27 + 0.8));
+    final p3x = size.width * (0.80 + 0.22 * math.sin(t * 0.31 + 2.1));
+    final r = size.width * 0.42;
+
+    void drawPool(Offset center, Color color, double alpha, double radius) {
+      canvas.drawRect(
+        Offset.zero & size,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              color.withValues(alpha: alpha.clamp(0.0, 0.34)),
+              color.withValues(alpha: 0.0),
+            ],
+          ).createShader(Rect.fromCircle(center: center, radius: radius)),
+      );
+    }
+
+    final baseAlpha = (isDark ? 0.22 : 0.14) * motion;
+    drawPool(Offset(p1x, size.height * 0.28), prismA, baseAlpha, r);
+    drawPool(Offset(p2x, size.height * 0.64), softLight, baseAlpha * 0.88, r * 0.9);
+    drawPool(Offset(p3x, size.height * 0.36), prismB, baseAlpha * 0.92, r * 0.95);
+
+    // Continuous diagonal glass shimmer sweeping endlessly left -> right
+    final beamCenter = ((elapsedSeconds * 0.22) % 1.6) - 0.3;
+    final bx = beamCenter * size.width;
+    final beamW = size.width * 0.26;
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: [
+            Colors.transparent,
+            Colors.white.withValues(alpha: (isDark ? 0.11 : 0.16) * motion),
+            softLight.withValues(alpha: (isDark ? 0.14 : 0.12) * motion),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.42, 0.58, 1.0],
+        ).createShader(Rect.fromLTWH(bx - beamW * 0.5, 0, beamW, size.height)),
+    );
+
+    // Top-edge optical prism hairline glow
+    final edgeX = size.width * (0.5 + 0.38 * math.sin(t * 0.44));
+    canvas.drawLine(
+      const Offset(10, 0.9),
+      Offset(size.width - 10, 0.9),
+      Paint()
+        ..strokeWidth = 1.4
+        ..shader = RadialGradient(
+          colors: [
+            Colors.white.withValues(alpha: 0.65 * motion),
+            prismA.withValues(alpha: 0.40 * motion),
+            Colors.transparent,
+          ],
+        ).createShader(
+          Rect.fromCircle(center: Offset(edgeX, 0.9), radius: size.width * 0.32),
+        ),
+    );
+  }
+
+  /// Luxury OLED Starlight / Spatial Bokeh constellation with 2 depth planes
+  /// drifting seamlessly without wrap jumps.
+  void _paintStarlight(
+    Canvas canvas,
+    Size size,
+    double t,
+    Color softLight,
+  ) {
+    final motion = 0.28 + 0.72 * energy;
+
+    // Subtle deep nebula glow underneath the particles
+    final nebX = size.width * (0.50 + 0.24 * math.sin(t * 0.24));
+    canvas.drawRect(
+      Offset.zero & size,
+      Paint()
+        ..shader = RadialGradient(
+          colors: [
+            accentColor.withValues(alpha: (isDark ? 0.20 : 0.11) * motion),
+            Colors.transparent,
+          ],
+        ).createShader(
+          Rect.fromCircle(
+            center: Offset(nebX, size.height * 0.50),
+            radius: size.width * 0.52,
+          ),
+        ),
+    );
+
+    // 20 deterministic starlight particles in 2 parallax depth layers
+    const count = 20;
+    for (var i = 0; i < count; i++) {
+      final farPlane = i.isEven;
+      final speed = farPlane ? 0.032 : 0.058;
+      final seedX = ((i * 37 + 13) % 100) / 100.0;
+      final seedY = ((i * 53 + 29) % 86 + 7) / 100.0;
+      final u = (seedX + elapsedSeconds * speed) % 1.0;
+      // Smooth edge fade so particles enter and exit invisibly at left/right edges
+      final edgeFade = math.sin(u * math.pi);
+      final twinkle = 0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * (1.2 + (i % 5) * 0.35) + i * 1.7));
+      final alpha = (edgeFade * twinkle * (farPlane ? 0.55 : 0.85) * motion)
+          .clamp(0.0, 0.92);
+      if (alpha <= 0.01) continue;
+
+      final x = u * size.width;
+      final y = size.height * seedY + math.sin(t * 0.65 + i) * (farPlane ? 2.2 : 3.8);
+      final radius = farPlane ? 1.15 : (1.55 + (i % 3) * 0.45);
+      final col = i % 3 == 0 ? Colors.white : softLight;
+
+      // Soft bokeh halo on foreground particles
+      if (!farPlane) {
+        canvas.drawCircle(
+          Offset(x, y),
+          radius * 3.4,
+          Paint()..color = col.withValues(alpha: alpha * 0.20),
+        );
+      }
+      canvas.drawCircle(
+        Offset(x, y),
+        radius,
+        Paint()..color = col.withValues(alpha: alpha),
+      );
+    }
+  }
+
+  /// Hi-Fi Studio Monitor laser oscilloscope trace with luminous travelling
+  /// pulse head and soft fading glow trail.
+  void _paintStudioTrace(
+    Canvas canvas,
+    Size size,
+    double t,
+    Color softLight,
+  ) {
+    const steps = 48;
+    final motion = 0.20 + 0.80 * energy;
+    final headU = (elapsedSeconds * 0.42) % 1.0;
+    final centerY = size.height * 0.54;
+    final maxAmp = size.height * 0.32 * motion;
+
+    final path = Path();
+    Offset? headPoint;
+
+    for (var s = 0; s <= steps; s++) {
+      final u = s / steps;
+      final x = u * size.width;
+      // Organic dual-harmonic studio waveform with soft tapered edges
+      final edgeEnv = math.sin(u * math.pi);
+      final pulseDist = ((u - headU + 1.0) % 1.0);
+      final headBoost = math.exp(-math.pow(math.min(pulseDist, 1.0 - pulseDist) * 7.5, 2));
+      final wave =
+          math.sin(u * math.pi * 6.0 - t * 2.4) * 0.55 +
+          math.sin(u * math.pi * 11.0 + t * 3.3) * 0.28 +
+          math.cos(u * math.pi * 3.0 - t * 1.1) * 0.17;
+      final y = centerY + wave * maxAmp * edgeEnv * (0.45 + 0.75 * headBoost);
+      if (s == 0) {
+        path.moveTo(x, y);
+      } else {
+        path.lineTo(x, y);
+      }
+      if ((u - headU).abs() <= 1.0 / steps) {
+        headPoint = Offset(x, y);
+      }
+    }
+
+    // Soft outer luminous glow stroke
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 5.0
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..color = accentColor.withValues(alpha: (0.20 * motion).clamp(0.0, 0.28)),
+    );
+
+    // Crisp laser core stroke with gradient
+    canvas.drawPath(
+      path,
+      Paint()
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = 1.65
+        ..strokeCap = StrokeCap.round
+        ..strokeJoin = StrokeJoin.round
+        ..shader = LinearGradient(
+          colors: [
+            Colors.transparent,
+            softLight.withValues(alpha: (0.72 * motion).clamp(0.0, 0.82)),
+            Colors.white.withValues(alpha: (0.88 * motion).clamp(0.0, 0.92)),
+            accentColor.withValues(alpha: (0.65 * motion).clamp(0.0, 0.75)),
+            Colors.transparent,
+          ],
+          stops: const [0.0, 0.22, 0.50, 0.78, 1.0],
+        ).createShader(Offset.zero & size),
+    );
+
+    // Glowing tracer bead gliding along the waveform
+    if (headPoint != null && energy > 0.05) {
+      final edgeFade = math.sin(headU * math.pi);
+      canvas.drawCircle(
+        headPoint,
+        10.0,
+        Paint()
+          ..shader = RadialGradient(
+            colors: [
+              Colors.white.withValues(alpha: 0.75 * edgeFade * motion),
+              softLight.withValues(alpha: 0.28 * edgeFade * motion),
+              Colors.transparent,
+            ],
+          ).createShader(Rect.fromCircle(center: headPoint, radius: 10.0)),
+      );
+      canvas.drawCircle(
+        headPoint,
+        2.4,
+        Paint()..color = Colors.white.withValues(alpha: 0.95 * edgeFade * motion),
       );
     }
   }

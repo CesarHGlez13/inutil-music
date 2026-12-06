@@ -427,11 +427,18 @@ class _PlayerMenu extends ConsumerWidget {
                       canForceLoadVisual = true;
                     }
                   }
+                  final currentTransitionStyle =
+                      ref
+                          .read(settingsControllerProvider)
+                          .value
+                          ?.playerVisualTransitionStyle ??
+                      PlayerVisualTransitionStyle.blurMorph;
                   final value = await showPlaybackMenuBottomSheet<String>(
                     context: actionContext,
                     builder: (_) => _PlayerOptionsMenu(
                       strings: strings,
                       visualBackdropMode: currentVisualMode,
+                      visualTransitionStyle: currentTransitionStyle,
                       visualStatusLabel: visualStatusLabel,
                       canForceLoadVisual:
                           canForceLoadVisual &&
@@ -455,6 +462,18 @@ class _PlayerMenu extends ConsumerWidget {
                   // Keep the original player context: the menu has already closed
                   // before navigation, the playlist picker or the native share sheet.
                   if (value == null || !actionContext.mounted) return;
+                  if (value.startsWith('visual-transition:')) {
+                    final code = value.substring('visual-transition:'.length);
+                    final nextStyle = PlayerVisualTransitionStyle.fromCode(
+                      code,
+                    );
+                    unawaited(
+                      ref
+                          .read(settingsControllerProvider.notifier)
+                          .setPlayerVisualTransitionStyle(nextStyle),
+                    );
+                    return;
+                  }
                   switch (value) {
                     case 'visual-mode:force-load':
                       PlaybackNetworkPressure.instance.reportHealthyPlayback();
@@ -757,6 +776,7 @@ class _PlayerOptionsMenu extends StatelessWidget {
   const _PlayerOptionsMenu({
     required this.strings,
     required this.visualBackdropMode,
+    this.visualTransitionStyle = PlayerVisualTransitionStyle.blurMorph,
     required this.supportsRemoteVideo,
     required this.canShare,
     required this.canShareMoment,
@@ -773,6 +793,7 @@ class _PlayerOptionsMenu extends StatelessWidget {
 
   final AppStrings strings;
   final PlayerVisualBackdropMode visualBackdropMode;
+  final PlayerVisualTransitionStyle visualTransitionStyle;
   final String? visualStatusLabel;
   final bool canForceLoadVisual;
   final bool supportsRemoteVideo;
@@ -1003,6 +1024,109 @@ class _PlayerOptionsMenu extends StatelessWidget {
                 ),
               ),
             ],
+            const SizedBox(height: 12),
+            Text(
+              strings.playerVisualTransitionTitle,
+              style: theme.textTheme.labelMedium?.copyWith(
+                color: foreground.withValues(alpha: 0.65),
+                fontWeight: FontWeight.w700,
+              ),
+            ),
+            const SizedBox(height: 8),
+            SizedBox(
+              height: 36,
+              child: ListView(
+                key: const ValueKey('player-menu-transition-strip'),
+                scrollDirection: Axis.horizontal,
+                children: [
+                  for (final item in <({
+                    PlayerVisualTransitionStyle style,
+                    IconData icon,
+                    String label,
+                  })>[
+                    (
+                      style: PlayerVisualTransitionStyle.blurMorph,
+                      icon: Icons.blur_on_rounded,
+                      label: strings.playerVisualTransitionBlurMorph,
+                    ),
+                    (
+                      style: PlayerVisualTransitionStyle.directionalSlide,
+                      icon: Icons.swipe_rounded,
+                      label: strings.playerVisualTransitionSlide,
+                    ),
+                    (
+                      style: PlayerVisualTransitionStyle.spatialFlip,
+                      icon: Icons.threed_rotation_rounded,
+                      label: strings.choose('Giro 3D', '3D Flip'),
+                    ),
+                    (
+                      style: PlayerVisualTransitionStyle.cinematicZoom,
+                      icon: Icons.zoom_in_map_rounded,
+                      label: strings.choose('Zoom Cine', 'Cine Zoom'),
+                    ),
+                    (
+                      style: PlayerVisualTransitionStyle.deckLift,
+                      icon: Icons.layers_rounded,
+                      label: strings.choose('Elevación', 'Deck Lift'),
+                    ),
+                    (
+                      style: PlayerVisualTransitionStyle.prismSweep,
+                      icon: Icons.flare_rounded,
+                      label: strings.choose('Destello', 'Prism Sweep'),
+                    ),
+                  ])
+                    Padding(
+                      padding: const EdgeInsets.only(right: 8),
+                      child: Material(
+                        color: visualTransitionStyle == item.style
+                            ? scheme.primary
+                            : foreground.withValues(alpha: 0.08),
+                        borderRadius: BorderRadius.circular(999),
+                        clipBehavior: Clip.antiAlias,
+                        child: InkWell(
+                          key: ValueKey(
+                            'player-menu-transition-${item.style.code}',
+                          ),
+                          onTap: () => Navigator.of(
+                            context,
+                          ).pop('visual-transition:${item.style.code}'),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 7,
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Icon(
+                                  item.icon,
+                                  size: 15,
+                                  color: visualTransitionStyle == item.style
+                                      ? scheme.onPrimary
+                                      : foreground.withValues(alpha: 0.84),
+                                ),
+                                const SizedBox(width: 6),
+                                Text(
+                                  item.label,
+                                  style: theme.textTheme.labelMedium?.copyWith(
+                                    color: visualTransitionStyle == item.style
+                                        ? scheme.onPrimary
+                                        : foreground.withValues(alpha: 0.86),
+                                    fontWeight:
+                                        visualTransitionStyle == item.style
+                                        ? FontWeight.w800
+                                        : FontWeight.w600,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
             const SizedBox(height: 12),
             Divider(height: 1, color: foreground.withValues(alpha: 0.10)),
             const SizedBox(height: 6),

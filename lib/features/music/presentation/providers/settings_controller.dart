@@ -97,6 +97,10 @@ enum MiniPlayerEffectStyle {
   neonWave,
   aurora,
   pulseOrbs,
+  liquidSilk,
+  starlight,
+  prismGlow,
+  heartbeat,
   minimal;
 
   String get code => name;
@@ -106,6 +110,10 @@ enum MiniPlayerEffectStyle {
       'neonWave' => MiniPlayerEffectStyle.neonWave,
       'aurora' => MiniPlayerEffectStyle.aurora,
       'pulseOrbs' => MiniPlayerEffectStyle.pulseOrbs,
+      'liquidSilk' => MiniPlayerEffectStyle.liquidSilk,
+      'starlight' => MiniPlayerEffectStyle.starlight,
+      'prismGlow' => MiniPlayerEffectStyle.prismGlow,
+      'heartbeat' => MiniPlayerEffectStyle.heartbeat,
       'minimal' => MiniPlayerEffectStyle.minimal,
       _ => MiniPlayerEffectStyle.spectrum,
     };
@@ -165,13 +173,21 @@ enum PlayerVisualBackdropMode {
 
 enum PlayerVisualTransitionStyle {
   blurMorph('blur_morph'),
-  directionalSlide('directional_slide');
+  directionalSlide('directional_slide'),
+  spatialFlip('spatial_flip'),
+  cinematicZoom('cinematic_zoom'),
+  deckLift('deck_lift'),
+  prismSweep('prism_sweep');
 
   const PlayerVisualTransitionStyle(this.code);
   final String code;
 
   static PlayerVisualTransitionStyle fromCode(String? code) => switch (code) {
     'directional_slide' => PlayerVisualTransitionStyle.directionalSlide,
+    'spatial_flip' => PlayerVisualTransitionStyle.spatialFlip,
+    'cinematic_zoom' => PlayerVisualTransitionStyle.cinematicZoom,
+    'deck_lift' => PlayerVisualTransitionStyle.deckLift,
+    'prism_sweep' => PlayerVisualTransitionStyle.prismSweep,
     _ => PlayerVisualTransitionStyle.blurMorph,
   };
 }

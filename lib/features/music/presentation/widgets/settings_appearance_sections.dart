@@ -958,10 +958,35 @@ class _PlayerVisualTransitionCard extends StatelessWidget {
     final theme = Theme.of(context);
     final scheme = theme.colorScheme;
     final dark = theme.brightness == Brightness.dark;
-    final isSlide = style == PlayerVisualTransitionStyle.directionalSlide;
-    final activeSubtitle = isSlide
-        ? strings.playerVisualTransitionSlideDescription
-        : strings.playerVisualTransitionBlurMorphDescription;
+    final spanish = strings.language != 'en';
+
+    final activeIcon = switch (style) {
+      PlayerVisualTransitionStyle.blurMorph => Icons.blur_on_rounded,
+      PlayerVisualTransitionStyle.directionalSlide => Icons.swipe_rounded,
+      PlayerVisualTransitionStyle.spatialFlip => Icons.threed_rotation_rounded,
+      PlayerVisualTransitionStyle.cinematicZoom => Icons.zoom_in_map_rounded,
+      PlayerVisualTransitionStyle.deckLift => Icons.layers_rounded,
+      PlayerVisualTransitionStyle.prismSweep => Icons.flare_rounded,
+    };
+
+    final activeSubtitle = switch (style) {
+      PlayerVisualTransitionStyle.blurMorph =>
+        strings.playerVisualTransitionBlurMorphDescription,
+      PlayerVisualTransitionStyle.directionalSlide =>
+        strings.playerVisualTransitionSlideDescription,
+      PlayerVisualTransitionStyle.spatialFlip => spanish
+          ? 'Giro 3D espacial en perspectiva estilo Cover Flow al cambiar de pista.'
+          : 'Spatial 3D perspective flip (Cover Flow style) when switching tracks.',
+      PlayerVisualTransitionStyle.cinematicZoom => spanish
+          ? 'Zoom cinemático con profundidad atmosférica tipo IMAX al entrar la nueva portada.'
+          : 'Cinematic depth zoom as the outgoing track recedes and the next blooms in.',
+      PlayerVisualTransitionStyle.deckLift => spanish
+          ? 'Elevación editorial de tarjeta: la canción anterior cede espacio y la nueva sube con suavidad.'
+          : 'Editorial card deck lift: outgoing cover settles back while the next rises smoothly.',
+      PlayerVisualTransitionStyle.prismSweep => spanish
+          ? 'Destello prismático de luz que barre la pantalla revelando la nueva canción.'
+          : 'Luminous optical prism sweep gliding across the frame to reveal the next track.',
+    };
 
     Widget option({
       required Key key,
@@ -987,23 +1012,21 @@ class _PlayerVisualTransitionCard extends StatelessWidget {
             key: key,
             onTap: onTap,
             child: Padding(
-              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 10),
-              child: Row(
-                mainAxisAlignment: MainAxisAlignment.center,
+              padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
                 children: [
-                  Icon(icon, size: 17, color: fg),
-                  const SizedBox(width: 6),
-                  Flexible(
-                    child: Text(
-                      label,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: theme.textTheme.labelLarge?.copyWith(
-                        color: fg,
-                        fontWeight: selected
-                            ? FontWeight.w800
-                            : FontWeight.w600,
-                      ),
+                  Icon(icon, size: 18, color: fg),
+                  const SizedBox(height: 4),
+                  Text(
+                    label,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    textAlign: TextAlign.center,
+                    style: theme.textTheme.labelMedium?.copyWith(
+                      color: fg,
+                      fontSize: 11.5,
+                      fontWeight: selected ? FontWeight.w800 : FontWeight.w600,
                     ),
                   ),
                 ],
@@ -1030,11 +1053,7 @@ class _PlayerVisualTransitionCard extends StatelessWidget {
         children: [
           Row(
             children: [
-              Icon(
-                isSlide ? Icons.swipe_rounded : Icons.blur_on_rounded,
-                size: 20,
-                color: scheme.primary,
-              ),
+              Icon(activeIcon, size: 20, color: scheme.primary),
               const SizedBox(width: 10),
               Expanded(
                 child: Text(
@@ -1061,7 +1080,7 @@ class _PlayerVisualTransitionCard extends StatelessWidget {
                 key: const ValueKey('player-visual-transition-blur-morph'),
                 icon: Icons.blur_on_rounded,
                 label: strings.playerVisualTransitionBlurMorph,
-                selected: !isSlide,
+                selected: style == PlayerVisualTransitionStyle.blurMorph,
                 onTap: () => unawaited(
                   onChanged(PlayerVisualTransitionStyle.blurMorph),
                 ),
@@ -1071,9 +1090,53 @@ class _PlayerVisualTransitionCard extends StatelessWidget {
                 key: const ValueKey('player-visual-transition-slide'),
                 icon: Icons.swipe_rounded,
                 label: strings.playerVisualTransitionSlide,
-                selected: isSlide,
+                selected: style == PlayerVisualTransitionStyle.directionalSlide,
                 onTap: () => unawaited(
                   onChanged(PlayerVisualTransitionStyle.directionalSlide),
+                ),
+              ),
+              const SizedBox(width: 8),
+              option(
+                key: const ValueKey('player-visual-transition-spatial-flip'),
+                icon: Icons.threed_rotation_rounded,
+                label: spanish ? 'Giro 3D' : '3D Flip',
+                selected: style == PlayerVisualTransitionStyle.spatialFlip,
+                onTap: () => unawaited(
+                  onChanged(PlayerVisualTransitionStyle.spatialFlip),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              option(
+                key: const ValueKey('player-visual-transition-cinematic-zoom'),
+                icon: Icons.zoom_in_map_rounded,
+                label: spanish ? 'Zoom Cine' : 'Cine Zoom',
+                selected: style == PlayerVisualTransitionStyle.cinematicZoom,
+                onTap: () => unawaited(
+                  onChanged(PlayerVisualTransitionStyle.cinematicZoom),
+                ),
+              ),
+              const SizedBox(width: 8),
+              option(
+                key: const ValueKey('player-visual-transition-deck-lift'),
+                icon: Icons.layers_rounded,
+                label: spanish ? 'Elevación' : 'Deck Lift',
+                selected: style == PlayerVisualTransitionStyle.deckLift,
+                onTap: () => unawaited(
+                  onChanged(PlayerVisualTransitionStyle.deckLift),
+                ),
+              ),
+              const SizedBox(width: 8),
+              option(
+                key: const ValueKey('player-visual-transition-prism-sweep'),
+                icon: Icons.flare_rounded,
+                label: spanish ? 'Destello' : 'Prism Sweep',
+                selected: style == PlayerVisualTransitionStyle.prismSweep,
+                onTap: () => unawaited(
+                  onChanged(PlayerVisualTransitionStyle.prismSweep),
                 ),
               ),
             ],

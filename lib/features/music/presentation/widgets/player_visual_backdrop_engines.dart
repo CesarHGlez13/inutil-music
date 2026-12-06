@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math' as math;
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -387,6 +388,10 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
     with TickerProviderStateMixin {
   static const _blurMorphDuration = Duration(milliseconds: 380);
   static const _directionalSlideDuration = Duration(milliseconds: 300);
+  static const _spatialFlipDuration = Duration(milliseconds: 480);
+  static const _cinematicZoomDuration = Duration(milliseconds: 440);
+  static const _deckLiftDuration = Duration(milliseconds: 420);
+  static const _prismSweepDuration = Duration(milliseconds: 520);
   static const _slowNetworkBlurDelay = Duration(milliseconds: 300);
   static const _slowNetworkBlurInDuration = Duration(milliseconds: 260);
   static const _slowNetworkBlurOutDuration = Duration(milliseconds: 220);
@@ -716,10 +721,14 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
     _activeTransitionDirection = incoming.request.transitionDirection >= 0
         ? 1
         : -1;
-    final duration =
-        _activeTransitionStyle == PlayerVisualTransitionStyle.directionalSlide
-        ? _directionalSlideDuration
-        : _blurMorphDuration;
+    final duration = switch (_activeTransitionStyle) {
+      PlayerVisualTransitionStyle.directionalSlide => _directionalSlideDuration,
+      PlayerVisualTransitionStyle.spatialFlip => _spatialFlipDuration,
+      PlayerVisualTransitionStyle.cinematicZoom => _cinematicZoomDuration,
+      PlayerVisualTransitionStyle.deckLift => _deckLiftDuration,
+      PlayerVisualTransitionStyle.prismSweep => _prismSweepDuration,
+      PlayerVisualTransitionStyle.blurMorph => _blurMorphDuration,
+    };
     _transitionController.duration = duration;
     _transitionController.forward(from: 0.0);
   }
@@ -892,6 +901,10 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
         final width = constraints.maxWidth.isFinite && constraints.maxWidth > 0
             ? constraints.maxWidth
             : MediaQuery.sizeOf(context).width;
+        final height =
+            constraints.maxHeight.isFinite && constraints.maxHeight > 0
+            ? constraints.maxHeight
+            : MediaQuery.sizeOf(context).height;
 
         return Stack(
           key: const ValueKey('player-visual-backdrop-stage'),
@@ -921,14 +934,42 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                 ]),
                 builder: (context, _) {
                   final rawT = _transitionController.value.clamp(0.0, 1.0);
-                  final isSlide =
-                      _activeTransitionStyle ==
-                      PlayerVisualTransitionStyle.directionalSlide;
-                  final t = isSlide
-                      ? Curves.easeOutCubic.transform(rawT)
-                      : Curves.easeInOutCubic.transform(rawT);
+                  final style = _activeTransitionStyle;
+                  final t = switch (style) {
+                    PlayerVisualTransitionStyle.directionalSlide ||
+                    PlayerVisualTransitionStyle.deckLift =>
+                      Curves.easeOutCubic.transform(rawT),
+                    PlayerVisualTransitionStyle.spatialFlip ||
+                    PlayerVisualTransitionStyle.cinematicZoom =>
+                      Curves.easeInOutQuart.transform(rawT),
+                    PlayerVisualTransitionStyle.prismSweep ||
+                    PlayerVisualTransitionStyle.blurMorph =>
+                      Curves.easeInOutCubic.transform(rawT),
+                  };
                   final waitDim = _waitBlurController.value.clamp(0.0, 1.0);
                   final dir = _activeTransitionDirection.toDouble();
+
+                  Matrix4 buildTransform({
+                    double dx = 0.0,
+                    double dy = 0.0,
+                    double scale = 1.0,
+                    double rotateY = 0.0,
+                  }) {
+                    final m = Matrix4.identity();
+                    if (rotateY.abs() > 0.0001) {
+                      m.setEntry(3, 2, 0.00115);
+                    }
+                    if (dx != 0.0 || dy != 0.0) {
+                      m.translateByDouble(dx, dy, 0.0, 1.0);
+                    }
+                    if (rotateY.abs() > 0.0001) {
+                      m.rotateY(rotateY);
+                    }
+                    if ((scale - 1.0).abs() > 0.0001) {
+                      m.scaleByDouble(scale, scale, 1.0, 1.0);
+                    }
+                    return m;
+                  }
 
                   Widget wrapSlot(
                     _VisualBackdropSlot slot,
@@ -936,26 +977,21 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                     required bool isStaging,
                     required bool isOutgoing,
                     required double opacity,
-                    required double dx,
-                    required double scale,
+                    required Matrix4 transform,
                   }) {
                     // Keep constant widget-tree depth across staging -> active ->
                     // outgoing so promoting a staging slot NEVER unmounts its
-                    // hardware video decoder. Flutter's RenderOpacity(1.0) and
-                    // Transform(identity) fast-path directly to paintChild with
-                    // zero offscreen saveLayer cost when idle.
+                    // hardware video decoder.
                     return Positioned.fill(
                       key: ValueKey('backdrop-slot-${slot.id}'),
                       child: IgnorePointer(
                         ignoring: isStaging || isOutgoing,
-                        child: Transform.translate(
-                          offset: Offset(dx, 0),
-                          child: Transform.scale(
-                            scale: scale,
-                            child: Opacity(
-                              opacity: opacity.clamp(0.0, 1.0),
-                              child: scene,
-                            ),
+                        child: Transform(
+                          alignment: Alignment.center,
+                          transform: transform,
+                          child: Opacity(
+                            opacity: opacity.clamp(0.0, 1.0),
+                            child: scene,
                           ),
                         ),
                       ),
@@ -963,38 +999,168 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                   }
 
                   final slots = <Widget>[];
+                  final animatingIn = outgoing != null && rawT < 1.0;
 
-                  // 1. Outgoing slot (fading / sliding out smoothly A -> B).
+                  // 1. Outgoing slot (animating smoothly A -> B).
                   if (outgoing != null && outgoingScene != null && rawT < 1.0) {
+                    final (double outOpacity, Matrix4 outTransform) =
+                        switch (style) {
+                          PlayerVisualTransitionStyle.blurMorph => (
+                            1.0 - t,
+                            buildTransform(scale: lerpDouble(1.0, 1.03, t)!),
+                          ),
+                          PlayerVisualTransitionStyle.directionalSlide => (
+                            1.0 - t,
+                            buildTransform(dx: -width * 0.14 * dir * t),
+                          ),
+                          PlayerVisualTransitionStyle.spatialFlip => (
+                            (1.0 - t * 1.15).clamp(0.0, 1.0),
+                            buildTransform(
+                              dx: -width * 0.10 * dir * t,
+                              scale: lerpDouble(1.0, 0.89, t)!,
+                              rotateY: -0.42 * dir * t,
+                            ),
+                          ),
+                          PlayerVisualTransitionStyle.cinematicZoom => (
+                            (1.0 - t).clamp(0.0, 1.0),
+                            buildTransform(scale: lerpDouble(1.0, 0.86, t)!),
+                          ),
+                          PlayerVisualTransitionStyle.deckLift => (
+                            (1.0 - t).clamp(0.0, 1.0),
+                            buildTransform(
+                              dy: -height * 0.04 * t,
+                              scale: lerpDouble(1.0, 0.91, t)!,
+                            ),
+                          ),
+                          PlayerVisualTransitionStyle.prismSweep => (
+                            (1.0 - t).clamp(0.0, 1.0),
+                            buildTransform(
+                              dx: -width * 0.06 * dir * t,
+                              scale: lerpDouble(1.0, 1.04, t)!,
+                            ),
+                          ),
+                        };
                     slots.add(
                       wrapSlot(
                         outgoing,
                         outgoingScene,
                         isStaging: false,
                         isOutgoing: true,
-                        opacity: 1.0 - t,
-                        dx: isSlide ? -width * 0.14 * dir * t : 0.0,
-                        scale: isSlide ? 1.0 : lerpDouble(1.0, 1.03, t)!,
+                        opacity: outOpacity,
+                        transform: outTransform,
                       ),
                     );
                   }
 
                   // 2. Active committed slot.
-                  final animatingIn = outgoing != null && rawT < 1.0;
                   if (active != null && activeScene != null) {
+                    final (double inOpacity, Matrix4 inTransform) = !animatingIn
+                        ? (1.0, Matrix4.identity())
+                        : switch (style) {
+                            PlayerVisualTransitionStyle.blurMorph => (
+                              t,
+                              buildTransform(
+                                scale: lerpDouble(1.025, 1.0, t)!,
+                              ),
+                            ),
+                            PlayerVisualTransitionStyle.directionalSlide => (
+                              t,
+                              buildTransform(
+                                dx: width * 0.18 * dir * (1.0 - t),
+                              ),
+                            ),
+                            PlayerVisualTransitionStyle.spatialFlip => (
+                              ((t - 0.10) / 0.90).clamp(0.0, 1.0),
+                              buildTransform(
+                                dx: width * 0.12 * dir * (1.0 - t),
+                                scale: lerpDouble(0.89, 1.0, t)!,
+                                rotateY: 0.38 * dir * (1.0 - t),
+                              ),
+                            ),
+                            PlayerVisualTransitionStyle.cinematicZoom => (
+                              t,
+                              buildTransform(
+                                scale: lerpDouble(1.15, 1.0, t)!,
+                              ),
+                            ),
+                            PlayerVisualTransitionStyle.deckLift => (
+                              t,
+                              buildTransform(
+                                dy: height * 0.11 * (1.0 - t),
+                                scale: lerpDouble(0.96, 1.0, t)!,
+                              ),
+                            ),
+                            PlayerVisualTransitionStyle.prismSweep => (
+                              t,
+                              buildTransform(
+                                dx: width * 0.06 * dir * (1.0 - t),
+                                scale: lerpDouble(1.04, 1.0, t)!,
+                              ),
+                            ),
+                          };
                     slots.add(
                       wrapSlot(
                         active,
                         activeScene,
                         isStaging: false,
                         isOutgoing: false,
-                        opacity: animatingIn ? t : 1.0,
-                        dx: (animatingIn && isSlide)
-                            ? width * 0.18 * dir * (1.0 - t)
-                            : 0.0,
-                        scale: (animatingIn && !isSlide)
-                            ? lerpDouble(1.025, 1.0, t)!
-                            : 1.0,
+                        opacity: inOpacity,
+                        transform: inTransform,
+                      ),
+                    );
+                  }
+
+                  // Luminous optical prism sweep veil during prismSweep transition
+                  if (animatingIn &&
+                      style == PlayerVisualTransitionStyle.prismSweep) {
+                    final beamIntensity = math.sin(rawT * math.pi);
+                    final sweepPos = dir >= 0
+                        ? lerpDouble(-0.35, 1.35, t)!
+                        : lerpDouble(1.35, -0.35, t)!;
+                    final beamW = width * 0.55;
+                    final beamLeft = sweepPos * width - beamW * 0.5;
+                    slots.add(
+                      Positioned.fill(
+                        key: const ValueKey('backdrop-prism-sweep-veil'),
+                        child: IgnorePointer(
+                          child: DecoratedBox(
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topLeft,
+                                end: Alignment.bottomRight,
+                                colors: [
+                                  Colors.transparent,
+                                  req.accentColor.withValues(
+                                    alpha: 0.24 * beamIntensity,
+                                  ),
+                                  Colors.white.withValues(
+                                    alpha: 0.28 * beamIntensity,
+                                  ),
+                                  req.secondaryAccentColor.withValues(
+                                    alpha: 0.18 * beamIntensity,
+                                  ),
+                                  Colors.transparent,
+                                ],
+                                stops: [
+                                  ((beamLeft) / width).clamp(0.0, 1.0),
+                                  ((beamLeft + beamW * 0.32) / width).clamp(
+                                    0.0,
+                                    1.0,
+                                  ),
+                                  ((beamLeft + beamW * 0.50) / width).clamp(
+                                    0.0,
+                                    1.0,
+                                  ),
+                                  ((beamLeft + beamW * 0.72) / width).clamp(
+                                    0.0,
+                                    1.0,
+                                  ),
+                                  ((beamLeft + beamW) / width).clamp(0.0, 1.0),
+                                ],
+                              ),
+                            ),
+                          ),
+                        ),
                       ),
                     );
                   }
@@ -1027,8 +1193,7 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                         isStaging: true,
                         isOutgoing: false,
                         opacity: 0.0,
-                        dx: 0.0,
-                        scale: 1.0,
+                        transform: Matrix4.identity(),
                       ),
                     );
                   }
