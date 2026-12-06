@@ -1281,13 +1281,17 @@ class MiniPlayer extends ConsumerWidget {
               player.hasError ||
               snapshot?.status == PlayerStatus.failed ||
               snapshot?.errorMessage?.trim().isNotEmpty == true,
-          errorText: rawError == null
-              ? null
-              : readableAudioStreamError(rawError),
+          errorText: rawError,
         );
       }),
     );
     final strings = ref.watch(appStringsProvider);
+    final safeErrorText = presentation.errorText == null
+        ? null
+        : userFacingAudioStreamError(
+            presentation.errorText!,
+            spanish: strings.language != 'en',
+          );
     final artwork = ref.watch(playbackArtworkProvider);
     final artworkSource = artwork.source;
     final artworkFallbackSource = artwork.fallback;
@@ -1356,7 +1360,7 @@ class MiniPlayer extends ConsumerWidget {
         presentation.status != PlayerStatus.stopped &&
         presentation.status != PlayerStatus.failed;
     final compactErrorText = compactMobile && presentation.hasError
-        ? presentation.errorText ?? strings.playbackError
+        ? safeErrorText ?? strings.playbackError
         : null;
     final visualIdentity = playbackVisualIdentity(
       trackId: presentation.trackId,
@@ -1959,7 +1963,7 @@ class MiniPlayer extends ConsumerWidget {
                                               if (presentation.hasError)
                                                 Flexible(
                                                   child: Text(
-                                                    presentation.errorText ??
+                                                    safeErrorText ??
                                                         strings.playbackError,
                                                     maxLines: 1,
                                                     overflow:
@@ -2016,7 +2020,7 @@ class MiniPlayer extends ConsumerWidget {
                                     if (presentation.hasError)
                                       Flexible(
                                         child: Text(
-                                          presentation.errorText ??
+                                          safeErrorText ??
                                               strings.playbackError,
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,

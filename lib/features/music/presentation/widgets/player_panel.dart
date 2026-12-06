@@ -773,13 +773,17 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
               player.hasError ||
               snapshot.status == PlayerStatus.failed ||
               snapshot.errorMessage?.trim().isNotEmpty == true,
-          errorText: rawError == null
-              ? null
-              : readableAudioStreamError(rawError),
+          errorText: rawError,
         );
       }),
     );
     final strings = ref.watch(appStringsProvider);
+    final safeErrorText = presentation.errorText == null
+        ? null
+        : userFacingAudioStreamError(
+            presentation.errorText!,
+            spanish: strings.language != 'en',
+          );
     final playerFont = ref.watch(
       settingsControllerProvider.select(
         (settings) => settings.value?.playerFont ?? defaultPlayerFont,
@@ -1435,7 +1439,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
                                 isFavorite: isFavorite,
                                 savedTrackId: savedTrackId,
                                 hasError: presentation.hasError,
-                                errorText: presentation.errorText,
+                                errorText: safeErrorText,
                                 queueVisible: showSideQueue,
                                 onToggleQueue: toggleQueue,
                                 onCollapse: _handleCollapseRequest,

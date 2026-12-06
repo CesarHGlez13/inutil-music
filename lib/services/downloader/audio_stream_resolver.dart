@@ -2,6 +2,8 @@ import '../../core/errors/app_exception.dart';
 import '../../features/music/domain/entities/track_info.dart';
 
 /// Produces the useful resolver/player message without transport wrappers.
+/// Intended for internal diagnostics and logs; use [userFacingAudioStreamError]
+/// before displaying any error message in the user interface.
 String readableAudioStreamError(Object error) {
   if (error is AudioStreamResolverException) {
     final cause = error.cause;
@@ -20,6 +22,62 @@ String readableAudioStreamError(Object error) {
     return _cleanAudioErrorText(error.message);
   }
   return _cleanAudioErrorText(error.toString());
+}
+
+final RegExp _providerOrTechnicalLeakPattern = RegExp(
+  r'innertube|youtube|googlevideo|yt-?dlp|jiosaavn|saavn|spotify|apple\s*music|'
+  r'mvod\.itunes|tidal|qobuz|deezer|soundcloud|piped|invidious|m8tec|boidu|'
+  r'exoplayer|just_audio|media_kit|po_?token|ejs|cipher|https?://|'
+  r'exception:|socketexception|handshakeexception|httpexception|clientexception',
+  caseSensitive: false,
+);
+
+final RegExp _networkErrorPattern = RegExp(
+  r'socket|timeout|timed out|failed host lookup|network is unreachable|'
+  r'connection refused|connection reset|connection closed|handshake|tls|'
+  r'dns|offline|no internet|sin conexi[oó]n|red lenta|err_internet',
+  caseSensitive: false,
+);
+
+final RegExp _localFileErrorPattern = RegExp(
+  r'filesystemexception|no such file|cannot open|pathnotfoundexception|'
+  r'archivo local|file not found',
+  caseSensitive: false,
+);
+
+/// Converts any playback or audio-resolution error into a clean, branded
+/// user-facing message that NEVER leaks internal provider names, client IDs,
+/// signed URLs, or raw exception types.
+String userFacingAudioStreamError(Object error, {bool spanish = true}) {
+  final raw = readableAudioStreamError(error).trim();
+  if (raw.isEmpty) {
+    return spanish
+        ? 'No se pudo reproducir esta canción en este momento.'
+        : 'Unable to play this track right now.';
+  }
+  if (_networkErrorPattern.hasMatch(raw)) {
+    return spanish
+        ? 'Sin conexión estable. Verifica tu red y vuelve a intentar.'
+        : 'Unstable connection. Check your network and try again.';
+  }
+  if (_localFileErrorPattern.hasMatch(raw)) {
+    return spanish
+        ? 'No se encontró el archivo de audio en el dispositivo.'
+        : 'Audio file could not be found on this device.';
+  }
+  if (_providerOrTechnicalLeakPattern.hasMatch(raw) ||
+      raw.contains('playable audio') ||
+      raw.contains('403') ||
+      raw.contains('404') ||
+      raw.contains('410') ||
+      raw.contains('429') ||
+      raw.contains('503') ||
+      raw.length > 110) {
+    return spanish
+        ? 'No se pudo cargar el audio en este momento. Toca para reintentar.'
+        : 'Unable to load audio right now. Tap to retry.';
+  }
+  return raw;
 }
 
 String _cleanAudioErrorText(String value) {

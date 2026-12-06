@@ -2838,9 +2838,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       '(hasStreamUrl=${track.streamUrl != null && track.streamUrl!.isNotEmpty}): '
       '$detail',
     );
-    final message = detail.isEmpty
-        ? '$provider falló. Probando otro cliente InnerTube...'
-        : '$provider falló: $detail. Probando otro cliente InnerTube...';
+    const message = 'Cambiando a una fuente de audio alternativa...';
     _remoteRetry.setNotice(requestId, message);
     // This is a recovery step, not a failure of the selected song. Keep the
     // technical cause in diagnostics and show the normal loading state.

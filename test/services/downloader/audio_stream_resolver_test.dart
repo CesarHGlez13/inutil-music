@@ -133,4 +133,36 @@ void main() {
       },
     );
   });
+
+  group('userFacingAudioStreamError', () {
+    test('never leaks InnerTube, YouTube, or other provider names to UI', () {
+      const innerTubeError = AudioStreamResolverException(
+        'InnerTube could not resolve a playable audio stream.',
+        cause: 'No InnerTube client returned playable audio for abc123',
+      );
+      final es = userFacingAudioStreamError(innerTubeError, spanish: true);
+      final en = userFacingAudioStreamError(innerTubeError, spanish: false);
+
+      expect(es.toLowerCase(), isNot(contains('innertube')));
+      expect(es.toLowerCase(), isNot(contains('youtube')));
+      expect(es, contains('reintentar'));
+      expect(en.toLowerCase(), isNot(contains('innertube')));
+      expect(en, contains('retry'));
+    });
+
+    test('maps network and local file errors to clean branded messages', () {
+      final net = userFacingAudioStreamError(
+        'SocketException: Failed host lookup: rr1.googlevideo.com',
+        spanish: true,
+      );
+      expect(net, contains('Sin conexión estable'));
+      expect(net.toLowerCase(), isNot(contains('googlevideo')));
+
+      final local = userFacingAudioStreamError(
+        'FileSystemException: No such file or directory',
+        spanish: true,
+      );
+      expect(local, contains('archivo de audio'));
+    });
+  });
 }
