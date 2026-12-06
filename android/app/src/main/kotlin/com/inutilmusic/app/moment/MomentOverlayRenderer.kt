@@ -243,14 +243,13 @@ class MomentOverlayRenderer(
             }
             canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), aura)
 
-            // When exporting Player mode in Portada (HD_COVER) or Animación
-            // without an official Apple video (ANIMATED_COVER), composite the
-            // crisp HD album cover into the exact upper-middle window used by
-            // the player and live preview with a soft vertical alpha fade.
-            // Canvas and Lyrics modes stay untouched.
+            // Whenever Player mode falls back to a static background (HD_COVER,
+            // ANIMATED_COVER without video, or CANVAS when no clip could load),
+            // ALWAYS composite the crisp HD album cover into the exact
+            // upper-middle window used by the player and live preview — never
+            // leave the user with an empty blurred void.
             if (request.mode == MomentMode.PLAYER &&
-                (request.visualStyle == MomentVisualStyle.HD_COVER ||
-                    request.visualStyle == MomentVisualStyle.ANIMATED_COVER)
+                request.visualStyle != MomentVisualStyle.CUSTOM_PHOTO
             ) {
                 val coverTop = (height * 0.085f).toInt()
                 val coverH = min(width, (height * 0.62f).toInt()).coerceAtLeast(1)

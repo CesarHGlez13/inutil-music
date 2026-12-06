@@ -137,14 +137,25 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
   bool get _isCustomPhoto => _visualStyle == MomentVisualStyle.customPhoto;
   bool get _hasCustomPhoto =>
       _customPhotoPath != null && _customPhotoPath!.trim().isNotEmpty;
+  bool get _hasOfficialVideo =>
+      widget.videoUri != null &&
+      (widget.visualStyle == MomentVisualStyle.canvas ||
+          widget.visualStyle == MomentVisualStyle.animatedCover);
   bool get _hasPhotoFramingAdjusted =>
       _photoScale > 1.01 ||
       _photoOffsetX.abs() > 0.01 ||
       _photoOffsetY.abs() > 0.01;
-  MomentVisualStyle get _defaultNonPhotoStyle =>
-      widget.visualStyle == MomentVisualStyle.customPhoto
-      ? MomentVisualStyle.hdCover
-      : widget.visualStyle;
+  MomentVisualStyle get _defaultNonPhotoStyle {
+    if (widget.visualStyle == MomentVisualStyle.customPhoto) {
+      return MomentVisualStyle.hdCover;
+    }
+    if ((widget.visualStyle == MomentVisualStyle.canvas ||
+            widget.visualStyle == MomentVisualStyle.animatedCover) &&
+        widget.videoUri == null) {
+      return MomentVisualStyle.hdCover;
+    }
+    return widget.visualStyle;
+  }
 
   bool _auditioning = false;
   Timer? _auditionTimer;
@@ -181,7 +192,9 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
-    _visualStyle = widget.visualStyle;
+    _visualStyle = widget.visualStyle == MomentVisualStyle.customPhoto
+        ? MomentVisualStyle.customPhoto
+        : _defaultNonPhotoStyle;
     final initialSnapshot = ref.read(playerControllerProvider).value;
     _captureFrozenContext(initialSnapshot);
     final snapshot =
@@ -247,8 +260,11 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
   @override
   void didUpdateWidget(covariant MomentShareSheet oldWidget) {
     super.didUpdateWidget(oldWidget);
-    if (oldWidget.visualStyle != widget.visualStyle) {
-      _visualStyle = widget.visualStyle;
+    if (oldWidget.visualStyle != widget.visualStyle ||
+        oldWidget.videoUri != widget.videoUri) {
+      _visualStyle = widget.visualStyle == MomentVisualStyle.customPhoto
+          ? MomentVisualStyle.customPhoto
+          : _defaultNonPhotoStyle;
     }
   }
 
@@ -1658,6 +1674,11 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     required bool spanish,
     required Color accent,
   }) {
+    final fallbackFromMissingVideo =
+        !_hasOfficialVideo &&
+        (widget.visualStyle == MomentVisualStyle.canvas ||
+            widget.visualStyle == MomentVisualStyle.animatedCover);
+
     return Column(
       mainAxisSize: MainAxisSize.min,
       crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1669,8 +1690,10 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                 key: const ValueKey('moment-visual-default'),
                 icon: _defaultVisualStyleIcon(),
                 title: _defaultVisualStyleLabel(strings),
-                subtitle: spanish ? 'Visual oficial' : 'Official visual',
-                selected: !_isCustomPhoto,
+                subtitle: _hasOfficialVideo
+                    ? (spanish ? 'Video oficial' : 'Official clip')
+                    : (spanish ? 'Portada HD nítida' : 'Crisp HD cover'),
+                selected: _visualStyle == _defaultNonPhotoStyle,
                 accent: accent,
                 onTap: () => setState(() {
                   _visualStyle = _defaultNonPhotoStyle;
@@ -1678,13 +1701,30 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                 }),
               ),
             ),
-            const SizedBox(width: 10),
+            if (_hasOfficialVideo) ...[
+              const SizedBox(width: 8),
+              Expanded(
+                child: _BigOptionCard(
+                  key: const ValueKey('moment-visual-hd-cover'),
+                  icon: Icons.album_rounded,
+                  title: strings.choose('Portada', 'Cover'),
+                  subtitle: spanish ? 'Carátula HD' : 'HD artwork',
+                  selected: _visualStyle == MomentVisualStyle.hdCover,
+                  accent: accent,
+                  onTap: () => setState(() {
+                    _visualStyle = MomentVisualStyle.hdCover;
+                    _errorMessage = null;
+                  }),
+                ),
+              ),
+            ],
+            const SizedBox(width: 8),
             Expanded(
               child: _BigOptionCard(
                 key: const ValueKey('moment-visual-photo'),
                 icon: Icons.photo_camera_rounded,
                 title: strings.shareMomentBgPhoto,
-                subtitle: spanish ? 'Cámara o galería' : 'Camera or gallery',
+                subtitle: spanish ? 'Cámara / galería' : 'Camera / gallery',
                 selected: _isCustomPhoto,
                 accent: accent,
                 onTap: () => setState(() {
@@ -1695,6 +1735,30 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
             ),
           ],
         ),
+        if (fallbackFromMissingVideo && !_isCustomPhoto) ...[
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Icon(
+                Icons.info_outline_rounded,
+                size: 14,
+                color: Colors.white.withValues(alpha: 0.62),
+              ),
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  spanish
+                      ? 'Esta pista no tiene Canvas/video cargado · mostrando su Portada HD.'
+                      : 'No Canvas/video loaded for this track · showing crisp HD cover.',
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.66),
+                    fontSize: 11.5,
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ],
         if (_isCustomPhoto) ...[
           const SizedBox(height: 12),
           Row(
@@ -2238,7 +2302,7 @@ class _BigOptionCard extends StatelessWidget {
         onTap: onTap,
         borderRadius: BorderRadius.circular(18),
         child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
           decoration: BoxDecoration(
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
@@ -2248,45 +2312,41 @@ class _BigOptionCard extends StatelessWidget {
               width: selected ? 1.4 : 0.9,
             ),
           ),
-          child: Row(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
             children: [
               Container(
-                width: 38,
-                height: 38,
+                width: 36,
+                height: 36,
                 decoration: BoxDecoration(
                   color: selected
                       ? accent.withValues(alpha: 0.28)
                       : Colors.white.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(12),
+                  borderRadius: BorderRadius.circular(11),
                 ),
-                child: Icon(icon, size: 20, color: Colors.white),
+                child: Icon(icon, size: 19, color: Colors.white),
               ),
-              const SizedBox(width: 10),
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 13.5,
-                        fontWeight: FontWeight.w800,
-                      ),
-                    ),
-                    const SizedBox(height: 2),
-                    Text(
-                      subtitle,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.68),
-                        fontSize: 11.2,
-                      ),
-                    ),
-                  ],
+              const SizedBox(height: 8),
+              Text(
+                title,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 2),
+              Text(
+                subtitle,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                textAlign: TextAlign.center,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.68),
+                  fontSize: 10.8,
                 ),
               ),
             ],
@@ -2648,23 +2708,15 @@ class _MomentLivePreviewCard extends StatelessWidget {
                 ],
               );
             },
-          )
-        else if (!isPhotoMode &&
-            videoUri != null &&
-            visualStyle != MomentVisualStyle.hdCover)
-          SpotifyCanvasVideo(
-            url: videoUri!,
-            isPlaying: isPlayingVideo,
-            startOffset: videoStartOffset,
-            durationHint: trackDuration,
-            portraitFitWidth: visualStyle == MomentVisualStyle.animatedCover,
-            revealDuration: const Duration(milliseconds: 300),
-          )
-        else if (!isPhotoMode &&
+          ),
+        // Crisp framed HD cover in Player mode whenever we are not in Tu foto:
+        // - Renders immediately as the primary visual when no video exists or
+        //   Portada is selected.
+        // - Also sits underneath SpotifyCanvasVideo while the video buffers
+        //   its first frame (or if decode fails), eliminating any blurry void!
+        if (!isPhotoMode &&
             mode == MomentClipMode.player &&
-            artworkSource != null &&
-            (visualStyle == MomentVisualStyle.animatedCover ||
-                visualStyle == MomentVisualStyle.hdCover))
+            artworkSource != null)
           LayoutBuilder(
             key: ValueKey('moment-player-cover-${visualStyle.wireValue}'),
             builder: (context, constraints) {
@@ -2717,6 +2769,20 @@ class _MomentLivePreviewCard extends StatelessWidget {
                 ],
               );
             },
+          ),
+
+        // Official Canvas / Apple Animated video smoothly crossfades over the
+        // crisp HD cover once its first frame decodes.
+        if (!isPhotoMode &&
+            videoUri != null &&
+            visualStyle != MomentVisualStyle.hdCover)
+          SpotifyCanvasVideo(
+            url: videoUri!,
+            isPlaying: isPlayingVideo,
+            startOffset: videoStartOffset,
+            durationHint: trackDuration,
+            portraitFitWidth: visualStyle == MomentVisualStyle.animatedCover,
+            revealDuration: const Duration(milliseconds: 300),
           ),
 
         // 3. Atmospheric readability scrim.

@@ -369,6 +369,23 @@ void main() {
         );
         expect(canvasVideo.portraitFitWidth, isFalse);
 
+        // 1b. Canvas selected WITHOUT videoUri (e.g. Light Network or track has
+        //     no Canvas): falls back honestly to crisp static HD cover instead
+        //     of leaving a blurry void.
+        await tester.pumpWidget(
+          sheetWith(
+            visualStyle: MomentVisualStyle.canvas,
+            videoUri: null,
+          ),
+        );
+        await tester.pump();
+        await tester.pump(const Duration(milliseconds: 320));
+        expect(find.byType(SpotifyCanvasVideo), findsNothing);
+        expect(
+          find.byKey(const ValueKey('moment-static-cover')),
+          findsOneWidget,
+        );
+
         // 2a. Animación selected WITH official Apple animated cover video.
         await tester.pumpWidget(
           sheetWith(

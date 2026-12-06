@@ -992,28 +992,34 @@ Future<void> _openShareMomentFromPlayer({
           : (settings?.appleAnimatedArtworkEnabled ?? false)
           ? PlayerVisualEngineKind.animatedCover
           : PlayerVisualEngineKind.hdCover);
-  final momentVisualStyle = switch (resolvedEngineKind) {
+  var momentVisualStyle = switch (resolvedEngineKind) {
     PlayerVisualEngineKind.canvas => MomentVisualStyle.canvas,
     PlayerVisualEngineKind.animatedCover => MomentVisualStyle.animatedCover,
     PlayerVisualEngineKind.hdCover => MomentVisualStyle.hdCover,
   };
   Uri? resolvedVideo =
       resolvedEngineKind == PlayerVisualEngineKind.hdCover ? null : videoUri;
+
+  Uri? lookupAppleAnimated() {
+    final viewport = MediaQuery.sizeOf(context);
+    final appleQuery = (
+      title: snapshot.title ?? '',
+      artist: snapshot.artist ?? '',
+      album: snapshot.album ?? '',
+      preferVertical: viewport.height >= viewport.width,
+    );
+    final appleUrl = ref.read(appleAnimatedArtworkUrlProvider(appleQuery)).value;
+    if (appleUrl == null) return null;
+    return visualCache.videoFileFor(visualIdentity, appleUrl) ??
+        (appleUrl.host == 'mvod.itunes.apple.com' ? null : appleUrl);
+  }
+
+  // Unified deterministic visual cascade:
+  // 1) Canvas (if selected and actually resolved)
+  // 2) Apple Animated Cover (if selected or Canvas unavailable)
+  // 3) Crisp HD Cover (guaranteed fallback — never pass Canvas with null video!)
   if (resolvedVideo == null) {
-    if (resolvedEngineKind == PlayerVisualEngineKind.animatedCover) {
-      final viewport = MediaQuery.sizeOf(context);
-      final appleQuery = (
-        title: snapshot.title ?? '',
-        artist: snapshot.artist ?? '',
-        album: snapshot.album ?? '',
-        preferVertical: viewport.height >= viewport.width,
-      );
-      final appleUrl = ref.read(appleAnimatedArtworkUrlProvider(appleQuery)).value;
-      resolvedVideo = appleUrl == null
-          ? null
-          : visualCache.videoFileFor(visualIdentity, appleUrl) ??
-                (appleUrl.host == 'mvod.itunes.apple.com' ? null : appleUrl);
-    } else if (resolvedEngineKind == PlayerVisualEngineKind.canvas) {
+    if (resolvedEngineKind == PlayerVisualEngineKind.canvas) {
       final canvasTrack = SpotifyCanvasTrack(
         snapshot.title ?? '',
         snapshot.artist ?? '',
@@ -1040,7 +1046,25 @@ Future<void> _openShareMomentFromPlayer({
               ? visualCache.videoFileFor(visualIdentity, effective)
               : null) ??
           effective;
+      // If Canvas has no playable video, cascade cleanly to Apple Animated Cover.
+      if (resolvedVideo == null) {
+        final appleFallback = lookupAppleAnimated();
+        if (appleFallback != null) {
+          resolvedVideo = appleFallback;
+          momentVisualStyle = MomentVisualStyle.animatedCover;
+        }
+      }
+    } else if (resolvedEngineKind == PlayerVisualEngineKind.animatedCover) {
+      resolvedVideo = lookupAppleAnimated();
     }
+  }
+
+  // Final ironclad fallback: if no video asset is available, commit honestly
+  // to HD Cover so both live preview and native MP4 render the crisp album art.
+  if (resolvedVideo == null &&
+      (momentVisualStyle == MomentVisualStyle.canvas ||
+          momentVisualStyle == MomentVisualStyle.animatedCover)) {
+    momentVisualStyle = MomentVisualStyle.hdCover;
   }
 
   await showMomentShareSheet(

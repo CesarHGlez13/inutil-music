@@ -21,6 +21,7 @@ import '../../../../services/player/player_service.dart';
 import '../../../../services/sharing/moment_clip_models.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import '../../domain/entities/lyrics.dart';
+import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/moment_clip_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_visual_cache_provider.dart';
@@ -861,12 +862,27 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
         snapshot.sourceUrl ??
         '${snapshot.title ?? ''}|${snapshot.artist ?? ''}';
     final settings = ref.read(settingsControllerProvider).value;
-    final momentVisualStyle = (settings?.spotifyCanvasEnabled ?? false)
+    var momentVisualStyle = (settings?.spotifyCanvasEnabled ?? false)
         ? MomentVisualStyle.canvas
         : (settings?.appleAnimatedArtworkEnabled ?? false)
         ? MomentVisualStyle.animatedCover
         : MomentVisualStyle.hdCover;
     Uri? playableUri;
+
+    Uri? lookupAppleAnimated() {
+      final viewport = MediaQuery.sizeOf(context);
+      final appleQuery = (
+        title: snapshot.title ?? '',
+        artist: snapshot.artist ?? '',
+        album: snapshot.album ?? '',
+        preferVertical: viewport.height >= viewport.width,
+      );
+      final appleUrl = ref.read(appleAnimatedArtworkUrlProvider(appleQuery)).value;
+      if (appleUrl == null) return null;
+      return visualCache.videoFileFor(visualIdentity, appleUrl) ??
+          (appleUrl.host == 'mvod.itunes.apple.com' ? null : appleUrl);
+    }
+
     if (momentVisualStyle == MomentVisualStyle.canvas) {
       final canvasTrack = SpotifyCanvasTrack(
         snapshot.title ?? '',
@@ -893,6 +909,21 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
               ? visualCache.videoFileFor(visualIdentity, effectiveVideoUrl)
               : null) ??
           effectiveVideoUrl;
+      if (playableUri == null) {
+        final appleFallback = lookupAppleAnimated();
+        if (appleFallback != null) {
+          playableUri = appleFallback;
+          momentVisualStyle = MomentVisualStyle.animatedCover;
+        }
+      }
+    } else if (momentVisualStyle == MomentVisualStyle.animatedCover) {
+      playableUri = lookupAppleAnimated();
+    }
+
+    if (playableUri == null &&
+        (momentVisualStyle == MomentVisualStyle.canvas ||
+            momentVisualStyle == MomentVisualStyle.animatedCover)) {
+      momentVisualStyle = MomentVisualStyle.hdCover;
     }
 
     await showMomentShareSheet(
