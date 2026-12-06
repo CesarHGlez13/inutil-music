@@ -1,3 +1,5 @@
+import 'dart:ui' as ui;
+
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/core/theme/inutix_seasonal_theme.dart';
@@ -46,10 +48,14 @@ void main() {
   });
 
   test('SeasonalEffectMode resolves global and regional MX/US/LATAM calendar dates accurately', () {
-    expect(SeasonalEffectMode.values.length, 8);
+    expect(SeasonalEffectMode.values.length, 9);
     for (final mode in SeasonalEffectMode.values) {
       expect(SeasonalEffectMode.fromCode(mode.code), mode);
     }
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.halloween, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.halloweenMist,
+    );
     // Global dates
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 6), countryCode: 'MX'),
@@ -197,6 +203,38 @@ void main() {
         );
         await tester.pump();
         expect(tester.takeException(), isNull);
+      }
+    }
+  });
+
+  test('paintSeasonalParticles renders multi-phase physics cleanly for all 7 active themes', () {
+    final themes = [
+      ActiveSeasonalTheme.christmas,
+      ActiveSeasonalTheme.newYear,
+      ActiveSeasonalTheme.halloweenDiaMuertos,
+      ActiveSeasonalTheme.halloweenMist,
+      ActiveSeasonalTheme.valentine,
+      ActiveSeasonalTheme.patriotic,
+      ActiveSeasonalTheme.autumn,
+    ];
+    for (final theme in themes) {
+      for (final compact in [false, true]) {
+        final size = compact ? const Size(360, 56) : const Size(390, 175);
+        for (final t in [0.0, 0.35, 1.1, 2.4, 3.9]) {
+          final recorder = ui.PictureRecorder();
+          final canvas = Canvas(recorder);
+          paintSeasonalParticles(
+            canvas: canvas,
+            size: size,
+            theme: theme,
+            elapsedSeconds: t,
+            particleCount: compact ? 14 : 26,
+            countryCode: 'MX',
+            compactStrip: compact,
+          );
+          final picture = recorder.endRecording();
+          picture.dispose();
+        }
       }
     }
   });

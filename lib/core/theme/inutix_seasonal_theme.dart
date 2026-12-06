@@ -21,16 +21,19 @@ enum SeasonalEffectMode {
   /// Manual preview / always-on New Year champagne stardust.
   newYear('new_year'),
 
-  /// Manual preview / always-on Halloween & Día de Muertos cempasúchil petals.
+  /// Manual preview / always-on Día de Muertos (Monarch butterflies, marigold petals & altar candles).
   halloweenDiaMuertos('halloween_dia_muertos'),
 
-  /// Manual preview / always-on Valentine rose-gold bokeh.
+  /// Manual preview / always-on Halloween (flying bats, ground mist & lantern embers).
+  halloween('halloween'),
+
+  /// Manual preview / always-on Valentine (geometric hearts & falling rose petals).
   valentine('valentine'),
 
-  /// Manual preview / always-on Regional Independence / Fiestas Patrias sparks.
+  /// Manual preview / always-on Regional Independence / Fiestas Patrias (papel picado bunting, 3D confetti & patriotic fireworks).
   patriotic('patriotic'),
 
-  /// Manual preview / always-on Autumn / Thanksgiving tumbling leaves.
+  /// Manual preview / always-on Autumn / Thanksgiving (5-lobed maple leaves with real aerodynamic leaf-flutter).
   autumn('autumn');
 
   const SeasonalEffectMode(this.code);
@@ -41,6 +44,7 @@ enum SeasonalEffectMode {
     'christmas' => SeasonalEffectMode.christmas,
     'new_year' => SeasonalEffectMode.newYear,
     'halloween_dia_muertos' => SeasonalEffectMode.halloweenDiaMuertos,
+    'halloween' => SeasonalEffectMode.halloween,
     'valentine' => SeasonalEffectMode.valentine,
     'patriotic' => SeasonalEffectMode.patriotic,
     'autumn' => SeasonalEffectMode.autumn,
@@ -179,6 +183,8 @@ ActiveSeasonalTheme resolveActiveSeasonalTheme(
       return ActiveSeasonalTheme.newYear;
     case SeasonalEffectMode.halloweenDiaMuertos:
       return ActiveSeasonalTheme.halloweenDiaMuertos;
+    case SeasonalEffectMode.halloween:
+      return ActiveSeasonalTheme.halloweenMist;
     case SeasonalEffectMode.valentine:
       return ActiveSeasonalTheme.valentine;
     case SeasonalEffectMode.patriotic:
@@ -484,7 +490,7 @@ void paintSeasonalParticles({
         compactStrip: compactStrip,
       );
     case ActiveSeasonalTheme.newYear:
-      _paintNewYearStardust(
+      _paintNewYearFireworks(
         canvas,
         size,
         elapsedSeconds,
@@ -493,7 +499,7 @@ void paintSeasonalParticles({
         compactStrip: compactStrip,
       );
     case ActiveSeasonalTheme.halloweenDiaMuertos:
-      _paintDiaMuertosPetals(
+      _paintDiaMuertosScene(
         canvas,
         size,
         elapsedSeconds,
@@ -502,7 +508,7 @@ void paintSeasonalParticles({
         compactStrip: compactStrip,
       );
     case ActiveSeasonalTheme.halloweenMist:
-      _paintHalloweenMist(
+      _paintHalloweenScene(
         canvas,
         size,
         elapsedSeconds,
@@ -511,7 +517,7 @@ void paintSeasonalParticles({
         compactStrip: compactStrip,
       );
     case ActiveSeasonalTheme.valentine:
-      _paintValentineBokeh(
+      _paintValentineRomance(
         canvas,
         size,
         elapsedSeconds,
@@ -520,7 +526,7 @@ void paintSeasonalParticles({
         compactStrip: compactStrip,
       );
     case ActiveSeasonalTheme.patriotic:
-      _paintPatrioticSparks(
+      _paintPatrioticCelebration(
         canvas,
         size,
         elapsedSeconds,
@@ -543,6 +549,9 @@ void paintSeasonalParticles({
   }
 }
 
+// ============================================================================
+// 1. CHRISTMAS — Coherent wind gusts + 6-branch dendritic ice crystals
+// ============================================================================
 void _paintChristmasSnow(
   Canvas canvas,
   Size size,
@@ -553,15 +562,15 @@ void _paintChristmasSnow(
   required bool compactStrip,
 }) {
   if (drawTopFrostRim) {
-    final rimHeight = compactStrip ? size.height * 0.34 : 42.0;
+    final rimHeight = compactStrip ? size.height * 0.34 : 44.0;
     final rimRect = Rect.fromLTWH(0, 0, size.width, rimHeight);
     final rimPaint = Paint()
       ..shader = LinearGradient(
         begin: Alignment.topCenter,
         end: Alignment.bottomCenter,
         colors: [
-          const Color(0xFFDDF4FF).withValues(alpha: 0.14 * opacityScale),
-          const Color(0xFFAAD8FF).withValues(alpha: 0.04 * opacityScale),
+          const Color(0xFFDDF4FF).withValues(alpha: 0.16 * opacityScale),
+          const Color(0xFFAAD8FF).withValues(alpha: 0.05 * opacityScale),
           Colors.transparent,
         ],
       ).createShader(rimRect);
@@ -573,24 +582,34 @@ void _paintChristmasSnow(
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
 
+  // Coherent winter wind gust that bends lighter flakes more than heavy crystals.
+  final globalWindOffset =
+      math.sin(t * 0.23) * (compactStrip ? 14.0 : 28.0) +
+      math.sin(t * 0.61) * (compactStrip ? 5.0 : 10.0) +
+      t * (compactStrip ? 4.5 : 8.5);
+
   for (var i = 0; i < count; i++) {
-    final depth = (i % 3) / 2.0;
+    final depth = (i % 3) / 2.0; // 0.0 far dust, 0.5 mid flake, 1.0 near crystal
     final seedX = _hash(i * 37 + 11);
     final seedY = _hash(i * 53 + 29);
     final seedPhase = _hash(i * 71 + 7) * math.pi * 2.0;
 
-    final speed = (compactStrip ? 0.16 : 0.065) * (0.55 + depth * 0.85);
+    // Heavier foreground crystals fall faster; light dust drifts further in wind.
+    final speed = (compactStrip ? 0.145 : 0.058) * (0.48 + depth * 0.92);
     final yNorm = (seedY + t * speed) % 1.0;
-    final swayAmp = (compactStrip ? 10.0 : 18.0) * (0.5 + depth * 0.6);
-    final swayFreq = 0.45 + depth * 0.4;
+    final windFactor = 1.25 - depth * 0.45;
+    final turbulence =
+        math.sin(t * (0.55 + depth * 0.35) + seedPhase) *
+        (compactStrip ? 7.0 : 13.0);
     final x =
         ((seedX * size.width) +
-            math.sin(t * swayFreq + seedPhase) * swayAmp +
-            size.width) %
+            globalWindOffset * windFactor +
+            turbulence +
+            size.width * 4) %
         size.width;
     final y = yNorm * size.height;
 
-    final topFade = (yNorm / 0.14).clamp(0.0, 1.0);
+    final topFade = (yNorm / 0.12).clamp(0.0, 1.0);
     final bottomFade = ((1.0 - yNorm) / (compactStrip ? 0.22 : 0.30)).clamp(
       0.0,
       1.0,
@@ -598,40 +617,73 @@ void _paintChristmasSnow(
     final edgeFade = topFade * bottomFade;
     if (edgeFade <= 0.01) continue;
 
-    final twinkle = 0.72 + 0.28 * math.sin(t * 1.4 + seedPhase * 1.7);
-    final baseAlpha = (0.24 + depth * 0.44) * edgeFade * twinkle * opacityScale;
-    final radius =
-        (compactStrip ? 1.25 : 1.5) + depth * (compactStrip ? 1.85 : 2.6);
-
-    fillPaint.color = const Color(0xFFE6F6FF).withValues(alpha: baseAlpha * 0.30);
-    canvas.drawCircle(Offset(x, y), radius * 2.1, fillPaint);
+    final sparkle = 0.78 + 0.22 * math.sin(t * 1.6 + seedPhase * 1.7);
+    final baseAlpha =
+        (0.24 + depth * 0.50) * edgeFade * sparkle * opacityScale;
 
     if (depth >= 0.9 && i % 2 == 0) {
-      final rot = t * 0.35 + seedPhase;
+      // Genuine 6-armed dendritic snowflake with angled V-branches.
+      final arm = (compactStrip ? 4.4 : 6.6) + _hash(i * 19 + 3) * 2.6;
+      final rot = t * (0.28 + _hash(i * 13 + 5) * 0.22) + seedPhase;
+      fillPaint.color = const Color(
+        0xFFE6F6FF,
+      ).withValues(alpha: (baseAlpha * 0.22).clamp(0.0, 1.0));
+      canvas.drawCircle(Offset(x, y), arm * 1.35, fillPaint);
+
       crystalPaint
         ..color = Colors.white.withValues(
-          alpha: (baseAlpha * 0.92).clamp(0.0, 1.0),
+          alpha: (baseAlpha * 0.94).clamp(0.0, 1.0),
         )
-        ..strokeWidth = compactStrip ? 0.75 : 0.95;
-      final arm = radius * 1.35;
-      for (var k = 0; k < 3; k++) {
+        ..strokeWidth = compactStrip ? 0.72 : 0.92;
+
+      for (var k = 0; k < 6; k++) {
         final angle = rot + k * (math.pi / 3.0);
-        final dx = math.cos(angle) * arm;
-        final dy = math.sin(angle) * arm;
+        final ca = math.cos(angle);
+        final sa = math.sin(angle);
+        final tipX = x + ca * arm;
+        final tipY = y + sa * arm;
+        canvas.drawLine(Offset(x, y), Offset(tipX, tipY), crystalPaint);
+
+        // Dendritic V-branch at 58% along each arm (±55°)
+        final bx = x + ca * (arm * 0.56);
+        final by = y + sa * (arm * 0.56);
+        final subLen = arm * 0.36;
+        final a1 = angle + 0.96;
+        final a2 = angle - 0.96;
         canvas.drawLine(
-          Offset(x - dx, y - dy),
-          Offset(x + dx, y + dy),
+          Offset(bx, by),
+          Offset(bx + math.cos(a1) * subLen, by + math.sin(a1) * subLen),
+          crystalPaint,
+        );
+        canvas.drawLine(
+          Offset(bx, by),
+          Offset(bx + math.cos(a2) * subLen, by + math.sin(a2) * subLen),
           crystalPaint,
         );
       }
+      // Crisp icy core
+      fillPaint.color = Colors.white.withValues(
+        alpha: (baseAlpha * 0.95).clamp(0.0, 1.0),
+      );
+      canvas.drawCircle(Offset(x, y), compactStrip ? 0.9 : 1.25, fillPaint);
     } else {
+      final radius =
+          (compactStrip ? 1.1 : 1.35) + depth * (compactStrip ? 1.55 : 2.2);
+      fillPaint.color = const Color(
+        0xFFE6F6FF,
+      ).withValues(alpha: (baseAlpha * 0.28).clamp(0.0, 1.0));
+      canvas.drawCircle(Offset(x, y), radius * 2.0, fillPaint);
       fillPaint.color = Colors.white.withValues(alpha: baseAlpha.clamp(0.0, 1.0));
       canvas.drawCircle(Offset(x, y), radius, fillPaint);
     }
   }
 }
 
-void _paintNewYearStardust(
+// ============================================================================
+// 2. NEW YEAR — Real ballistic fireworks (ascent → drag-slowed burst + gravity
+//    parabolic trails + crackle) + rising champagne effervescence bubbles
+// ============================================================================
+void _paintNewYearFireworks(
   Canvas canvas,
   Size size,
   double t,
@@ -639,24 +691,154 @@ void _paintNewYearStardust(
   double opacityScale, {
   required bool compactStrip,
 }) {
-  const palette = <Color>[
-    Color(0xFFFFE599),
-    Color(0xFFFFD166),
-    Color(0xFFFFF6D6),
-    Color(0xFFE8C5FF),
+  const burstPalettes = <List<Color>>[
+    [Color(0xFFFFF8DC), Color(0xFFFFD166), Color(0xFFFF9F1C)], // Champagne gold
+    [Color(0xFFFFFFFF), Color(0xFFE0C3FC), Color(0xFFA855F7)], // Silver amethyst
+    [Color(0xFFFFF1E6), Color(0xFFFFB5A7), Color(0xFFF43F5E)], // Rose champagne
+    [Color(0xFFE0FBFC), Color(0xFF98C1D9), Color(0xFF38BDF8)], // Ice starlight
   ];
-  _paintPatrioticSparks(
-    canvas,
-    size,
-    t,
-    count,
-    opacityScale,
-    palette,
-    compactStrip: compactStrip,
-  );
+
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+
+  // Fine champagne effervescence streams rising quickly from bottom edge
+  final bubbleCount = compactStrip ? 10 : math.max(12, count ~/ 2);
+  for (var b = 0; b < bubbleCount; b++) {
+    final streamX = _hash(b * 31 + 7);
+    final speed = (compactStrip ? 0.32 : 0.14) * (0.7 + _hash(b * 17 + 3) * 0.7);
+    final yNorm = 1.0 - ((_hash(b * 43 + 11) + t * speed) % 1.0);
+    final wobble = math.sin(t * 2.8 + b * 1.9) * 3.0;
+    final x = ((streamX * size.width) + wobble + size.width) % size.width;
+    final y = yNorm * size.height;
+    final fade =
+        (yNorm / 0.20).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.18).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+    final r = (compactStrip ? 0.85 : 1.15) + (1.0 - yNorm) * 1.1;
+    strokePaint
+      ..color = const Color(0xFFFFE8A3).withValues(
+        alpha: (0.34 * fade * opacityScale).clamp(0.0, 1.0),
+      )
+      ..strokeWidth = 0.7;
+    canvas.drawCircle(Offset(x, y), r, strokePaint);
+  }
+
+  // Ballistic fireworks shells
+  final shellCount = compactStrip ? 3 : (count >= 28 ? 5 : 4);
+  for (var s = 0; s < shellCount; s++) {
+    final cycleDur = 3.2 + _hash(s * 29 + 5) * 1.5;
+    final shifted = t + _hash(s * 53 + 13) * cycleDur;
+    final cycleIndex = (shifted / cycleDur).floor();
+    final u = (shifted % cycleDur) / cycleDur; // 0..1 within this rocket cycle
+
+    // Deterministic unique launch/detonation coordinates per rocket burst
+    final hSeed = s * 97 + cycleIndex * 31;
+    final targetX = (0.12 + _hash(hSeed + 1) * 0.76) * size.width;
+    final targetY =
+        (compactStrip ? (0.24 + _hash(hSeed + 2) * 0.34) : (0.16 + _hash(hSeed + 2) * 0.36)) *
+        size.height;
+    final launchX = targetX + (_hash(hSeed + 3) - 0.5) * (compactStrip ? 16.0 : 34.0);
+    final colors = burstPalettes[(s + cycleIndex) % burstPalettes.length];
+
+    if (u < 0.22) {
+      // Phase 1: Rocket launch streak ascending with gravity deceleration
+      final p = u / 0.22;
+      final eased = 1.0 - math.pow(1.0 - p, 2.2).toDouble();
+      final prevP = (p - 0.14).clamp(0.0, 1.0);
+      final prevEased = 1.0 - math.pow(1.0 - prevP, 2.2).toDouble();
+
+      final curX = launchX + (targetX - launchX) * eased;
+      final curY = size.height + (targetY - size.height) * eased;
+      final tailX = launchX + (targetX - launchX) * prevEased;
+      final tailY = size.height + (targetY - size.height) * prevEased;
+
+      strokePaint
+        ..color = colors[1].withValues(
+          alpha: (0.68 * (1.0 - p * 0.25) * opacityScale).clamp(0.0, 1.0),
+        )
+        ..strokeWidth = compactStrip ? 1.15 : 1.5;
+      canvas.drawLine(Offset(tailX, tailY), Offset(curX, curY), strokePaint);
+
+      fillPaint.color = colors[0].withValues(
+        alpha: (0.92 * opacityScale).clamp(0.0, 1.0),
+      );
+      canvas.drawCircle(Offset(curX, curY), compactStrip ? 1.3 : 1.8, fillPaint);
+    } else {
+      // Phase 2: Aerial detonation — drag-damped radial expansion + gravity drop
+      final dt = (u - 0.22) / 0.78; // 0..1 explosion lifetime
+      final maxRadius =
+          (compactStrip ? size.height * 0.52 : math.min(size.width * 0.16, size.height * 0.34)) *
+          (0.75 + _hash(hSeed + 4) * 0.45);
+      final gravity = maxRadius * (compactStrip ? 0.55 : 0.72);
+
+      // Initial bright flash at detonation core
+      if (dt < 0.16) {
+        final flashAlpha = ((1.0 - dt / 0.16) * 0.58 * opacityScale).clamp(0.0, 1.0);
+        fillPaint.color = colors[0].withValues(alpha: flashAlpha);
+        canvas.drawCircle(
+          Offset(targetX, targetY),
+          maxRadius * (0.14 + dt * 0.8),
+          fillPaint,
+        );
+      }
+
+      final rayCount = compactStrip ? 12 : 16;
+      for (var r = 0; r < rayCount; r++) {
+        final baseAngle = (r / rayCount) * math.pi * 2.0;
+        final jitterAngle = (_hash(hSeed + r * 7) - 0.5) * 0.22;
+        final angle = baseAngle + jitterAngle;
+        final speedScale = 0.72 + _hash(hSeed + r * 11) * 0.44;
+        final ringScale = (r % 3 == 0) ? 0.62 : 1.0; // inner + outer chrysanthemum shell
+
+        // Exponential air drag: r(t) = R * (1 - e^(-3.1*dt))
+        final dragNow = 1.0 - math.exp(-3.1 * dt);
+        final dtPrev = (dt - 0.085).clamp(0.0, 1.0);
+        final dragPrev = 1.0 - math.exp(-3.1 * dtPrev);
+
+        final distNow = maxRadius * speedScale * ringScale * dragNow;
+        final distPrev = maxRadius * speedScale * ringScale * dragPrev;
+
+        final ca = math.cos(angle);
+        final sa = math.sin(angle);
+        final xNow = targetX + ca * distNow;
+        final yNow = targetY + sa * distNow + 0.5 * gravity * dt * dt;
+        final xPrev = targetX + ca * distPrev;
+        final yPrev = targetY + sa * distPrev + 0.5 * gravity * dtPrev * dtPrev;
+
+        // Crackle flicker as embers cool
+        final crackle = dt > 0.55
+            ? (0.35 + 0.65 * (0.5 + 0.5 * math.sin(t * 24.0 + r * 3.7 + s * 5.1)))
+            : 1.0;
+        final fade = math.pow(1.0 - dt, 1.35).toDouble();
+        final alpha = (0.86 * fade * crackle * opacityScale).clamp(0.0, 1.0);
+        if (alpha <= 0.015) continue;
+
+        final emberColor = dt < 0.25
+            ? colors[0]
+            : (dt < 0.62 ? colors[1] : colors[2]);
+
+        strokePaint
+          ..color = emberColor.withValues(alpha: alpha * 0.85)
+          ..strokeWidth = (compactStrip ? 0.95 : 1.25) * (1.0 - dt * 0.45);
+        canvas.drawLine(Offset(xPrev, yPrev), Offset(xNow, yNow), strokePaint);
+
+        fillPaint.color = colors[0].withValues(alpha: (alpha * 0.95).clamp(0.0, 1.0));
+        canvas.drawCircle(
+          Offset(xNow, yNow),
+          (compactStrip ? 0.95 : 1.35) * (1.0 - dt * 0.35),
+          fillPaint,
+        );
+      }
+    }
+  }
 }
 
-void _paintPatrioticSparks(
+// ============================================================================
+// 3. PATRIOTIC / FIESTAS PATRIAS — Papel picado / festive bunting on a swaying
+//    catenary cord + 3D tumbling specular confetti ribbons + national flares
+// ============================================================================
+void _paintPatrioticCelebration(
   Canvas canvas,
   Size size,
   double t,
@@ -666,50 +848,158 @@ void _paintPatrioticSparks(
   required bool compactStrip,
 }) {
   final fillPaint = Paint()..style = PaintingStyle.fill;
-  final glintPaint = Paint()
+  final strokePaint = Paint()
     ..style = PaintingStyle.stroke
     ..strokeCap = StrokeCap.round;
 
-  for (var i = 0; i < count; i++) {
+  // A) Overhead catenary bunting / papel picado (non-compact surfaces)
+  if (!compactStrip && size.height >= 110) {
+    final flagCount = math.max(9, (size.width / 34).round().clamp(9, 15));
+    final sag = math.min(20.0, size.height * 0.11);
+    final cordPath = Path();
+    for (var i = 0; i <= 24; i++) {
+      final frac = i / 24.0;
+      final cx = frac * size.width;
+      final parabola = 4.0 * frac * (1.0 - frac);
+      final windLift = math.sin(t * 1.4 - frac * 4.5) * 1.8 * parabola;
+      final cy = 6.0 + sag * parabola + windLift;
+      if (i == 0) {
+        cordPath.moveTo(cx, cy);
+      } else {
+        cordPath.lineTo(cx, cy);
+      }
+    }
+    strokePaint
+      ..color = Colors.white.withValues(alpha: (0.20 * opacityScale).clamp(0.0, 1.0))
+      ..strokeWidth = 0.9;
+    canvas.drawPath(cordPath, strokePaint);
+
+    final flagWidth = size.width / flagCount;
+    for (var f = 0; f < flagCount; f++) {
+      final fracL = (f + 0.12) / flagCount;
+      final fracR = (f + 0.88) / flagCount;
+      final fracM = (f + 0.50) / flagCount;
+      double cordY(double u) {
+        final p = 4.0 * u * (1.0 - u);
+        return 6.0 + sag * p + math.sin(t * 1.4 - u * 4.5) * 1.8 * p;
+      }
+
+      final xL = fracL * size.width;
+      final yL = cordY(fracL);
+      final xR = fracR * size.width;
+      final yR = cordY(fracR);
+      final flutter = math.sin(t * 2.3 - f * 0.75);
+      final flagH = math.min(18.0, flagWidth * 0.56) * (0.88 + 0.12 * flutter);
+      final xTip = fracM * size.width + flutter * 2.6;
+      final yTip = ((yL + yR) * 0.5) + flagH;
+
+      final color = palette[f % palette.length];
+      final flagPath = Path()
+        ..moveTo(xL, yL)
+        ..lineTo(xR, yR)
+        ..lineTo(xTip, yTip)
+        ..close();
+
+      fillPaint.color = color.withValues(alpha: (0.34 * opacityScale).clamp(0.0, 1.0));
+      canvas.drawPath(flagPath, fillPaint);
+
+      // Subtle papel picado diamond cutout gleam at center of each banner
+      final cx = (xL + xR + xTip) / 3.0;
+      final cy = (yL + yR + yTip) / 3.0;
+      fillPaint.color = Colors.white.withValues(
+        alpha: (0.24 * opacityScale).clamp(0.0, 1.0),
+      );
+      canvas.drawCircle(Offset(cx, cy), 1.6, fillPaint);
+    }
+  }
+
+  // B) 3D tumbling confetti ribbons with realistic aerodynamic flutter & specular flash
+  final confettiCount = math.max(10, count);
+  for (var i = 0; i < confettiCount; i++) {
     final depth = (i % 3) / 2.0;
     final seedX = _hash(i * 41 + 3);
     final seedY = _hash(i * 67 + 19);
     final seedPhase = _hash(i * 89 + 5) * math.pi * 2.0;
 
-    final speed = (compactStrip ? 0.14 : 0.055) * (0.6 + depth * 0.8);
-    final yNorm = 1.0 - ((seedY + t * speed) % 1.0);
-    final sway = math.sin(t * (0.55 + depth * 0.35) + seedPhase) * 12.0;
+    final fallSpeed = (compactStrip ? 0.14 : 0.056) * (0.62 + depth * 0.65);
+    final yNorm = (seedY + t * fallSpeed) % 1.0;
+    final swingFreq = 1.15 + depth * 0.65;
+    final sway =
+        math.sin(t * swingFreq + seedPhase) * (compactStrip ? 10.0 : 18.0);
     final x = ((seedX * size.width) + sway + size.width) % size.width;
     final y = yNorm * size.height;
 
-    final topFade = (yNorm / 0.18).clamp(0.0, 1.0);
-    final bottomFade = ((1.0 - yNorm) / 0.22).clamp(0.0, 1.0);
+    final topFade = (yNorm / 0.14).clamp(0.0, 1.0);
+    final bottomFade = ((1.0 - yNorm) / (compactStrip ? 0.22 : 0.28)).clamp(
+      0.0,
+      1.0,
+    );
     final edgeFade = topFade * bottomFade;
     if (edgeFade <= 0.01) continue;
 
-    final twinkle = 0.48 + 0.52 * (0.5 + 0.5 * math.sin(t * 2.5 + seedPhase));
-    final alpha = (0.28 + depth * 0.46) * edgeFade * twinkle * opacityScale;
-    final color = palette[i % palette.length];
-    final r = (compactStrip ? 1.1 : 1.45) + depth * 2.0;
+    // 3D tumble pitch makes the ribbon thin out and glint when face-on
+    final pitch = math.cos(t * (2.6 + depth * 1.4) + seedPhase);
+    final tilt = math.sin(t * swingFreq + seedPhase) * 0.55 + seedPhase * 0.2;
+    final specular = math.pow(pitch.abs(), 4.0).toDouble();
+    final baseColor = palette[i % palette.length];
+    final ribbonColor = Color.lerp(baseColor, Colors.white, specular * 0.45)!;
+    final alpha = ((0.36 + depth * 0.44) * edgeFade * opacityScale).clamp(0.0, 1.0);
 
-    fillPaint.color = color.withValues(alpha: alpha * 0.28);
-    canvas.drawCircle(Offset(x, y), r * 2.5, fillPaint);
+    final w = (compactStrip ? 4.2 : 5.6) + depth * 3.0;
+    final h = ((compactStrip ? 2.1 : 2.9) + depth * 1.4) * (0.18 + 0.82 * pitch.abs());
 
-    if (depth >= 0.9 && i % 2 == 0) {
-      final arm = r * 2.25 * twinkle;
-      glintPaint
-        ..color = color.withValues(alpha: alpha.clamp(0.0, 1.0))
-        ..strokeWidth = 0.95;
-      canvas.drawLine(Offset(x - arm, y), Offset(x + arm, y), glintPaint);
-      canvas.drawLine(Offset(x, y - arm), Offset(x, y + arm), glintPaint);
-    } else {
-      fillPaint.color = color.withValues(alpha: alpha.clamp(0.0, 1.0));
-      canvas.drawCircle(Offset(x, y), r, fillPaint);
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(tilt);
+    fillPaint.color = ribbonColor.withValues(alpha: alpha);
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset.zero, width: w, height: h),
+        const Radius.circular(1.0),
+      ),
+      fillPaint,
+    );
+    canvas.restore();
+  }
+
+  // C) Soft regional patriotic sparkler bursts (2 subtle flares in national colors)
+  final flareCount = compactStrip ? 1 : 2;
+  for (var f = 0; f < flareCount; f++) {
+    final cycle = 3.8 + f * 1.1;
+    final shifted = t + f * 1.9;
+    final idx = (shifted / cycle).floor();
+    final dt = (shifted % cycle) / cycle;
+    if (dt > 0.65) continue;
+    final u = dt / 0.65;
+    final cx = (0.20 + _hash(idx * 37 + f * 19 + 1) * 0.60) * size.width;
+    final cy = (compactStrip ? 0.46 : (0.28 + _hash(idx * 53 + f * 13 + 2) * 0.28)) *
+        size.height;
+    final maxR = compactStrip ? size.height * 0.38 : math.min(size.width * 0.11, 46.0);
+    final fade = math.sin(u * math.pi).clamp(0.0, 1.0);
+    final col = palette[(idx + f) % palette.length];
+
+    for (var k = 0; k < 10; k++) {
+      final a = (k / 10.0) * math.pi * 2.0 + idx * 0.4;
+      final d0 = maxR * (1.0 - math.exp(-3.0 * (u - 0.12).clamp(0.0, 1.0)));
+      final d1 = maxR * (1.0 - math.exp(-3.0 * u));
+      final grav = maxR * 0.32 * u * u;
+      strokePaint
+        ..color = col.withValues(alpha: (0.62 * fade * opacityScale).clamp(0.0, 1.0))
+        ..strokeWidth = 1.05;
+      canvas.drawLine(
+        Offset(cx + math.cos(a) * d0, cy + math.sin(a) * d0 + grav * 0.6),
+        Offset(cx + math.cos(a) * d1, cy + math.sin(a) * d1 + grav),
+        strokePaint,
+      );
     }
   }
 }
 
-void _paintDiaMuertosPetals(
+// ============================================================================
+// 4. DÍA DE MUERTOS — Animated Monarch butterflies (flapping orange/black wings)
+//    + scalloped cempasúchil (marigold) petals + flickering altar candle flames
+// ============================================================================
+void _paintDiaMuertosScene(
   Canvas canvas,
   Size size,
   double t,
@@ -717,28 +1007,31 @@ void _paintDiaMuertosPetals(
   double opacityScale, {
   required bool compactStrip,
 }) {
-  final paint = Paint()..style = PaintingStyle.fill;
-  const petalColors = <Color>[
-    Color(0xFFFF9F1C),
-    Color(0xFFFFB703),
-    Color(0xFFFB5607),
-    Color(0xFFA855F7),
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  const marigoldColors = <Color>[
+    Color(0xFFFF9F1C), // Deep marigold
+    Color(0xFFFFB703), // Bright cempasúchil gold
+    Color(0xFFFB5607), // Fiery tangerine
+    Color(0xFFF59E0B), // Warm amber
   ];
 
-  for (var i = 0; i < count; i++) {
+  // A) Scalloped cempasúchil petals tumbling with 3D fold + center vein
+  final petalCount = math.max(8, (count * 0.72).round());
+  for (var i = 0; i < petalCount; i++) {
     final depth = (i % 3) / 2.0;
     final seedX = _hash(i * 47 + 13);
     final seedY = _hash(i * 59 + 31);
     final seedPhase = _hash(i * 79 + 17) * math.pi * 2.0;
-    final isCandleMote = i % 4 == 3;
 
-    final speed = (compactStrip ? 0.13 : 0.052) * (0.55 + depth * 0.75);
-    final yNorm = isCandleMote
-        ? 1.0 - ((seedY + t * speed * 0.85) % 1.0)
-        : (seedY + t * speed) % 1.0;
+    final speed = (compactStrip ? 0.12 : 0.048) * (0.55 + depth * 0.75);
+    final yNorm = (seedY + t * speed) % 1.0;
     final drift =
-        math.sin(t * (0.65 + depth * 0.3) + seedPhase) *
-        (compactStrip ? 14.0 : 24.0);
+        math.sin(t * (0.75 + depth * 0.35) + seedPhase) *
+        (compactStrip ? 12.0 : 22.0);
     final x = ((seedX * size.width) + drift + size.width) % size.width;
     final y = yNorm * size.height;
 
@@ -750,34 +1043,163 @@ void _paintDiaMuertosPetals(
     final edgeFade = topFade * bottomFade;
     if (edgeFade <= 0.01) continue;
 
-    final color = petalColors[i % petalColors.length];
-    final alpha = (0.28 + depth * 0.42) * edgeFade * opacityScale;
+    final color = marigoldColors[i % marigoldColors.length];
+    final alpha = ((0.36 + depth * 0.44) * edgeFade * opacityScale).clamp(0.0, 1.0);
+    final len = (compactStrip ? 3.8 : 5.4) + depth * 3.0;
+    final curl = 0.42 + 0.58 * math.cos(t * 1.9 + seedPhase).abs();
+    final angle = t * (0.65 + depth * 0.45) + seedPhase;
 
-    if (isCandleMote) {
-      final glowR = (compactStrip ? 2.2 : 3.2) + depth * 2.6;
-      final flicker = 0.65 + 0.35 * math.sin(t * 2.8 + seedPhase);
-      paint.color = color.withValues(alpha: alpha * 0.26 * flicker);
-      canvas.drawCircle(Offset(x, y), glowR * 2.2, paint);
-      paint.color = color.withValues(alpha: alpha * 0.82 * flicker);
-      canvas.drawCircle(Offset(x, y), glowR * 0.75, paint);
-    } else {
-      final rx = (compactStrip ? 2.6 : 3.6) + depth * 2.6;
-      final ry = rx * (0.48 + 0.22 * math.sin(t * 1.6 + seedPhase));
-      final angle = t * (0.7 + depth * 0.5) + seedPhase;
-      canvas.save();
-      canvas.translate(x, y);
-      canvas.rotate(angle);
-      paint.color = color.withValues(alpha: alpha.clamp(0.0, 1.0));
-      canvas.drawOval(
-        Rect.fromCenter(center: Offset.zero, width: rx * 2, height: ry * 2),
-        paint,
-      );
-      canvas.restore();
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(angle);
+    canvas.scale(1.0, curl);
+
+    // Authentic notched marigold petal shape (narrow base -> ruffled notched tip)
+    final petalPath = Path()
+      ..moveTo(-len * 0.85, 0)
+      ..cubicTo(-len * 0.2, -len * 0.58, len * 0.55, -len * 0.52, len * 0.85, -len * 0.16)
+      ..quadraticBezierTo(len * 0.55, 0, len * 0.85, len * 0.16)
+      ..cubicTo(len * 0.55, len * 0.52, -len * 0.2, len * 0.58, -len * 0.85, 0)
+      ..close();
+
+    fillPaint.color = color.withValues(alpha: alpha);
+    canvas.drawPath(petalPath, fillPaint);
+
+    // Subtle golden center ridge
+    strokePaint
+      ..color = const Color(0xFFFFE599).withValues(alpha: alpha * 0.55)
+      ..strokeWidth = 0.65;
+    canvas.drawLine(Offset(-len * 0.65, 0), Offset(len * 0.45, 0), strokePaint);
+    canvas.restore();
+  }
+
+  // B) Altar candle flames (teardrop flame with thermal flicker + warm halo)
+  final candleCount = compactStrip ? 3 : 5;
+  for (var c = 0; c < candleCount; c++) {
+    final cx = (0.10 + (c + 0.5) / candleCount * 0.80 + (_hash(c * 23 + 9) - 0.5) * 0.06) *
+        size.width;
+    final cy = size.height * (compactStrip ? 0.72 : (0.76 + _hash(c * 17 + 3) * 0.12));
+    final flicker = 0.78 + 0.22 * math.sin(t * 7.2 + c * 2.3) * math.cos(t * 3.1 + c);
+    final sway = math.sin(t * 4.5 + c * 1.7) * 1.4;
+    final h = (compactStrip ? 5.5 : 8.5) * (0.88 + 0.18 * flicker);
+    final w = h * 0.44;
+    final alpha = (0.68 * flicker * opacityScale).clamp(0.0, 1.0);
+
+    // Warm candlelight halo
+    fillPaint.color = const Color(0xFFFF9F1C).withValues(alpha: alpha * 0.22);
+    canvas.drawCircle(Offset(cx + sway * 0.3, cy - h * 0.35), h * 1.7, fillPaint);
+
+    // Outer teardrop flame
+    final flamePath = Path()
+      ..moveTo(cx, cy + h * 0.15)
+      ..cubicTo(cx - w, cy - h * 0.12, cx - w * 0.65, cy - h * 0.72, cx + sway, cy - h)
+      ..cubicTo(cx + w * 0.65, cy - h * 0.72, cx + w, cy - h * 0.12, cx, cy + h * 0.15)
+      ..close();
+    fillPaint.color = const Color(0xFFFFA500).withValues(alpha: alpha * 0.85);
+    canvas.drawPath(flamePath, fillPaint);
+
+    // Hot white-gold inner core
+    final corePath = Path()
+      ..moveTo(cx, cy + h * 0.06)
+      ..cubicTo(cx - w * 0.46, cy - h * 0.10, cx - w * 0.32, cy - h * 0.45, cx + sway * 0.45, cy - h * 0.58)
+      ..cubicTo(cx + w * 0.32, cy - h * 0.45, cx + w * 0.46, cy - h * 0.10, cx, cy + h * 0.06)
+      ..close();
+    fillPaint.color = const Color(0xFFFFF8DC).withValues(alpha: (alpha * 0.95).clamp(0.0, 1.0));
+    canvas.drawPath(corePath, fillPaint);
+  }
+
+  // C) Monarch butterflies flying across with real articulated wing-flapping
+  final butterflyCount = compactStrip ? 2 : 3;
+  for (var b = 0; b < butterflyCount; b++) {
+    final speed = (compactStrip ? 0.085 : 0.052) * (0.85 + _hash(b * 31 + 7) * 0.35);
+    final dir = b.isEven ? 1.0 : -1.0;
+    final phase = _hash(b * 53 + 11) * math.pi * 2.0;
+    final rawU = (_hash(b * 19 + 5) + t * speed) % 1.0;
+    final xNorm = dir > 0 ? rawU : 1.0 - rawU;
+    final baseY = (compactStrip ? 0.44 : (0.28 + _hash(b * 41 + 3) * 0.38)) * size.height;
+    final bobAmp = compactStrip ? 6.0 : 14.0;
+    final bobFreq = 2.1 + b * 0.4;
+    final y = baseY + math.sin(t * bobFreq + phase) * bobAmp;
+    final x = xNorm * size.width;
+
+    // Velocity derivative for realistic flight pitch orientation
+    final vx = dir * speed * size.width;
+    final vy = math.cos(t * bobFreq + phase) * bobAmp * bobFreq;
+    final heading = math.atan2(vy, vx);
+
+    final edgeFade =
+        (xNorm / 0.10).clamp(0.0, 1.0) * ((1.0 - xNorm) / 0.10).clamp(0.0, 1.0);
+    if (edgeFade <= 0.02) continue;
+
+    // Wing flap foreshortening (1.0 fully open -> 0.22 folded upstroke)
+    final wingOpen = 0.22 + 0.78 * math.sin(t * 7.2 + phase).abs();
+    final scale = (compactStrip ? 5.8 : 8.8) + b * 1.1;
+    final alpha = (0.86 * edgeFade * opacityScale).clamp(0.0, 1.0);
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(heading);
+
+    // Draw both symmetric wings (upper forewing + lower hindwing)
+    for (final side in const [-1.0, 1.0]) {
+      final wy = side * wingOpen;
+      final forewing = Path()
+        ..moveTo(scale * 0.15, 0)
+        ..cubicTo(
+          scale * 0.65,
+          wy * scale * 0.75,
+          scale * 0.25,
+          wy * scale * 1.18,
+          -scale * 0.28,
+          wy * scale * 0.82,
+        )
+        ..quadraticBezierTo(-scale * 0.12, wy * scale * 0.35, -scale * 0.15, 0)
+        ..close();
+
+      final hindwing = Path()
+        ..moveTo(-scale * 0.12, 0)
+        ..cubicTo(
+          -scale * 0.22,
+          wy * scale * 0.65,
+          -scale * 0.78,
+          wy * scale * 0.62,
+          -scale * 0.72,
+          wy * scale * 0.18,
+        )
+        ..quadraticBezierTo(-scale * 0.45, wy * scale * 0.05, -scale * 0.12, 0)
+        ..close();
+
+      // Vibrant Monarch orange fill
+      fillPaint.color = const Color(0xFFFF7A00).withValues(alpha: alpha);
+      canvas.drawPath(forewing, fillPaint);
+      canvas.drawPath(hindwing, fillPaint);
+
+      // Iconic black Monarch wing border & veins
+      strokePaint
+        ..color = const Color(0xFF1A0F0A).withValues(alpha: (alpha * 0.88).clamp(0.0, 1.0))
+        ..strokeWidth = compactStrip ? 0.85 : 1.1;
+      canvas.drawPath(forewing, strokePaint);
+      canvas.drawPath(hindwing, strokePaint);
+
+      // Tiny white marginal speck near wingtip
+      fillPaint.color = Colors.white.withValues(alpha: (alpha * 0.82).clamp(0.0, 1.0));
+      canvas.drawCircle(Offset(scale * 0.28, wy * scale * 0.84), 0.75, fillPaint);
     }
+
+    // Slender dark thorax/abdomen
+    strokePaint
+      ..color = const Color(0xFF1A0F0A).withValues(alpha: alpha)
+      ..strokeWidth = compactStrip ? 1.1 : 1.4;
+    canvas.drawLine(Offset(-scale * 0.42, 0), Offset(scale * 0.34, 0), strokePaint);
+    canvas.restore();
   }
 }
 
-void _paintHalloweenMist(
+// ============================================================================
+// 5. HALLOWEEN (en_US / manual preset) — Articulated flying bats in silhouette
+//    + volumetric rolling mist layers + rising jack-o'-lantern embers
+// ============================================================================
+void _paintHalloweenScene(
   Canvas canvas,
   Size size,
   double t,
@@ -785,43 +1207,126 @@ void _paintHalloweenMist(
   double opacityScale, {
   required bool compactStrip,
 }) {
-  final paint = Paint()..style = PaintingStyle.fill;
-  const palette = <Color>[
-    Color(0xFFA855F7), // Mystical violet
-    Color(0xFF7C3AED), // Deep amethyst
-    Color(0xFFF97316), // Lantern ember orange
-    Color(0xFFC084FC), // Soft wisp lilac
-  ];
+  final fillPaint = Paint()..style = PaintingStyle.fill;
 
-  for (var i = 0; i < count; i++) {
-    final depth = (i % 3) / 2.0;
-    final seedX = _hash(i * 31 + 19);
-    final seedY = _hash(i * 61 + 11);
-    final seedPhase = _hash(i * 73 + 23) * math.pi * 2.0;
+  // A) Rolling volumetric mist bands hugging the lower third (NOT circles!)
+  final mistLayers = compactStrip ? 1 : 2;
+  for (var m = 0; m < mistLayers; m++) {
+    final baseY = size.height * (compactStrip ? 0.78 : (0.76 + m * 0.10));
+    final amp = compactStrip ? 5.0 : (11.0 + m * 5.0);
+    final speed = (m == 0 ? 0.45 : -0.32);
+    final mistPath = Path()..moveTo(0, size.height);
+    for (var s = 0; s <= 16; s++) {
+      final frac = s / 16.0;
+      final mx = frac * size.width;
+      final wave =
+          math.sin(frac * math.pi * 3.0 + t * speed + m * 2.1) * amp +
+          math.cos(frac * math.pi * 5.0 - t * speed * 1.4) * (amp * 0.4);
+      mistPath.lineTo(mx, baseY + wave);
+    }
+    mistPath
+      ..lineTo(size.width, size.height)
+      ..close();
 
-    final speed = (compactStrip ? 0.11 : 0.044) * (0.55 + depth * 0.75);
-    final yNorm = 1.0 - ((seedY + t * speed) % 1.0);
-    final sway = math.sin(t * 0.5 + seedPhase) * (compactStrip ? 14.0 : 22.0);
-    final x = ((seedX * size.width) + sway + size.width) % size.width;
+    final mistRect = Rect.fromLTWH(0, baseY - amp * 1.5, size.width, size.height - baseY + amp * 1.5);
+    fillPaint.shader = LinearGradient(
+      begin: Alignment.topCenter,
+      end: Alignment.bottomCenter,
+      colors: [
+        (m == 0 ? const Color(0xFFA855F7) : const Color(0xFF6D28D9)).withValues(
+          alpha: ((m == 0 ? 0.14 : 0.10) * opacityScale).clamp(0.0, 1.0),
+        ),
+        Colors.transparent,
+      ],
+    ).createShader(mistRect);
+    canvas.drawPath(mistPath, fillPaint);
+  }
+  fillPaint.shader = null;
+
+  // B) Sparse jack-o'-lantern embers rising spirally from below
+  final emberCount = math.max(5, count ~/ 3);
+  for (var e = 0; e < emberCount; e++) {
+    final seedX = _hash(e * 37 + 19);
+    final speed = (compactStrip ? 0.14 : 0.06) * (0.7 + _hash(e * 23 + 5) * 0.6);
+    final yNorm = 1.0 - ((_hash(e * 61 + 11) + t * speed) % 1.0);
+    final helix = math.sin(t * 2.4 + e * 2.1) * (compactStrip ? 6.0 : 12.0);
+    final x = ((seedX * size.width) + helix + size.width) % size.width;
     final y = yNorm * size.height;
+    final fade =
+        (yNorm / 0.20).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.24).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+    final flicker = 0.55 + 0.45 * math.sin(t * 8.5 + e * 3.1);
+    final r = (compactStrip ? 1.1 : 1.6) + _hash(e * 13 + 1) * 1.2;
+    fillPaint.color = const Color(0xFFF97316).withValues(
+      alpha: (0.28 * fade * flicker * opacityScale).clamp(0.0, 1.0),
+    );
+    canvas.drawCircle(Offset(x, y), r * 2.4, fillPaint);
+    fillPaint.color = const Color(0xFFFFC145).withValues(
+      alpha: (0.82 * fade * flicker * opacityScale).clamp(0.0, 1.0),
+    );
+    canvas.drawCircle(Offset(x, y), r * 0.75, fillPaint);
+  }
 
-    final topFade = (yNorm / 0.18).clamp(0.0, 1.0);
-    final bottomFade = ((1.0 - yNorm) / 0.24).clamp(0.0, 1.0);
-    final edgeFade = topFade * bottomFade;
-    if (edgeFade <= 0.01) continue;
+  // C) Articulated flying bats with real scalloped wing-beats
+  final batCount = compactStrip ? 2 : 4;
+  for (var b = 0; b < batCount; b++) {
+    final depth = (b % 3) / 2.0;
+    final speed = (compactStrip ? 0.12 : 0.078) * (0.78 + depth * 0.45);
+    final dir = b.isEven ? 1.0 : -1.0;
+    final phase = _hash(b * 73 + 7) * math.pi * 2.0;
+    final rawU = (_hash(b * 29 + 3) + t * speed) % 1.0;
+    final xNorm = dir > 0 ? rawU : 1.0 - rawU;
+    final baseY = (compactStrip ? 0.38 : (0.22 + _hash(b * 43 + 11) * 0.36)) * size.height;
+    final dartY =
+        math.sin(t * 3.6 + phase) * (compactStrip ? 5.5 : 13.0) +
+        math.cos(t * 6.4 + phase) * (compactStrip ? 2.0 : 4.5);
+    final x = xNorm * size.width;
+    final y = baseY + dartY;
 
-    final pulse = 0.62 + 0.38 * math.sin(t * 1.9 + seedPhase);
-    final alpha = (0.24 + depth * 0.36) * edgeFade * pulse * opacityScale;
-    final color = palette[i % palette.length];
-    final r = (compactStrip ? 2.2 : 3.4) + depth * 4.0;
+    final edgeFade =
+        (xNorm / 0.09).clamp(0.0, 1.0) * ((1.0 - xNorm) / 0.09).clamp(0.0, 1.0);
+    if (edgeFade <= 0.02) continue;
 
-    paint.color = color.withValues(alpha: alpha * 0.28);
-    canvas.drawCircle(Offset(x, y), r * 2.5, paint);
-    paint.color = color.withValues(alpha: alpha * 0.78);
-    canvas.drawCircle(Offset(x, y), r * 0.7, paint);
+    final beat = math.sin(t * 10.5 + phase); // fast agile wingbeat -1..+1
+    final span = (compactStrip ? 7.5 : 11.5) * (0.72 + depth * 0.42);
+    final wingTipY = -beat * span * 0.52;
+    final elbowY = -beat * span * 0.24 - span * 0.14;
+    final bank = (math.cos(t * 3.6 + phase) * 0.18) * dir;
+    final alpha = ((0.52 + depth * 0.34) * edgeFade * opacityScale).clamp(0.0, 1.0);
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(bank);
+
+    // Bat silhouette: ears + arched elbow + wingtips + scalloped membrane
+    final batPath = Path()
+      ..moveTo(0, -span * 0.18)
+      // Right ear & wing
+      ..lineTo(span * 0.08, -span * 0.32)
+      ..lineTo(span * 0.14, -span * 0.15)
+      ..quadraticBezierTo(span * 0.45, elbowY, span, wingTipY)
+      ..quadraticBezierTo(span * 0.68, wingTipY * 0.35 + span * 0.22, span * 0.42, span * 0.14)
+      ..quadraticBezierTo(span * 0.22, span * 0.26, 0, span * 0.18)
+      // Left scalloped membrane & wing
+      ..quadraticBezierTo(-span * 0.22, span * 0.26, -span * 0.42, span * 0.14)
+      ..quadraticBezierTo(-span * 0.68, wingTipY * 0.35 + span * 0.22, -span, wingTipY)
+      ..quadraticBezierTo(-span * 0.45, elbowY, -span * 0.14, -span * 0.15)
+      ..lineTo(-span * 0.08, -span * 0.32)
+      ..close();
+
+    // Soft violet moonlight rim behind silhouette so bats read clearly on dark UI
+    fillPaint.color = const Color(0xFFC084FC).withValues(alpha: (alpha * 0.42).clamp(0.0, 1.0));
+    canvas.drawPath(batPath.shift(const Offset(0, -0.8)), fillPaint);
+    fillPaint.color = const Color(0xFF1F1235).withValues(alpha: alpha);
+    canvas.drawPath(batPath, fillPaint);
+    canvas.restore();
   }
 }
 
+// ============================================================================
+// 6. AUTUMN / THANKSGIVING — Authentic 5-lobed maple leaves with petiole &
+//    interior veins + real aerodynamic pendulum leaf-flutter physics
+// ============================================================================
 void _paintAutumnLeaves(
   Canvas canvas,
   Size size,
@@ -830,27 +1335,38 @@ void _paintAutumnLeaves(
   double opacityScale, {
   required bool compactStrip,
 }) {
-  final paint = Paint()..style = PaintingStyle.fill;
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final veinPaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
   const leafColors = <Color>[
     Color(0xFFD97706), // Warm amber
     Color(0xFFEA580C), // Burnt copper
-    Color(0xFFB91C1C), // Maple crimson
+    Color(0xFFDC2626), // Maple crimson
     Color(0xFFF59E0B), // Golden ochre
   ];
 
-  for (var i = 0; i < count; i++) {
+  final leafCount = math.max(7, (count * 0.70).round());
+  for (var i = 0; i < leafCount; i++) {
     final depth = (i % 3) / 2.0;
     final seedX = _hash(i * 53 + 7);
     final seedY = _hash(i * 43 + 29);
     final seedPhase = _hash(i * 83 + 13) * math.pi * 2.0;
 
-    final speed = (compactStrip ? 0.13 : 0.048) * (0.55 + depth * 0.75);
-    final yNorm = (seedY + t * speed) % 1.0;
-    final drift =
-        math.sin(t * (0.55 + depth * 0.3) + seedPhase) *
-            (compactStrip ? 16.0 : 28.0) +
-        t * (compactStrip ? 8.0 : 12.0);
-    final x = ((seedX * size.width) + drift) % size.width;
+    // Aerodynamic leaf-flutter physics:
+    // Leaves glide in a pendulum arc, banking into the direction of slide and
+    // getting a tiny upward aerodynamic lift near each reversal point.
+    final flutterFreq = 1.1 + depth * 0.45;
+    final fallSpeed = (compactStrip ? 0.11 : 0.044) * (0.58 + depth * 0.65);
+    final glide = math.sin(t * flutterFreq + seedPhase);
+    final glideVel = math.cos(t * flutterFreq + seedPhase);
+    final aeroLift = -glideVel.abs() * (compactStrip ? 0.015 : 0.022);
+
+    final yNorm = ((seedY + t * fallSpeed + aeroLift) % 1.0 + 1.0) % 1.0;
+    final windDrift = t * (compactStrip ? 5.5 : 10.0);
+    final swayAmp = (compactStrip ? 14.0 : 28.0) * (0.7 + depth * 0.5);
+    final x = ((seedX * size.width) + glide * swayAmp + windDrift) % size.width;
     final y = yNorm * size.height;
 
     final topFade = (yNorm / 0.14).clamp(0.0, 1.0);
@@ -862,26 +1378,64 @@ void _paintAutumnLeaves(
     if (edgeFade <= 0.01) continue;
 
     final color = leafColors[i % leafColors.length];
-    final alpha = (0.28 + depth * 0.44) * edgeFade * opacityScale;
-    final len = (compactStrip ? 3.2 : 4.6) + depth * 3.2;
-    final width = len * (0.44 + 0.18 * math.sin(t * 1.4 + seedPhase));
-    final angle = t * (0.65 + depth * 0.4) + seedPhase;
+    final alpha = ((0.38 + depth * 0.46) * edgeFade * opacityScale).clamp(0.0, 1.0);
+    final s = (compactStrip ? 4.8 : 7.2) + depth * (compactStrip ? 2.4 : 4.2);
+
+    // Bank angle tracks pendulum swing + gentle 3D roll foreshortening
+    final bankAngle = -glide * 0.72 + math.sin(t * 0.4 + seedPhase) * 0.35;
+    final rollScaleY = 0.42 + 0.58 * math.cos(t * 1.45 + seedPhase).abs();
 
     canvas.save();
     canvas.translate(x, y);
-    canvas.rotate(angle);
-    paint.color = color.withValues(alpha: alpha.clamp(0.0, 1.0));
-    final leafPath = Path()
-      ..moveTo(-len, 0)
-      ..quadraticBezierTo(0, -width * 1.25, len, 0)
-      ..quadraticBezierTo(0, width * 1.25, -len, 0)
+    canvas.rotate(bankAngle);
+    canvas.scale(1.0, rollScaleY);
+
+    // Authentic 5-lobed maple leaf silhouette
+    final maple = Path()
+      ..moveTo(0, s * 0.55)
+      // Bottom-right minor lobe
+      ..lineTo(s * 0.38, s * 0.52)
+      ..lineTo(s * 0.28, s * 0.24)
+      // Mid-right major lobe
+      ..lineTo(s * 0.88, s * 0.12)
+      ..lineTo(s * 0.56, -s * 0.10)
+      ..lineTo(s * 0.72, -s * 0.36)
+      ..lineTo(s * 0.34, -s * 0.26)
+      // Central crown lobe
+      ..lineTo(s * 0.20, -s * 0.72)
+      ..lineTo(0, -s * 1.0)
+      ..lineTo(-s * 0.20, -s * 0.72)
+      // Mid-left major lobe
+      ..lineTo(-s * 0.34, -s * 0.26)
+      ..lineTo(-s * 0.72, -s * 0.36)
+      ..lineTo(-s * 0.56, -s * 0.10)
+      ..lineTo(-s * 0.88, s * 0.12)
+      // Bottom-left minor lobe
+      ..lineTo(-s * 0.28, s * 0.24)
+      ..lineTo(-s * 0.38, s * 0.52)
       ..close();
-    canvas.drawPath(leafPath, paint);
+
+    fillPaint.color = color.withValues(alpha: alpha);
+    canvas.drawPath(maple, fillPaint);
+
+    // Petiole (stem) + 3 interior veins
+    veinPaint
+      ..color = Color.lerp(color, const Color(0xFF3F1D0B), 0.45)!.withValues(
+        alpha: (alpha * 0.85).clamp(0.0, 1.0),
+      )
+      ..strokeWidth = compactStrip ? 0.65 : 0.85;
+    canvas.drawLine(Offset(0, s * 0.96), Offset(0, -s * 0.70), veinPaint);
+    canvas.drawLine(Offset(0, s * 0.18), Offset(s * 0.56, -s * 0.14), veinPaint);
+    canvas.drawLine(Offset(0, s * 0.18), Offset(-s * 0.56, -s * 0.14), veinPaint);
     canvas.restore();
   }
 }
 
-void _paintValentineBokeh(
+// ============================================================================
+// 7. VALENTINE — True Bézier hearts rising with realistic double lub-dub pulse
+//    + asymmetric rose petals gently spiraling downward in counter-motion
+// ============================================================================
+void _paintValentineRomance(
   Canvas canvas,
   Size size,
   double t,
@@ -889,40 +1443,115 @@ void _paintValentineBokeh(
   double opacityScale, {
   required bool compactStrip,
 }) {
-  final paint = Paint()..style = PaintingStyle.fill;
-  const palette = <Color>[
-    Color(0xFFFF6B9D),
-    Color(0xFFFF9EBB),
-    Color(0xFFF43F5E),
-    Color(0xFFFFD6E0),
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  const heartPalette = <Color>[
+    Color(0xFFFF4D8D), // Rose satin
+    Color(0xFFF43F5E), // Ruby crimson
+    Color(0xFFFF8FAB), // Soft blush
+    Color(0xFFFFCCD5), // Pearl rose
   ];
 
-  for (var i = 0; i < count; i++) {
+  // Realistic cardiac lub-dub pulse (two quick beats + calm pause)
+  final beatPhase = (t * 0.95) % 1.0;
+  final lub = math.exp(-math.pow((beatPhase - 0.12) / 0.055, 2.0));
+  final dub = 0.65 * math.exp(-math.pow((beatPhase - 0.26) / 0.065, 2.0));
+  final heartbeatScale = 1.0 + 0.13 * (lub + dub);
+
+  // A) Geometric Bézier hearts ascending gently
+  final heartCount = math.max(6, (count * 0.55).round());
+  for (var i = 0; i < heartCount; i++) {
     final depth = (i % 3) / 2.0;
     final seedX = _hash(i * 43 + 9);
     final seedY = _hash(i * 61 + 23);
     final seedPhase = _hash(i * 83 + 11) * math.pi * 2.0;
 
-    final speed = (compactStrip ? 0.11 : 0.042) * (0.55 + depth * 0.7);
+    final speed = (compactStrip ? 0.105 : 0.042) * (0.58 + depth * 0.68);
     final yNorm = 1.0 - ((seedY + t * speed) % 1.0);
-    final sway = math.sin(t * 0.45 + seedPhase) * 14.0;
+    final sway = math.sin(t * 0.8 + seedPhase) * (compactStrip ? 9.0 : 16.0);
     final x = ((seedX * size.width) + sway + size.width) % size.width;
     final y = yNorm * size.height;
 
     final topFade = (yNorm / 0.18).clamp(0.0, 1.0);
+    final bottomFade = ((1.0 - yNorm) / 0.22).clamp(0.0, 1.0);
+    final edgeFade = topFade * bottomFade;
+    if (edgeFade <= 0.01) continue;
+
+    final color = heartPalette[i % heartPalette.length];
+    final alpha = ((0.30 + depth * 0.42) * edgeFade * opacityScale).clamp(0.0, 1.0);
+    final s = ((compactStrip ? 4.2 : 6.2) + depth * (compactStrip ? 2.4 : 4.2)) *
+        heartbeatScale;
+    final tilt = math.sin(t * 0.8 + seedPhase) * 0.22;
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(tilt);
+
+    // Classic balanced Bézier heart centered around (0, 0)
+    final heartPath = Path()
+      ..moveTo(0, s * 0.72)
+      ..cubicTo(-s * 1.15, s * 0.08, -s * 0.98, -s * 0.88, 0, -s * 0.30)
+      ..cubicTo(s * 0.98, -s * 0.88, s * 1.15, s * 0.08, 0, s * 0.72)
+      ..close();
+
+    if (i % 3 == 0) {
+      // Delicate glass-outline heart
+      strokePaint
+        ..color = color.withValues(alpha: (alpha * 0.95).clamp(0.0, 1.0))
+        ..strokeWidth = compactStrip ? 0.95 : 1.25;
+      canvas.drawPath(heartPath, strokePaint);
+    } else {
+      // Soft velvet heart + subtle specular highlight on left lobe
+      fillPaint.color = color.withValues(alpha: alpha * 0.78);
+      canvas.drawPath(heartPath, fillPaint);
+      fillPaint.color = Colors.white.withValues(alpha: (alpha * 0.36).clamp(0.0, 1.0));
+      canvas.drawCircle(Offset(-s * 0.34, -s * 0.24), s * 0.16, fillPaint);
+    }
+    canvas.restore();
+  }
+
+  // B) Falling rose petals spiraling gently downward in counter-motion
+  final petalCount = math.max(5, (count * 0.40).round());
+  for (var p = 0; p < petalCount; p++) {
+    final depth = (p % 3) / 2.0;
+    final seedX = _hash(p * 37 + 29);
+    final seedY = _hash(p * 59 + 13);
+    final seedPhase = _hash(p * 71 + 19) * math.pi * 2.0;
+
+    final speed = (compactStrip ? 0.09 : 0.036) * (0.6 + depth * 0.6);
+    final yNorm = (seedY + t * speed) % 1.0;
+    final sway = math.sin(t * 0.95 + seedPhase) * (compactStrip ? 12.0 : 20.0);
+    final x = ((seedX * size.width) + sway + size.width) % size.width;
+    final y = yNorm * size.height;
+
+    final topFade = (yNorm / 0.16).clamp(0.0, 1.0);
     final bottomFade = ((1.0 - yNorm) / 0.24).clamp(0.0, 1.0);
     final edgeFade = topFade * bottomFade;
     if (edgeFade <= 0.01) continue;
 
-    final pulse = 0.72 + 0.28 * math.sin(t * 1.2 + seedPhase);
-    final alpha = (0.20 + depth * 0.30) * edgeFade * pulse * opacityScale;
-    final color = palette[i % palette.length];
-    final r = (compactStrip ? 2.4 : 3.8) + depth * (compactStrip ? 2.8 : 5.2);
+    final alpha = ((0.30 + depth * 0.38) * edgeFade * opacityScale).clamp(0.0, 1.0);
+    final len = (compactStrip ? 3.8 : 5.4) + depth * 2.4;
+    final flip = 0.35 + 0.65 * math.cos(t * 1.5 + seedPhase).abs();
 
-    paint.color = color.withValues(alpha: alpha * 0.32);
-    canvas.drawCircle(Offset(x, y), r * 2.1, paint);
-    paint.color = color.withValues(alpha: alpha * 0.85);
-    canvas.drawCircle(Offset(x, y), r * 0.82, paint);
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(t * 0.55 + seedPhase);
+    canvas.scale(1.0, flip);
+
+    // Curved organic rose petal
+    final rosePetal = Path()
+      ..moveTo(-len * 0.75, 0)
+      ..cubicTo(-len * 0.2, -len * 0.72, len * 0.75, -len * 0.55, len * 0.85, len * 0.05)
+      ..cubicTo(len * 0.55, len * 0.62, -len * 0.35, len * 0.42, -len * 0.75, 0)
+      ..close();
+
+    fillPaint.color = (p.isEven ? const Color(0xFFE11D48) : const Color(0xFFFB7185))
+        .withValues(alpha: alpha);
+    canvas.drawPath(rosePetal, fillPaint);
+    canvas.restore();
   }
 }
 

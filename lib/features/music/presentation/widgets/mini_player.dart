@@ -239,6 +239,11 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
           icon: Icons.local_florist_rounded,
         ),
         (
+          mode: SeasonalEffectMode.halloween,
+          label: 'Halloween',
+          icon: Icons.nightlight_round,
+        ),
+        (
           mode: SeasonalEffectMode.autumn,
           label: 'Otoño',
           icon: Icons.park_rounded,
@@ -908,18 +913,22 @@ class _LiveAppearancePreview extends StatelessWidget {
       ),
     );
 
-    return AnimatedContainer(
-      duration: const Duration(milliseconds: 220),
-      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
-      decoration: BoxDecoration(
-        color: visualTheme.scaffoldDark,
-        borderRadius: BorderRadius.circular(18),
-        border: Border.all(
-          color: Colors.white.withValues(alpha: 0.12),
-          width: 1,
-        ),
-      ),
-      child: Column(
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(18),
+      child: Stack(
+        children: [
+          AnimatedContainer(
+            duration: const Duration(milliseconds: 220),
+            padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+            decoration: BoxDecoration(
+              color: visualTheme.scaffoldDark,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.12),
+                width: 1,
+              ),
+            ),
+            child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           // Top miniature header + chips
@@ -1088,6 +1097,19 @@ class _LiveAppearancePreview extends StatelessWidget {
               ),
             ],
           ),
+        ],
+      ),
+          ),
+          if (seasonalTheme != ActiveSeasonalTheme.none)
+            Positioned.fill(
+              child: IgnorePointer(
+                child: InutixSeasonalOverlay(
+                  key: ValueKey('studio-live-seasonal-${seasonalTheme.name}'),
+                  theme: seasonalTheme,
+                  variant: SeasonalSurfaceVariant.homeHeader,
+                ),
+              ),
+            ),
         ],
       ),
     );
