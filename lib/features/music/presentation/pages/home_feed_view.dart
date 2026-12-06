@@ -213,10 +213,26 @@ class _HomeViewState extends ConsumerState<_HomeView> {
             recommendations.isNotEmpty);
     final userName = _resolveUserName();
     final firstName = userName?.trim().split(RegExp(r'\s+')).first;
-    final greetingBase = strings.homeGreeting(hour: DateTime.now().hour);
-    final homeGreetingText = (firstName != null && firstName.isNotEmpty)
-        ? '$greetingBase, $firstName'
-        : greetingBase;
+    final now = DateTime.now();
+    final greetingBase = strings.homeGreeting(hour: now.hour);
+    final seasonalMode = ref.watch(
+      settingsControllerProvider.select(
+        (s) => s.value?.seasonalEffectMode ?? SeasonalEffectMode.auto,
+      ),
+    );
+    final seasonalGreeting = seasonalMode == SeasonalEffectMode.off
+        ? null
+        : resolveSeasonalGreeting(
+            now: now,
+            countryCode: detectDeviceCountryCode(),
+            spanish: !strings.isEnglish,
+            firstName: firstName,
+          );
+    final homeGreetingText =
+        seasonalGreeting ??
+        ((firstName != null && firstName.isNotEmpty)
+            ? '$greetingBase, $firstName'
+            : greetingBase);
     final userInitial = (userName != null && userName.trim().isNotEmpty)
         ? userName.trim()[0].toUpperCase()
         : 'I';

@@ -45,54 +45,141 @@ void main() {
     expect(MiniPlayerEffectStyle.fromCode('unknown_code'), MiniPlayerEffectStyle.spectrum);
   });
 
-  test('SeasonalEffectMode resolves calendar dates and manual overrides accurately', () {
+  test('SeasonalEffectMode resolves global and regional MX/US/LATAM calendar dates accurately', () {
+    expect(SeasonalEffectMode.values.length, 8);
     for (final mode in SeasonalEffectMode.values) {
       expect(SeasonalEffectMode.fromCode(mode.code), mode);
     }
+    // Global dates
     expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 6)),
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 6), countryCode: 'MX'),
       ActiveSeasonalTheme.christmas,
     );
     expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 31)),
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 31), countryCode: 'US'),
       ActiveSeasonalTheme.newYear,
     );
     expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2027, 1, 1)),
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2027, 1, 1), countryCode: 'CO'),
       ActiveSeasonalTheme.newYear,
     );
     expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 10, 31)),
-      ActiveSeasonalTheme.halloweenDiaMuertos,
-    );
-    expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 2)),
-      ActiveSeasonalTheme.halloweenDiaMuertos,
-    );
-    expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 2, 14)),
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 2, 14), countryCode: 'MX'),
       ActiveSeasonalTheme.valentine,
     );
+
+    // Mexico regional holidays
     expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 15)),
-      ActiveSeasonalTheme.none,
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 15), countryCode: 'MX'),
+      ActiveSeasonalTheme.patriotic,
     );
     expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.off, now: DateTime(2026, 12, 25)),
-      ActiveSeasonalTheme.none,
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 16), countryCode: 'MX'),
+      ActiveSeasonalTheme.patriotic,
     );
     expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.halloweenDiaMuertos, now: DateTime(2026, 7, 15)),
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 2), countryCode: 'MX'),
       ActiveSeasonalTheme.halloweenDiaMuertos,
     );
+
+    // United States regional holidays (4th of July, Thanksgiving, en_US Halloween Mist vs es_US Día de Muertos)
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 4), countryCode: 'US', languageCode: 'en'),
+      ActiveSeasonalTheme.patriotic,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 4), countryCode: 'MX'),
+      ActiveSeasonalTheme.none,
+    );
+    expect(usThanksgivingDay(2026), 26); // 4th Thursday of Nov 2026 = Nov 26
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 26), countryCode: 'US', languageCode: 'en'),
+      ActiveSeasonalTheme.autumn,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 10, 31), countryCode: 'US', languageCode: 'en'),
+      ActiveSeasonalTheme.halloweenMist,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 2), countryCode: 'US', languageCode: 'en'),
+      ActiveSeasonalTheme.none,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 2), countryCode: 'US', languageCode: 'es'),
+      ActiveSeasonalTheme.halloweenDiaMuertos,
+    );
+
+    // LATAM regional Independence / Fiestas Patrias
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 20), countryCode: 'CO'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 9), countryCode: 'AR'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 18), countryCode: 'CL'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 28), countryCode: 'PE'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 7), countryCode: 'BR'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 15), countryCode: 'GT'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 3), countryCode: 'PA'), ActiveSeasonalTheme.patriotic);
+
+    // Manual overrides and off
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 15), countryCode: 'MX'),
+      ActiveSeasonalTheme.none,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.off, now: DateTime(2026, 12, 25), countryCode: 'MX'),
+      ActiveSeasonalTheme.none,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.patriotic, now: DateTime(2026, 7, 15), countryCode: 'CO'),
+      ActiveSeasonalTheme.patriotic,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.autumn, now: DateTime(2026, 7, 15), countryCode: 'US'),
+      ActiveSeasonalTheme.autumn,
+    );
+
+    // Celebratory Home greetings on iconic dates only
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 9, 15), countryCode: 'MX', spanish: true, firstName: 'Humberto'),
+      '¡Viva México, Humberto!',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 11, 2), countryCode: 'MX', spanish: true, firstName: 'Humberto'),
+      'Día de Muertos · Humberto',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 7, 4), countryCode: 'US', spanish: false, firstName: 'Humberto'),
+      'Happy 4th of July, Humberto',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 11, 26), countryCode: 'US', spanish: false, firstName: 'Humberto'),
+      'Happy Thanksgiving, Humberto',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 12, 25), countryCode: 'MX', spanish: true, firstName: 'Humberto'),
+      '¡Feliz Navidad, Humberto!',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 7, 20), countryCode: 'CO', spanish: true, firstName: 'Humberto'),
+      '¡Feliz 20 de Julio, Humberto!',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 7, 15), countryCode: 'MX', spanish: true, firstName: 'Humberto'),
+      isNull,
+    );
+    // Country palettes always return 3 refined colors
+    for (final cc in ['MX', 'US', 'CO', 'AR', 'CL', 'PE', 'BR', 'GT', 'BO', 'ZZ']) {
+      expect(regionalPatrioticPalette(cc).length, 3);
+    }
   });
 
-  testWidgets('InutixSeasonalOverlay paints all 4 themes across all 3 surface variants cleanly', (tester) async {
+  testWidgets('InutixSeasonalOverlay paints all 7 active themes across all 3 surface variants cleanly', (tester) async {
     for (final theme in [
       ActiveSeasonalTheme.christmas,
       ActiveSeasonalTheme.newYear,
       ActiveSeasonalTheme.halloweenDiaMuertos,
+      ActiveSeasonalTheme.halloweenMist,
       ActiveSeasonalTheme.valentine,
+      ActiveSeasonalTheme.patriotic,
+      ActiveSeasonalTheme.autumn,
     ]) {
       for (final variant in SeasonalSurfaceVariant.values) {
         await tester.pumpWidget(
@@ -103,6 +190,7 @@ void main() {
               child: InutixSeasonalOverlay(
                 theme: theme,
                 variant: variant,
+                countryCode: 'MX',
               ),
             ),
           ),

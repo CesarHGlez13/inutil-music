@@ -229,9 +229,19 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
           icon: Icons.celebration_rounded,
         ),
         (
+          mode: SeasonalEffectMode.patriotic,
+          label: 'Fiestas Patrias',
+          icon: Icons.flag_rounded,
+        ),
+        (
           mode: SeasonalEffectMode.halloweenDiaMuertos,
           label: 'Día de Muertos',
           icon: Icons.local_florist_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.autumn,
+          label: 'Otoño',
+          icon: Icons.park_rounded,
         ),
         (
           mode: SeasonalEffectMode.valentine,
@@ -258,7 +268,12 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
         settings?.miniPlayerEffectStyle ?? MiniPlayerEffectStyle.spectrum;
     final currentSeasonalMode =
         settings?.seasonalEffectMode ?? SeasonalEffectMode.auto;
-    final resolvedSeasonal = resolveActiveSeasonalTheme(currentSeasonalMode);
+    final deviceRegion = detectDeviceCountryCode();
+    final resolvedSeasonal = resolveActiveSeasonalTheme(
+      currentSeasonalMode,
+      countryCode: deviceRegion,
+      languageCode: settings?.language.code,
+    );
     final currentMode = settings?.miniPlayerMode ?? MiniPlayerMode.capsule;
     final activeAccent = currentTheme.primaryAccent;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
@@ -681,7 +696,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                     const _StudioSectionLabel('EFECTOS DE TEMPORADA'),
                     const SizedBox(height: 6),
                     Text(
-                      'Activa nieve, cempasúchil o destellos en fechas especiales (barra superior, mini reproductor y acceso).',
+                      'Se activa según tu región ($deviceRegion, sin GPS): Navidad, Año Nuevo, Día de Muertos/Halloween, Fiestas Patrias y Otoño.',
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.56),
                         fontSize: 12,
@@ -736,7 +751,9 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                                     ),
                                     const SizedBox(width: 6),
                                     Text(
-                                      preset.label,
+                                      preset.mode == SeasonalEffectMode.patriotic
+                                          ? 'Fiestas ($deviceRegion)'
+                                          : preset.label,
                                       style: TextStyle(
                                         color:
                                             currentSeasonalMode == preset.mode

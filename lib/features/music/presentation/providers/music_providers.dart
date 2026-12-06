@@ -3364,14 +3364,24 @@ final secondaryCatalogSearchProvider = Provider<SecondaryCatalogSearchService>((
   return service;
 });
 
-/// Resolved active seasonal atmospheric theme derived from Settings + date.
+/// Resolved active seasonal atmospheric theme derived from Settings, date,
+/// and device locale region (zero GPS permissions).
 final activeSeasonalThemeProvider = Provider<ActiveSeasonalTheme>((ref) {
   final mode = ref.watch(
     settingsControllerProvider.select(
       (s) => s.value?.seasonalEffectMode ?? SeasonalEffectMode.auto,
     ),
   );
-  return resolveActiveSeasonalTheme(mode);
+  final language = ref.watch(
+    settingsControllerProvider.select(
+      (s) => s.value?.language ?? AppLanguage.spanish,
+    ),
+  );
+  return resolveActiveSeasonalTheme(
+    mode,
+    countryCode: detectDeviceCountryCode(),
+    languageCode: language.code,
+  );
 });
 
 final remoteMusicDataSourceProvider = Provider<RemoteMusicDataSource>((ref) {
