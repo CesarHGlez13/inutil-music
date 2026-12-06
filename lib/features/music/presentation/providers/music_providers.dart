@@ -42,7 +42,11 @@ import '../../../../services/downloader/innertube_download_service.dart';
 import '../../../../services/audio_sources/audio_source_policy.dart';
 import '../../../../services/audio_sources/audio_format_details.dart';
 import '../../../../services/live/tiktok_live_command_service.dart';
+import '../../../../services/downloader/fallback_audio_resolver.dart';
+import '../../../../services/hifi/hifi_multi_instance_audio_resolver.dart';
+import '../../../../services/jiosaavn/jiosaavn_audio_resolver.dart';
 import '../../../../services/lyrics/lyrics_service.dart';
+import '../../../../services/soundcloud/soundcloud_audio_resolver.dart';
 import '../../../../services/media_vault/inutix_media_vault_client.dart';
 import '../../../../services/recommendations/session_skip_feedback.dart';
 import '../../../../services/visual_track_identity.dart';
@@ -3439,9 +3443,45 @@ final downloadAudioProvider = Provider<DownloadAudio>((ref) {
 });
 
 final audioStreamResolverProvider = Provider<AudioStreamResolver>((ref) {
-  final resolver = InnerTubeAudioResolver(
+  final primary = InnerTubeAudioResolver(
     ref.watch(innerTubePlaybackServiceProvider),
   );
+  if (AppPlatform.isFlutterTest) {
+    ref.onDispose(() => unawaited(primary.dispose()));
+    return primary;
+  }
+
+  bool preferLowBitrate() {
+    final pressure = PlaybackNetworkPressure.instance;
+    return pressure.shouldDeferHeavyVisuals || pressure.isSlowNetwork;
+  }
+
+  bool preferHighQuality() {
+    if (preferLowBitrate()) return false;
+    final settings = ref.read(settingsControllerProvider).value;
+    return (settings?.wifiAudioQuality ?? AudioQualityProfile.high) ==
+        AudioQualityProfile.high;
+  }
+
+  final jioFallback = JioSaavnFallbackAudioResolver(
+    ref.watch(jioSaavnAudioResolverProvider),
+    preferLowBitrate: preferLowBitrate,
+    preferHighQuality: preferHighQuality,
+  );
+  final hifiTier = HiFiMultiInstanceAudioResolver(
+    preferLowBitrate: preferLowBitrate,
+    preferHighQuality: preferHighQuality,
+  );
+  final soundCloudFallback = SoundCloudAudioResolver(
+    preferLowBitrate: preferLowBitrate,
+  );
+
+  final resolver = FallbackAudioResolver([
+    primary,
+    jioFallback,
+    hifiTier,
+    soundCloudFallback,
+  ]);
   ref.onDispose(() => unawaited(resolver.dispose()));
   return resolver;
 });

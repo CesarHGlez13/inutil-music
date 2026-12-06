@@ -303,16 +303,44 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 ),
             const SizedBox(width: 10),
             Expanded(
-              child: Text(
-                key: const ValueKey('home-tab-title'),
-                homeGreetingText,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: appTabTitleStyle(context).copyWith(
-                  fontSize: 20.5,
-                  letterSpacing: -0.45,
-                  height: 1.12,
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  Flexible(
+                    child: Text(
+                      key: const ValueKey('home-tab-title'),
+                      'Inutix',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: appTabTitleStyle(context).copyWith(
+                        fontSize: 21.5,
+                        letterSpacing: -0.55,
+                        height: 1.1,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 6),
+                  Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 6.5,
+                      vertical: 2.5,
+                    ),
+                    decoration: BoxDecoration(
+                      color: isDark ? Colors.white : colors.onSurface,
+                      borderRadius: BorderRadius.circular(6),
+                    ),
+                    child: Text(
+                      'MUSIC',
+                      style: TextStyle(
+                        color: isDark ? Colors.black : colors.surface,
+                        fontSize: 10,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: 0.45,
+                        height: 1.0,
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
             const SizedBox(width: 6),
@@ -370,6 +398,57 @@ class _HomeViewState extends ConsumerState<_HomeView> {
             ? const ScrollCacheExtent.pixels(600)
             : const ScrollCacheExtent.pixels(900),
         slivers: [
+          SliverToBoxAdapter(
+            child: Padding(
+              padding: const EdgeInsets.fromLTRB(
+                appTabTitleHorizontalPadding,
+                4,
+                appTabTitleHorizontalPadding,
+                10,
+              ),
+              child: Row(
+                children: [
+                  Expanded(
+                    child: Text(
+                      key: const ValueKey('home-greeting-title'),
+                      homeGreetingText,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: appTabTitleStyle(context).copyWith(
+                        fontSize: 23.5,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.55,
+                        height: 1.14,
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 10),
+                  _headerActionPill(
+                    key: const ValueKey('home-greeting-refresh-button'),
+                    tooltip: strings.refreshHomeRecommendations,
+                    onPressed: () {
+                      HapticFeedback.lightImpact();
+                      unawaited(
+                        Future.wait<void>([
+                          ref
+                              .read(homeRecommendationsProvider.notifier)
+                              .refresh(),
+                          ref
+                              .read(personalizedReleasesProvider.notifier)
+                              .refresh(forceNetwork: true),
+                        ]),
+                      );
+                    },
+                    child: Icon(
+                      Icons.refresh_rounded,
+                      size: 18,
+                      color: colors.onSurface.withValues(alpha: 0.84),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
           SliverToBoxAdapter(
             child: Padding(
               padding: const EdgeInsets.fromLTRB(4, 2, 4, 12),

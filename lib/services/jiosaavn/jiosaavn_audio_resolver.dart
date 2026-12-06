@@ -221,6 +221,112 @@ class JioSaavnAudioResolver {
     return null;
   }
 
+  /// Resolves a playable multi-bitrate AAC stream (`48 / 96 / 160 / 320 kbps`)
+  /// adapted to current network conditions when used as a resilient fallback
+  /// audio resolver.
+  Future<AudioStreamResolution?> resolveAdaptive(
+    TrackInfo track, {
+    required bool preferLowBitrate,
+    required bool preferHighQuality,
+    bool Function()? shouldContinue,
+  }) async {
+    if (_disposed || !_continues(shouldContinue)) return null;
+    if (track.title.trim().isEmpty) return null;
+
+    final ladder = preferLowBitrate
+        ? const <int>[96, 48, 160]
+        : preferHighQuality
+        ? const <int>[320, 160, 96]
+        : const <int>[160, 96, 320, 48];
+
+    try {
+      final candidates = <String, JioSaavnSong>{};
+      for (final query in _matcher.searchQueries(track)) {
+        if (!_continues(shouldContinue)) return null;
+        final response = await _api({
+          '__call': 'search.getResults',
+          'q': query,
+          'p': '1',
+          'n': '10',
+        });
+        if (!_continues(shouldContinue)) return null;
+        final rows = response is Map ? response['results'] : null;
+        if (rows is List) {
+          for (final row in rows.take(10)) {
+            final song = JioSaavnSong.fromJson(row);
+            if (song != null) candidates[song.id] = song;
+          }
+        }
+        final ranked = _matcher.rankedMatches(track, candidates.values);
+        if (ranked.isEmpty) continue;
+        final chosen = ranked.first;
+        final details = await _api({
+          '__call': 'song.getDetails',
+          'pids': chosen.id,
+        });
+        if (!_continues(shouldContinue)) return null;
+        final verified = _detailsSong(details, chosen.id);
+        if (verified == null ||
+            _matcher.rankedMatches(track, [verified]).isEmpty) {
+          return null;
+        }
+        for (final targetKbps in ladder) {
+          if (!_continues(shouldContinue)) return null;
+          if (targetKbps >= 320 && !verified.supports320) continue;
+          final uri = decodeJioSaavnUri(
+            verified.encryptedMediaUrl,
+            targetKbps: targetKbps,
+          );
+          if (uri == null) continue;
+          final expiresAt = _streamExpiry(uri, _now(), cacheDuration);
+          if (!expiresAt.isAfter(_now().add(const Duration(seconds: 15)))) {
+            continue;
+          }
+          final probe = await _transport.get(
+            uri,
+            headers: const {
+              'Range': 'bytes=0-4095',
+              'Accept-Encoding': 'identity',
+              'User-Agent': 'Mozilla/5.0',
+            },
+            maximumBytes: 4096,
+            readPrefix: true,
+          );
+          final totalBytes = _verifiedAdaptiveProbeLength(
+            probe,
+            verified.duration,
+            targetKbps: targetKbps,
+          );
+          if (!_continues(shouldContinue) || totalBytes == null) continue;
+          final format = await probeJioSaavnAudioFormat(
+            uri,
+            transport: _transport,
+            prefix: probe,
+            fileLength: totalBytes,
+            shouldContinue: () => _continues(shouldContinue),
+          );
+          if (!_continues(shouldContinue)) return null;
+          return AudioStreamResolution(
+            source: AudioStreamSource.jioSaavn,
+            streamUrl: uri.toString(),
+            streamExtension: 'm4a',
+            streamMimeType: 'audio/mp4',
+            codec: format?.codec ?? 'aac',
+            bitrate: format?.bitrate ?? (targetKbps * 1000),
+            sampleRate: format?.sampleRate,
+            channels: format?.channels,
+            formatId: 'jiosaavn:${verified.id}:$targetKbps',
+            httpHeaders: const {'User-Agent': 'Mozilla/5.0'},
+            expiresAt: expiresAt,
+          );
+        }
+      }
+    } on Object {
+      return null;
+    }
+    return null;
+  }
+
   Future<Object?> _api(Map<String, String> parameters) async {
     final response = await _transport.get(
       _endpoint.replace(
@@ -266,8 +372,19 @@ JioSaavnSong? _detailsSong(Object? json, String expectedId) {
 
 /// Decodes the catalog's public URL-obfuscation format. Only its explicitly
 /// offered 320 rendition is requested, on the catalog's own HTTPS CDN.
-Uri? decodeJioSaavn320Uri(String? encoded) {
+Uri? decodeJioSaavn320Uri(String? encoded) =>
+    decodeJioSaavnUri(encoded, targetKbps: 320);
+
+/// Decodes the catalog's public URL-obfuscation format and targets a specific
+/// bitrate rendition (`48`, `96`, `160`, or `320` kbps AAC) on its HTTPS CDN.
+Uri? decodeJioSaavnUri(String? encoded, {required int targetKbps}) {
   if (encoded == null || encoded.length > 8192) return null;
+  final allowedKbps = switch (targetKbps) {
+    <= 48 => 48,
+    <= 96 => 96,
+    <= 160 => 160,
+    _ => 320,
+  };
   try {
     final input = base64.decode(encoded);
     if (input.isEmpty || input.length % 8 != 0) return null;
@@ -300,7 +417,7 @@ Uri? decodeJioSaavn320Uri(String? encoded) {
     if (!rendition.hasMatch(uri.path)) return null;
     return uri.replace(
       scheme: 'https',
-      path: uri.path.replaceFirst(rendition, '_320.mp4'),
+      path: uri.path.replaceFirst(rendition, '_$allowedKbps.mp4'),
     );
   } on Object {
     return null;
@@ -325,7 +442,14 @@ DateTime _streamExpiry(Uri uri, DateTime now, Duration maximumAge) {
   return expiresAt;
 }
 
-int? _verifiedProbeLength(JioSaavnHttpResponse response, Duration duration) {
+int? _verifiedProbeLength(JioSaavnHttpResponse response, Duration duration) =>
+    _verifiedAdaptiveProbeLength(response, duration, targetKbps: 320);
+
+int? _verifiedAdaptiveProbeLength(
+  JioSaavnHttpResponse response,
+  Duration duration, {
+  required int targetKbps,
+}) {
   if ((response.statusCode != 200 && response.statusCode != 206) ||
       response.body.length < 12 ||
       ascii.decode(response.body.sublist(4, 8), allowInvalid: true) != 'ftyp') {
@@ -339,10 +463,55 @@ int? _verifiedProbeLength(JioSaavnHttpResponse response, Duration duration) {
       ? int.tryParse(range?.group(1) ?? '')
       : int.tryParse(response.headers['content-length'] ?? '');
   if (total == null || total <= 0) return null;
-  // A valid MP4 URL alone is not evidence of 320 kbps. Reject shortened
-  // previews or lower-bitrate objects served under an unexpected CDN alias.
+  if (duration.inMilliseconds <= 0) return total;
   final estimatedBitrate = total * 8000 ~/ duration.inMilliseconds;
-  return estimatedBitrate >= 256000 ? total : null;
+  final minAcceptable = targetKbps >= 320
+      ? 256000
+      : (targetKbps * 650).clamp(28000, 256000);
+  return estimatedBitrate >= minAcceptable ? total : null;
+}
+
+/// Adapts [JioSaavnAudioResolver] into the primary [FallbackAudioResolver]
+/// chain with adaptive `48 / 96 / 160 / 320 kbps` AAC selection.
+class JioSaavnFallbackAudioResolver
+    implements AudioStreamResolver, ContinuationAwareAudioStreamResolver {
+  JioSaavnFallbackAudioResolver(
+    this._resolver, {
+    required this.preferLowBitrate,
+    required this.preferHighQuality,
+  });
+
+  final JioSaavnAudioResolver _resolver;
+  final bool Function() preferLowBitrate;
+  final bool Function() preferHighQuality;
+
+  @override
+  Future<AudioStreamResolution> resolve(TrackInfo track) =>
+      resolveWhileCurrent(track);
+
+  @override
+  Future<AudioStreamResolution> resolveWhileCurrent(
+    TrackInfo track, {
+    AudioResolverContinuationCallback? shouldContinue,
+  }) async {
+    final resolved = await _resolver.resolveAdaptive(
+      track,
+      preferLowBitrate: preferLowBitrate(),
+      preferHighQuality: preferHighQuality(),
+      shouldContinue: shouldContinue,
+    );
+    if (resolved == null || !resolved.isUsable) {
+      throw const AudioStreamResolverException(
+        'Adaptive catalog fallback did not return a matching stream.',
+      );
+    }
+    return resolved;
+  }
+
+  @override
+  Future<void> dispose() async {
+    // Lifecycle of the underlying JioSaavnAudioResolver is owned by its provider.
+  }
 }
 
 bool _continues(bool Function()? callback) {

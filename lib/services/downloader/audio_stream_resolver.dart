@@ -117,8 +117,14 @@ enum AudioStreamSource {
   /// An InnerTube client selected after the default path was rejected.
   innerTubeFallback,
 
-  /// A verified higher-quality rendition of the same catalog recording.
+  /// A verified rendition of the same catalog recording (48/96/160/320 AAC).
   jioSaavn,
+
+  /// Multi-instance HiFi tier (AAC 96 kbps -> AAC 320 kbps -> FLAC lossless).
+  hiFi,
+
+  /// Multi-bitrate SoundCloud fallback (LQ ~64 kbps -> SQ ~128-160 kbps).
+  soundCloud,
 }
 
 /// Controls which portion of a resolver chain may be used.

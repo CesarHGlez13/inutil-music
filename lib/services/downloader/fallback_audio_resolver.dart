@@ -48,6 +48,11 @@ class FallbackAudioResolver
             : await resolver.resolve(track);
         _ensureActive(shouldContinue);
         if (result.isUsable) {
+          if (index > 0 &&
+              result.source != AudioStreamSource.innerTube &&
+              result.source != AudioStreamSource.innerTubeFallback) {
+            return result;
+          }
           return result.withSource(_sourceForIndex(index));
         }
         lastError = AudioStreamResolverException(

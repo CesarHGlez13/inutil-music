@@ -2828,9 +2828,11 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       return;
     }
     final provider = switch (source) {
-      AudioStreamSource.innerTube => 'InnerTube principal',
-      AudioStreamSource.innerTubeFallback => 'InnerTube alternativo',
-      AudioStreamSource.jioSaavn => 'JioSaavn',
+      AudioStreamSource.innerTube => 'primary_stream',
+      AudioStreamSource.innerTubeFallback => 'secondary_stream',
+      AudioStreamSource.jioSaavn => 'catalog_adaptive_stream',
+      AudioStreamSource.hiFi => 'hifi_adaptive_tier',
+      AudioStreamSource.soundCloud => 'community_adaptive_stream',
     };
     final detail = readableAudioStreamError(error);
     debugPrint(
@@ -3130,6 +3132,12 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   AudioStreamSource _streamSourceFor(TrackInfo track) {
     if (track.streamSource == AudioStreamSource.jioSaavn.name) {
       return AudioStreamSource.jioSaavn;
+    }
+    if (track.streamSource == AudioStreamSource.hiFi.name) {
+      return AudioStreamSource.hiFi;
+    }
+    if (track.streamSource == AudioStreamSource.soundCloud.name) {
+      return AudioStreamSource.soundCloud;
     }
     return track.streamSource == AudioStreamSource.innerTubeFallback.name
         ? AudioStreamSource.innerTubeFallback

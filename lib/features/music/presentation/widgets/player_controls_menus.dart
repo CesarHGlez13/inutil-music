@@ -478,7 +478,8 @@ class _PlayerMenu extends ConsumerWidget {
                   // Keep the original player context: the menu has already closed
                   // before navigation, the playlist picker or the native share sheet.
                   if (value == null || !actionContext.mounted) return;
-                  if (value.startsWith('visual-transition:')) {
+                  if (value.startsWith('visual-transition:') &&
+                      value != 'visual-transition:open-picker') {
                     final code = value.substring('visual-transition:'.length);
                     final nextStyle = PlayerVisualTransitionStyle.fromCode(
                       code,
