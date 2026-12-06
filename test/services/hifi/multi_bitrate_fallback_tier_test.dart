@@ -5,10 +5,14 @@ import 'package:inutil_music/features/music/domain/entities/track_info.dart';
 import 'package:inutil_music/services/downloader/audio_stream_resolver.dart';
 import 'package:inutil_music/services/downloader/fallback_audio_resolver.dart';
 import 'package:inutil_music/services/hifi/hifi_multi_instance_audio_resolver.dart';
+import 'package:inutil_music/services/search/secondary_catalog_search_service.dart';
 
 class _AlwaysFailingResolver implements AudioStreamResolver {
+  int calls = 0;
+
   @override
   Future<AudioStreamResolution> resolve(TrackInfo track) async {
+    calls++;
     throw const AudioStreamResolverException('primary failed');
   }
 
@@ -19,9 +23,11 @@ class _AlwaysFailingResolver implements AudioStreamResolver {
 class _FixedSourceResolver implements AudioStreamResolver {
   _FixedSourceResolver(this.source);
   final AudioStreamSource source;
+  int calls = 0;
 
   @override
   Future<AudioStreamResolution> resolve(TrackInfo track) async {
+    calls++;
     return AudioStreamResolution(
       source: source,
       streamUrl: 'https://cdn.example.com/audio.m4a',
@@ -156,6 +162,97 @@ void main() {
       expect(res.source, AudioStreamSource.hiFi);
       expect(res.bitrate, 96000);
       await chain.dispose();
+    });
+
+    test('per-tier circuit breaker demotes failing Tier 1 so Tier 2 runs first in 0ms', () async {
+      var now = DateTime(2026, 12, 6, 10, 0, 0);
+      final tier1 = _AlwaysFailingResolver();
+      final tier2 = _FixedSourceResolver(AudioStreamSource.jioSaavn);
+      final chain = FallbackAudioResolver(
+        [tier1, tier2],
+        now: () => now,
+        tripThreshold: 3,
+      );
+      const track = TrackInfo(
+        id: 't1',
+        title: "It Ain't Me",
+        artist: 'Kygo, Selena Gomez',
+        url: 'https://music.youtube.com/watch?v=abc',
+      );
+
+      // First 3 tracks trip Tier 1 circuit breaker.
+      for (var i = 0; i < 3; i++) {
+        final r = await chain.resolve(track);
+        expect(r.source, AudioStreamSource.jioSaavn);
+      }
+      expect(tier1.calls, 3);
+      expect(chain.isTierCircuitOpen(0), isTrue);
+
+      // Track 4 skips Tier 1 completely (0 calls to tier1) and goes straight to Tier 2.
+      final r4 = await chain.resolve(track);
+      expect(r4.source, AudioStreamSource.jioSaavn);
+      expect(tier1.calls, 3);
+      expect(tier2.calls, 4);
+
+      // After cooldown expires, Tier 1 is probed again.
+      now = now.add(const Duration(minutes: 4));
+      expect(chain.isTierCircuitOpen(0), isFalse);
+      await chain.resolve(track);
+      expect(tier1.calls, 4);
+      await chain.dispose();
+    });
+
+    test('authorization guard blocks audio resolution when license is inactive', () async {
+      final tier1 = _FixedSourceResolver(AudioStreamSource.innerTube);
+      final chain = FallbackAudioResolver(
+        [tier1],
+        isAuthorized: () => false,
+      );
+      const track = TrackInfo(
+        id: 't1',
+        title: 'Test',
+        artist: 'Artist',
+        url: 'https://music.youtube.com/watch?v=abc',
+      );
+      await expectLater(
+        chain.resolve(track),
+        throwsA(isA<AudioStreamResolverException>()),
+      );
+      expect(tier1.calls, 0);
+      await chain.dispose();
+    });
+  });
+
+  group('SecondaryCatalogSearchService iTunes parser', () {
+    test('parses 600px tracks, deduplicates, and filters short clips', () {
+      final tracks = parseItunesSearchTracks({
+        'results': [
+          {
+            'trackId': 12345,
+            'trackName': "It Ain't Me",
+            'artistName': 'Kygo & Selena Gomez',
+            'collectionName': "It Ain't Me - Single",
+            'trackTimeMillis': 220000,
+            'artworkUrl100': 'https://is1-ssl.mzstatic.com/image/100x100bb.jpg',
+          },
+          {
+            'trackId': 12346,
+            'trackName': "It Ain't Me",
+            'artistName': 'Kygo & Selena Gomez',
+            'trackTimeMillis': 220000,
+          },
+          {
+            'trackId': 99999,
+            'trackName': 'Short Intro',
+            'artistName': 'Kygo',
+            'trackTimeMillis': 15000,
+          },
+        ],
+      });
+      expect(tracks, hasLength(1));
+      expect(tracks.first.title, "It Ain't Me");
+      expect(tracks.first.thumbnailUrl, contains('600x600bb.jpg'));
+      expect(tracks.first.duration, const Duration(seconds: 220));
     });
   });
 }

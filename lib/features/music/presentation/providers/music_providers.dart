@@ -46,6 +46,7 @@ import '../../../../services/downloader/fallback_audio_resolver.dart';
 import '../../../../services/hifi/hifi_multi_instance_audio_resolver.dart';
 import '../../../../services/jiosaavn/jiosaavn_audio_resolver.dart';
 import '../../../../services/lyrics/lyrics_service.dart';
+import '../../../../services/search/secondary_catalog_search_service.dart';
 import '../../../../services/soundcloud/soundcloud_audio_resolver.dart';
 import '../../../../services/media_vault/inutix_media_vault_client.dart';
 import '../../../../services/recommendations/session_skip_feedback.dart';
@@ -3354,10 +3355,21 @@ bool _isHomeArtistOnlySection(HomeRecommendationSection section) {
       section.items.every((item) => item is HomeRecommendationArtistItem);
 }
 
+final secondaryCatalogSearchProvider = Provider<SecondaryCatalogSearchService>((
+  ref,
+) {
+  final service = SecondaryCatalogSearchService();
+  ref.onDispose(() => unawaited(service.dispose()));
+  return service;
+});
+
 final remoteMusicDataSourceProvider = Provider<RemoteMusicDataSource>((ref) {
   return RemoteMusicDataSource(
     ref.watch(downloaderServiceProvider),
     youtubeMusicSearch: ref.watch(youtubeMusicSearchProvider),
+    secondaryCatalogSearch: AppPlatform.isFlutterTest
+        ? null
+        : ref.watch(secondaryCatalogSearchProvider),
   );
 });
 
@@ -3476,12 +3488,15 @@ final audioStreamResolverProvider = Provider<AudioStreamResolver>((ref) {
     preferLowBitrate: preferLowBitrate,
   );
 
-  final resolver = FallbackAudioResolver([
-    primary,
-    jioFallback,
-    hifiTier,
-    soundCloudFallback,
-  ]);
+  final resolver = FallbackAudioResolver(
+    [
+      primary,
+      jioFallback,
+      hifiTier,
+      soundCloudFallback,
+    ],
+    isAuthorized: () => InutilAuthService.instance.canStreamOnline,
+  );
   ref.onDispose(() => unawaited(resolver.dispose()));
   return resolver;
 });

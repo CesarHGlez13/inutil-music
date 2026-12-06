@@ -1,5 +1,6 @@
 import '../../../../core/utils/image_source.dart';
 import '../../../../services/downloader/downloader_service.dart';
+import '../../../../services/search/secondary_catalog_search_service.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../domain/entities/download_options.dart';
 import '../../domain/entities/download_result.dart';
@@ -50,10 +51,12 @@ class RemoteMusicDataSource {
   const RemoteMusicDataSource(
     this._downloaderService, {
     this.youtubeMusicSearch,
+    this.secondaryCatalogSearch,
   });
 
   final DownloaderService _downloaderService;
   final YouTubeMusicSearch? youtubeMusicSearch;
+  final SecondaryCatalogSearchService? secondaryCatalogSearch;
 
   Stream<DownloadProgress> get progressStream =>
       _downloaderService.progressStream;
@@ -83,7 +86,22 @@ class RemoteMusicDataSource {
         // the catalog bootstrap, request, or response format is unavailable.
       }
     }
-    return _downloaderService.search(query);
+    try {
+      final results = await _downloaderService.search(query);
+      if (results.isNotEmpty) return results;
+    } catch (error) {
+      final secondary = secondaryCatalogSearch;
+      if (secondary == null || _isDirectYouTubeReference(query)) rethrow;
+      final fallbackTracks = await secondary.searchSongs(query);
+      if (fallbackTracks.isNotEmpty) return fallbackTracks;
+      rethrow;
+    }
+    final secondary = secondaryCatalogSearch;
+    if (secondary != null && !_isDirectYouTubeReference(query)) {
+      final fallbackTracks = await secondary.searchSongs(query);
+      if (fallbackTracks.isNotEmpty) return fallbackTracks;
+    }
+    return const <TrackInfo>[];
   }
 
   /// Searches one YouTube Music category without eagerly requesting the other
@@ -192,11 +210,37 @@ class RemoteMusicDataSource {
     String query, {
     Object? primaryError,
   }) async {
-    final tracks = await _downloaderService.search(query);
+    try {
+      final tracks = await _downloaderService.search(query);
+      if (tracks.isNotEmpty ||
+          secondaryCatalogSearch == null ||
+          _isDirectYouTubeReference(query)) {
+        return SearchPage(
+          category: SearchCategory.videos,
+          backend: SearchBackend.innerTubeVideoFallback,
+          tracks: tracks,
+          primaryError: primaryError,
+        );
+      }
+    } catch (_) {
+      final secondary = secondaryCatalogSearch;
+      if (secondary == null || _isDirectYouTubeReference(query)) rethrow;
+      final secondaryTracks = await secondary.searchSongs(query);
+      if (secondaryTracks.isNotEmpty) {
+        return SearchPage(
+          category: SearchCategory.songs,
+          backend: SearchBackend.innerTubeVideoFallback,
+          tracks: secondaryTracks,
+          primaryError: primaryError,
+        );
+      }
+      rethrow;
+    }
+    final secondaryTracks = await secondaryCatalogSearch!.searchSongs(query);
     return SearchPage(
-      category: SearchCategory.videos,
+      category: SearchCategory.songs,
       backend: SearchBackend.innerTubeVideoFallback,
-      tracks: tracks,
+      tracks: secondaryTracks,
       primaryError: primaryError,
     );
   }
