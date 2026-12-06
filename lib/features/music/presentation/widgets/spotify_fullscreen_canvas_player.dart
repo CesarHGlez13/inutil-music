@@ -408,6 +408,7 @@ class _SpotifyFullscreenCanvasPlayerState
               key: const ValueKey('player-hd-seasonal-top-overlay'),
               theme: ref.watch(activeSeasonalThemeProvider),
               variant: SeasonalSurfaceVariant.playerTop,
+              countryCode: ref.watch(effectiveSeasonalCountryCodeProvider),
               enabled: !widget.transitioning && !isLyricsOpen,
             ),
           ),

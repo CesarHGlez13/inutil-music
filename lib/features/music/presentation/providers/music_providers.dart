@@ -3364,22 +3364,58 @@ final secondaryCatalogSearchProvider = Provider<SecondaryCatalogSearchService>((
   return service;
 });
 
+/// In-memory country simulator for QA preview while
+/// [kShowSeasonalQaPreviewStudio] is enabled (`null` = real OS locale).
+class SeasonalQaCountryNotifier extends Notifier<String?> {
+  @override
+  String? build() => null;
+
+  void setCountry(String? countryCode) {
+    state = countryCode;
+  }
+}
+
+final seasonalQaCountryOverrideProvider =
+    NotifierProvider<SeasonalQaCountryNotifier, String?>(
+      SeasonalQaCountryNotifier.new,
+    );
+
+/// Effective ISO-3166 country code used for seasonal holidays and regional
+/// palettes (always falls back to the real OS locale when QA studio is hidden).
+final effectiveSeasonalCountryCodeProvider = Provider<String>((ref) {
+  final qaOverride = kShowSeasonalQaPreviewStudio
+      ? ref.watch(seasonalQaCountryOverrideProvider)
+      : null;
+  return qaOverride ?? detectDeviceCountryCode();
+});
+
 /// Resolved active seasonal atmospheric theme derived from Settings, date,
 /// and device locale region (zero GPS permissions).
+///
+/// When [kShowSeasonalQaPreviewStudio] is `false` (production), any persisted
+/// manual preview preset silently collapses back to [SeasonalEffectMode.auto]
+/// (preserving [SeasonalEffectMode.off]) so regional holidays only fire
+/// automatically in their matching country.
 final activeSeasonalThemeProvider = Provider<ActiveSeasonalTheme>((ref) {
-  final mode = ref.watch(
+  final rawMode = ref.watch(
     settingsControllerProvider.select(
       (s) => s.value?.seasonalEffectMode ?? SeasonalEffectMode.auto,
     ),
   );
+  final effectiveMode = kShowSeasonalQaPreviewStudio
+      ? rawMode
+      : (rawMode == SeasonalEffectMode.off
+            ? SeasonalEffectMode.off
+            : SeasonalEffectMode.auto);
   final language = ref.watch(
     settingsControllerProvider.select(
       (s) => s.value?.language ?? AppLanguage.spanish,
     ),
   );
+  final countryCode = ref.watch(effectiveSeasonalCountryCodeProvider);
   return resolveActiveSeasonalTheme(
-    mode,
-    countryCode: detectDeviceCountryCode(),
+    effectiveMode,
+    countryCode: countryCode,
     languageCode: language.code,
   );
 });

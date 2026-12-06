@@ -229,6 +229,36 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
           icon: Icons.celebration_rounded,
         ),
         (
+          mode: SeasonalEffectMode.threeKings,
+          label: 'Día de Reyes',
+          icon: Icons.auto_awesome_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.carnival,
+          label: 'Carnaval',
+          icon: Icons.theater_comedy_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.valentine,
+          label: 'San Valentín',
+          icon: Icons.favorite_outline_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.stPatricks,
+          label: 'San Patricio',
+          icon: Icons.eco_rounded,
+        ),
+        (
+          mode: SeasonalEffectMode.spring,
+          label: 'Primavera',
+          icon: Icons.wb_sunny_outlined,
+        ),
+        (
+          mode: SeasonalEffectMode.mothersDay,
+          label: 'Día Madres',
+          icon: Icons.filter_vintage_rounded,
+        ),
+        (
           mode: SeasonalEffectMode.patriotic,
           label: 'Fiestas Patrias',
           icon: Icons.flag_rounded,
@@ -249,9 +279,9 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
           icon: Icons.park_rounded,
         ),
         (
-          mode: SeasonalEffectMode.valentine,
-          label: 'San Valentín',
-          icon: Icons.favorite_outline_rounded,
+          mode: SeasonalEffectMode.velitas,
+          label: 'Velitas (CO)',
+          icon: Icons.local_fire_department_rounded,
         ),
         (
           mode: SeasonalEffectMode.off,
@@ -274,11 +304,11 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
     final currentSeasonalMode =
         settings?.seasonalEffectMode ?? SeasonalEffectMode.auto;
     final deviceRegion = detectDeviceCountryCode();
-    final resolvedSeasonal = resolveActiveSeasonalTheme(
-      currentSeasonalMode,
-      countryCode: deviceRegion,
-      languageCode: settings?.language.code,
-    );
+    final qaCountryOverride = kShowSeasonalQaPreviewStudio
+        ? ref.watch(seasonalQaCountryOverrideProvider)
+        : null;
+    final effectiveRegion = ref.watch(effectiveSeasonalCountryCodeProvider);
+    final resolvedSeasonal = ref.watch(activeSeasonalThemeProvider);
     final currentMode = settings?.miniPlayerMode ?? MiniPlayerMode.capsule;
     final activeAccent = currentTheme.primaryAccent;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
@@ -353,6 +383,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                 miniMode: currentMode,
                 effectStyle: currentEffect,
                 seasonalTheme: resolvedSeasonal,
+                seasonalCountryCode: effectiveRegion,
               ),
             ),
             Divider(
@@ -700,86 +731,224 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                     const SizedBox(height: 16),
                     const _StudioSectionLabel('EFECTOS DE TEMPORADA'),
                     const SizedBox(height: 6),
-                    Text(
-                      'Se activa según tu región ($deviceRegion, sin GPS): Navidad, Año Nuevo, Día de Muertos/Halloween, Fiestas Patrias y Otoño.',
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.56),
-                        fontSize: 12,
-                        height: 1.3,
-                      ),
-                    ),
-                    const SizedBox(height: 10),
-                    Wrap(
-                      key: const ValueKey('studio-seasonal-mode-wrap'),
-                      spacing: 8,
-                      runSpacing: 8,
-                      children: [
-                        for (final preset in _seasonalPresets)
-                          Material(
-                            color: currentSeasonalMode == preset.mode
-                                ? activeAccent.withValues(alpha: 0.22)
-                                : Colors.white.withValues(alpha: 0.06),
-                            borderRadius: BorderRadius.circular(999),
-                            clipBehavior: Clip.antiAlias,
-                            child: InkWell(
-                              key: ValueKey(
-                                'studio-seasonal-${preset.mode.code}',
+                    if (!kShowSeasonalQaPreviewStudio)
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 10,
+                        ),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.05),
+                          borderRadius: BorderRadius.circular(14),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.09),
+                          ),
+                        ),
+                        child: Row(
+                          children: [
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  const Text(
+                                    'Decoraciones de temporada',
+                                    style: TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 13.5,
+                                      fontWeight: FontWeight.w700,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    'Aparecen automáticamente en fechas especiales de tu región ($deviceRegion).',
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(alpha: 0.56),
+                                      fontSize: 11.8,
+                                      height: 1.25,
+                                    ),
+                                  ),
+                                ],
                               ),
-                              onTap: () {
+                            ),
+                            const SizedBox(width: 10),
+                            Switch.adaptive(
+                              key: const ValueKey('studio-seasonal-prod-toggle'),
+                              value: currentSeasonalMode != SeasonalEffectMode.off,
+                              activeThumbColor: activeAccent,
+                              onChanged: (enabled) {
                                 HapticFeedback.selectionClick();
                                 unawaited(
-                                  controller.setSeasonalEffectMode(preset.mode),
+                                  controller.setSeasonalEffectMode(
+                                    enabled
+                                        ? SeasonalEffectMode.auto
+                                        : SeasonalEffectMode.off,
+                                  ),
                                 );
                               },
-                              child: Container(
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 12,
-                                  vertical: 8,
+                            ),
+                          ],
+                        ),
+                      )
+                    else ...[
+                      Text(
+                        'Modo QA: prueba cualquier festividad y país ($effectiveRegion). En producción solo aparece un interruptor Activar/Desactivar y cada fiesta salta únicamente en su región.',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.56),
+                          fontSize: 12,
+                          height: 1.3,
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      Wrap(
+                        key: const ValueKey('studio-seasonal-mode-wrap'),
+                        spacing: 8,
+                        runSpacing: 8,
+                        children: [
+                          for (final preset in _seasonalPresets)
+                            Material(
+                              color: currentSeasonalMode == preset.mode
+                                  ? activeAccent.withValues(alpha: 0.22)
+                                  : Colors.white.withValues(alpha: 0.06),
+                              borderRadius: BorderRadius.circular(999),
+                              clipBehavior: Clip.antiAlias,
+                              child: InkWell(
+                                key: ValueKey(
+                                  'studio-seasonal-${preset.mode.code}',
                                 ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(999),
-                                  border: Border.all(
-                                    color: currentSeasonalMode == preset.mode
-                                        ? activeAccent.withValues(alpha: 0.72)
-                                        : Colors.white.withValues(alpha: 0.10),
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  unawaited(
+                                    controller.setSeasonalEffectMode(preset.mode),
+                                  );
+                                },
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 12,
+                                    vertical: 8,
                                   ),
-                                ),
-                                child: Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: [
-                                    Icon(
-                                      preset.icon,
-                                      size: 15,
+                                  decoration: BoxDecoration(
+                                    borderRadius: BorderRadius.circular(999),
+                                    border: Border.all(
                                       color: currentSeasonalMode == preset.mode
-                                          ? activeAccent
-                                          : Colors.white.withValues(alpha: 0.8),
+                                          ? activeAccent.withValues(alpha: 0.72)
+                                          : Colors.white.withValues(alpha: 0.10),
                                     ),
-                                    const SizedBox(width: 6),
-                                    Text(
-                                      preset.mode == SeasonalEffectMode.patriotic
-                                          ? 'Fiestas ($deviceRegion)'
-                                          : preset.label,
-                                      style: TextStyle(
-                                        color:
-                                            currentSeasonalMode == preset.mode
-                                            ? Colors.white
-                                            : Colors.white.withValues(
-                                                alpha: 0.82,
-                                              ),
-                                        fontSize: 12.2,
-                                        fontWeight:
-                                            currentSeasonalMode == preset.mode
-                                            ? FontWeight.w800
-                                            : FontWeight.w600,
+                                  ),
+                                  child: Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        preset.icon,
+                                        size: 15,
+                                        color: currentSeasonalMode == preset.mode
+                                            ? activeAccent
+                                            : Colors.white.withValues(alpha: 0.8),
                                       ),
-                                    ),
-                                  ],
+                                      const SizedBox(width: 6),
+                                      Text(
+                                        preset.mode == SeasonalEffectMode.patriotic
+                                            ? 'Fiestas ($effectiveRegion)'
+                                            : preset.label,
+                                        style: TextStyle(
+                                          color:
+                                              currentSeasonalMode == preset.mode
+                                              ? Colors.white
+                                              : Colors.white.withValues(
+                                                  alpha: 0.82,
+                                                ),
+                                          fontSize: 12.2,
+                                          fontWeight:
+                                              currentSeasonalMode == preset.mode
+                                              ? FontWeight.w800
+                                              : FontWeight.w600,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
                                 ),
                               ),
                             ),
+                        ],
+                      ),
+                      const SizedBox(height: 12),
+                      Text(
+                        'SIMULAR PAÍS (QA · BANDERAS Y CALENDARIO)',
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.45),
+                          fontSize: 10.5,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                      const SizedBox(height: 7),
+                      Wrap(
+                        key: const ValueKey('studio-seasonal-country-qa-wrap'),
+                        spacing: 6,
+                        runSpacing: 6,
+                        children: [
+                          ChoiceChip(
+                            label: Text('Auto ($deviceRegion)'),
+                            selected: qaCountryOverride == null,
+                            onSelected: (_) {
+                              HapticFeedback.selectionClick();
+                              ref
+                                  .read(
+                                    seasonalQaCountryOverrideProvider.notifier,
+                                  )
+                                  .setCountry(null);
+                            },
+                            labelStyle: TextStyle(
+                              color: qaCountryOverride == null
+                                  ? Colors.white
+                                  : Colors.white70,
+                              fontSize: 11.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                            selectedColor: activeAccent.withValues(alpha: 0.28),
+                            backgroundColor: Colors.white.withValues(alpha: 0.06),
+                            side: BorderSide(
+                              color: qaCountryOverride == null
+                                  ? activeAccent.withValues(alpha: 0.72)
+                                  : Colors.white.withValues(alpha: 0.10),
+                            ),
+                            visualDensity: VisualDensity.compact,
+                            materialTapTargetSize:
+                                MaterialTapTargetSize.shrinkWrap,
                           ),
-                      ],
-                    ),
+                          for (final item in kSeasonalQaCountries)
+                            ChoiceChip(
+                              key: ValueKey('studio-qa-country-${item.code}'),
+                              label: Text(item.label),
+                              selected: qaCountryOverride == item.code,
+                              onSelected: (_) {
+                                HapticFeedback.selectionClick();
+                                ref
+                                    .read(
+                                      seasonalQaCountryOverrideProvider.notifier,
+                                    )
+                                    .setCountry(item.code);
+                              },
+                              labelStyle: TextStyle(
+                                color: qaCountryOverride == item.code
+                                    ? Colors.white
+                                    : Colors.white70,
+                                fontSize: 11.5,
+                                fontWeight: FontWeight.w700,
+                              ),
+                              selectedColor: activeAccent.withValues(alpha: 0.28),
+                              backgroundColor: Colors.white.withValues(alpha: 0.06),
+                              side: BorderSide(
+                                color: qaCountryOverride == item.code
+                                    ? activeAccent.withValues(alpha: 0.72)
+                                    : Colors.white.withValues(alpha: 0.10),
+                              ),
+                              visualDensity: VisualDensity.compact,
+                              materialTapTargetSize:
+                                  MaterialTapTargetSize.shrinkWrap,
+                            ),
+                        ],
+                      ),
+                    ],
                   ],
                 ),
               ),
@@ -802,6 +971,7 @@ class _LiveAppearancePreview extends StatelessWidget {
     required this.miniMode,
     required this.effectStyle,
     this.seasonalTheme = ActiveSeasonalTheme.none,
+    this.seasonalCountryCode,
   });
 
   final AppVisualTheme visualTheme;
@@ -810,6 +980,7 @@ class _LiveAppearancePreview extends StatelessWidget {
   final MiniPlayerMode miniMode;
   final MiniPlayerEffectStyle effectStyle;
   final ActiveSeasonalTheme seasonalTheme;
+  final String? seasonalCountryCode;
 
   @override
   Widget build(BuildContext context) {
@@ -853,6 +1024,7 @@ class _LiveAppearancePreview extends StatelessWidget {
                   isDark: true,
                   effectStyle: effectStyle,
                   seasonalTheme: seasonalTheme,
+                  seasonalCountryCode: seasonalCountryCode,
                 ),
               ),
             ),
@@ -1104,9 +1276,12 @@ class _LiveAppearancePreview extends StatelessWidget {
             Positioned.fill(
               child: IgnorePointer(
                 child: InutixSeasonalOverlay(
-                  key: ValueKey('studio-live-seasonal-${seasonalTheme.name}'),
+                  key: ValueKey(
+                    'studio-live-seasonal-${seasonalTheme.name}-${seasonalCountryCode ?? ''}',
+                  ),
                   theme: seasonalTheme,
                   variant: SeasonalSurfaceVariant.homeHeader,
+                  countryCode: seasonalCountryCode,
                 ),
               ),
             ),
@@ -1945,6 +2120,9 @@ class MiniPlayer extends ConsumerWidget {
                       isDark: isDark,
                       effectStyle: effectStyle,
                       seasonalTheme: ref.watch(activeSeasonalThemeProvider),
+                      seasonalCountryCode: ref.watch(
+                        effectiveSeasonalCountryCodeProvider,
+                      ),
                     ),
                   ),
                 ),
@@ -2807,6 +2985,7 @@ class _MiniEqualizerBackground extends StatefulWidget {
     required this.isDark,
     this.effectStyle = MiniPlayerEffectStyle.spectrum,
     this.seasonalTheme = ActiveSeasonalTheme.none,
+    this.seasonalCountryCode,
   });
 
   final bool isPlaying;
@@ -2814,6 +2993,7 @@ class _MiniEqualizerBackground extends StatefulWidget {
   final bool isDark;
   final MiniPlayerEffectStyle effectStyle;
   final ActiveSeasonalTheme seasonalTheme;
+  final String? seasonalCountryCode;
 
   @override
   State<_MiniEqualizerBackground> createState() =>
@@ -2932,6 +3112,7 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
             isDark: widget.isDark,
             effectStyle: widget.effectStyle,
             seasonalTheme: widget.seasonalTheme,
+            seasonalCountryCode: widget.seasonalCountryCode,
           ),
         ),
       ),
@@ -2958,6 +3139,7 @@ class _MiniEqualizerPainter extends CustomPainter {
     required this.isDark,
     required this.effectStyle,
     this.seasonalTheme = ActiveSeasonalTheme.none,
+    this.seasonalCountryCode,
   });
 
   final double elapsedSeconds;
@@ -2966,6 +3148,7 @@ class _MiniEqualizerPainter extends CustomPainter {
   final bool isDark;
   final MiniPlayerEffectStyle effectStyle;
   final ActiveSeasonalTheme seasonalTheme;
+  final String? seasonalCountryCode;
 
   static const int _barCount = 26;
 
@@ -2996,6 +3179,7 @@ class _MiniEqualizerPainter extends CustomPainter {
         theme: seasonalTheme,
         elapsedSeconds: elapsedSeconds,
         particleCount: 12,
+        countryCode: seasonalCountryCode,
         opacityScale: (0.48 + 0.14 * energy) * (isDark ? 1.0 : 0.70),
         drawTopFrostRim: seasonalTheme == ActiveSeasonalTheme.christmas,
         compactStrip: true,
@@ -3542,7 +3726,8 @@ class _MiniEqualizerPainter extends CustomPainter {
       accentColor != oldDelegate.accentColor ||
       isDark != oldDelegate.isDark ||
       effectStyle != oldDelegate.effectStyle ||
-      seasonalTheme != oldDelegate.seasonalTheme;
+      seasonalTheme != oldDelegate.seasonalTheme ||
+      seasonalCountryCode != oldDelegate.seasonalCountryCode;
 }
 
 class _MiniBlurBackground extends StatelessWidget {

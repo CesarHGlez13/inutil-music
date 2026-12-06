@@ -220,11 +220,12 @@ class _HomeViewState extends ConsumerState<_HomeView> {
         (s) => s.value?.seasonalEffectMode ?? SeasonalEffectMode.auto,
       ),
     );
+    final seasonalCountryCode = ref.watch(effectiveSeasonalCountryCodeProvider);
     final seasonalGreeting = seasonalMode == SeasonalEffectMode.off
         ? null
         : resolveSeasonalGreeting(
             now: now,
-            countryCode: detectDeviceCountryCode(),
+            countryCode: seasonalCountryCode,
             spanish: !strings.isEnglish,
             firstName: firstName,
           );
@@ -718,6 +719,7 @@ class _HomeViewState extends ConsumerState<_HomeView> {
               key: const ValueKey('home-seasonal-header-overlay'),
               theme: activeSeasonalTheme,
               variant: SeasonalSurfaceVariant.homeHeader,
+              countryCode: seasonalCountryCode,
             ),
           ),
       ],

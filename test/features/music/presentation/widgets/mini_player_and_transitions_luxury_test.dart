@@ -48,7 +48,7 @@ void main() {
   });
 
   test('SeasonalEffectMode resolves global and regional MX/US/LATAM calendar dates accurately', () {
-    expect(SeasonalEffectMode.values.length, 9);
+    expect(SeasonalEffectMode.values.length, 15);
     for (final mode in SeasonalEffectMode.values) {
       expect(SeasonalEffectMode.fromCode(mode.code), mode);
     }
@@ -56,6 +56,31 @@ void main() {
       resolveActiveSeasonalTheme(SeasonalEffectMode.halloween, now: DateTime(2026, 7, 15)),
       ActiveSeasonalTheme.halloweenMist,
     );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.threeKings, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.threeKings,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.carnival, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.carnival,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.stPatricks, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.stPatricks,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.spring, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.spring,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.mothersDay, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.mothersDay,
+    );
+    expect(
+      resolveActiveSeasonalTheme(SeasonalEffectMode.velitas, now: DateTime(2026, 7, 15)),
+      ActiveSeasonalTheme.velitas,
+    );
+
     // Global dates
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 6), countryCode: 'MX'),
@@ -74,21 +99,62 @@ void main() {
       ActiveSeasonalTheme.valentine,
     );
 
-    // Mexico regional holidays
-    expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 15), countryCode: 'MX'),
-      ActiveSeasonalTheme.patriotic,
-    );
-    expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 16), countryCode: 'MX'),
-      ActiveSeasonalTheme.patriotic,
-    );
-    expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 2), countryCode: 'MX'),
-      ActiveSeasonalTheme.halloweenDiaMuertos,
-    );
+    // Strict country exclusivity checks:
+    // 1. Día de Reyes (Jan 6): MX & Hispanic LATAM only, NOT US/BR
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 1, 6), countryCode: 'MX'), ActiveSeasonalTheme.threeKings);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 1, 6), countryCode: 'CO'), ActiveSeasonalTheme.threeKings);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 1, 6), countryCode: 'US'), ActiveSeasonalTheme.christmas);
 
-    // United States regional holidays (4th of July, Thanksgiving, en_US Halloween Mist vs es_US Día de Muertos)
+    // 2. St. Patrick's Day (Mar 17): US ONLY
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 3, 17), countryCode: 'US'), ActiveSeasonalTheme.stPatricks);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 3, 17), countryCode: 'MX'), ActiveSeasonalTheme.none);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 3, 17), countryCode: 'CO'), ActiveSeasonalTheme.none);
+
+    // 3. Movable Carnival (Easter 2026 = Apr 5 -> Carnival Sat..Tue = Feb 14..17)
+    expect(easterSunday(2026), DateTime(2026, 4, 5));
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 2, 16), countryCode: 'BR'), ActiveSeasonalTheme.carnival);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 2, 16), countryCode: 'AR'), ActiveSeasonalTheme.carnival);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 2, 16), countryCode: 'CO'), ActiveSeasonalTheme.carnival);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 2, 16), countryCode: 'US'), ActiveSeasonalTheme.none);
+
+    // 4. Brazil Dia dos Namorados (Jun 12) vs Colombia Amor y Amistad (3rd Sat Sep)
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 6, 12), countryCode: 'BR'), ActiveSeasonalTheme.valentine);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 6, 12), countryCode: 'MX'), ActiveSeasonalTheme.none);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 19), countryCode: 'CO'), ActiveSeasonalTheme.valentine);
+
+    // 5. Mother's Day exact official dates per country
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 5, 10), countryCode: 'MX'), ActiveSeasonalTheme.mothersDay);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 5, 10), countryCode: 'US'), ActiveSeasonalTheme.mothersDay); // 2nd Sun May 2026 = May 10
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 10, 18), countryCode: 'AR'), ActiveSeasonalTheme.mothersDay); // 3rd Sun Oct 2026 = Oct 18
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 10, 18), countryCode: 'MX'), ActiveSeasonalTheme.none);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 8, 15), countryCode: 'CR'), ActiveSeasonalTheme.mothersDay);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 8), countryCode: 'PA'), ActiveSeasonalTheme.mothersDay);
+
+    // 6. Colombia Día de las Velitas (Dec 7–8): CO ONLY
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 7), countryCode: 'CO'), ActiveSeasonalTheme.velitas);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 12, 7), countryCode: 'MX'), ActiveSeasonalTheme.christmas);
+
+    // 7. Spring Equinox: Northern Hemisphere Mar 21 vs Southern Hemisphere Sep 21
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 3, 21), countryCode: 'MX'), ActiveSeasonalTheme.spring);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 3, 21), countryCode: 'US'), ActiveSeasonalTheme.spring);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 3, 21), countryCode: 'AR'), ActiveSeasonalTheme.none);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 21), countryCode: 'AR'), ActiveSeasonalTheme.spring);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 21), countryCode: 'MX'), ActiveSeasonalTheme.none);
+
+    // Mexico regional civic & cultural holidays
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 2, 24), countryCode: 'MX'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 5, 5), countryCode: 'MX'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 15), countryCode: 'MX'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 16), countryCode: 'MX'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 20), countryCode: 'MX'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 11, 2), countryCode: 'MX'), ActiveSeasonalTheme.halloweenDiaMuertos);
+
+    // Cinco de Mayo in US uses Mexico's tricolor palette!
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 5, 5), countryCode: 'US'), ActiveSeasonalTheme.patriotic);
+    expect(resolvePatrioticPaletteCountryCode(countryCode: 'US', now: DateTime(2026, 5, 5)), 'MX');
+    expect(resolvePatrioticPaletteCountryCode(countryCode: 'US', now: DateTime(2026, 7, 4)), 'US');
+
+    // United States regional holidays (4th of July, Thanksgiving, en_US Halloween vs es_US Día de Muertos)
     expect(
       resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 4), countryCode: 'US', languageCode: 'en'),
       ActiveSeasonalTheme.patriotic,
@@ -117,6 +183,8 @@ void main() {
 
     // LATAM regional Independence / Fiestas Patrias
     expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 20), countryCode: 'CO'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 8, 7), countryCode: 'CO'), ActiveSeasonalTheme.patriotic);
+    expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 6, 20), countryCode: 'AR'), ActiveSeasonalTheme.patriotic);
     expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 9), countryCode: 'AR'), ActiveSeasonalTheme.patriotic);
     expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 9, 18), countryCode: 'CL'), ActiveSeasonalTheme.patriotic);
     expect(resolveActiveSeasonalTheme(SeasonalEffectMode.auto, now: DateTime(2026, 7, 28), countryCode: 'PE'), ActiveSeasonalTheme.patriotic);
@@ -133,19 +201,27 @@ void main() {
       resolveActiveSeasonalTheme(SeasonalEffectMode.off, now: DateTime(2026, 12, 25), countryCode: 'MX'),
       ActiveSeasonalTheme.none,
     );
-    expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.patriotic, now: DateTime(2026, 7, 15), countryCode: 'CO'),
-      ActiveSeasonalTheme.patriotic,
-    );
-    expect(
-      resolveActiveSeasonalTheme(SeasonalEffectMode.autumn, now: DateTime(2026, 7, 15), countryCode: 'US'),
-      ActiveSeasonalTheme.autumn,
-    );
 
     // Celebratory Home greetings on iconic dates only
     expect(
       resolveSeasonalGreeting(now: DateTime(2026, 9, 15), countryCode: 'MX', spanish: true, firstName: 'Humberto'),
       '¡Viva México, Humberto!',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 1, 6), countryCode: 'MX', spanish: true, firstName: 'Humberto'),
+      '¡Feliz Día de Reyes, Humberto!',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 12, 7), countryCode: 'CO', spanish: true, firstName: 'Humberto'),
+      '¡Feliz Día de las Velitas, Humberto!',
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 3, 17), countryCode: 'US', spanish: false, firstName: 'Humberto'),
+      "Happy St. Patrick's Day, Humberto",
+    );
+    expect(
+      resolveSeasonalGreeting(now: DateTime(2026, 5, 10), countryCode: 'MX', spanish: true, firstName: 'Humberto'),
+      'Día de las Madres · Humberto',
     );
     expect(
       resolveSeasonalGreeting(now: DateTime(2026, 11, 2), countryCode: 'MX', spanish: true, firstName: 'Humberto'),
@@ -177,16 +253,12 @@ void main() {
     }
   });
 
-  testWidgets('InutixSeasonalOverlay paints all 7 active themes across all 3 surface variants cleanly', (tester) async {
-    for (final theme in [
-      ActiveSeasonalTheme.christmas,
-      ActiveSeasonalTheme.newYear,
-      ActiveSeasonalTheme.halloweenDiaMuertos,
-      ActiveSeasonalTheme.halloweenMist,
-      ActiveSeasonalTheme.valentine,
-      ActiveSeasonalTheme.patriotic,
-      ActiveSeasonalTheme.autumn,
-    ]) {
+  testWidgets('InutixSeasonalOverlay paints all 13 active themes across all 3 surface variants cleanly', (tester) async {
+    final activeThemes = ActiveSeasonalTheme.values
+        .where((t) => t != ActiveSeasonalTheme.none)
+        .toList();
+    expect(activeThemes.length, 13);
+    for (final theme in activeThemes) {
       for (final variant in SeasonalSurfaceVariant.values) {
         await tester.pumpWidget(
           MaterialApp(
@@ -207,17 +279,11 @@ void main() {
     }
   });
 
-  test('paintSeasonalParticles renders multi-phase physics cleanly for all 7 active themes', () {
-    final themes = [
-      ActiveSeasonalTheme.christmas,
-      ActiveSeasonalTheme.newYear,
-      ActiveSeasonalTheme.halloweenDiaMuertos,
-      ActiveSeasonalTheme.halloweenMist,
-      ActiveSeasonalTheme.valentine,
-      ActiveSeasonalTheme.patriotic,
-      ActiveSeasonalTheme.autumn,
-    ];
-    for (final theme in themes) {
+  test('paintSeasonalParticles renders multi-phase physics cleanly for all 13 active themes', () {
+    final activeThemes = ActiveSeasonalTheme.values
+        .where((t) => t != ActiveSeasonalTheme.none)
+        .toList();
+    for (final theme in activeThemes) {
       for (final compact in [false, true]) {
         final size = compact ? const Size(360, 56) : const Size(390, 175);
         for (final t in [0.0, 0.35, 1.1, 2.4, 3.9]) {
@@ -229,7 +295,7 @@ void main() {
             theme: theme,
             elapsedSeconds: t,
             particleCount: compact ? 14 : 26,
-            countryCode: 'MX',
+            countryCode: 'CO',
             compactStrip: compact,
           );
           final picture = recorder.endRecording();

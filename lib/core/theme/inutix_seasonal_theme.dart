@@ -6,6 +6,27 @@ import 'package:flutter/scheduler.dart';
 import '../animation/frame_rate_ticker_provider.dart';
 import '../platform/app_platform.dart';
 
+/// Controls whether Estudio de Apariencia displays the full QA seasonal theme
+/// & country preview selector (`true` during validation) or collapses into a
+/// single clean on/off toggle (`false` for production so regional holidays
+/// trigger automatically and invisibly for each user's country).
+const bool kShowSeasonalQaPreviewStudio = true;
+
+/// Supported ISO-3166 country codes available in the QA regional simulator.
+const List<({String code, String label})> kSeasonalQaCountries = [
+  (code: 'MX', label: 'MX'),
+  (code: 'US', label: 'US'),
+  (code: 'CO', label: 'CO'),
+  (code: 'AR', label: 'AR'),
+  (code: 'CL', label: 'CL'),
+  (code: 'PE', label: 'PE'),
+  (code: 'BR', label: 'BR'),
+  (code: 'EC', label: 'EC'),
+  (code: 'UY', label: 'UY'),
+  (code: 'GT', label: 'GT'),
+  (code: 'PA', label: 'PA'),
+];
+
 /// User-configurable seasonal atmospheric mode persisted in Settings.
 enum SeasonalEffectMode {
   /// Automatically activates matching global & regional holiday atmospherics
@@ -15,26 +36,44 @@ enum SeasonalEffectMode {
   /// Completely disables seasonal overlays and holiday greetings everywhere.
   off('off'),
 
-  /// Manual preview / always-on Christmas & Winter snowfall.
+  /// Manual preview / always-on Christmas & Winter dendritic snowfall.
   christmas('christmas'),
 
-  /// Manual preview / always-on New Year champagne stardust.
+  /// Manual preview / always-on New Year ballistic fireworks & champagne.
   newYear('new_year'),
 
-  /// Manual preview / always-on Día de Muertos (Monarch butterflies, marigold petals & altar candles).
-  halloweenDiaMuertos('halloween_dia_muertos'),
+  /// Manual preview / always-on Día de Reyes (Star of Bethlehem & wish lanterns).
+  threeKings('three_kings'),
 
-  /// Manual preview / always-on Halloween (flying bats, ground mist & lantern embers).
-  halloween('halloween'),
+  /// Manual preview / always-on LATAM/Brazil Carnival (3D streamers & feathers).
+  carnival('carnival'),
 
-  /// Manual preview / always-on Valentine (geometric hearts & falling rose petals).
+  /// Manual preview / always-on Valentine (geometric hearts & rose petals).
   valentine('valentine'),
 
-  /// Manual preview / always-on Regional Independence / Fiestas Patrias (papel picado bunting, 3D confetti & patriotic fireworks).
+  /// Manual preview / always-on US St. Patrick's Day (3-leaf shamrocks & gold).
+  stPatricks('st_patricks'),
+
+  /// Manual preview / always-on Spring Equinox (dandelion seeds & golden pollen).
+  spring('spring'),
+
+  /// Manual preview / always-on Mother's Day (5-petal magnolia/cherry blossoms).
+  mothersDay('mothers_day'),
+
+  /// Manual preview / always-on Regional Independence / Fiestas Patrias.
   patriotic('patriotic'),
 
-  /// Manual preview / always-on Autumn / Thanksgiving (5-lobed maple leaves with real aerodynamic leaf-flutter).
-  autumn('autumn');
+  /// Manual preview / always-on Día de Muertos (Monarch butterflies, marigold petals & candles).
+  halloweenDiaMuertos('halloween_dia_muertos'),
+
+  /// Manual preview / always-on Halloween (flying bats, rolling mist & embers).
+  halloween('halloween'),
+
+  /// Manual preview / always-on Autumn / Thanksgiving (5-lobed maple leaves).
+  autumn('autumn'),
+
+  /// Manual preview / always-on Colombia Día de las Velitas (paper lanterns & candles).
+  velitas('velitas');
 
   const SeasonalEffectMode(this.code);
   final String code;
@@ -43,11 +82,17 @@ enum SeasonalEffectMode {
     'off' => SeasonalEffectMode.off,
     'christmas' => SeasonalEffectMode.christmas,
     'new_year' => SeasonalEffectMode.newYear,
+    'three_kings' => SeasonalEffectMode.threeKings,
+    'carnival' => SeasonalEffectMode.carnival,
+    'valentine' => SeasonalEffectMode.valentine,
+    'st_patricks' => SeasonalEffectMode.stPatricks,
+    'spring' => SeasonalEffectMode.spring,
+    'mothers_day' => SeasonalEffectMode.mothersDay,
+    'patriotic' => SeasonalEffectMode.patriotic,
     'halloween_dia_muertos' => SeasonalEffectMode.halloweenDiaMuertos,
     'halloween' => SeasonalEffectMode.halloween,
-    'valentine' => SeasonalEffectMode.valentine,
-    'patriotic' => SeasonalEffectMode.patriotic,
     'autumn' => SeasonalEffectMode.autumn,
+    'velitas' => SeasonalEffectMode.velitas,
     _ => SeasonalEffectMode.auto,
   };
 }
@@ -57,11 +102,17 @@ enum ActiveSeasonalTheme {
   none,
   christmas,
   newYear,
+  threeKings,
+  carnival,
+  valentine,
+  stPatricks,
+  spring,
+  mothersDay,
+  patriotic,
   halloweenDiaMuertos,
   halloweenMist,
-  valentine,
-  patriotic,
   autumn,
+  velitas,
 }
 
 /// Detects the user's ISO-3166 country code from the OS locale with zero
@@ -79,7 +130,7 @@ String detectDeviceCountryCode({Locale? localeOverride}) {
 }
 
 /// Returns a refined, jewel-toned 3-color palette for regional patriotic
-/// sparkles across Mexico, the United States, and Latin America.
+/// decorations across Mexico, the United States, and Latin America.
 List<Color> regionalPatrioticPalette(String? countryCode) {
   final cc = (countryCode ?? '').trim().toUpperCase();
   return switch (cc) {
@@ -136,21 +187,134 @@ List<Color> regionalPatrioticPalette(String? countryCode) {
   };
 }
 
+/// Computes the day of the month for the [nth] occurrence (1-based) of
+/// [weekday] (`DateTime.monday`..`DateTime.sunday`) in [year]/[month].
+int nthWeekdayOfMonth(int year, int month, int weekday, int nth) {
+  final first = DateTime(year, month, 1);
+  final offset = (weekday - first.weekday + 7) % 7;
+  return 1 + offset + (nth - 1) * 7;
+}
+
+/// Computes the day of the month for the last occurrence of [weekday] in
+/// [year]/[month].
+int lastWeekdayOfMonth(int year, int month, int weekday) {
+  final last = DateTime(year, month + 1, 0);
+  final offset = (last.weekday - weekday + 7) % 7;
+  return last.day - offset;
+}
+
+/// Computes Gregorian Easter Sunday for any [year] via the anonymous
+/// Meeus/Jones/Butcher algorithm (used for movable LATAM Carnival dates).
+DateTime easterSunday(int year) {
+  final a = year % 19;
+  final b = year ~/ 100;
+  final c = year % 100;
+  final d = b ~/ 4;
+  final e = b % 4;
+  final f = (b + 8) ~/ 25;
+  final g = (b - f + 1) ~/ 3;
+  final h = (19 * a + b - d - g + 15) % 30;
+  final i = c ~/ 4;
+  final k = c % 4;
+  final l = (32 + 2 * e + 2 * i - h - k) % 7;
+  final m = (a + 11 * h + 22 * l) ~/ 451;
+  final month = (h + l - 7 * m + 114) ~/ 31;
+  final day = ((h + l - 7 * m + 114) % 31) + 1;
+  return DateTime(year, month, day);
+}
+
 /// Computes the day of the month for the 4th Thursday of November (US
 /// Thanksgiving) for any given [year].
-int usThanksgivingDay(int year) {
-  final nov1 = DateTime(year, 11, 1);
-  // DateTime.thursday == 4
-  final offsetToFirstThu = (DateTime.thursday - nov1.weekday + 7) % 7;
-  return 1 + offsetToFirstThu + 21;
+int usThanksgivingDay(int year) =>
+    nthWeekdayOfMonth(year, 11, DateTime.thursday, 4);
+
+const Set<String> _hispanicThreeKingsCountries = <String>{
+  'MX', 'CO', 'AR', 'PE', 'CL', 'EC', 'VE', 'UY', 'PY', 'BO',
+  'DO', 'PR', 'GT', 'SV', 'HN', 'NI', 'CR', 'PA', 'ES',
+};
+
+const Set<String> _carnivalCountries = <String>{
+  'BR', 'AR', 'UY', 'BO', 'EC', 'VE', 'PA', 'CO', 'DO', 'PE',
+};
+
+const Set<String> _southernHemisphereLatam = <String>{
+  'AR', 'CL', 'UY', 'PY', 'PE', 'BO', 'BR',
+};
+
+const Set<String> _northernHemisphereAmericas = <String>{
+  'MX', 'US', 'GT', 'SV', 'HN', 'NI', 'CR', 'PA', 'DO', 'PR', 'CO', 'VE', 'EC',
+};
+
+bool _isCarnivalWindow(String cc, DateTime date) {
+  if (!_carnivalCountries.contains(cc)) return false;
+  final easter = easterSunday(date.year);
+  final carnivalSat = easter.subtract(const Duration(days: 50));
+  final carnivalTue = easter.subtract(const Duration(days: 47));
+  final dayOnly = DateTime(date.year, date.month, date.day);
+  return !dayOnly.isBefore(carnivalSat) && !dayOnly.isAfter(carnivalTue);
+}
+
+bool _isMothersDay(String cc, DateTime date) {
+  final y = date.year;
+  final m = date.month;
+  final d = date.day;
+  return switch (cc) {
+    'MX' || 'GT' || 'SV' => m == 5 && d == 10,
+    'US' || 'CO' || 'PE' || 'CL' || 'BR' || 'EC' || 'VE' || 'UY' || 'HN' || 'PR' =>
+      m == 5 && d == nthWeekdayOfMonth(y, 5, DateTime.sunday, 2),
+    'PY' => m == 5 && d == 15,
+    'BO' => m == 5 && d == 27,
+    'DO' || 'NI' => m == 5 && d == lastWeekdayOfMonth(y, 5, DateTime.sunday),
+    'CR' => m == 8 && d == 15,
+    'AR' => m == 10 && d == nthWeekdayOfMonth(y, 10, DateTime.sunday, 3),
+    'PA' => m == 12 && d == 8,
+    _ => false,
+  };
+}
+
+bool _isSpringEquinoxWindow(String cc, int month, int day) {
+  if (_northernHemisphereAmericas.contains(cc)) {
+    return month == 3 && (day == 20 || day == 21 || day == 22);
+  }
+  if (_southernHemisphereLatam.contains(cc)) {
+    return month == 9 && (day == 21 || day == 22 || day == 23);
+  }
+  return false;
+}
+
+bool _isValentineOrLoveDay(String cc, DateTime date) {
+  final y = date.year;
+  final m = date.month;
+  final d = date.day;
+  // Brazil celebrates Dia dos Namorados on June 12 (not Feb 14).
+  if (cc == 'BR') {
+    return m == 6 && d >= 11 && d <= 13;
+  }
+  // Colombia also celebrates Amor y Amistad on the 3rd Saturday of September.
+  if (cc == 'CO' && m == 9) {
+    final amor = nthWeekdayOfMonth(y, 9, DateTime.saturday, 3);
+    if (d >= amor - 1 && d <= amor + 1) return true;
+  }
+  return m == 2 && d >= 12 && d <= 15;
 }
 
 bool _isRegionalPatrioticDay(String cc, int month, int day) {
   return switch (cc) {
-    'MX' => month == 9 && (day == 15 || day == 16),
-    'US' => month == 7 && day == 4,
-    'CO' => month == 7 && day == 20,
-    'AR' => (month == 5 && day == 25) || (month == 7 && day == 9),
+    'MX' =>
+      (month == 2 && day == 24) || // Día de la Bandera
+          (month == 5 && day == 5) || // Batalla de Puebla (Cinco de Mayo)
+          (month == 9 && (day == 15 || day == 16)) || // Independencia
+          (month == 11 && day == 20), // Revolución Mexicana
+    'US' =>
+      (month == 7 && (day == 3 || day == 4)) || // Independence Day
+          (month == 5 && day == 5), // Cinco de Mayo (uses MX tricolor palette)
+    'CO' =>
+      (month == 7 && day == 20) || // Independencia
+          (month == 8 && day == 7), // Batalla de Boyacá
+    'AR' =>
+      (month == 5 && day == 25) || // Revolución de Mayo
+          (month == 6 && day == 20) || // Día de la Bandera
+          (month == 7 && day == 9), // Independencia
     'CL' => month == 9 && (day == 18 || day == 19),
     'PE' => month == 7 && (day == 28 || day == 29),
     'BR' => month == 9 && day == 7,
@@ -166,8 +330,25 @@ bool _isRegionalPatrioticDay(String cc, int month, int day) {
   };
 }
 
+/// Returns the effective country palette code for patriotic rendering (e.g.
+/// Cinco de Mayo in the US renders Mexico's emerald/white/crimson colors).
+String resolvePatrioticPaletteCountryCode({
+  required String? countryCode,
+  DateTime? now,
+}) {
+  final cc = (countryCode ?? detectDeviceCountryCode()).toUpperCase();
+  final date = now ?? DateTime.now();
+  if (cc == 'US' && date.month == 5 && date.day == 5) {
+    return 'MX';
+  }
+  return cc;
+}
+
 /// Resolves which seasonal atmospheric theme should be active for [mode],
 /// calendar date [now], and device region [countryCode].
+///
+/// In [SeasonalEffectMode.auto], every regional holiday fires **strictly**
+/// for the country/region where it is celebrated.
 ActiveSeasonalTheme resolveActiveSeasonalTheme(
   SeasonalEffectMode mode, {
   DateTime? now,
@@ -181,16 +362,28 @@ ActiveSeasonalTheme resolveActiveSeasonalTheme(
       return ActiveSeasonalTheme.christmas;
     case SeasonalEffectMode.newYear:
       return ActiveSeasonalTheme.newYear;
+    case SeasonalEffectMode.threeKings:
+      return ActiveSeasonalTheme.threeKings;
+    case SeasonalEffectMode.carnival:
+      return ActiveSeasonalTheme.carnival;
+    case SeasonalEffectMode.valentine:
+      return ActiveSeasonalTheme.valentine;
+    case SeasonalEffectMode.stPatricks:
+      return ActiveSeasonalTheme.stPatricks;
+    case SeasonalEffectMode.spring:
+      return ActiveSeasonalTheme.spring;
+    case SeasonalEffectMode.mothersDay:
+      return ActiveSeasonalTheme.mothersDay;
+    case SeasonalEffectMode.patriotic:
+      return ActiveSeasonalTheme.patriotic;
     case SeasonalEffectMode.halloweenDiaMuertos:
       return ActiveSeasonalTheme.halloweenDiaMuertos;
     case SeasonalEffectMode.halloween:
       return ActiveSeasonalTheme.halloweenMist;
-    case SeasonalEffectMode.valentine:
-      return ActiveSeasonalTheme.valentine;
-    case SeasonalEffectMode.patriotic:
-      return ActiveSeasonalTheme.patriotic;
     case SeasonalEffectMode.autumn:
       return ActiveSeasonalTheme.autumn;
+    case SeasonalEffectMode.velitas:
+      return ActiveSeasonalTheme.velitas;
     case SeasonalEffectMode.auto:
       final date = now ?? DateTime.now();
       final m = date.month;
@@ -202,32 +395,56 @@ ActiveSeasonalTheme resolveActiveSeasonalTheme(
       if ((m == 12 && d >= 31) || (m == 1 && d <= 2)) {
         return ActiveSeasonalTheme.newYear;
       }
-      // 2. Christmas & Winter Season (Dec 1 – Jan 6) — global
+      // 2. Día de Reyes (Jan 5 – Jan 6) — Mexico & Hispanic LATAM only
+      if (m == 1 && (d == 5 || d == 6) && _hispanicThreeKingsCountries.contains(cc)) {
+        return ActiveSeasonalTheme.threeKings;
+      }
+      // 3. Colombia Día de las Velitas (Dec 7 – Dec 8) — CO only
+      if (cc == 'CO' && m == 12 && (d == 7 || d == 8)) {
+        return ActiveSeasonalTheme.velitas;
+      }
+      // 4. Mother's Day (exact official date per country — includes PA Dec 8)
+      if (_isMothersDay(cc, date)) {
+        return ActiveSeasonalTheme.mothersDay;
+      }
+      // 5. Christmas & Winter Season (Dec 1 – Jan 6) — global
       if (m == 12 || (m == 1 && d <= 6)) {
         return ActiveSeasonalTheme.christmas;
       }
-      // 3. Regional Independence / Fiestas Patrias (MX, US, LATAM)
+      // 6. Regional Independence / Civic Patriotic Dates (MX, US, LATAM)
       if (_isRegionalPatrioticDay(cc, m, d)) {
         return ActiveSeasonalTheme.patriotic;
       }
-      // 4. US Thanksgiving window (Wed–Fri around 4th Thursday of Nov)
+      // 7. Movable LATAM / Brazil Carnival (Sat–Tue before Ash Wednesday)
+      if (_isCarnivalWindow(cc, date)) {
+        return ActiveSeasonalTheme.carnival;
+      }
+      // 8. US St. Patrick's Day (Mar 17) — US only
+      if (cc == 'US' && m == 3 && d == 17) {
+        return ActiveSeasonalTheme.stPatricks;
+      }
+      // 9. US Thanksgiving window (Wed–Fri around 4th Thursday of Nov) — US only
       if (cc == 'US' && m == 11) {
         final tg = usThanksgivingDay(date.year);
         if (d >= tg - 1 && d <= tg + 1) {
           return ActiveSeasonalTheme.autumn;
         }
       }
-      // 5. Halloween & Día de Muertos (Oct 24 – Nov 3)
-      //    English-US gets moody violet/amber Halloween mist Oct 24–31;
-      //    Mexico, LATAM, and Spanish-US get cempasúchil petals Oct 24–Nov 3.
+      // 10. Halloween & Día de Muertos (Oct 24 – Nov 3)
+      //     English-US gets bats + rolling mist Oct 24–31;
+      //     MX, LATAM & Spanish-US get Monarch butterflies + marigold + candles.
       if (cc == 'US' && lang == 'en') {
         if (m == 10 && d >= 24) return ActiveSeasonalTheme.halloweenMist;
       } else if ((m == 10 && d >= 24) || (m == 11 && d <= 3)) {
         return ActiveSeasonalTheme.halloweenDiaMuertos;
       }
-      // 6. Valentine's (Feb 12 – Feb 15) — global
-      if (m == 2 && d >= 12 && d <= 15) {
+      // 11. Valentine's / Dia dos Namorados (BR Jun 12) / Amor y Amistad (CO)
+      if (_isValentineOrLoveDay(cc, date)) {
         return ActiveSeasonalTheme.valentine;
+      }
+      // 12. Spring Equinox (Northern Hemisphere Mar 20–22; Southern Sep 21–23)
+      if (_isSpringEquinoxWindow(cc, m, d)) {
+        return ActiveSeasonalTheme.spring;
       }
       return ActiveSeasonalTheme.none;
   }
@@ -246,50 +463,101 @@ String? resolveSeasonalGreeting({
   final d = now.day;
   final cc = (countryCode ?? detectDeviceCountryCode()).toUpperCase();
   final name = (firstName ?? '').trim();
-  String withName(String baseEs, String baseEn) {
-    final base = spanish ? baseEs : baseEn;
+  String withName(String baseEs, String baseEn, [String? basePt]) {
+    final base = (cc == 'BR' && basePt != null && !spanish)
+        ? basePt
+        : (spanish ? baseEs : baseEn);
     final hasExclamation = base.startsWith('¡');
     final suffix = hasExclamation ? '!' : '';
     return name.isNotEmpty ? '$base, $name$suffix' : '$base$suffix';
   }
 
-  // Global peak holiday days
-  if (m == 12 && (d == 24 || d == 25)) {
-    return withName('¡Feliz Navidad', 'Merry Christmas');
-  }
-  if ((m == 12 && d == 31) || (m == 1 && d == 1)) {
-    return withName('¡Feliz Año Nuevo', 'Happy New Year');
+  String neutralWithName(String labelEs, String labelEn) {
+    final label = spanish ? labelEs : labelEn;
+    return name.isNotEmpty ? '$label · $name' : label;
   }
 
-  // Mexico
+  // Global peak holiday days
+  if (m == 12 && (d == 24 || d == 25)) {
+    return withName('¡Feliz Navidad', 'Merry Christmas', 'Feliz Natal');
+  }
+  if ((m == 12 && d == 31) || (m == 1 && d == 1)) {
+    return withName('¡Feliz Año Nuevo', 'Happy New Year', 'Feliz Ano Novo');
+  }
+  // Día de Reyes (Jan 6) — MX & Hispanic LATAM
+  if (m == 1 && d == 6 && _hispanicThreeKingsCountries.contains(cc)) {
+    return withName('¡Feliz Día de Reyes', 'Happy Three Kings Day');
+  }
+  // Colombia Día de las Velitas (Dec 7–8)
+  if (cc == 'CO' && m == 12 && (d == 7 || d == 8)) {
+    return withName('¡Feliz Día de las Velitas', 'Happy Day of the Little Candles');
+  }
+  // Mother's Day (neutral format so it works warmly for every user)
+  if (_isMothersDay(cc, now)) {
+    return neutralWithName(
+      cc == 'BR' ? 'Dia das Mães' : 'Día de las Madres',
+      "Mother's Day",
+    );
+  }
+  // Carnival peak (Mon–Tue before Ash Wednesday)
+  if (_isCarnivalWindow(cc, now)) {
+    return withName('¡Feliz Carnaval', 'Happy Carnival', 'Feliz Carnaval');
+  }
+  // Mexico peak dates
   if (cc == 'MX') {
+    if (m == 2 && d == 24) return neutralWithName('Día de la Bandera', 'Flag Day');
+    if (m == 5 && d == 5) return withName('¡Feliz 5 de Mayo', 'Happy Cinco de Mayo');
     if (m == 9 && (d == 15 || d == 16)) {
       return withName('¡Viva México', 'Happy Independence Day');
     }
-    if (m == 11 && d == 2) {
-      return name.isNotEmpty ? 'Día de Muertos · $name' : 'Día de Muertos';
+    if (m == 11 && d == 2) return neutralWithName('Día de Muertos', 'Día de Muertos');
+    if (m == 11 && d == 20) {
+      return neutralWithName('Revolución Mexicana', 'Mexican Revolution');
     }
   }
-
-  // United States
+  // United States peak dates
   if (cc == 'US') {
-    if (m == 7 && d == 4) {
-      return withName('¡Feliz 4 de Julio', 'Happy 4th of July');
+    if (m == 3 && d == 17) {
+      return withName('¡Feliz San Patricio', "Happy St. Patrick's Day");
     }
+    if (m == 5 && d == 5) return withName('¡Feliz 5 de Mayo', 'Happy Cinco de Mayo');
+    if (m == 7 && d == 4) return withName('¡Feliz 4 de Julio', 'Happy 4th of July');
     if (m == 11 && d == usThanksgivingDay(now.year)) {
       return withName('Feliz Día de Gracias', 'Happy Thanksgiving');
     }
   }
-
-  // LATAM Fiestas Patrias
+  // LATAM Fiestas Patrias & Civic holidays
   if (_isRegionalPatrioticDay(cc, m, d)) {
     return switch (cc) {
       'CL' || 'PE' => withName('¡Felices Fiestas Patrias', 'Happy National Day'),
-      'CO' => withName('¡Feliz 20 de Julio', 'Happy Independence Day'),
-      'AR' => withName('¡Feliz Día de la Patria', 'Happy National Day'),
-      'BR' => withName('¡Feliz 7 de Septiembre', 'Happy Independence Day'),
+      'CO' =>
+        (m == 8 && d == 7)
+            ? neutralWithName('Batalla de Boyacá', 'Battle of Boyacá')
+            : withName('¡Feliz 20 de Julio', 'Happy Independence Day'),
+      'AR' =>
+        (m == 6 && d == 20)
+            ? neutralWithName('Día de la Bandera', 'Flag Day')
+            : withName('¡Feliz Día de la Patria', 'Happy National Day'),
+      'BR' => withName('¡Feliz 7 de Septiembre', 'Happy Independence Day', 'Feliz 7 de Setembro'),
       _ => withName('¡Feliz Independencia', 'Happy Independence Day'),
     };
+  }
+  // Valentine / Dia dos Namorados / Amor y Amistad peak day
+  if (cc == 'BR' && m == 6 && d == 12) {
+    return withName('¡Feliz Día de los Enamorados', 'Happy Valentine’s Day', 'Feliz Dia dos Namorados');
+  }
+  if (cc == 'CO' && m == 9 && d == nthWeekdayOfMonth(now.year, 9, DateTime.saturday, 3)) {
+    return withName('¡Feliz Amor y Amistad', 'Happy Love & Friendship Day');
+  }
+  if (cc != 'BR' && m == 2 && d == 14) {
+    return withName('¡Feliz San Valentín', "Happy Valentine's Day");
+  }
+  // Spring Day peak (Mar 21 North / Sep 21 South)
+  if (_northernHemisphereAmericas.contains(cc) && m == 3 && d == 21) {
+    return withName('¡Feliz Primavera', 'Happy First Day of Spring');
+  }
+  if (_southernHemisphereLatam.contains(cc) && m == 9 && d == 21) {
+    return withName('¡Feliz Primavera', 'Happy First Day of Spring', 'Feliz Primavera');
   }
   return null;
 }
@@ -498,6 +766,60 @@ void paintSeasonalParticles({
         opacityScale,
         compactStrip: compactStrip,
       );
+    case ActiveSeasonalTheme.threeKings:
+      _paintThreeKingsScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
+    case ActiveSeasonalTheme.carnival:
+      _paintCarnivalScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
+    case ActiveSeasonalTheme.stPatricks:
+      _paintStPatricksScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
+    case ActiveSeasonalTheme.spring:
+      _paintSpringScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
+    case ActiveSeasonalTheme.mothersDay:
+      _paintMothersDayScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
+    case ActiveSeasonalTheme.velitas:
+      _paintVelitasScene(
+        canvas,
+        size,
+        elapsedSeconds,
+        particleCount,
+        opacityScale,
+        compactStrip: compactStrip,
+      );
     case ActiveSeasonalTheme.halloweenDiaMuertos:
       _paintDiaMuertosScene(
         canvas,
@@ -532,7 +854,9 @@ void paintSeasonalParticles({
         elapsedSeconds,
         particleCount,
         opacityScale,
-        regionalPatrioticPalette(countryCode ?? detectDeviceCountryCode()),
+        regionalPatrioticPalette(
+          resolvePatrioticPaletteCountryCode(countryCode: countryCode),
+        ),
         compactStrip: compactStrip,
       );
     case ActiveSeasonalTheme.autumn:
@@ -1552,6 +1876,634 @@ void _paintValentineRomance(
         .withValues(alpha: alpha);
     canvas.drawPath(rosePetal, fillPaint);
     canvas.restore();
+  }
+}
+
+// ============================================================================
+// 8. DÍA DE REYES (Jan 5–6 · MX & Hispanic LATAM) — Guiding Star of Bethlehem
+//    with glowing comet tail + rising wish lanterns/balloons + sapphire stars
+// ============================================================================
+void _paintThreeKingsScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  // A) Guiding Star of Bethlehem gliding across the upper sky with curved comet tail
+  final starX = size.width * (0.76 + 0.06 * math.sin(t * 0.25));
+  final starY = size.height * (compactStrip ? 0.34 : 0.26) + math.sin(t * 0.65) * 3.0;
+  final starPulse = 0.85 + 0.15 * math.sin(t * 2.4);
+  final starR = (compactStrip ? 7.5 : 13.0) * starPulse;
+
+  // Luminous golden comet tail trailing left-downward from the star
+  final tailLen = compactStrip ? size.width * 0.28 : size.width * 0.36;
+  final tailEnd = Offset(starX - tailLen, starY + (compactStrip ? 10.0 : 24.0));
+  final tailMid = Offset(starX - tailLen * 0.45, starY + (compactStrip ? 2.5 : 7.0));
+  final tailPath = Path()
+    ..moveTo(starX, starY - (compactStrip ? 2.0 : 3.2))
+    ..quadraticBezierTo(tailMid.dx, tailMid.dy - 1.5, tailEnd.dx, tailEnd.dy)
+    ..quadraticBezierTo(tailMid.dx, tailMid.dy + 3.2, starX, starY + (compactStrip ? 2.0 : 3.2))
+    ..close();
+  fillPaint.shader = LinearGradient(
+    begin: Alignment.centerRight,
+    end: Alignment.centerLeft,
+    colors: [
+      const Color(0xFFFFF3C4).withValues(alpha: (0.48 * opacityScale).clamp(0.0, 1.0)),
+      const Color(0xFFFBBF24).withValues(alpha: (0.18 * opacityScale).clamp(0.0, 1.0)),
+      Colors.transparent,
+    ],
+  ).createShader(Rect.fromPoints(Offset(tailEnd.dx, starY - 14), Offset(starX + 10, tailEnd.dy + 14)));
+  canvas.drawPath(tailPath, fillPaint);
+  fillPaint.shader = null;
+
+  // Golden halo + classic 8-point asymmetric Bethlehem Star
+  fillPaint.color = const Color(0xFFFBBF24).withValues(
+    alpha: (0.22 * starPulse * opacityScale).clamp(0.0, 1.0),
+  );
+  canvas.drawCircle(Offset(starX, starY), starR * 1.85, fillPaint);
+
+  final bethlehem = Path();
+  for (var k = 0; k < 8; k++) {
+    final angle = k * (math.pi / 4.0) - math.pi / 2.0;
+    final outer = k.isEven
+        ? (k == 2 || k == 6 ? starR * 1.15 : (k == 4 ? starR * 1.55 : starR))
+        : starR * 0.56;
+    final inner = starR * 0.22;
+    final pOut = Offset(starX + math.cos(angle) * outer, starY + math.sin(angle) * outer);
+    final midAngle = angle + math.pi / 8.0;
+    final pIn = Offset(starX + math.cos(midAngle) * inner, starY + math.sin(midAngle) * inner);
+    if (k == 0) {
+      bethlehem.moveTo(pOut.dx, pOut.dy);
+    } else {
+      bethlehem.lineTo(pOut.dx, pOut.dy);
+    }
+    bethlehem.lineTo(pIn.dx, pIn.dy);
+  }
+  bethlehem.close();
+  fillPaint.color = const Color(0xFFFFFBEB).withValues(alpha: (0.94 * opacityScale).clamp(0.0, 1.0));
+  canvas.drawPath(bethlehem, fillPaint);
+
+  // B) Rising wish lanterns / balloons (tradición mexicana de cartas a los Reyes)
+  const lanternPalette = <Color>[
+    Color(0xFFF59E0B), // Royal gold
+    Color(0xFF38BDF8), // Celestial blue
+    Color(0xFFA855F7), // Regal purple
+    Color(0xFFFB7185), // Warm rose
+  ];
+  final lanternCount = compactStrip ? 4 : math.max(6, count ~/ 4);
+  for (var i = 0; i < lanternCount; i++) {
+    final depth = (i % 3) / 2.0;
+    final seedX = _hash(i * 41 + 13);
+    final seedY = _hash(i * 59 + 7);
+    final phase = _hash(i * 73 + 19) * math.pi * 2.0;
+
+    final speed = (compactStrip ? 0.095 : 0.036) * (0.65 + depth * 0.55);
+    final yNorm = 1.0 - ((seedY + t * speed) % 1.0);
+    final sway = math.sin(t * 0.75 + phase) * (compactStrip ? 8.0 : 15.0);
+    final x = ((seedX * size.width) + sway + size.width) % size.width;
+    final y = yNorm * size.height;
+
+    final fade = (yNorm / 0.16).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.20).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+
+    final color = lanternPalette[i % lanternPalette.length];
+    final alpha = ((0.38 + depth * 0.44) * fade * opacityScale).clamp(0.0, 1.0);
+    final r = (compactStrip ? 3.2 : 4.8) + depth * (compactStrip ? 1.8 : 3.2);
+    final tilt = math.cos(t * 0.75 + phase) * 0.14;
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(tilt);
+
+    // Warm inner glow
+    fillPaint.color = color.withValues(alpha: alpha * 0.24);
+    canvas.drawCircle(Offset.zero, r * 1.9, fillPaint);
+
+    // Lantern / wish balloon body (tapered teardrop)
+    final body = Path()
+      ..moveTo(0, -r * 1.15)
+      ..cubicTo(r * 1.05, -r * 1.05, r * 0.95, r * 0.25, r * 0.34, r * 0.92)
+      ..lineTo(-r * 0.34, r * 0.92)
+      ..cubicTo(-r * 0.95, r * 0.25, -r * 1.05, -r * 1.05, 0, -r * 1.15)
+      ..close();
+    fillPaint.color = color.withValues(alpha: alpha * 0.78);
+    canvas.drawPath(body, fillPaint);
+
+    // Tiny glowing core at bottom opening + letter string
+    fillPaint.color = const Color(0xFFFFF8DC).withValues(alpha: (alpha * 0.90).clamp(0.0, 1.0));
+    canvas.drawCircle(Offset(0, r * 0.55), r * 0.28, fillPaint);
+    strokePaint
+      ..color = Colors.white.withValues(alpha: alpha * 0.45)
+      ..strokeWidth = 0.6;
+    canvas.drawLine(Offset(0, r * 0.95), Offset(math.sin(t * 2.0 + phase) * 1.5, r * 1.65), strokePaint);
+    canvas.restore();
+  }
+}
+
+// ============================================================================
+// 9. CARNIVAL (Movable · Brazil & LATAM) — 3D helical curling streamers
+//    (serpentinas) + floating carnival plumes with rachis & angled barbs
+// ============================================================================
+void _paintCarnivalScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+
+  const carnivalPalette = <Color>[
+    Color(0xFF10B981), // Samba emerald
+    Color(0xFFFACC15), // Carnival gold
+    Color(0xFF06B6D4), // Caribbean turquoise
+    Color(0xFFEC4899), // Festive magenta
+    Color(0xFF8B5CF6), // Electric violet
+  ];
+
+  // A) 3D helical curling streamers (serpentinas) unspooling downward
+  final streamerCount = compactStrip ? 5 : math.max(7, count ~/ 3);
+  for (var i = 0; i < streamerCount; i++) {
+    final depth = (i % 3) / 2.0;
+    final seedX = _hash(i * 37 + 11);
+    final seedY = _hash(i * 53 + 23);
+    final phase = _hash(i * 79 + 5) * math.pi * 2.0;
+
+    final speed = (compactStrip ? 0.14 : 0.058) * (0.65 + depth * 0.65);
+    final yNorm = (seedY + t * speed) % 1.0;
+    final x = ((seedX * size.width) + math.sin(t * 0.9 + phase) * 14.0 + size.width) % size.width;
+    final y = yNorm * size.height;
+
+    final fade = (yNorm / 0.14).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.24).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+
+    final color = carnivalPalette[i % carnivalPalette.length];
+    final alpha = ((0.44 + depth * 0.42) * fade * opacityScale).clamp(0.0, 1.0);
+    final ribbonLen = (compactStrip ? 14.0 : 22.0) + depth * 10.0;
+    final coilAmp = (compactStrip ? 3.2 : 5.2) + depth * 2.0;
+    final twist = t * 3.6 + phase;
+
+    final helix = Path();
+    const segs = 10;
+    for (var s = 0; s <= segs; s++) {
+      final u = s / segs;
+      final hx = x + math.sin(u * math.pi * 2.6 + twist) * coilAmp;
+      final hy = y - ribbonLen * 0.5 + u * ribbonLen;
+      if (s == 0) {
+        helix.moveTo(hx, hy);
+      } else {
+        helix.lineTo(hx, hy);
+      }
+    }
+    // Shadow depth ribbon + bright front highlight
+    strokePaint
+      ..color = color.withValues(alpha: alpha)
+      ..strokeWidth = (compactStrip ? 1.7 : 2.3) + depth * 0.8;
+    canvas.drawPath(helix, strokePaint);
+    strokePaint
+      ..color = Colors.white.withValues(alpha: (alpha * 0.36).clamp(0.0, 1.0))
+      ..strokeWidth = 0.7;
+    canvas.drawPath(helix.shift(const Offset(-0.5, -0.4)), strokePaint);
+  }
+
+  // B) Stylized carnival feathers gliding smoothly on pendulum arcs
+  final featherCount = compactStrip ? 3 : 6;
+  for (var f = 0; f < featherCount; f++) {
+    final depth = (f % 3) / 2.0;
+    final seedX = _hash(f * 61 + 17);
+    final seedY = _hash(f * 43 + 31);
+    final phase = _hash(f * 83 + 9) * math.pi * 2.0;
+
+    final speed = (compactStrip ? 0.09 : 0.036) * (0.65 + depth * 0.55);
+    final yNorm = (seedY + t * speed) % 1.0;
+    final glide = math.sin(t * 0.95 + phase);
+    final x = ((seedX * size.width) + glide * (compactStrip ? 14.0 : 26.0) + size.width) % size.width;
+    final y = yNorm * size.height;
+
+    final fade = (yNorm / 0.16).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.24).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+
+    final color = carnivalPalette[(f + 2) % carnivalPalette.length];
+    final alpha = ((0.38 + depth * 0.42) * fade * opacityScale).clamp(0.0, 1.0);
+    final len = (compactStrip ? 8.0 : 12.5) + depth * 4.5;
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(-glide * 0.6 + 0.35);
+
+    // Curved central rachis (quill)
+    final quill = Path()
+      ..moveTo(-len * 0.55, len * 0.12)
+      ..quadraticBezierTo(0, -len * 0.16, len * 0.55, -len * 0.04);
+    strokePaint
+      ..color = Colors.white.withValues(alpha: (alpha * 0.75).clamp(0.0, 1.0))
+      ..strokeWidth = 0.9;
+    canvas.drawPath(quill, strokePaint);
+
+    // Soft feather barbs fanning outward along both sides of the quill
+    strokePaint
+      ..color = color.withValues(alpha: alpha)
+      ..strokeWidth = compactStrip ? 0.85 : 1.05;
+    for (var b = 1; b <= 6; b++) {
+      final frac = b / 7.0;
+      final bx = -len * 0.42 + frac * len * 0.88;
+      final by = (1.0 - (frac - 0.5).abs() * 2.0) * (-len * 0.08);
+      final barbLen = len * 0.30 * math.sin(frac * math.pi);
+      canvas.drawLine(Offset(bx, by), Offset(bx + barbLen * 0.55, by - barbLen), strokePaint);
+      canvas.drawLine(Offset(bx, by), Offset(bx + barbLen * 0.45, by + barbLen * 0.85), strokePaint);
+    }
+    // Iridescent tip dot
+    fillPaint.color = const Color(0xFFFACC15).withValues(alpha: (alpha * 0.85).clamp(0.0, 1.0));
+    canvas.drawCircle(Offset(len * 0.46, -len * 0.04), 1.3, fillPaint);
+    canvas.restore();
+  }
+}
+
+// ============================================================================
+// 10. ST. PATRICK'S DAY (Mar 17 · US only) — True 3-heart-lobed shamrocks
+//     with curved stems + golden shimmer glints
+// ============================================================================
+void _paintStPatricksScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  const cloverGreens = <Color>[
+    Color(0xFF10B981), // Emerald
+    Color(0xFF22C55E), // Clover green
+    Color(0xFF34D399), // Bright jade
+    Color(0xFF059669), // Deep Irish green
+  ];
+
+  final cloverCount = math.max(7, (count * 0.65).round());
+  for (var i = 0; i < cloverCount; i++) {
+    final depth = (i % 3) / 2.0;
+    final seedX = _hash(i * 41 + 19);
+    final seedY = _hash(i * 67 + 7);
+    final phase = _hash(i * 83 + 11) * math.pi * 2.0;
+
+    final speed = (compactStrip ? 0.11 : 0.045) * (0.58 + depth * 0.68);
+    final yNorm = (seedY + t * speed) % 1.0;
+    final sway = math.sin(t * (0.85 + depth * 0.35) + phase) * (compactStrip ? 11.0 : 20.0);
+    final x = ((seedX * size.width) + sway + size.width) % size.width;
+    final y = yNorm * size.height;
+
+    final fade = (yNorm / 0.14).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.24).clamp(0.0, 1.0);
+    if (fade <= 0.015) continue;
+
+    final color = cloverGreens[i % cloverGreens.length];
+    final alpha = ((0.38 + depth * 0.46) * fade * opacityScale).clamp(0.0, 1.0);
+    final s = (compactStrip ? 4.4 : 6.4) + depth * (compactStrip ? 2.0 : 3.4);
+    final rot = t * (0.45 + depth * 0.35) + phase;
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(rot);
+
+    // Curved stem (petiole) extending downward
+    final stem = Path()
+      ..moveTo(0, 0)
+      ..quadraticBezierTo(s * 0.22, s * 0.65, s * 0.48, s * 1.15);
+    strokePaint
+      ..color = color.withValues(alpha: (alpha * 0.90).clamp(0.0, 1.0))
+      ..strokeWidth = compactStrip ? 0.95 : 1.25;
+    canvas.drawPath(stem, strokePaint);
+
+    // 3 heart-shaped leaflets arranged at -90°, +30°, +150°
+    fillPaint.color = color.withValues(alpha: alpha);
+    for (var l = 0; l < 3; l++) {
+      canvas.save();
+      canvas.rotate(-math.pi / 2.0 + l * (math.pi * 2.0 / 3.0));
+      final leaflet = Path()
+        ..moveTo(0, 0)
+        ..cubicTo(s * 0.55, -s * 0.15, s * 0.95, -s * 0.55, s * 0.72, -s * 0.82)
+        ..cubicTo(s * 0.45, -s * 1.05, s * 0.10, -s * 0.85, 0, -s * 0.66)
+        ..cubicTo(-s * 0.10, -s * 0.85, -s * 0.45, -s * 1.05, -s * 0.72, -s * 0.82)
+        ..cubicTo(-s * 0.95, -s * 0.55, -s * 0.55, -s * 0.15, 0, 0)
+        ..close();
+      canvas.drawPath(leaflet, fillPaint);
+      canvas.restore();
+    }
+    canvas.restore();
+  }
+
+  // Subtle gold coin-glint sparkles
+  final glintCount = compactStrip ? 4 : 7;
+  for (var g = 0; g < glintCount; g++) {
+    final seedX = _hash(g * 31 + 5);
+    final seedY = _hash(g * 47 + 23);
+    final phase = _hash(g * 71 + 13) * math.pi * 2.0;
+    final yNorm = 1.0 - ((seedY + t * 0.05) % 1.0);
+    final x = seedX * size.width;
+    final y = yNorm * size.height;
+    final twinkle = math.pow(0.5 + 0.5 * math.sin(t * 3.2 + phase), 3.0).toDouble();
+    final alpha = (0.72 * twinkle * opacityScale).clamp(0.0, 1.0);
+    if (alpha <= 0.03) continue;
+    final arm = compactStrip ? 3.0 : 4.5;
+    strokePaint
+      ..color = const Color(0xFFFACC15).withValues(alpha: alpha)
+      ..strokeWidth = 0.9;
+    canvas.drawLine(Offset(x - arm, y), Offset(x + arm, y), strokePaint);
+    canvas.drawLine(Offset(x, y - arm), Offset(x, y + arm), strokePaint);
+  }
+}
+
+// ============================================================================
+// 11. SPRING EQUINOX (Mar 20–22 North · Sep 21–23 South) — Floating dandelion
+//     seeds (vilanos with real 7-filament parachute umbrellas) + golden pollen
+// ============================================================================
+void _paintSpringScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  // A) Floating dandelion seeds drifting diagonally on warm spring breeze
+  final seedCount = compactStrip ? 5 : math.max(8, count ~/ 3);
+  for (var i = 0; i < seedCount; i++) {
+    final depth = (i % 3) / 2.0;
+    final seedX = _hash(i * 43 + 7);
+    final seedY = _hash(i * 59 + 19);
+    final phase = _hash(i * 79 + 3) * math.pi * 2.0;
+
+    final breezeSpeedX = (compactStrip ? 0.075 : 0.042) * (0.65 + depth * 0.55);
+    final xNorm = (seedX + t * breezeSpeedX) % 1.0;
+    final yBase = (seedY + math.sin(t * 0.55 + phase) * 0.14 + 1.0) % 1.0;
+    final x = xNorm * size.width;
+    final y = yBase * size.height;
+
+    final fadeX = (xNorm / 0.10).clamp(0.0, 1.0) * ((1.0 - xNorm) / 0.10).clamp(0.0, 1.0);
+    final fadeY = (yBase / 0.16).clamp(0.0, 1.0) * ((1.0 - yBase) / 0.22).clamp(0.0, 1.0);
+    final fade = fadeX * fadeY;
+    if (fade <= 0.02) continue;
+
+    final alpha = ((0.36 + depth * 0.46) * fade * opacityScale).clamp(0.0, 1.0);
+    final s = (compactStrip ? 5.2 : 8.2) + depth * 3.2;
+    // Breeze leans the parachute forward naturally
+    final lean = 0.28 + math.sin(t * 1.1 + phase) * 0.22;
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(lean);
+
+    // Fine white stem from seed up to pappus crown
+    strokePaint
+      ..color = Colors.white.withValues(alpha: (alpha * 0.72).clamp(0.0, 1.0))
+      ..strokeWidth = 0.7;
+    canvas.drawLine(Offset(0, s * 0.55), Offset(0, -s * 0.15), strokePaint);
+
+    // Tiny golden-brown achene seed at the bottom
+    fillPaint.color = const Color(0xFFFDE68A).withValues(alpha: (alpha * 0.92).clamp(0.0, 1.0));
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset(0, s * 0.62), width: s * 0.18, height: s * 0.34),
+      fillPaint,
+    );
+
+    // Delicate 7-filament dandelion parachute umbrella fanning upward
+    strokePaint
+      ..color = const Color(0xFFF8FAFC).withValues(alpha: (alpha * 0.85).clamp(0.0, 1.0))
+      ..strokeWidth = 0.62;
+    for (var f = -3; f <= 3; f++) {
+      final a = -math.pi / 2.0 + f * 0.27;
+      final tipX = math.cos(a) * s * 0.68;
+      final tipY = -s * 0.15 + math.sin(a) * s * 0.62;
+      canvas.drawLine(Offset(0, -s * 0.15), Offset(tipX, tipY), strokePaint);
+      // Micro fluff tip
+      fillPaint.color = Colors.white.withValues(alpha: (alpha * 0.55).clamp(0.0, 1.0));
+      canvas.drawCircle(Offset(tipX, tipY), 0.7, fillPaint);
+    }
+    canvas.restore();
+  }
+
+  // B) Sunlit golden pollen motes drifting softly in the breeze
+  final pollenCount = compactStrip ? 6 : 12;
+  for (var p = 0; p < pollenCount; p++) {
+    final xNorm = (_hash(p * 37 + 13) + t * 0.035) % 1.0;
+    final yNorm = (_hash(p * 61 + 5) + math.sin(t * 0.7 + p * 1.4) * 0.08 + 1.0) % 1.0;
+    final fade = (xNorm / 0.12).clamp(0.0, 1.0) * ((1.0 - xNorm) / 0.12).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+    final glow = 0.55 + 0.45 * math.sin(t * 2.1 + p * 2.3);
+    final r = compactStrip ? 1.0 : 1.4;
+    fillPaint.color = const Color(0xFFFEF08A).withValues(
+      alpha: (0.48 * fade * glow * opacityScale).clamp(0.0, 1.0),
+    );
+    canvas.drawCircle(Offset(xNorm * size.width, yNorm * size.height), r, fillPaint);
+  }
+}
+
+// ============================================================================
+// 12. MOTHER'S DAY (Exact date per country) — Full 5-petal magnolia/cherry
+//     blossoms with golden stamen centers + pearlescent falling petals
+// ============================================================================
+void _paintMothersDayScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  const blossomPalette = <Color>[
+    Color(0xFFFBCFE8), // Sakura blush
+    Color(0xFFF9A8D4), // Warm rose-pink
+    Color(0xFFFFF1F2), // Ivory magnolia
+    Color(0xFFE9D5FF), // Soft lilac
+  ];
+
+  // A) Full 5-petal blossoms spinning gracefully downward
+  final flowerCount = compactStrip ? 4 : math.max(7, count ~/ 3);
+  for (var i = 0; i < flowerCount; i++) {
+    final depth = (i % 3) / 2.0;
+    final seedX = _hash(i * 47 + 11);
+    final seedY = _hash(i * 61 + 29);
+    final phase = _hash(i * 89 + 7) * math.pi * 2.0;
+
+    final speed = (compactStrip ? 0.095 : 0.038) * (0.60 + depth * 0.60);
+    final yNorm = (seedY + t * speed) % 1.0;
+    final sway = math.sin(t * 0.8 + phase) * (compactStrip ? 10.0 : 20.0);
+    final x = ((seedX * size.width) + sway + size.width) % size.width;
+    final y = yNorm * size.height;
+
+    final fade = (yNorm / 0.14).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.24).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+
+    final color = blossomPalette[i % blossomPalette.length];
+    final alpha = ((0.38 + depth * 0.44) * fade * opacityScale).clamp(0.0, 1.0);
+    final r = (compactStrip ? 4.4 : 6.8) + depth * (compactStrip ? 1.8 : 3.2);
+    final spin = t * (0.45 + depth * 0.30) + phase;
+    final tilt3d = 0.65 + 0.35 * math.cos(t * 1.1 + phase).abs();
+
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(spin);
+    canvas.scale(1.0, tilt3d);
+
+    // 5 rounded petals arranged at 72° intervals
+    fillPaint.color = color.withValues(alpha: alpha);
+    for (var p = 0; p < 5; p++) {
+      canvas.save();
+      canvas.rotate(p * (math.pi * 2.0 / 5.0));
+      final petal = Path()
+        ..moveTo(0, 0)
+        ..cubicTo(r * 0.46, -r * 0.22, r * 0.56, -r * 0.86, 0, -r)
+        ..cubicTo(-r * 0.56, -r * 0.86, -r * 0.46, -r * 0.22, 0, 0)
+        ..close();
+      canvas.drawPath(petal, fillPaint);
+      canvas.restore();
+    }
+
+    // Golden stamen core
+    fillPaint.color = const Color(0xFFFBBF24).withValues(alpha: (alpha * 0.95).clamp(0.0, 1.0));
+    canvas.drawCircle(Offset.zero, r * 0.22, fillPaint);
+    canvas.restore();
+  }
+
+  // B) Loose pearlescent sakura petals drifting between blossoms
+  final looseCount = compactStrip ? 6 : 12;
+  for (var p = 0; p < looseCount; p++) {
+    final seedX = _hash(p * 37 + 23);
+    final seedY = _hash(p * 53 + 17);
+    final phase = _hash(p * 73 + 5) * math.pi * 2.0;
+    final yNorm = (seedY + t * (compactStrip ? 0.11 : 0.044)) % 1.0;
+    final x = ((seedX * size.width) + math.sin(t * 1.1 + phase) * 16.0 + size.width) % size.width;
+    final y = yNorm * size.height;
+    final fade = (yNorm / 0.14).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.24).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+
+    final len = compactStrip ? 3.2 : 4.6;
+    canvas.save();
+    canvas.translate(x, y);
+    canvas.rotate(t * 0.7 + phase);
+    fillPaint.color = blossomPalette[p % blossomPalette.length].withValues(
+      alpha: (0.48 * fade * opacityScale).clamp(0.0, 1.0),
+    );
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: len * 1.7, height: len * 0.9),
+      fillPaint,
+    );
+    canvas.restore();
+  }
+}
+
+// ============================================================================
+// 13. DÍA DE LAS VELITAS (Dec 7–8 · Colombia) — Illuminated paper faroles
+//     + glowing row of live teardrop candle flames + warm December stars
+// ============================================================================
+void _paintVelitasScene(
+  Canvas canvas,
+  Size size,
+  double t,
+  int count,
+  double opacityScale, {
+  required bool compactStrip,
+}) {
+  final fillPaint = Paint()..style = PaintingStyle.fill;
+  final strokePaint = Paint()
+    ..style = PaintingStyle.stroke
+    ..strokeCap = StrokeCap.round;
+
+  // A) Row of glowing paper faroles & live flickering candles along lower band
+  const farolPalette = <Color>[
+    Color(0xFFF59E0B), // Warm amber
+    Color(0xFFEF4444), // Festive crimson
+    Color(0xFF38BDF8), // Celestial blue
+    Color(0xFF10B981), // Emerald
+    Color(0xFFFACC15), // Candle gold
+  ];
+  final farolCount = compactStrip ? 5 : 8;
+  for (var i = 0; i < farolCount; i++) {
+    final fx = (0.07 + (i + 0.5) / farolCount * 0.86) * size.width;
+    final fy = size.height * (compactStrip ? 0.76 : 0.82);
+    final flicker = 0.78 + 0.22 * math.sin(t * 6.8 + i * 2.1) * math.cos(t * 2.7 + i);
+    final sway = math.sin(t * 4.2 + i * 1.5) * 1.2;
+    final col = farolPalette[i % farolPalette.length];
+    final alpha = (0.76 * flicker * opacityScale).clamp(0.0, 1.0);
+
+    // Warm candlelight radiance on the surrounding air
+    fillPaint.color = col.withValues(alpha: (alpha * 0.22).clamp(0.0, 1.0));
+    canvas.drawCircle(Offset(fx, fy - (compactStrip ? 4.0 : 8.0)), compactStrip ? 11.0 : 20.0, fillPaint);
+
+    // Translucent paper farol lantern box
+    final fw = compactStrip ? 6.5 : 10.5;
+    final fh = compactStrip ? 8.0 : 13.0;
+    fillPaint.color = col.withValues(alpha: (alpha * 0.36).clamp(0.0, 1.0));
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(fx, fy - fh * 0.35), width: fw, height: fh),
+        const Radius.circular(2.0),
+      ),
+      fillPaint,
+    );
+    strokePaint
+      ..color = col.withValues(alpha: (alpha * 0.65).clamp(0.0, 1.0))
+      ..strokeWidth = 0.75;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromCenter(center: Offset(fx, fy - fh * 0.35), width: fw, height: fh),
+        const Radius.circular(2.0),
+      ),
+      strokePaint,
+    );
+
+    // Live teardrop flame inside each farol
+    final flH = (compactStrip ? 4.8 : 7.8) * (0.90 + 0.16 * flicker);
+    final flW = flH * 0.42;
+    final baseFlameY = fy - fh * 0.12;
+    final flame = Path()
+      ..moveTo(fx, baseFlameY)
+      ..cubicTo(fx - flW, baseFlameY - flH * 0.25, fx - flW * 0.6, baseFlameY - flH * 0.75, fx + sway, baseFlameY - flH)
+      ..cubicTo(fx + flW * 0.6, baseFlameY - flH * 0.75, fx + flW, baseFlameY - flH * 0.25, fx, baseFlameY)
+      ..close();
+    fillPaint.color = const Color(0xFFFFB703).withValues(alpha: (alpha * 0.92).clamp(0.0, 1.0));
+    canvas.drawPath(flame, fillPaint);
+    fillPaint.color = const Color(0xFFFFFBEB).withValues(alpha: (alpha * 0.96).clamp(0.0, 1.0));
+    canvas.drawCircle(Offset(fx + sway * 0.3, baseFlameY - flH * 0.38), flW * 0.42, fillPaint);
+  }
+
+  // B) Gentle warm candle sparks drifting upward into the night sky
+  final sparkCount = compactStrip ? 6 : math.max(10, count ~/ 2);
+  for (var s = 0; s < sparkCount; s++) {
+    final seedX = _hash(s * 41 + 9);
+    final seedY = _hash(s * 67 + 13);
+    final phase = _hash(s * 83 + 5) * math.pi * 2.0;
+    final yNorm = 1.0 - ((seedY + t * (compactStrip ? 0.11 : 0.045)) % 1.0);
+    final x = ((seedX * size.width) + math.sin(t * 1.4 + phase) * 9.0 + size.width) % size.width;
+    final y = yNorm * size.height;
+    final fade = (yNorm / 0.22).clamp(0.0, 1.0) * ((1.0 - yNorm) / 0.20).clamp(0.0, 1.0);
+    if (fade <= 0.02) continue;
+    final twinkle = 0.55 + 0.45 * math.sin(t * 4.5 + phase);
+    final r = compactStrip ? 1.0 : 1.45;
+    fillPaint.color = const Color(0xFFFDE68A).withValues(
+      alpha: (0.72 * fade * twinkle * opacityScale).clamp(0.0, 1.0),
+    );
+    canvas.drawCircle(Offset(x, y), r, fillPaint);
   }
 }
 
