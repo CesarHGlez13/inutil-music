@@ -793,15 +793,18 @@ class _PlayerVisualModeCard extends StatelessWidget {
 
     final activeSubtitle = isCanvas
         ? strings.choose(
-            'Videos Canvas en bucle a pantalla completa · usa portada animada o portada HD limpia si no existe Canvas',
-            'Full-screen looping Canvas videos · falls back cleanly to animated or crisp HD cover when no Canvas exists',
+            'Cascada automática: Canvas → Portada animada → Portada HD nítida (nunca fondo borroso vacío).',
+            'Automatic cascade: Canvas → Animated cover → crisp HD cover (never an empty blurred backdrop).',
           )
         : isAnimated
         ? strings.choose(
-            'Portadas animadas oficiales por álbum · portada HD estática limpia si el álbum no tiene animación',
-            'Official album animated covers · crisp static HD cover when the album has no animated artwork',
+            'Prioriza Portada animada oficial (3:4 o 1:1) → Portada HD nítida si el álbum no tiene animación.',
+            'Prioritizes official Animated cover (3:4 or 1:1) → crisp HD cover if the album has no animation.',
           )
-        : strings.playerCoverNormalHdDescription;
+        : strings.choose(
+            'Siempre Portada HD nítida · 0 MB de descargas de video y ahorro máximo de batería.',
+            'Always crisp HD cover · 0 MB video downloads and maximum battery savings.',
+          );
 
     Widget option({
       required Key key,

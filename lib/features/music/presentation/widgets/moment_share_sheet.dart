@@ -13,6 +13,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/utils/duration_formatter.dart';
+import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
 import '../../../../services/memories/echo_memory.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../../services/sharing/desktop_moment_exporter.dart';
@@ -20,14 +21,18 @@ import '../../../../services/sharing/inutil_track_link.dart';
 import '../../../../services/sharing/lyrics_share_photo_service.dart';
 import '../../../../services/sharing/moment_clip_export_service.dart';
 import '../../../../services/sharing/moment_clip_models.dart';
+import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import '../../domain/entities/lyrics.dart';
 import '../../domain/entities/track_info.dart';
 import '../providers/app_strings.dart';
+import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/echo_memory_providers.dart';
 import '../providers/moment_clip_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_artwork_provider.dart';
 import '../providers/playback_visual_cache_provider.dart';
+import '../providers/spotify_canvas_provider.dart';
+import '../providers/video_preview_provider.dart';
 import 'source_image.dart';
 import 'spotify_canvas_video.dart';
 
@@ -134,27 +139,194 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     });
   }
 
+  Uri? _resolvedCanvasUri;
+  Uri? _resolvedAnimatedUri;
+  bool _loadingCanvas = false;
+  bool _canvasUnavailable = false;
+  bool _loadingAnimated = false;
+  bool _animatedUnavailable = false;
+
   bool get _isCustomPhoto => _visualStyle == MomentVisualStyle.customPhoto;
   bool get _hasCustomPhoto =>
       _customPhotoPath != null && _customPhotoPath!.trim().isNotEmpty;
-  bool get _hasOfficialVideo =>
-      widget.videoUri != null &&
-      (widget.visualStyle == MomentVisualStyle.canvas ||
-          widget.visualStyle == MomentVisualStyle.animatedCover);
   bool get _hasPhotoFramingAdjusted =>
       _photoScale > 1.01 ||
       _photoOffsetX.abs() > 0.01 ||
       _photoOffsetY.abs() > 0.01;
+
+  /// Active playable video URI for the currently selected backdrop style.
+  Uri? get _activeVideoUri => switch (_visualStyle) {
+    MomentVisualStyle.canvas => _resolvedCanvasUri,
+    MomentVisualStyle.animatedCover => _resolvedAnimatedUri,
+    MomentVisualStyle.hdCover || MomentVisualStyle.customPhoto => null,
+  };
+
+  void _seedResolvedVideosFromWidget() {
+    if (widget.videoUri != null) {
+      if (widget.visualStyle == MomentVisualStyle.canvas) {
+        _resolvedCanvasUri = widget.videoUri;
+      } else if (widget.visualStyle == MomentVisualStyle.animatedCover) {
+        _resolvedAnimatedUri = widget.videoUri;
+      }
+    }
+  }
+
   MomentVisualStyle get _defaultNonPhotoStyle {
     if (widget.visualStyle == MomentVisualStyle.customPhoto) {
       return MomentVisualStyle.hdCover;
     }
-    if ((widget.visualStyle == MomentVisualStyle.canvas ||
-            widget.visualStyle == MomentVisualStyle.animatedCover) &&
-        widget.videoUri == null) {
+    if (widget.visualStyle == MomentVisualStyle.canvas &&
+        _resolvedCanvasUri == null) {
+      return MomentVisualStyle.hdCover;
+    }
+    if (widget.visualStyle == MomentVisualStyle.animatedCover &&
+        _resolvedAnimatedUri == null) {
       return MomentVisualStyle.hdCover;
     }
     return widget.visualStyle;
+  }
+
+  Future<void> _selectOrFetchCanvas() async {
+    if (_exporting || _loadingCanvas) return;
+    if (_resolvedCanvasUri != null) {
+      setState(() {
+        _visualStyle = MomentVisualStyle.canvas;
+        _errorMessage = null;
+      });
+      return;
+    }
+    final snapshot =
+        _frozenSnapshot ??
+        ref.read(playerControllerProvider).value ??
+        const PlayerSnapshot(status: PlayerStatus.idle);
+    final title = (snapshot.title ?? '').trim();
+    final artist = (snapshot.artist ?? '').trim();
+    if (title.isEmpty) {
+      setState(() => _canvasUnavailable = true);
+      return;
+    }
+    setState(() {
+      _loadingCanvas = true;
+      _canvasUnavailable = false;
+      _errorMessage = null;
+    });
+    try {
+      Uri? found = await ref
+          .read(spotifyCanvasResolverProvider)
+          .resolve(
+            SpotifyCanvasTrack(
+              title,
+              artist,
+              snapshot.duration ?? Duration.zero,
+            ),
+          );
+      found ??= (await ref
+              .read(videoPreviewResolverProvider)
+              .resolveForTrack(
+                title: title,
+                artist: artist,
+                videoId: snapshot.trackId,
+              ))
+          ?.videoUrl;
+      if (!mounted) return;
+      if (found != null) {
+        final visualIdentity =
+            snapshot.trackId ?? snapshot.sourceUrl ?? '$title|$artist';
+        final cachedFile = ref
+            .read(playbackVisualCacheProvider)
+            .videoFileFor(visualIdentity, found);
+        setState(() {
+          _resolvedCanvasUri = cachedFile ?? found;
+          _visualStyle = MomentVisualStyle.canvas;
+          _loadingCanvas = false;
+          _canvasUnavailable = false;
+        });
+      } else {
+        setState(() {
+          _loadingCanvas = false;
+          _canvasUnavailable = true;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingCanvas = false;
+        _canvasUnavailable = true;
+      });
+    }
+  }
+
+  Future<void> _selectOrFetchAnimatedCover() async {
+    if (_exporting || _loadingAnimated) return;
+    if (_resolvedAnimatedUri != null) {
+      setState(() {
+        _visualStyle = MomentVisualStyle.animatedCover;
+        _errorMessage = null;
+      });
+      return;
+    }
+    final snapshot =
+        _frozenSnapshot ??
+        ref.read(playerControllerProvider).value ??
+        const PlayerSnapshot(status: PlayerStatus.idle);
+    final title = (snapshot.title ?? '').trim();
+    final artist = (snapshot.artist ?? '').trim();
+    final album = (snapshot.album ?? '').trim();
+    if (title.isEmpty) {
+      setState(() => _animatedUnavailable = true);
+      return;
+    }
+    setState(() {
+      _loadingAnimated = true;
+      _animatedUnavailable = false;
+      _errorMessage = null;
+    });
+    try {
+      final resolver = ref.read(appleAnimatedArtworkResolverProvider);
+      var found = await resolver.resolve(
+        AppleAnimatedArtworkTrack(
+          title: title,
+          artist: artist,
+          album: album,
+          duration: snapshot.duration ?? Duration.zero,
+          preferVertical: true,
+        ),
+      );
+      found ??= await resolver.resolve(
+        AppleAnimatedArtworkTrack(
+          title: title,
+          artist: artist,
+          album: album,
+          duration: snapshot.duration ?? Duration.zero,
+          preferVertical: false,
+        ),
+      );
+      if (!mounted) return;
+      if (found != null) {
+        final visualIdentity =
+            snapshot.trackId ?? snapshot.sourceUrl ?? '$title|$artist';
+        final cachedFile = ref
+            .read(playbackVisualCacheProvider)
+            .videoFileFor(visualIdentity, found);
+        setState(() {
+          _resolvedAnimatedUri = cachedFile ?? found;
+          _visualStyle = MomentVisualStyle.animatedCover;
+          _loadingAnimated = false;
+          _animatedUnavailable = false;
+        });
+      } else {
+        setState(() {
+          _loadingAnimated = false;
+          _animatedUnavailable = true;
+        });
+      }
+    } catch (_) {
+      if (!mounted) return;
+      setState(() {
+        _loadingAnimated = false;
+        _animatedUnavailable = true;
+      });
+    }
   }
 
   bool _auditioning = false;
@@ -192,6 +364,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
   void initState() {
     super.initState();
     _mode = widget.initialMode;
+    _seedResolvedVideosFromWidget();
     _visualStyle = widget.visualStyle == MomentVisualStyle.customPhoto
         ? MomentVisualStyle.customPhoto
         : _defaultNonPhotoStyle;
@@ -262,22 +435,18 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     super.didUpdateWidget(oldWidget);
     if (oldWidget.visualStyle != widget.visualStyle ||
         oldWidget.videoUri != widget.videoUri) {
+      _resolvedCanvasUri = null;
+      _resolvedAnimatedUri = null;
+      _canvasUnavailable = false;
+      _animatedUnavailable = false;
+      _seedResolvedVideosFromWidget();
       _visualStyle = widget.visualStyle == MomentVisualStyle.customPhoto
           ? MomentVisualStyle.customPhoto
           : _defaultNonPhotoStyle;
     }
   }
 
-  String _defaultVisualStyleLabel(AppStrings strings) =>
-      switch (_defaultNonPhotoStyle) {
-        MomentVisualStyle.canvas => 'Canvas',
-        MomentVisualStyle.animatedCover =>
-          strings.choose('Animación', 'Animated'),
-        MomentVisualStyle.hdCover => strings.choose('Portada', 'Cover'),
-        MomentVisualStyle.customPhoto => strings.shareMomentBgPhoto,
-      };
-
-  IconData _defaultVisualStyleIcon() => switch (_defaultNonPhotoStyle) {
+  IconData _defaultVisualStyleIcon() => switch (_visualStyle) {
     MomentVisualStyle.canvas => Icons.movie_filter_rounded,
     MomentVisualStyle.animatedCover => Icons.motion_photos_on_rounded,
     MomentVisualStyle.hdCover => Icons.album_rounded,
@@ -679,7 +848,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     Duration lyricsOffset,
     bool lyricsCentered,
   ) =>
-      '${snapshot.trackId}|${_mode.wireValue}|${_visualStyle.wireValue}|${_window.start.inMilliseconds}|${_window.end.inMilliseconds}|${lyricsOffset.inMilliseconds}|$lyricsCentered|${widget.videoUri}|$_customPhotoPath|${_photoPreset.wireValue}|${_photoFilterIntensity.toStringAsFixed(2)}|${_photoDimAmount.toStringAsFixed(2)}|${_photoScale.toStringAsFixed(2)}|${_photoOffsetX.toStringAsFixed(3)}|${_photoOffsetY.toStringAsFixed(3)}';
+      '${snapshot.trackId}|${_mode.wireValue}|${_visualStyle.wireValue}|${_window.start.inMilliseconds}|${_window.end.inMilliseconds}|${lyricsOffset.inMilliseconds}|$lyricsCentered|$_activeVideoUri|$_customPhotoPath|${_photoPreset.wireValue}|${_photoFilterIntensity.toStringAsFixed(2)}|${_photoDimAmount.toStringAsFixed(2)}|${_photoScale.toStringAsFixed(2)}|${_photoOffsetX.toStringAsFixed(3)}|${_photoOffsetY.toStringAsFixed(3)}';
 
   Future<void> _exportAndDeliver({required bool share}) async {
     if (_exporting) return;
@@ -757,11 +926,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
         return;
       }
 
-      final effectiveVideoUri =
-          (_visualStyle == MomentVisualStyle.hdCover ||
-              _visualStyle == MomentVisualStyle.customPhoto)
-          ? null
-          : widget.videoUri;
+      final effectiveVideoUri = _activeVideoUri;
       final request = MomentClipExportRequest(
         jobId: jobId,
         mode: _mode,
@@ -1190,7 +1355,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                                         album: snapshot.album,
                                         artworkSource: artworkSource,
                                         artworkFallbackSource: artworkFallback,
-                                        videoUri: widget.videoUri,
+                                        videoUri: _activeVideoUri,
                                         videoStartOffset:
                                             widget.videoStartOffset,
                                         accentColor: accent,
@@ -1674,10 +1839,22 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     required bool spanish,
     required Color accent,
   }) {
-    final fallbackFromMissingVideo =
-        !_hasOfficialVideo &&
-        (widget.visualStyle == MomentVisualStyle.canvas ||
-            widget.visualStyle == MomentVisualStyle.animatedCover);
+    final supportsVideo =
+        AppPlatform.supportsRemoteArtworkVideo || AppPlatform.isFlutterTest;
+    final canvasSubtitle = _loadingCanvas
+        ? (spanish ? 'Buscando…' : 'Loading…')
+        : _resolvedCanvasUri != null
+        ? (spanish ? 'Listo' : 'Ready')
+        : _canvasUnavailable
+        ? (spanish ? 'No disp.' : 'N/A')
+        : (spanish ? 'Cargar' : 'Fetch');
+    final animatedSubtitle = _loadingAnimated
+        ? (spanish ? 'Buscando…' : 'Loading…')
+        : _resolvedAnimatedUri != null
+        ? (spanish ? 'Listo' : 'Ready')
+        : _animatedUnavailable
+        ? (spanish ? 'No disp.' : 'N/A')
+        : (spanish ? 'Cargar' : 'Fetch');
 
     return Column(
       mainAxisSize: MainAxisSize.min,
@@ -1685,46 +1862,57 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
       children: [
         Row(
           children: [
+            if (supportsVideo) ...[
+              Expanded(
+                child: _BigOptionCard(
+                  key: const ValueKey('moment-visual-canvas'),
+                  icon: Icons.movie_filter_rounded,
+                  title: 'Canvas',
+                  subtitle: canvasSubtitle,
+                  selected: _visualStyle == MomentVisualStyle.canvas,
+                  loading: _loadingCanvas,
+                  disabled: _canvasUnavailable,
+                  accent: accent,
+                  onTap: () => unawaited(_selectOrFetchCanvas()),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                child: _BigOptionCard(
+                  key: const ValueKey('moment-visual-animated'),
+                  icon: Icons.auto_awesome_rounded,
+                  title: spanish ? 'Animada' : 'Animated',
+                  subtitle: animatedSubtitle,
+                  selected: _visualStyle == MomentVisualStyle.animatedCover,
+                  loading: _loadingAnimated,
+                  disabled: _animatedUnavailable,
+                  accent: accent,
+                  onTap: () => unawaited(_selectOrFetchAnimatedCover()),
+                ),
+              ),
+              const SizedBox(width: 7),
+            ],
             Expanded(
               child: _BigOptionCard(
-                key: const ValueKey('moment-visual-default'),
-                icon: _defaultVisualStyleIcon(),
-                title: _defaultVisualStyleLabel(strings),
-                subtitle: _hasOfficialVideo
-                    ? (spanish ? 'Video oficial' : 'Official clip')
-                    : (spanish ? 'Portada HD nítida' : 'Crisp HD cover'),
-                selected: _visualStyle == _defaultNonPhotoStyle,
+                key: const ValueKey('moment-visual-hd-cover'),
+                icon: Icons.album_rounded,
+                title: strings.choose('Portada', 'Cover'),
+                subtitle: 'HD',
+                selected: _visualStyle == MomentVisualStyle.hdCover,
                 accent: accent,
                 onTap: () => setState(() {
-                  _visualStyle = _defaultNonPhotoStyle;
+                  _visualStyle = MomentVisualStyle.hdCover;
                   _errorMessage = null;
                 }),
               ),
             ),
-            if (_hasOfficialVideo) ...[
-              const SizedBox(width: 8),
-              Expanded(
-                child: _BigOptionCard(
-                  key: const ValueKey('moment-visual-hd-cover'),
-                  icon: Icons.album_rounded,
-                  title: strings.choose('Portada', 'Cover'),
-                  subtitle: spanish ? 'Carátula HD' : 'HD artwork',
-                  selected: _visualStyle == MomentVisualStyle.hdCover,
-                  accent: accent,
-                  onTap: () => setState(() {
-                    _visualStyle = MomentVisualStyle.hdCover;
-                    _errorMessage = null;
-                  }),
-                ),
-              ),
-            ],
-            const SizedBox(width: 8),
+            const SizedBox(width: 7),
             Expanded(
               child: _BigOptionCard(
                 key: const ValueKey('moment-visual-photo'),
                 icon: Icons.photo_camera_rounded,
                 title: strings.shareMomentBgPhoto,
-                subtitle: spanish ? 'Cámara / galería' : 'Camera / gallery',
+                subtitle: spanish ? 'Cámara' : 'Camera',
                 selected: _isCustomPhoto,
                 accent: accent,
                 onTap: () => setState(() {
@@ -1735,7 +1923,7 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
             ),
           ],
         ),
-        if (fallbackFromMissingVideo && !_isCustomPhoto) ...[
+        if (_canvasUnavailable && _visualStyle == MomentVisualStyle.hdCover) ...[
           const SizedBox(height: 8),
           Row(
             children: [
@@ -1748,8 +1936,8 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
               Expanded(
                 child: Text(
                   spanish
-                      ? 'Esta pista no tiene Canvas/video cargado · mostrando su Portada HD.'
-                      : 'No Canvas/video loaded for this track · showing crisp HD cover.',
+                      ? 'Esta pista no tiene Canvas oficial · puedes probar Animada, Portada HD o Tu foto.'
+                      : 'No official Canvas found · try Animated, HD Cover, or Your photo.',
                   style: TextStyle(
                     color: Colors.white.withValues(alpha: 0.66),
                     fontSize: 11.5,
@@ -2281,75 +2469,95 @@ class _BigOptionCard extends StatelessWidget {
     required this.selected,
     required this.accent,
     required this.onTap,
+    this.loading = false,
+    this.disabled = false,
   });
 
   final IconData icon;
   final String title;
   final String subtitle;
   final bool selected;
+  final bool loading;
+  final bool disabled;
   final Color accent;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: selected
-          ? accent.withValues(alpha: 0.20)
-          : Colors.white.withValues(alpha: 0.07),
-      borderRadius: BorderRadius.circular(18),
-      clipBehavior: Clip.antiAlias,
-      child: InkWell(
-        onTap: onTap,
-        borderRadius: BorderRadius.circular(18),
-        child: Container(
-          padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 12),
-          decoration: BoxDecoration(
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(
-              color: selected
-                  ? accent.withValues(alpha: 0.80)
-                  : Colors.white.withValues(alpha: 0.12),
-              width: selected ? 1.4 : 0.9,
+    return Opacity(
+      opacity: disabled ? 0.45 : 1.0,
+      child: Material(
+        color: selected
+            ? accent.withValues(alpha: 0.22)
+            : Colors.white.withValues(alpha: 0.07),
+        borderRadius: BorderRadius.circular(16),
+        clipBehavior: Clip.antiAlias,
+        child: InkWell(
+          onTap: (disabled || loading) ? null : onTap,
+          borderRadius: BorderRadius.circular(16),
+          child: Container(
+            padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 10),
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(16),
+              border: Border.all(
+                color: selected
+                    ? accent.withValues(alpha: 0.82)
+                    : Colors.white.withValues(alpha: 0.12),
+                width: selected ? 1.4 : 0.9,
+              ),
             ),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Container(
-                width: 36,
-                height: 36,
-                decoration: BoxDecoration(
-                  color: selected
-                      ? accent.withValues(alpha: 0.28)
-                      : Colors.white.withValues(alpha: 0.10),
-                  borderRadius: BorderRadius.circular(11),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Container(
+                  width: 34,
+                  height: 34,
+                  decoration: BoxDecoration(
+                    color: selected
+                        ? accent.withValues(alpha: 0.28)
+                        : Colors.white.withValues(alpha: 0.10),
+                    borderRadius: BorderRadius.circular(10),
+                  ),
+                  alignment: Alignment.center,
+                  child: loading
+                      ? const SizedBox(
+                          width: 16,
+                          height: 16,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
+                        )
+                      : Icon(icon, size: 18, color: Colors.white),
                 ),
-                child: Icon(icon, size: 19, color: Colors.white),
-              ),
-              const SizedBox(height: 8),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+                const SizedBox(height: 6),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                  ),
                 ),
-              ),
-              const SizedBox(height: 2),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                textAlign: TextAlign.center,
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.68),
-                  fontSize: 10.8,
+                const SizedBox(height: 2),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: TextStyle(
+                    color: selected
+                        ? accent
+                        : Colors.white.withValues(alpha: 0.65),
+                    fontSize: 10.2,
+                    fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
+                  ),
                 ),
-              ),
-            ],
+              ],
+            ),
           ),
         ),
       ),

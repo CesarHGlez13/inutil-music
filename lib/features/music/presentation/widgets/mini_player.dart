@@ -6,6 +6,7 @@ import 'dart:ui';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/scheduler.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter/semantics.dart';
 import 'package:flutter/services.dart';
@@ -672,7 +673,7 @@ class _LiveAppearancePreview extends StatelessWidget {
             Positioned.fill(
               child: CustomPaint(
                 painter: _MiniEqualizerPainter(
-                  progress: 0.35,
+                  elapsedSeconds: 1.4,
                   energy: 0.85,
                   accentColor: accent,
                   isDark: true,
@@ -2622,12 +2623,13 @@ class _MiniEqualizerBackground extends StatefulWidget {
 
 class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
     with TickerProviderStateMixin {
-  // The continuous equalizer loop is throttled to ~60 fps so high-refresh
-  // displays do not rebuild its gradient shaders every vsync. The transient
-  // energy controller stays on the display-rate ticker (it only animates on
-  // play/pause transitions).
+  // Continuous unbounded phase clock throttled to ~60 fps so high-refresh
+  // displays do not rebuild gradient shaders every vsync, and animations NEVER
+  // wrap from 1.0 -> 0.0 or snap/reset mid-loop.
   final _vsync = FrameRateTickerProvider();
-  late final AnimationController _controller;
+  final ValueNotifier<double> _elapsedSeconds = ValueNotifier<double>(0.0);
+  late final Ticker _phaseTicker;
+  Duration? _lastTickElapsed;
   late final AnimationController _energyController;
 
   AnimationBehavior get _behavior => AppPlatform.isFlutterTest
@@ -2637,20 +2639,38 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
   @override
   void initState() {
     super.initState();
-    _controller = AnimationController(
-      vsync: _vsync,
-      duration: const Duration(milliseconds: 2800),
-      animationBehavior: _behavior,
-    );
+    _phaseTicker = _vsync.createTicker(_onPhaseTick);
     _energyController = AnimationController(
       vsync: this,
       duration: const Duration(milliseconds: 420),
       value: widget.isPlaying ? 1.0 : 0.0,
       animationBehavior: _behavior,
     );
-    if (widget.isPlaying) {
-      _controller.repeat();
+    if (widget.isPlaying && !AppPlatform.isFlutterTest) {
+      _startTicker();
     }
+  }
+
+  void _startTicker() {
+    if (_phaseTicker.isActive) return;
+    _lastTickElapsed = null;
+    _phaseTicker.start();
+  }
+
+  void _stopTicker() {
+    if (!_phaseTicker.isActive) return;
+    _phaseTicker.stop();
+    _lastTickElapsed = null;
+  }
+
+  void _onPhaseTick(Duration elapsed) {
+    final prev = _lastTickElapsed;
+    _lastTickElapsed = elapsed;
+    if (prev == null) return;
+    final dt = ((elapsed - prev).inMicroseconds / 1000000.0).clamp(0.0, 0.05);
+    if (dt <= 0) return;
+    // Advance smoothly without wrapping (periodic seam = impossible).
+    _elapsedSeconds.value += dt;
   }
 
   @override
@@ -2664,12 +2684,14 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
     super.didUpdateWidget(oldWidget);
     if (widget.isPlaying != oldWidget.isPlaying) {
       if (widget.isPlaying) {
-        if (!_controller.isAnimating) _controller.repeat();
+        if (!AppPlatform.isFlutterTest) {
+          _startTicker();
+        }
         _energyController.forward();
       } else {
         _energyController.reverse().whenComplete(() {
           if (mounted && !widget.isPlaying) {
-            _controller.stop();
+            _stopTicker();
           }
         });
       }
@@ -2678,7 +2700,8 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
 
   @override
   void dispose() {
-    _controller.dispose();
+    _phaseTicker.dispose();
+    _elapsedSeconds.dispose();
     _energyController.dispose();
     _vsync.dispose();
     super.dispose();
@@ -2691,10 +2714,10 @@ class _MiniEqualizerBackgroundState extends State<_MiniEqualizerBackground>
     }
     return RepaintBoundary(
       child: AnimatedBuilder(
-        animation: Listenable.merge([_controller, _energyController]),
+        animation: Listenable.merge([_elapsedSeconds, _energyController]),
         builder: (context, _) => CustomPaint(
           painter: _MiniEqualizerPainter(
-            progress: _controller.value,
+            elapsedSeconds: _elapsedSeconds.value,
             energy: Curves.easeOutCubic.transform(_energyController.value),
             accentColor: widget.accentColor,
             isDark: widget.isDark,
@@ -2719,14 +2742,14 @@ double appShapeStyleRadius(BuildContext context) {
 
 class _MiniEqualizerPainter extends CustomPainter {
   _MiniEqualizerPainter({
-    required this.progress,
+    required this.elapsedSeconds,
     required this.energy,
     required this.accentColor,
     required this.isDark,
     required this.effectStyle,
   });
 
-  final double progress;
+  final double elapsedSeconds;
   final double energy;
   final Color accentColor;
   final bool isDark;
@@ -2738,19 +2761,22 @@ class _MiniEqualizerPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.width <= 0 || size.height <= 0) return;
 
-    final t = progress * 2 * math.pi;
+    // Continuous unbounded radian clock (never resets, zero loop seam).
+    final t = elapsedSeconds * 2.25;
     final softLight = Color.alphaBlend(
       Colors.white.withValues(alpha: isDark ? 0.45 : 0.25),
       accentColor,
     );
 
     if (effectStyle == MiniPlayerEffectStyle.aurora) {
-      final orb1X = size.width * (0.28 + 0.18 * math.sin(t));
-      final orb2X = size.width * (0.76 + 0.14 * math.cos(t * 0.85));
-      final orbRadius = size.width * 0.46;
-      final alpha1 = ((isDark ? 0.24 : 0.14) * (0.55 + 0.45 * energy)).clamp(
+      final orb1X = size.width * (0.30 + 0.20 * math.sin(t * 0.42));
+      final orb1Y = size.height * (0.52 + 0.16 * math.cos(t * 0.31));
+      final orb2X = size.width * (0.74 + 0.16 * math.cos(t * 0.35));
+      final orb2Y = size.height * (0.38 + 0.18 * math.sin(t * 0.27));
+      final orbRadius = size.width * 0.48;
+      final alpha1 = ((isDark ? 0.25 : 0.15) * (0.55 + 0.45 * energy)).clamp(
         0.0,
-        0.35,
+        0.36,
       );
       canvas.drawRect(
         Offset.zero & size,
@@ -2762,7 +2788,7 @@ class _MiniEqualizerPainter extends CustomPainter {
             ],
           ).createShader(
             Rect.fromCircle(
-              center: Offset(orb1X, size.height * 0.55),
+              center: Offset(orb1X, orb1Y),
               radius: orbRadius,
             ),
           ),
@@ -2772,13 +2798,13 @@ class _MiniEqualizerPainter extends CustomPainter {
         Paint()
           ..shader = RadialGradient(
             colors: [
-              accentColor.withValues(alpha: alpha1 * 0.75),
+              accentColor.withValues(alpha: alpha1 * 0.78),
               accentColor.withValues(alpha: 0.0),
             ],
           ).createShader(
             Rect.fromCircle(
-              center: Offset(orb2X, size.height * 0.32),
-              radius: orbRadius * 0.85,
+              center: Offset(orb2X, orb2Y),
+              radius: orbRadius * 0.88,
             ),
           ),
       );
@@ -2818,10 +2844,10 @@ class _MiniEqualizerPainter extends CustomPainter {
     for (var i = 0; i < _barCount; i++) {
       final frac = i / (_barCount - 1);
       final x = horizontalInset + i * (barWidth + gap);
-      final wave1 = math.sin(t * 2.8 + i * 0.44).abs();
-      final wave2 = math.cos(t * 1.9 - i * 0.31).abs();
+      final wave1 = 0.5 + 0.5 * math.sin(t * 2.15 + i * 0.44);
+      final wave2 = 0.5 + 0.5 * math.cos(t * 1.47 - i * 0.31);
       final envelope = 0.28 + 0.72 * math.sin(frac * math.pi);
-      final activeHeight = (0.12 + (0.44 * wave1 + 0.30 * wave2) * envelope)
+      final activeHeight = (0.12 + (0.42 * wave1 + 0.28 * wave2) * envelope)
           .clamp(0.08, 0.68);
       final restingHeight = 0.05 + 0.025 * math.sin(frac * math.pi * 2.0);
       final normalizedHeight = lerpDouble(restingHeight, activeHeight, energy)!;
@@ -2848,7 +2874,7 @@ class _MiniEqualizerPainter extends CustomPainter {
     for (var layer = 0; layer < 2; layer++) {
       final path = Path();
       final fillPath = Path()..moveTo(0, size.height);
-      final speed = layer == 0 ? 2.0 : -2.6;
+      final speed = layer == 0 ? 1.55 : -2.05;
       final freq = layer == 0 ? 2.6 : 3.8;
       final baseAmp = (layer == 0 ? 0.22 : 0.15) * (0.22 + 0.78 * energy);
       for (var s = 0; s <= steps; s++) {
@@ -2903,9 +2929,15 @@ class _MiniEqualizerPainter extends CustomPainter {
   ) {
     final artCenter = Offset(34.0, size.height / 2);
     for (var ring = 0; ring < 3; ring++) {
-      final phase = (progress + ring / 3.0) % 1.0;
-      final radius = 22.0 + phase * 62.0;
-      final alpha = (1.0 - phase) * 0.24 * (0.25 + 0.75 * energy);
+      final phase = (elapsedSeconds * 0.34 + ring / 3.0) % 1.0;
+      final radius = 20.0 + Curves.easeOut.transform(phase) * 66.0;
+      // Smooth bell-curve alpha so rings fade IN gently at origin and dissolve
+      // smoothly at max radius with zero sudden pop-in or snap.
+      final smoothEnvelope = math.sin(phase * math.pi);
+      final alpha = (smoothEnvelope * 0.28 * (0.25 + 0.75 * energy)).clamp(
+        0.0,
+        0.32,
+      );
       canvas.drawCircle(
         artCenter,
         radius,
@@ -2919,7 +2951,7 @@ class _MiniEqualizerPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _MiniEqualizerPainter oldDelegate) =>
-      progress != oldDelegate.progress ||
+      elapsedSeconds != oldDelegate.elapsedSeconds ||
       energy != oldDelegate.energy ||
       accentColor != oldDelegate.accentColor ||
       isDark != oldDelegate.isDark ||
@@ -2998,10 +3030,13 @@ class _MiniGlassBackground extends StatelessWidget {
       surface.withValues(alpha: surfaceAlpha),
     );
 
+    final blurSigma = !AppPlatform.isFlutterTest && AppPlatform.isLinux
+        ? 9.0
+        : 16.0;
     return ClipRect(
       child: BackdropFilter(
         key: const ValueKey('mini-player-glass-blur'),
-        filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: DecoratedBox(
           key: const ValueKey('mini-player-glass-background'),
           decoration: BoxDecoration(

@@ -345,11 +345,98 @@ class _PlayerMenu extends ConsumerWidget {
                           .value
                           ?.visualBackdropMode ??
                       PlayerVisualBackdropMode.videoCanvas;
+                  final spanish = strings.language != 'en';
+                  final lowBwActive = PlaybackNetworkPressure
+                      .instance
+                      .shouldDeferHeavyVisuals;
+                  final canvasTrack = SpotifyCanvasTrack(
+                    snapshot.title ?? '',
+                    snapshot.artist ?? '',
+                    snapshot.duration ?? Duration.zero,
+                  );
+                  final hasCanvasLoaded =
+                      ref.read(spotifyCanvasUrlProvider(canvasTrack)).value !=
+                          null ||
+                      ref
+                              .read(
+                                trackVideoPreviewProvider((
+                                  title: snapshot.title ?? '',
+                                  artist: snapshot.artist ?? '',
+                                  videoId: snapshot.trackId,
+                                )),
+                              )
+                              .value
+                              ?.videoUrl !=
+                          null;
+                  final viewport = MediaQuery.sizeOf(actionContext);
+                  final appleQuery = (
+                    title: snapshot.title ?? '',
+                    artist: snapshot.artist ?? '',
+                    album: snapshot.album ?? '',
+                    preferVertical: viewport.height >= viewport.width,
+                  );
+                  final hasAnimatedLoaded =
+                      ref
+                          .read(appleAnimatedArtworkUrlProvider(appleQuery))
+                          .value !=
+                      null;
+                  final String visualStatusLabel;
+                  var canForceLoadVisual = false;
+                  if (currentVisualMode ==
+                          PlayerVisualBackdropMode.staticCover ||
+                      currentVisualMode ==
+                          PlayerVisualBackdropMode.subtleMotion) {
+                    visualStatusLabel = spanish
+                        ? 'En esta pista: Portada HD · 0 MB de video'
+                        : 'This track: HD Cover · 0 MB video';
+                  } else if (currentVisualMode ==
+                      PlayerVisualBackdropMode.videoCanvas) {
+                    if (hasCanvasLoaded) {
+                      visualStatusLabel = spanish
+                          ? 'En esta pista: Canvas activo'
+                          : 'This track: Canvas active';
+                    } else if (hasAnimatedLoaded) {
+                      visualStatusLabel = spanish
+                          ? 'En esta pista: Portada animada (sin Canvas)'
+                          : 'This track: Animated cover (no Canvas)';
+                    } else if (lowBwActive) {
+                      visualStatusLabel = spanish
+                          ? 'En esta pista: Portada HD · pausado por Red ligera'
+                          : 'This track: HD Cover · paused by Light Network';
+                      canForceLoadVisual = true;
+                    } else {
+                      visualStatusLabel = spanish
+                          ? 'En esta pista: Portada HD · sin Canvas disponible'
+                          : 'This track: HD Cover · no Canvas available';
+                      canForceLoadVisual = true;
+                    }
+                  } else {
+                    if (hasAnimatedLoaded) {
+                      visualStatusLabel = spanish
+                          ? 'En esta pista: Portada animada activa'
+                          : 'This track: Animated cover active';
+                    } else if (lowBwActive) {
+                      visualStatusLabel = spanish
+                          ? 'En esta pista: Portada HD · pausado por Red ligera'
+                          : 'This track: HD Cover · paused by Light Network';
+                      canForceLoadVisual = true;
+                    } else {
+                      visualStatusLabel = spanish
+                          ? 'En esta pista: Portada HD · sin animación oficial'
+                          : 'This track: HD Cover · no animated cover';
+                      canForceLoadVisual = true;
+                    }
+                  }
                   final value = await showPlaybackMenuBottomSheet<String>(
                     context: actionContext,
                     builder: (_) => _PlayerOptionsMenu(
                       strings: strings,
                       visualBackdropMode: currentVisualMode,
+                      visualStatusLabel: visualStatusLabel,
+                      canForceLoadVisual:
+                          canForceLoadVisual &&
+                          (AppPlatform.supportsRemoteArtworkVideo ||
+                              AppPlatform.isFlutterTest),
                       supportsRemoteVideo:
                           AppPlatform.supportsRemoteArtworkVideo ||
                           AppPlatform.isFlutterTest,
@@ -369,6 +456,26 @@ class _PlayerMenu extends ConsumerWidget {
                   // before navigation, the playlist picker or the native share sheet.
                   if (value == null || !actionContext.mounted) return;
                   switch (value) {
+                    case 'visual-mode:force-load':
+                      PlaybackNetworkPressure.instance.reportHealthyPlayback();
+                      ref.invalidate(spotifyCanvasUrlProvider(canvasTrack));
+                      ref.invalidate(
+                        appleAnimatedArtworkUrlProvider(appleQuery),
+                      );
+                      ScaffoldMessenger.maybeOf(actionContext)
+                        ?..hideCurrentSnackBar()
+                        ..showSnackBar(
+                          SnackBar(
+                            behavior: SnackBarBehavior.floating,
+                            duration: const Duration(milliseconds: 2200),
+                            content: Text(
+                              spanish
+                                  ? 'Buscando Canvas / portada animada para esta canción…'
+                                  : 'Fetching Canvas / animated cover for this track…',
+                            ),
+                          ),
+                        );
+                      return;
                     case 'visual-mode:canvas':
                       unawaited(
                         ref
@@ -653,6 +760,8 @@ class _PlayerOptionsMenu extends StatelessWidget {
     required this.supportsRemoteVideo,
     required this.canShare,
     required this.canShareMoment,
+    this.visualStatusLabel,
+    this.canForceLoadVisual = false,
     this.hasEchoMemory = false,
     this.canFindVersions = false,
     required this.canOpenArtist,
@@ -664,6 +773,8 @@ class _PlayerOptionsMenu extends StatelessWidget {
 
   final AppStrings strings;
   final PlayerVisualBackdropMode visualBackdropMode;
+  final String? visualStatusLabel;
+  final bool canForceLoadVisual;
   final bool supportsRemoteVideo;
   final bool canShare;
   final bool canShareMoment;
@@ -827,6 +938,71 @@ class _PlayerOptionsMenu extends StatelessWidget {
                 ),
               ],
             ),
+            if (visualStatusLabel != null) ...[
+              const SizedBox(height: 8),
+              Container(
+                key: const ValueKey('player-menu-visual-status'),
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 11,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: foreground.withValues(alpha: 0.06),
+                  borderRadius: BorderRadius.circular(12),
+                  border: Border.all(
+                    color: foreground.withValues(alpha: 0.09),
+                  ),
+                ),
+                child: Row(
+                  children: [
+                    Icon(
+                      Icons.info_outline_rounded,
+                      size: 14,
+                      color: scheme.primary,
+                    ),
+                    const SizedBox(width: 7),
+                    Expanded(
+                      child: Text(
+                        visualStatusLabel!,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: theme.textTheme.bodySmall?.copyWith(
+                          color: foreground.withValues(alpha: 0.80),
+                          fontSize: 11.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    if (canForceLoadVisual) ...[
+                      const SizedBox(width: 6),
+                      TextButton(
+                        key: const ValueKey('player-menu-visual-force-load'),
+                        onPressed: () => Navigator.of(
+                          context,
+                        ).pop('visual-mode:force-load'),
+                        style: TextButton.styleFrom(
+                          foregroundColor: scheme.primary,
+                          visualDensity: VisualDensity.compact,
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 8,
+                            vertical: 4,
+                          ),
+                          minimumSize: Size.zero,
+                          tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                        ),
+                        child: Text(
+                          strings.choose('Cargar', 'Load'),
+                          style: const TextStyle(
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w800,
+                          ),
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
             const SizedBox(height: 12),
             Divider(height: 1, color: foreground.withValues(alpha: 0.10)),
             const SizedBox(height: 6),
