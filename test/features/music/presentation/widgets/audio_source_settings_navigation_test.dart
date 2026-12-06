@@ -212,11 +212,13 @@ Future<void> _expandAdvancedIfCollapsed(WidgetTester tester) async {
     }
   }
   if (toggle.evaluate().isNotEmpty &&
-      find.byKey(const ValueKey('storage-data-saving')).evaluate().isEmpty &&
       find
-          .byKey(const ValueKey('settings-card-audio-sources'))
+          .descendant(
+            of: toggle,
+            matching: find.byIcon(Icons.keyboard_arrow_down_rounded),
+          )
           .evaluate()
-          .isEmpty) {
+          .isNotEmpty) {
     await tester.ensureVisible(toggle);
     await tester.tap(toggle);
     await tester.pumpAndSettle();
@@ -228,11 +230,19 @@ Future<void> _reveal(WidgetTester tester, String key) async {
   if (target.evaluate().isEmpty) {
     await _expandAdvancedIfCollapsed(tester);
   }
-  await tester.scrollUntilVisible(
-    target,
-    220,
-    scrollable: find.byType(Scrollable).first,
-  );
+  try {
+    await tester.scrollUntilVisible(
+      target,
+      220,
+      scrollable: find.byType(Scrollable).first,
+    );
+  } catch (_) {
+    await tester.scrollUntilVisible(
+      target,
+      -220,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();
 }

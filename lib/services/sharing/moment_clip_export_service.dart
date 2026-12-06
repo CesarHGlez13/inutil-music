@@ -266,7 +266,7 @@ class DefaultMomentClipExportService implements MomentClipExportService {
     final safe = cleaned.isEmpty
         ? 'momento'
         : cleaned.substring(0, cleaned.length > 42 ? 42 : cleaned.length);
-    return 'InutilMusic_$safe.mp4';
+    return 'InutixMusic_$safe.mp4';
   }
 
   static Rect _safeOrigin(Rect origin) {

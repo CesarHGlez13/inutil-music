@@ -93,7 +93,7 @@ class MomentAudioExtractor(private val context: Context) {
                 .apply {
                     val userAgent = httpHeaders.entries.firstOrNull {
                         it.key.equals("User-Agent", ignoreCase = true)
-                    }?.value ?: "InutilMusic/2.5"
+                    }?.value ?: "InutixMusic/2.6"
                     setUserAgent(userAgent)
                     val filteredHeaders = httpHeaders.filterKeys {
                         !it.equals("User-Agent", ignoreCase = true)

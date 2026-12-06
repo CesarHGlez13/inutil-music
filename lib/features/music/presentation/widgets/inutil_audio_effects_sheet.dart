@@ -10,6 +10,7 @@ import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../services/player/player_service.dart';
 import '../providers/music_providers.dart';
+import 'player_audio_quick_presets.dart';
 
 const _quickCrossfadeDurations = <Duration>[
   Duration(seconds: 2),
@@ -281,7 +282,9 @@ class InutilAudioEffectsSheet extends ConsumerWidget {
                     ),
                   ],
                 ),
-                const SizedBox(height: 16),
+                const SizedBox(height: 12),
+                PlayerAudioQuickPresetsBar(accentColor: colors.primary),
+                const SizedBox(height: 14),
 
                 // ── Party Mode & Smart Crossfade DJ Card ──
                 _AudioSectionCard(

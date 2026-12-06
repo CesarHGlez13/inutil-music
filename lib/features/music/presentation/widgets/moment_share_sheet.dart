@@ -5,6 +5,7 @@ import 'dart:ui' as ui;
 
 import 'package:file_picker/file_picker.dart';
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
@@ -15,6 +16,7 @@ import '../../../../core/theme/app_ui.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../services/memories/echo_memory.dart';
 import '../../../../services/player/player_service.dart';
+import '../../../../services/sharing/desktop_moment_exporter.dart';
 import '../../../../services/sharing/inutil_track_link.dart';
 import '../../../../services/sharing/lyrics_share_photo_service.dart';
 import '../../../../services/sharing/moment_clip_export_service.dart';
@@ -96,6 +98,7 @@ class MomentShareSheet extends ConsumerStatefulWidget {
 
 class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
   final _shareButtonKey = GlobalKey();
+  final _previewCaptureKey = GlobalKey();
 
   late MomentClipMode _mode;
   late MomentVisualStyle _visualStyle;
@@ -823,6 +826,92 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
     }
   }
 
+  Future<void> _exportDesktopMoment() async {
+    if (_exporting) return;
+    final strings = ref.read(appStringsProvider);
+    if (_isCustomPhoto && !_hasCustomPhoto) {
+      setState(() => _errorMessage = strings.shareMomentPhotoRequired);
+      return;
+    }
+    final boundary =
+        _previewCaptureKey.currentContext?.findRenderObject()
+            as RenderRepaintBoundary?;
+    if (boundary == null) {
+      setState(() => _errorMessage = strings.shareMomentFailed);
+      return;
+    }
+
+    _stopAudition(restorePlayback: false);
+    final snapshot =
+        _frozenSnapshot ??
+        ref.read(playerControllerProvider).value ??
+        const PlayerSnapshot(status: PlayerStatus.idle);
+    final title = (snapshot.title ?? '').trim().isNotEmpty
+        ? snapshot.title!.trim()
+        : 'Inutix Music';
+
+    setState(() {
+      _exporting = true;
+      _exportStage = MomentExportStage.video;
+      _exportProgress = 0.35;
+      _errorMessage = null;
+    });
+
+    try {
+      final width = boundary.size.width > 0 ? boundary.size.width : 360.0;
+      final pixelRatio = (1080.0 / width).clamp(1.5, 4.5);
+      final image = await boundary.toImage(pixelRatio: pixelRatio);
+      final byteData = await image.toByteData(format: ui.ImageByteFormat.png);
+      image.dispose();
+      final pngBytes = byteData?.buffer.asUint8List();
+      if (pngBytes == null || pngBytes.isEmpty) {
+        throw StateError('Unable to encode Moment preview PNG.');
+      }
+
+      if (mounted) {
+        setState(() => _exportProgress = 0.65);
+      }
+      final audioSource = await _resolveAudioSource(snapshot);
+      const exporter = DesktopMomentExporter();
+      final exported = await exporter.export(
+        cardPngBytes: pngBytes,
+        title: title,
+        audioUri: audioSource?.uri,
+        audioHeaders: audioSource?.httpHeaders ?? const <String, String>{},
+        start: _window.start,
+        duration: _window.duration,
+      );
+      if (!mounted) return;
+      ScaffoldMessenger.of(context).showSnackBar(
+        SnackBar(
+          content: Text(
+            exported.isVideoMp4
+                ? strings.choose(
+                    'Clip MP4 HD guardado: ${exported.outputPath}',
+                    'HD MP4 clip saved: ${exported.outputPath}',
+                  )
+                : strings.choose(
+                    'Tarjeta HD 1080p guardada: ${exported.outputPath}',
+                    'HD 1080p card saved: ${exported.outputPath}',
+                  ),
+          ),
+        ),
+      );
+    } catch (e) {
+      debugPrint('Desktop moment export failed: $e');
+      if (mounted) {
+        setState(() => _errorMessage = strings.shareMomentFailed);
+      }
+    } finally {
+      if (mounted) {
+        setState(() {
+          _exporting = false;
+          _exportProgress = 0.0;
+        });
+      }
+    }
+  }
+
   Rect _shareOriginRect() {
     final box =
         _shareButtonKey.currentContext?.findRenderObject() as RenderBox?;
@@ -1122,38 +1211,42 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                                 child: Stack(
                                   fit: StackFit.expand,
                                   children: [
-                                    _MomentLivePreviewCard(
-                                      mode: _mode,
-                                      visualStyle: _visualStyle,
-                                      title: title,
-                                      artist: artist,
-                                      album: snapshot.album,
-                                      artworkSource: artworkSource,
-                                      artworkFallbackSource: artworkFallback,
-                                      videoUri: widget.videoUri,
-                                      videoStartOffset: widget.videoStartOffset,
-                                      accentColor: accent,
-                                      lyrics: lyrics,
-                                      lyricsOffset: lyricsOffset,
-                                      songTime: previewSongTime,
-                                      trackDuration: _window.trackDuration,
-                                      isPlayingVideo: !_exporting,
-                                      customPhotoPath: _customPhotoPath,
-                                      customPhotoAspect: _customPhotoAspect,
-                                      photoPreset: _photoPreset,
-                                      photoFilterIntensity:
-                                          _photoFilterIntensity,
-                                      photoDimAmount: _photoDimAmount,
-                                      photoScale: _photoScale,
-                                      photoOffsetX: _photoOffsetX,
-                                      photoOffsetY: _photoOffsetY,
-                                      pickingPhoto: _pickingPhoto,
-                                      strings: strings,
-                                      onPickCamera: () => unawaited(
-                                        _pickCustomPhoto(ImageSource.camera),
-                                      ),
-                                      onPickGallery: () => unawaited(
-                                        _pickCustomPhoto(ImageSource.gallery),
+                                    RepaintBoundary(
+                                      key: _previewCaptureKey,
+                                      child: _MomentLivePreviewCard(
+                                        mode: _mode,
+                                        visualStyle: _visualStyle,
+                                        title: title,
+                                        artist: artist,
+                                        album: snapshot.album,
+                                        artworkSource: artworkSource,
+                                        artworkFallbackSource: artworkFallback,
+                                        videoUri: widget.videoUri,
+                                        videoStartOffset:
+                                            widget.videoStartOffset,
+                                        accentColor: accent,
+                                        lyrics: lyrics,
+                                        lyricsOffset: lyricsOffset,
+                                        songTime: previewSongTime,
+                                        trackDuration: _window.trackDuration,
+                                        isPlayingVideo: !_exporting,
+                                        customPhotoPath: _customPhotoPath,
+                                        customPhotoAspect: _customPhotoAspect,
+                                        photoPreset: _photoPreset,
+                                        photoFilterIntensity:
+                                            _photoFilterIntensity,
+                                        photoDimAmount: _photoDimAmount,
+                                        photoScale: _photoScale,
+                                        photoOffsetX: _photoOffsetX,
+                                        photoOffsetY: _photoOffsetY,
+                                        pickingPhoto: _pickingPhoto,
+                                        strings: strings,
+                                        onPickCamera: () => unawaited(
+                                          _pickCustomPhoto(ImageSource.camera),
+                                        ),
+                                        onPickGallery: () => unawaited(
+                                          _pickCustomPhoto(ImageSource.gallery),
+                                        ),
                                       ),
                                     ),
                                     // Top-left photo controls (replace / reset framing) when Tu foto has a photo.
@@ -1557,88 +1650,110 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
                   ),
                 ),
 
-              // Bottom export controls or live export progress (with honest
-              // desktop link-copy parity where native GPU MP4 export is Android-only).
+              // Bottom export controls or live export progress (Android GPU MP4
+              // exporter + Desktop real 1080x1920 MP4/PNG exporter via ffmpeg).
               Padding(
                 padding: const EdgeInsets.fromLTRB(18, 12, 18, 14),
-                child: !ref.watch(momentClipExportServiceProvider).isSupported
-                    ? Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.stretch,
-                        children: [
-                          Text(
-                            strings.choose(
-                              'La exportación MP4 HD por GPU está disponible en Android. En escritorio puedes copiar el enlace directo a este segundo.',
-                              'GPU HD MP4 export is available on Android. On desktop you can copy the direct link to this exact timestamp.',
-                            ),
-                            textAlign: TextAlign.center,
-                            style: TextStyle(
-                              color: Colors.white.withValues(alpha: 0.72),
-                              fontSize: 11.5,
-                              fontWeight: FontWeight.w500,
-                            ),
-                          ),
-                          const SizedBox(height: 8),
-                          FilledButton.icon(
-                            key: const ValueKey('moment-copy-link-button'),
-                            onPressed: () {
-                              const linkCodec = InutilTrackLinkCodec();
-                              final startSec = _window.start.inSeconds;
-                              final link =
-                                  linkCodec.tryShareUriFromCandidate(
-                                    snapshot.sourceUrl ?? '',
-                                    startSeconds: startSec,
-                                  ) ??
-                                  linkCodec.tryShareUriFromCandidate(
-                                    snapshot.trackId ?? '',
-                                    startSeconds: startSec,
-                                  );
-                              final text = link != null
-                                  ? '🎧 $title — $baseArtist\n$link'
-                                  : '🎧 $title — $baseArtist (${formatDuration(_window.start)})';
-                              unawaited(
-                                Clipboard.setData(ClipboardData(text: text)),
-                              );
-                              ScaffoldMessenger.of(context).showSnackBar(
-                                SnackBar(
-                                  content: Text(
-                                    strings.choose(
-                                      'Enlace del momento copiado',
-                                      'Moment link copied',
-                                    ),
-                                  ),
-                                ),
-                              );
-                            },
-                            style: FilledButton.styleFrom(
-                              backgroundColor: Colors.white,
-                              foregroundColor: Colors.black,
-                              padding: const EdgeInsets.symmetric(vertical: 13),
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(16),
-                              ),
-                            ),
-                            icon: const Icon(Icons.link_rounded, size: 20),
-                            label: Text(
-                              strings.choose(
-                                'Copiar enlace del momento',
-                                'Copy moment link',
-                              ),
-                              style: const TextStyle(
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14.5,
-                              ),
-                            ),
-                          ),
-                        ],
-                      )
-                    : _exporting
+                child: _exporting
                     ? _ExportProgressBar(
                         label: _stageLabel(strings),
                         progress: _exportProgress,
                         accentColor: accent,
                         cancelLabel: strings.cancel,
                         onCancel: _cancelActiveExport,
+                      )
+                    : !ref.watch(momentClipExportServiceProvider).isSupported
+                    ? Row(
+                        children: [
+                          Expanded(
+                            child: OutlinedButton.icon(
+                              key: const ValueKey('moment-copy-link-button'),
+                              onPressed: () {
+                                const linkCodec = InutilTrackLinkCodec();
+                                final startSec = _window.start.inSeconds;
+                                final link =
+                                    linkCodec.tryShareUriFromCandidate(
+                                      snapshot.sourceUrl ?? '',
+                                      startSeconds: startSec,
+                                    ) ??
+                                    linkCodec.tryShareUriFromCandidate(
+                                      snapshot.trackId ?? '',
+                                      startSeconds: startSec,
+                                    );
+                                final text = link != null
+                                    ? '🎧 $title — $baseArtist\n$link'
+                                    : '🎧 $title — $baseArtist (${formatDuration(_window.start)})';
+                                unawaited(
+                                  Clipboard.setData(ClipboardData(text: text)),
+                                );
+                                ScaffoldMessenger.of(context).showSnackBar(
+                                  SnackBar(
+                                    content: Text(
+                                      strings.choose(
+                                        'Enlace del momento copiado',
+                                        'Moment link copied',
+                                      ),
+                                    ),
+                                  ),
+                                );
+                              },
+                              style: OutlinedButton.styleFrom(
+                                foregroundColor: Colors.white,
+                                side: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                ),
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              icon: const Icon(Icons.link_rounded, size: 19),
+                              label: Text(
+                                strings.choose('Enlace', 'Link'),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 12),
+                          Expanded(
+                            flex: 2,
+                            child: FilledButton.icon(
+                              key: const ValueKey(
+                                'moment-desktop-export-button',
+                              ),
+                              onPressed: () =>
+                                  unawaited(_exportDesktopMoment()),
+                              style: FilledButton.styleFrom(
+                                backgroundColor: Colors.white,
+                                foregroundColor: Colors.black,
+                                padding: const EdgeInsets.symmetric(
+                                  vertical: 14,
+                                ),
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(16),
+                                ),
+                              ),
+                              icon: const Icon(
+                                Icons.movie_creation_outlined,
+                                size: 20,
+                              ),
+                              label: Text(
+                                strings.choose(
+                                  'Exportar HD (MP4)',
+                                  'Export HD (MP4)',
+                                ),
+                                style: const TextStyle(
+                                  fontWeight: FontWeight.w800,
+                                  fontSize: 14.5,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
                       )
                     : Row(
                         children: [

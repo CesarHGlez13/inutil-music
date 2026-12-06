@@ -265,7 +265,7 @@ class OtaDownloadManager {
       final request = await client.getUrl(uri).timeout(_connectTimeout);
       request.headers.set(
         HttpHeaders.userAgentHeader,
-        'InutilMusic-Updater/2.0.0 (OTA; resumable)',
+        'InutixMusic-Updater/2.0.0 (OTA; resumable)',
       );
       request.headers.set(HttpHeaders.acceptHeader, '*/*');
       if (startOffset > 0) {

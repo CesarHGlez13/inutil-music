@@ -871,7 +871,7 @@ class InutilUpdateService {
         final request = await client.getUrl(uri);
         request.headers.set(
           HttpHeaders.userAgentHeader,
-          'InutilMusic-Updater/${AppConstants.appVersion}',
+          'InutixMusic-Updater/${AppConstants.appVersion}',
         );
         final response = await request.close();
         if (response.statusCode < 200 || response.statusCode >= 300) {

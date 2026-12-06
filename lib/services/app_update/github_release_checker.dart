@@ -98,7 +98,7 @@ class GitHubReleaseChecker {
           .timeout(const Duration(seconds: 8));
       request.headers
         ..set(HttpHeaders.acceptHeader, 'application/json')
-        ..set(HttpHeaders.userAgentHeader, 'InutilMusic-update-check/2.0.0')
+        ..set(HttpHeaders.userAgentHeader, 'InutixMusic-update-check/2.0.0')
         ..set('X-Goog-Api-Key', FirebaseConfig.apiKey);
       final response = await request.close().timeout(
         const Duration(seconds: 8),
@@ -168,7 +168,7 @@ class GitHubReleaseChecker {
           .timeout(const Duration(seconds: 8));
       request.headers
         ..set(HttpHeaders.acceptHeader, 'application/json')
-        ..set(HttpHeaders.userAgentHeader, 'InutilMusic-update-check/2.0.0');
+        ..set(HttpHeaders.userAgentHeader, 'InutixMusic-update-check/2.0.0');
       final response = await request.close().timeout(
         const Duration(seconds: 8),
       );

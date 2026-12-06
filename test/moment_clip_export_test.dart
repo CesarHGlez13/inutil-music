@@ -208,7 +208,7 @@ void main() {
       expect(result.width, 1080);
       expect(result.height, 1920);
       expect(result.fps, 60);
-      expect(p.basename(result.outputPath), 'InutilMusic_Nadie_Sabe_Lo_Que_Tiene.mp4');
+      expect(p.basename(result.outputPath), 'InutixMusic_Nadie_Sabe_Lo_Que_Tiene.mp4');
       expect(capturedArgs?['mode'], 'player');
 
       await service.shareClip(

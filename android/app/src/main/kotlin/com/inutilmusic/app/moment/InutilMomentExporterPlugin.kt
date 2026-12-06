@@ -288,7 +288,7 @@ class InutilMomentExporterPlugin :
                         connectTimeout = 10_000
                         readTimeout = 12_000
                         instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "InutilMusic/2.5")
+                        setRequestProperty("User-Agent", "InutixMusic/2.6")
                     }
                     try {
                         if (conn.responseCode in 200..299) {
@@ -410,7 +410,7 @@ class InutilMomentExporterPlugin :
                         connectTimeout = 12_000
                         readTimeout = 20_000
                         instanceFollowRedirects = true
-                        setRequestProperty("User-Agent", "InutilMusic/2.5")
+                        setRequestProperty("User-Agent", "InutixMusic/2.6")
                     }
                     try {
                         if (conn.responseCode !in 200..299) return null

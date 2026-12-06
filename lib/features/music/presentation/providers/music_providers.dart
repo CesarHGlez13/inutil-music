@@ -542,7 +542,7 @@ final playbackResumeStoreProvider = Provider<PlaybackResumeStore>(
 );
 
 const _lyricsUserAgent =
-    'InutilMusic/${AppConstants.appVersion} '
+    'InutixMusic/${AppConstants.appVersion} '
     '(https://inutilmusic.app)';
 
 int _lyricsProviderMask(SettingsState settings) => settings

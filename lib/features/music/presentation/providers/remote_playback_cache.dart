@@ -120,7 +120,7 @@ class RemotePlaybackCache {
   static const _downloadIdleTimeout = Duration(seconds: 20);
   static const _downloadTotalTimeout = Duration(minutes: 30);
   static const _userAgent =
-      'InutilMusic/${AppConstants.appVersion} AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36';
+      'InutixMusic/${AppConstants.appVersion} AppleWebKit/537.36 Chrome/125.0.0.0 Safari/537.36';
   static const _audioExtensions = {
     '.aiff',
     '.alac',
