@@ -9,6 +9,8 @@ import 'package:http/http.dart' as http;
 import 'package:pointycastle/export.dart' as pc;
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../security/inutix_pinned_http_client.dart';
+
 /// Runtime Android APK integrity snapshot returned by [InutixAppIntegrityPlugin].
 @immutable
 class InutixAppIntegrityInfo {
@@ -37,6 +39,7 @@ class InutixLicenseTicketPayload {
     required this.uid,
     required this.role,
     required this.status,
+    this.licenseEpoch = 0,
     required this.deviceId,
     required this.platform,
     required this.apkCertSha256,
@@ -53,6 +56,7 @@ class InutixLicenseTicketPayload {
   final String uid;
   final String role;
   final String status;
+  final int licenseEpoch;
   final String deviceId;
   final String platform;
   final String apkCertSha256;
@@ -101,6 +105,8 @@ class InutixLicenseTicketPayload {
       uid: uid,
       role: role,
       status: status,
+      licenseEpoch:
+          raw['licenseEpoch'] is num ? (raw['licenseEpoch'] as num).toInt() : 0,
       deviceId: deviceId,
       platform: platform,
       apkCertSha256: apkCert,
@@ -255,7 +261,7 @@ class InutixLicenseTicketService extends ChangeNotifier {
     Map<String, String>? pinnedPublicKeysHex,
     String? endpointUrl,
     this.integrityRetryDelay = const Duration(milliseconds: 300),
-  }) : _http = httpClient ?? http.Client(),
+  }) : _http = httpClient ?? InutixPinnedHttpClient(),
        _integrityLoader = integrityLoader ?? _readPlatformIntegrityInfo,
        _hasCustomIntegrityLoader = integrityLoader != null,
        _clock = clock ?? DateTime.now,
@@ -281,7 +287,7 @@ class InutixLicenseTicketService extends ChangeNotifier {
   static const String _storageLastServerNowKey = 'inutix_l2_last_server_now_v1';
   static const String _storageEndpointLiveKey = 'inutix_l2_endpoint_live_v1';
   static const Duration _clockRollbackTolerance = Duration(minutes: 10);
-  static const Duration _refreshInterval = Duration(hours: 6);
+  static const Duration _refreshInterval = Duration(hours: 1);
 
   /// Compile-time pinned server public key (`k1`, 130-hex uncompressed SEC1
   /// P-256 point). Can be overridden at build time via
@@ -341,6 +347,7 @@ class InutixLicenseTicketService extends ChangeNotifier {
   bool get endpointLiveConfirmed => _endpointLiveConfirmed == true;
 
   InutixLicenseTicketPayload? get verifiedPayload => _verifiedPayload;
+  int get currentLicenseEpoch => _verifiedPayload?.licenseEpoch ?? -1;
   String get lastServerRejectionCode => _lastServerRejectionCode;
   String get lastServerRejectionMessage => _lastServerRejectionMessage;
   bool get hasServerRejection => _lastServerRejectionCode.isNotEmpty;

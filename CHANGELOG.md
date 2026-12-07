@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.6.5+10471 — 2026-12-06
+- Reproductor a pantalla completa renovado: portadas más nítidas en alta definición, fondos animados Canvas en más canciones y transiciones instantáneas sin parpadeos al cambiar de pista.
+- Nuevo estilo predeterminado con curvas orgánicas, reproductor inmersivo y efecto Starlight en el mini-reproductor para una apariencia más moderna desde el primer inicio.
+- Ahorro inteligente de datos móviles: los fondos animados y portadas se precargan únicamente por Wi-Fi para que tu música siempre se sienta fluida sin gastar tus datos.
+- Mejoras en el modo aleatorio con precarga inteligente de las siguientes canciones para cambios al instante.
+- Personalización de perfil mejorada con avatares exclusivos y efectos visuales de temporada más suaves.
+- Mejoras generales de rendimiento, estabilidad y protección de tu cuenta.
+
 ## 2.6.4+8440 — 2026-12-05
 - Reproducción mucho más estable incluso en redes lentas o inestables: recuperación automática y ajuste inteligente de calidad para evitar cortes.
 - Interfaz más fluida y rápida al desplazarte por Inicio, Artistas, Álbumes y el reproductor a pantalla completa.

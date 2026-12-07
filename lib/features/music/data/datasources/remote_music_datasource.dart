@@ -1,3 +1,4 @@
+import '../../../../core/security/inutix_security_guard.dart';
 import '../../../../core/utils/image_source.dart';
 import '../../../../services/downloader/downloader_service.dart';
 import '../../../../services/search/secondary_catalog_search_service.dart';
@@ -70,6 +71,9 @@ class RemoteMusicDataSource {
   }
 
   Future<List<TrackInfo>> search(String query) async {
+    if (!InutixSecurityGuard.instance.verifyCatalogAccess()) {
+      return const <TrackInfo>[];
+    }
     final musicSearch = youtubeMusicSearch;
     if (musicSearch != null && !_isDirectYouTubeReference(query)) {
       try {

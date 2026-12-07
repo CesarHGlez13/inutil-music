@@ -25,6 +25,7 @@ import 'core/firebase/firebase_sync_providers.dart';
 import 'core/firebase/inutil_auth_gate.dart';
 import 'core/firebase/inutil_wrapped_service.dart';
 import 'core/firebase/inutil_update_gate.dart';
+import 'core/security/inutix_security_guard.dart';
 import 'core/firebase/legacy_data_cleanup.dart';
 import 'core/startup/inutil_settings_hydration_gate.dart';
 
@@ -116,6 +117,11 @@ Future<void> _probeRelayReachabilityAndCache() async {
 /// de widget) o no hay red, la app queda simplemente "sin sesión" hasta que
 /// el usuario vuelva a iniciarla, en lugar de abortar el arranque.
 Future<void> _startLicenceServices() async {
+  try {
+    InutixSecurityGuard.instance.startWatchdog();
+  } catch (error) {
+    debugPrint('InutixSecurityGuard.startWatchdog falló: $error');
+  }
   try {
     await InutilAuthService.instance.initialize();
   } catch (error) {
@@ -276,8 +282,9 @@ class _LocalArtworkMaintenanceState
   @override
   void didChangeAppLifecycleState(AppLifecycleState state) {
     if (state == AppLifecycleState.resumed && mounted) {
-      // Revalida la licencia (vigencia, teléfono único) al volver a primer
-      // plano e intenta restaurar un respaldo recién publicado en la nube.
+      // Revalida integridad nativa y licencia (vigencia, teléfono único) al
+      // volver a primer plano e intenta restaurar respaldo en la nube.
+      unawaited(InutixSecurityGuard.instance.onAppResumed());
       unawaited(InutilAuthService.instance.onAppResumed());
       unawaited(_restoreCloudBackupAndRefresh());
       // Volver a primer plano cuenta como una apertura de la app: es el número
@@ -403,7 +410,7 @@ class InutilMusicApp extends ConsumerWidget {
           accent: value?.accent ?? AppAccent.white,
           appVisualTheme:
               value?.appVisualTheme ?? AppVisualTheme.carbonNeutral,
-          appShapeStyle: value?.appShapeStyle ?? AppShapeStyle.editorial,
+          appShapeStyle: value?.appShapeStyle ?? AppShapeStyle.organic,
           surfaceBackgroundMode:
               value?.surfaceBackgroundMode ?? SurfaceBackgroundMode.accent,
           playerFont: value?.playerFont ?? defaultPlayerFont,

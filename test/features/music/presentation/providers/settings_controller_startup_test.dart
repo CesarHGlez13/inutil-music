@@ -545,11 +545,15 @@ void main() {
     final preferences = await SharedPreferences.getInstance();
 
     expect(settings.surfaceBackgroundMode, SurfaceBackgroundMode.accent);
-    expect(settings.playerStyle, PlayerStyle.inutilMusic);
+    expect(settings.appShapeStyle, AppShapeStyle.organic);
+    expect(settings.playerStyle, PlayerStyle.spotifyMusic);
     expect(settings.playerArtworkStyle, PlayerArtworkStyle.classic);
     expect(settings.animatedArtworkEnabled, isTrue);
+    expect(settings.playerVisualTransitionStyle, PlayerVisualTransitionStyle.deckLift);
     expect(settings.miniPlayerMode, MiniPlayerMode.capsule);
-    expect(settings.miniPlayerBackgroundMode, MiniPlayerBackgroundMode.accent);
+    expect(settings.miniPlayerBackgroundMode, MiniPlayerBackgroundMode.artwork);
+    expect(settings.miniPlayerEffectStyle, MiniPlayerEffectStyle.starlight);
+    expect(settings.lyricsBackdropOpacity, 0.3);
     expect(preferences.containsKey('settings.surfaceBackgroundMode'), isFalse);
     expect(preferences.containsKey('settings.playerStyle'), isFalse);
     expect(preferences.containsKey('settings.playerArtworkStyle'), isFalse);

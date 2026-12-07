@@ -5,6 +5,7 @@ import 'dart:io';
 import 'package:flutter/foundation.dart';
 
 import '../../core/firebase/firebase_config.dart';
+import '../../core/security/inutix_security_guard.dart';
 import '../visual_track_identity.dart';
 
 /// Winning visual media kind returned by the Inutix Media Vault cascade.
@@ -434,6 +435,7 @@ class InutixMediaVaultClient {
     String album = '',
     String videoId = '',
   }) async {
+    if (!InutixSecurityGuard.instance.verifyVaultAccess()) return null;
     final baseUrls = _effectiveBaseUrls();
     final key = canonicalVisualTrackKey(title, artist);
     if (key.isEmpty || baseUrls.isEmpty || isCircuitOpen) return null;
@@ -466,6 +468,7 @@ class InutixMediaVaultClient {
     required String album,
     required String artist,
   }) async {
+    if (!InutixSecurityGuard.instance.verifyVaultAccess()) return null;
     final baseUrls = _effectiveBaseUrls();
     final albumKey = canonicalVisualAlbumKey(album, artist);
     if (albumKey.isEmpty || baseUrls.isEmpty || isCircuitOpen) return null;
@@ -629,6 +632,9 @@ class InutixMediaVaultClient {
     List<MediaVaultTrackQuery> queries, {
     String mode = 'canvas',
   }) async {
+    if (!InutixSecurityGuard.instance.verifyVaultAccess()) {
+      return const <String, MediaVaultVisualEntry>{};
+    }
     final baseUrls = _effectiveBaseUrls();
     if (queries.isEmpty || baseUrls.isEmpty || isCircuitOpen) {
       return const <String, MediaVaultVisualEntry>{};
@@ -840,6 +846,7 @@ class InutixMediaVaultClient {
     Uri? sourceUrl,
     String? coverUrl,
   }) async {
+    if (!InutixSecurityGuard.instance.verifyVaultAccess()) return null;
     final baseUrls = _effectiveBaseUrls();
     if (baseUrls.isEmpty || isCircuitOpen) return null;
 

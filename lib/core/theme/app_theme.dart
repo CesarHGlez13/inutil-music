@@ -336,9 +336,10 @@ enum AppShapeStyle {
   };
 
   static AppShapeStyle fromCode(String? code) => switch (code) {
+    'editorial' => AppShapeStyle.editorial,
     'organic' => AppShapeStyle.organic,
     'studio' => AppShapeStyle.studio,
-    _ => AppShapeStyle.editorial,
+    _ => AppShapeStyle.organic,
   };
 }
 

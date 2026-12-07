@@ -44,7 +44,7 @@ void main() {
     expect(MiniPlayerEffectStyle.fromCode('prismGlow'), MiniPlayerEffectStyle.prismGlow);
     expect(MiniPlayerEffectStyle.fromCode('heartbeat'), MiniPlayerEffectStyle.heartbeat);
     expect(MiniPlayerEffectStyle.fromCode('snowfall'), MiniPlayerEffectStyle.snowfall);
-    expect(MiniPlayerEffectStyle.fromCode('unknown_code'), MiniPlayerEffectStyle.spectrum);
+    expect(MiniPlayerEffectStyle.fromCode('unknown_code'), MiniPlayerEffectStyle.starlight);
   });
 
   test('SeasonalEffectMode resolves global and regional MX/US/LATAM calendar dates accurately', () {
@@ -373,7 +373,7 @@ void main() {
     expect(PlayerVisualTransitionStyle.fromCode('cinematic_zoom'), PlayerVisualTransitionStyle.cinematicZoom);
     expect(PlayerVisualTransitionStyle.fromCode('deck_lift'), PlayerVisualTransitionStyle.deckLift);
     expect(PlayerVisualTransitionStyle.fromCode('prism_sweep'), PlayerVisualTransitionStyle.prismSweep);
-    expect(PlayerVisualTransitionStyle.fromCode('unknown_code'), PlayerVisualTransitionStyle.blurMorph);
+    expect(PlayerVisualTransitionStyle.fromCode('unknown_code'), PlayerVisualTransitionStyle.deckLift);
   });
 
   testWidgets(

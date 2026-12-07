@@ -3,6 +3,7 @@ import 'dart:developer' as developer;
 import 'dart:io';
 
 import '../../../core/firebase/inutil_license_ticket_service.dart';
+import '../../../core/security/inutix_security_guard.dart';
 import '../../../core/utils/background_work.dart';
 import '../../player/playback_network_pressure.dart';
 import '../innertube_search_service.dart';
@@ -372,6 +373,11 @@ class InnerTubePlaybackService {
     InnerTubeContinuation? shouldContinue,
   }) {
     _ensureActive();
+    if (!InutixSecurityGuard.instance.verifyStreamResolutionAccess()) {
+      return Future<InnerTubeResolvedAudio>.error(
+        StateError('Acceso a reproducción no autorizado.'),
+      );
+    }
     final videoId = InnerTubeVideoId.extract(videoReference);
     if (videoId == null) {
       return Future<InnerTubeResolvedAudio>.error(
@@ -434,6 +440,11 @@ class InnerTubePlaybackService {
     InnerTubeContinuation? shouldContinue,
   }) {
     _ensureActive();
+    if (!InutixSecurityGuard.instance.verifyStreamResolutionAccess()) {
+      return Future<InnerTubeResolvedAudio>.error(
+        StateError('Acceso a reproducción de video no autorizado.'),
+      );
+    }
     final videoId = InnerTubeVideoId.extract(videoReference);
     if (videoId == null) {
       return Future<InnerTubeResolvedAudio>.error(

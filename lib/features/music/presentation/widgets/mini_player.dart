@@ -318,7 +318,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
         settings?.appVisualTheme ?? AppVisualTheme.carbonNeutral;
     final currentSurface =
         settings?.surfaceBackgroundMode ?? SurfaceBackgroundMode.accent;
-    final currentShape = settings?.appShapeStyle ?? AppShapeStyle.editorial;
+    final currentShape = settings?.appShapeStyle ?? AppShapeStyle.organic;
     final currentEffect =
         settings?.miniPlayerEffectStyle ?? MiniPlayerEffectStyle.spectrum;
     final currentSeasonalMode =

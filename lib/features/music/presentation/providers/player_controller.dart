@@ -1722,11 +1722,16 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       return true;
     }
     final auth = InutilAuthService.instance;
-    final allowed = online ? auth.canStreamOnline : auth.canPlay;
+    final guard = InutixSecurityGuard.instance;
+    final allowed =
+        guard.verifyPlaybackAccess(online: online) &&
+        (online ? auth.canStreamOnline : auth.canPlay);
     if (allowed) return true;
-    final reason = auth.blockedReason.isNotEmpty
-        ? auth.blockedReason
-        : 'Licencia requerida para reproducir.';
+    final reason = guard.isAppTampered
+        ? guard.tamperUserMessage
+        : (auth.blockedReason.isNotEmpty
+              ? auth.blockedReason
+              : 'Licencia requerida para reproducir.');
     debugPrint('PlayerController: playback blocked ($reason)');
     unawaited(auth.refreshCurrentUserProfile());
     final current = state.asData?.value;

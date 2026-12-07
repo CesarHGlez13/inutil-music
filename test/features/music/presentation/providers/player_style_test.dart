@@ -13,6 +13,6 @@ void main() {
     expect(PlayerStyle.fromCode('spotifyMusic'), PlayerStyle.spotifyMusic);
     expect(PlayerStyle.fromCode(null), defaultPlayerStyle);
     expect(PlayerStyle.fromCode('futureStyle'), defaultPlayerStyle);
-    expect(defaultPlayerStyle, PlayerStyle.inutilMusic);
+    expect(defaultPlayerStyle, PlayerStyle.spotifyMusic);
   });
 }

@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:flutter_secure_storage/flutter_secure_storage.dart';
 import 'package:google_sign_in/google_sign_in.dart';
@@ -10,6 +11,7 @@ import 'package:shared_preferences/shared_preferences.dart';
 import 'package:uuid/uuid.dart';
 
 import '../constants/app_constants.dart';
+import '../security/inutix_security_guard.dart';
 import 'firebase_config.dart';
 import 'firebase_firestore_service.dart';
 import 'inutil_license_ticket_service.dart';
@@ -200,22 +202,27 @@ class InutilAuthService extends ChangeNotifier {
   static const _storageLegacyUserKey = 'inutil_music_auth_user_v2';
   static const _storageRegistryKey = 'inutil_music_users_registry_v2';
 
-  /// Correos del administrador fundador. NO son credenciales: Firebase Auth o
-  /// Google Sign-In siguen exigiendo la autenticación real; estos valores solo
-  /// deciden qué documento `users/{uid}` puede crearse o elevarse a `role: 'admin'`
-  /// (lo validan además las reglas de Firestore).
+  /// Correo fundador nominal. Las identidades adicionales del fundador se
+  /// comparan por hash SHA-256 para evitar exponer correos personales en el
+  /// binario compilado (`libapp.so`); Firebase Auth y las reglas de Firestore
+  /// siguen exigiendo la autenticación real.
   static const String bootstrapAdminEmail = 'cesar@inutilmusic.com';
-  static const Set<String> bootstrapAdminEmails = {
-    'cesar@inutilmusic.com',
-    'humbertoglez96@gmail.com',
-    'cesarmaster133@gmail.com',
+  static const Set<String> _bootstrapAdminEmailHashes = {
+    '3a72679956ab89ddff8553ce4d7c09db4e4617cef142582ec437c2803fe92214',
+    '34d690e5c352ec00d95e5f6fa56c0f7e9702a399b76e2484bafa85b168d0915b',
+    '6789c1fa00102a7efba1b8bfb91be4f7c138f1bf0f149284f8e2451c8348ecdd',
   };
 
-  static bool isBootstrapAdminEmail(String email) =>
-      bootstrapAdminEmails.contains(email.trim().toLowerCase());
+  static bool isBootstrapAdminEmail(String email) {
+    final normalized = email.trim().toLowerCase();
+    if (normalized.isEmpty) return false;
+    final digest = sha256.convert(utf8.encode(normalized)).toString();
+    return _bootstrapAdminEmailHashes.contains(digest);
+  }
 
-  /// Ventana de gracia sin validación en línea (72 h acordadas).
-  static const Duration offlineGrace = Duration(hours: 72);
+  /// Ventana de gracia sin validación en línea (24 h: reduce ventana de abuso
+  /// offline sin afectar sesiones legítimas con red diaria).
+  static const Duration offlineGrace = Duration(hours: 24);
 
   /// Cambios de teléfono permitidos por mes natural.
   static const int maxMonthlyPhoneSwitches = 3;
@@ -326,8 +333,9 @@ class InutilAuthService extends ChangeNotifier {
   String get kickedOutReason => _kickedOutReason;
 
   /// Control estricto de acceso (Gatekeeper):
-  /// sesión válida + (admin O licencia vigente con status == 'active').
+  /// integridad nativa + sesión válida + (admin O licencia vigente con status == 'active').
   bool get isAccessAllowed =>
+      !InutixSecurityGuard.instance.isAppTampered &&
       _currentUser != null &&
       _kickedOutReason.isEmpty &&
       !_inactivityPaused &&
@@ -339,11 +347,15 @@ class InutilAuthService extends ChangeNotifier {
 
   /// true solo si ADEMÁS la validación remota está fresca (dentro de la
   /// ventana de gracia). Es el interruptor real de la reproducción offline/local.
-  bool get canPlay => _currentUser != null && _licenseFresh();
+  bool get canPlay =>
+      !InutixSecurityGuard.instance.isAppTampered &&
+      _currentUser != null &&
+      _licenseFresh();
 
   /// true solo si la cuenta y el pase criptográfico firmado por el servidor
   /// autorizan streaming en línea (ventana de 24h en modo estricto).
   bool get canStreamOnline {
+    if (InutixSecurityGuard.instance.isAppTampered) return false;
     final user = _currentUser;
     if (user == null || !_licenseFresh()) return false;
     if (testSkipOnlineValidation) return true;
@@ -355,6 +367,9 @@ class InutilAuthService extends ChangeNotifier {
 
   /// Explicación legible del bloqueo actual para banners y diálogos.
   String get blockedReason {
+    if (InutixSecurityGuard.instance.isAppTampered) {
+      return InutixSecurityGuard.instance.tamperUserMessage;
+    }
     final user = _currentUser;
     if (user == null) return 'Inicia sesión para reproducir.';
     if (InutixLicenseTicketService.instance.hasServerRejection) {
@@ -389,7 +404,7 @@ class InutilAuthService extends ChangeNotifier {
     }
     if (!_licenseFresh()) {
       return 'Necesitas conectarte a internet para validar tu licencia '
-          '(la última validación fue hace más de 72 horas).';
+          '(la última validación fue hace más de 24 horas).';
     }
     return '';
   }
@@ -1267,6 +1282,33 @@ class InutilAuthService extends ChangeNotifier {
       debugPrint('Bootstrap de sesión sin respuesta remota: $e');
       // Sin red: se conserva el snapshot local y su fecha de validación.
     }
+  }
+
+  DateTime _lastEpochSyncAttempt = DateTime.fromMillisecondsSinceEpoch(0);
+  bool _epochSyncInFlight = false;
+
+  /// Invocado por [InutilFirestoreService] cuando cualquier respuesta del relay
+  /// trae `X-Inutix-License-Epoch` mayor al del pase firmado actual. Fuerza una
+  /// revalidación inmediata (<=60 s tras una acción admin en la consola) sin
+  /// romper el modo offline legítimo si la red falla.
+  void onServerLicenseEpochObserved(int serverEpoch) {
+    if (serverEpoch <= 0 || testSkipOnlineValidation) return;
+    final user = _currentUser;
+    if (user == null || user.uid.isEmpty || user.idToken.isEmpty) return;
+    final localEpoch = InutixLicenseTicketService.instance.currentLicenseEpoch;
+    if (localEpoch < 0 || serverEpoch <= localEpoch) return;
+    final now = DateTime.now();
+    if (_epochSyncInFlight ||
+        now.difference(_lastEpochSyncAttempt) < const Duration(seconds: 15)) {
+      return;
+    }
+    _epochSyncInFlight = true;
+    _lastEpochSyncAttempt = now;
+    unawaited(
+      _syncServerLicenseTicket(force: true).whenComplete(() {
+        _epochSyncInFlight = false;
+      }),
+    );
   }
 
   /// Solicita/renueva el pase criptográfico de licencia (Nivel 2) desde

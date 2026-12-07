@@ -229,6 +229,9 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
     Playlist playlist,
     _PlaylistDownloadBatch batch,
   ) async {
+    if (!InutixSecurityGuard.instance.verifyDownloadAccess()) {
+      return 0;
+    }
     final library = await ref.read(libraryTracksProvider.future);
     if (batch.cancelled) return 0;
     final catalog = await ref.read(catalogPlaylistProvider(playlist.id).future);
@@ -240,6 +243,9 @@ class DownloadController extends Notifier<Map<String, DownloadTaskState>> {
   }
 
   Future<int> downloadTracks(Iterable<TrackInfo> tracks) async {
+    if (!InutixSecurityGuard.instance.verifyDownloadAccess()) {
+      return 0;
+    }
     final requested = tracks.toList(growable: false);
     const codec = InutilTrackLinkCodec();
     final generations = _cancellationSnapshot(requested);

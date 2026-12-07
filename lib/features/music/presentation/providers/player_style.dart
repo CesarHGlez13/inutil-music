@@ -22,6 +22,5 @@ enum PlayerStyle {
   }
 }
 
-// Missing values belong to installations created before player styles were
-// configurable, so they must retain Inutix Music's original player.
-const defaultPlayerStyle = PlayerStyle.inutilMusic;
+// Default visual player style (matching Cesar's tuned Honor reference config).
+const defaultPlayerStyle = PlayerStyle.spotifyMusic;

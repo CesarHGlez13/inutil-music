@@ -124,9 +124,9 @@ for apk in "$APK_DIR"/app-*-release.apk "$APK_DIR"/app-release.apk; do
 
   # 2. Comprobar versión horneada en libapp.so (usando grep -c para evitar SIGPIPE con pipefail)
   if which unzip >/dev/null 2>&1 && which strings >/dev/null 2>&1; then
-    SO_COUNT="$(unzip -p "$apk" "*libapp.so" 2>/dev/null | strings | grep -c "InutilMusic/$VERSION" || true)"
+    SO_COUNT="$(unzip -p "$apk" "*libapp.so" 2>/dev/null | strings | grep -Ec "Inuti[lx]Music/$VERSION" || true)"
     if [ "${SO_COUNT:-0}" -eq 0 ]; then
-      echo "ERROR CRÍTICO: $APK_NAME no contiene la cadena 'InutilMusic/$VERSION' en su libapp.so compilado." >&2
+      echo "ERROR CRÍTICO: $APK_NAME no contiene la cadena 'InutixMusic/$VERSION' en su libapp.so compilado." >&2
       echo "El binario fue compilado con una versión desactualizada. Recompila con:" >&2
       echo "  flutter build apk --release --split-per-abi" >&2
       exit 1
@@ -173,23 +173,23 @@ fi
 verify_linux_artifact() { # clave ruta
   local key="$1" f="$2" out
   case "$f" in
-    *.tar.gz)  out="$(tar xzf "$f" -O lib/libapp.so 2>/dev/null | strings | grep -c "InutilMusic/$VERSION" || true)" ;;
-    *.AppImage) out="$(strings "$f" 2>/dev/null | grep -c "InutilMusic/$VERSION" || true)" ;;
-    *.deb)     out="$(ar p "$f" data.tar.gz 2>/dev/null | tar xz -O --wildcards '*libapp.so' 2>/dev/null | strings | grep -c "InutilMusic/$VERSION" || true)" ;;
-    *.rpm)     out="$(rpm2cpio "$f" 2>/dev/null | cpio -i --to-stdout '*libapp.so' 2>/dev/null | strings | grep -c "InutilMusic/$VERSION" || true)" ;;
+    *.tar.gz)  out="$(tar xzf "$f" -O lib/libapp.so 2>/dev/null | strings | grep -Ec "Inuti[lx]Music/$VERSION" || true)" ;;
+    *.AppImage) out="$(strings "$f" 2>/dev/null | grep -Ec "Inuti[lx]Music/$VERSION" || true)" ;;
+    *.deb)     out="$(ar p "$f" data.tar.gz 2>/dev/null | tar xz -O --wildcards '*libapp.so' 2>/dev/null | strings | grep -Ec "Inuti[lx]Music/$VERSION" || true)" ;;
+    *.rpm)     out="$(rpm2cpio "$f" 2>/dev/null | cpio -i --to-stdout '*libapp.so' 2>/dev/null | strings | grep -Ec "Inuti[lx]Music/$VERSION" || true)" ;;
     *) return 0 ;;
   esac
   if [ "${out:-0}" -eq 0 ]; then
-    out="$(strings "$f" 2>/dev/null | grep -c "InutilMusic/$VERSION" || true)"
+    out="$(strings "$f" 2>/dev/null | grep -Ec "Inuti[lx]Music/$VERSION" || true)"
   fi
   if [ "${out:-0}" -eq 0 ]; then
     echo "ERROR CRITICO: $(basename "$f") (artefacto '$key') no contiene la cadena" >&2
-    echo "'InutilMusic/$VERSION' en su libapp.so compilado." >&2
+    echo "'InutixMusic/$VERSION' en su libapp.so compilado." >&2
     echo "El paquete trae binario de una version anterior. Recompila el bundle" >&2
     echo "('flutter build linux --release') y vuelve a emboisarlo antes de publicar." >&2
     exit 1
   fi
-  echo "  ok  $(basename "$f") [$key] -> InutilMusic/$VERSION"
+  echo "  ok  $(basename "$f") [$key] -> InutixMusic/$VERSION"
 }
 for key in "${!FILES[@]}"; do
   case "${FILES[$key]}" in

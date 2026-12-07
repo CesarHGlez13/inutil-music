@@ -28,7 +28,7 @@ void main() {
       r'#define MyAppVersion "([0-9]+\.[0-9]+\.[0-9]+)"',
     ).firstMatch(windowsInstaller)?.group(1);
 
-    expect(pubspecVersion, '2.6.4+8440');
+    expect(pubspecVersion, '2.6.5+10471');
     expect(readmeVersion, pubspecVersion);
     expect(changelogVersion, pubspecVersion);
     expect(runtimeVersion, AppConstants.appVersion);
@@ -67,7 +67,7 @@ void main() {
       'lib/core/constants/app_constants.dart',
     ).readAsStringSync();
     final settingsPanel = File(
-      'lib/features/music/presentation/widgets/settings_panel.dart',
+      'lib/features/music/presentation/widgets/settings_appearance_sections.dart',
     ).readAsStringSync();
     final widgetEs = File(
       'android/app/src/main/res/values/widget_strings.xml',
@@ -157,7 +157,7 @@ void main() {
       final license = File('LICENSE').readAsStringSync();
       final notices = File('THIRD_PARTY_NOTICES.md').readAsStringSync();
       final settingsPanel = File(
-        'lib/features/music/presentation/widgets/settings_panel.dart',
+        'lib/features/music/presentation/widgets/settings_appearance_sections.dart',
       ).readAsStringSync();
       expect(pubspec, contains('- LICENSE'));
       expect(pubspec, contains('- THIRD_PARTY_NOTICES.md'));

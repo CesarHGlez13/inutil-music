@@ -7,6 +7,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../features/music/presentation/providers/music_providers.dart';
 import '../platform/app_platform.dart';
+import '../security/inutix_security_guard.dart';
 import '../theme/inutil_design_system.dart';
 import '../theme/inutix_seasonal_theme.dart';
 import 'firebase_auth_service.dart';
@@ -42,9 +43,19 @@ class _InutilAuthGateState extends ConsumerState<InutilAuthGate> {
 
   @override
   Widget build(BuildContext context) {
+    return ListenableBuilder(
+      listenable: InutixSecurityGuard.instance,
+      builder: (context, _) => _buildGate(context),
+    );
+  }
+
+  Widget _buildGate(BuildContext context) {
+    final guard = InutixSecurityGuard.instance;
     final auth = ref.watch(inutilAuthProvider);
     final user = auth.currentUser;
+    final integrityOk = guard.verifyGateAccess();
     final allowed =
+        integrityOk &&
         user != null &&
         !auth.isKickedOut &&
         !auth.isInactivityPaused &&
@@ -54,6 +65,11 @@ class _InutilAuthGateState extends ConsumerState<InutilAuthGate> {
       _stopPlaybackSafely();
     }
     _wasAllowed = allowed;
+
+    // 0. Integridad nativa del APK en release (firma oficial + anti-tamper).
+    if (!integrityOk) {
+      return _InutixIntegrityBlockedScreen(message: guard.tamperUserMessage);
+    }
 
     // 1. Si no hay usuario autenticado -> Obligatorio Iniciar Sesión / Registrarse
     if (user == null) {
@@ -1483,6 +1499,84 @@ class _InutilLicenseExpiredScreenState
           ),
         ),
       ],
+    );
+  }
+}
+
+/// Bloqueo no descartable ante manipulación o re-firma del paquete en release.
+class _InutixIntegrityBlockedScreen extends StatelessWidget {
+  const _InutixIntegrityBlockedScreen({required this.message});
+
+  final String message;
+
+  @override
+  Widget build(BuildContext context) {
+    return PopScope(
+      canPop: false,
+      child: Scaffold(
+        backgroundColor: const Color(0xFF08090C),
+        body: SafeArea(
+          child: Center(
+            child: ConstrainedBox(
+              constraints: const BoxConstraints(maxWidth: 420),
+              child: Padding(
+                padding: const EdgeInsets.all(24),
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Container(
+                      width: 68,
+                      height: 68,
+                      decoration: BoxDecoration(
+                        color: const Color(0x26FF453A),
+                        shape: BoxShape.circle,
+                        border: Border.all(color: const Color(0x66FF453A)),
+                      ),
+                      child: const Icon(
+                        Icons.verified_user_outlined,
+                        color: Color(0xFFFF6961),
+                        size: 34,
+                      ),
+                    ),
+                    const SizedBox(height: 20),
+                    const Text(
+                      'Verificación de integridad requerida',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 20,
+                        fontWeight: FontWeight.w800,
+                      ),
+                    ),
+                    const SizedBox(height: 10),
+                    Text(
+                      message,
+                      textAlign: TextAlign.center,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        fontSize: 14,
+                        height: 1.45,
+                      ),
+                    ),
+                    const SizedBox(height: 22),
+                    FilledButton.icon(
+                      onPressed: () {
+                        unawaited(
+                          InutixSecurityGuard.instance.refreshIntegrityCheck(
+                            force: true,
+                          ),
+                        );
+                      },
+                      icon: const Icon(Icons.refresh_rounded, size: 18),
+                      label: const Text('Reintentar verificación'),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ),
+      ),
     );
   }
 }

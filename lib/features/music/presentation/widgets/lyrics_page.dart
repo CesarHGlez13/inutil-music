@@ -439,7 +439,7 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
     );
 
     final backdropOpacity =
-        (settings?.lyricsBackdropOpacity ?? 0.78).clamp(0.15, 0.95).toDouble();
+        (settings?.lyricsBackdropOpacity ?? 0.3).clamp(0.15, 0.95).toDouble();
     final headerWidget = _LyricsHeader(
       lookup: lookup,
       onClose: widget.onRequestClose,
@@ -3501,7 +3501,7 @@ class _LyricsSettingsMenu extends ConsumerWidget {
                   ),
                 ),
                 Text(
-                  '${((settings?.lyricsBackdropOpacity ?? 0.78) * 100).round()}%',
+                  '${((settings?.lyricsBackdropOpacity ?? 0.3) * 100).round()}%',
                   style: TextStyle(
                     color: foreground.withValues(alpha: 0.78),
                     fontWeight: FontWeight.w700,
@@ -3519,7 +3519,7 @@ class _LyricsSettingsMenu extends ConsumerWidget {
             ),
             Slider(
               key: const ValueKey('lyrics-menu-backdrop-opacity-slider'),
-              value: (settings?.lyricsBackdropOpacity ?? 0.78).clamp(0.15, 0.95),
+              value: (settings?.lyricsBackdropOpacity ?? 0.3).clamp(0.15, 0.95),
               min: 0.15,
               max: 0.95,
               divisions: 16,

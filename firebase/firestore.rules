@@ -52,7 +52,7 @@ service cloud.firestore {
         .hasAny([
           'role', 'status', 'isActive', 'accountExpiresAt',
           'accountDurationDays', 'phoneSwitchCount', 'phoneSwitchMonth',
-          'inactivityExempt'
+          'inactivityExempt', 'licenseEpoch'
         ]);
     }
 
@@ -67,13 +67,26 @@ service cloud.firestore {
          request.resource.data.phoneSwitchCount >= resource.data.phoneSwitchCount);
     }
 
-    // Al crear su documento, el usuario normal se limita a rol user y estado
-    // pending/active; el rol admin solo para la identidad fundadora.
+    // Al crear su documento, el usuario normal SOLO puede autosembrarse como
+    // `role == 'user'`, `status == 'pending'`, `isActive == false` y sin
+    // vigencia (`accountExpiresAt == null`, `accountDurationDays == 0`).
+    // Cierra el vector donde un cliente manipulado intentaba autootorgarse
+    // `status: 'active'` / `accountExpiresAt: 2099` en el primer alta.
     function isSelfSeed(userId) {
-      return isSelf(userId) &&
-        (request.resource.data.role == 'user' ||
-         (request.resource.data.role == 'admin' && isBootstrapAdminIdentity())) &&
-        request.resource.data.status in ['pending', 'active'];
+      return isSelf(userId) && (
+        (isBootstrapAdminIdentity() &&
+         request.resource.data.role == 'admin' &&
+         request.resource.data.status == 'active') ||
+        (request.resource.data.role == 'user' &&
+         request.resource.data.status == 'pending' &&
+         request.resource.data.isActive == false &&
+         (!('accountExpiresAt' in request.resource.data) ||
+          request.resource.data.accountExpiresAt == null) &&
+         (!('accountDurationDays' in request.resource.data) ||
+          request.resource.data.accountDurationDays == 0) &&
+         (!('licenseEpoch' in request.resource.data) ||
+          request.resource.data.licenseEpoch == 0))
+      );
     }
 
     match /users/{userId} {

@@ -84,6 +84,7 @@ class MainActivity : AudioServiceActivity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        InutixAppIntegrityPlugin.warmUp(this)
         // This app never stores or autofills account passwords.  Disable the
         // Android Autofill save prompt for the whole activity, including the
         // embedded Google sign-in WebView.  Session cookies are captured only

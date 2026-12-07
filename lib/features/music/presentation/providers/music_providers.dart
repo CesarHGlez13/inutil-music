@@ -18,6 +18,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../core/errors/app_exception.dart';
 import '../../../../core/firebase/firebase_auth_service.dart';
+import '../../../../core/security/inutix_security_guard.dart';
 import '../../../../core/firebase/firebase_playback_sync_service.dart';
 import '../../../../core/firebase/firebase_sync_providers.dart';
 import '../../../../core/firebase/listening_room_service.dart';
@@ -3561,7 +3562,9 @@ final audioStreamResolverProvider = Provider<AudioStreamResolver>((ref) {
       hifiTier,
       soundCloudFallback,
     ],
-    isAuthorized: () => InutilAuthService.instance.canStreamOnline,
+    isAuthorized: () =>
+        InutixSecurityGuard.instance.verifyStreamResolutionAccess() &&
+        InutilAuthService.instance.canStreamOnline,
     tryPrimaryInternalFallbackFirst: true,
     allowPrimaryRescueOnFallbackMiss: true,
     onSlowNetworkDetected: () =>

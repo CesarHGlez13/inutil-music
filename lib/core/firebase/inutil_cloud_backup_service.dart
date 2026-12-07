@@ -12,6 +12,8 @@ import '../../features/music/domain/entities/playlist_entry.dart';
 import '../../services/memories/echo_memory.dart';
 import '../../services/recommendations/recommendation_storage_models.dart';
 import '../../services/storage/local_database_service.dart';
+import '../constants/app_constants.dart';
+import '../security/inutix_security_guard.dart';
 import 'firebase_auth_service.dart';
 import 'firebase_firestore_service.dart';
 import 'firebase_playback_sync_service.dart';
@@ -204,6 +206,7 @@ class InutilCloudBackupService {
 
   Future<void> pushNow() async {
     if (_pushing) return;
+    if (!InutixSecurityGuard.instance.verifyCloudSyncAccess()) return;
     if (!canSync) {
       await _refreshAuthIfNeeded();
       if (!canSync) return;
@@ -261,7 +264,8 @@ class InutilCloudBackupService {
         'catalogEntriesCount': catalogEntries.length,
         'settings': _collectSettings(prefs),
         'updatedAt': DateTime.now().toIso8601String(),
-        'appVersion': Platform.operatingSystemVersion,
+        'appVersion': AppConstants.appVersion,
+        'osVersion': Platform.operatingSystemVersion,
       };
       final metaOk = await _setDocument('users/$uid/data/backup_meta', meta);
 

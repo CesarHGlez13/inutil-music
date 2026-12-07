@@ -108,6 +108,7 @@ enum MiniPlayerEffectStyle {
 
   static MiniPlayerEffectStyle fromCode(String? code) {
     return switch (code) {
+      'spectrum' => MiniPlayerEffectStyle.spectrum,
       'neonWave' => MiniPlayerEffectStyle.neonWave,
       'aurora' => MiniPlayerEffectStyle.aurora,
       'pulseOrbs' => MiniPlayerEffectStyle.pulseOrbs,
@@ -117,7 +118,7 @@ enum MiniPlayerEffectStyle {
       'heartbeat' => MiniPlayerEffectStyle.heartbeat,
       'snowfall' => MiniPlayerEffectStyle.snowfall,
       'minimal' => MiniPlayerEffectStyle.minimal,
-      _ => MiniPlayerEffectStyle.spectrum,
+      _ => MiniPlayerEffectStyle.starlight,
     };
   }
 }
@@ -185,12 +186,13 @@ enum PlayerVisualTransitionStyle {
   final String code;
 
   static PlayerVisualTransitionStyle fromCode(String? code) => switch (code) {
+    'blur_morph' => PlayerVisualTransitionStyle.blurMorph,
     'directional_slide' => PlayerVisualTransitionStyle.directionalSlide,
     'spatial_flip' => PlayerVisualTransitionStyle.spatialFlip,
     'cinematic_zoom' => PlayerVisualTransitionStyle.cinematicZoom,
     'deck_lift' => PlayerVisualTransitionStyle.deckLift,
     'prism_sweep' => PlayerVisualTransitionStyle.prismSweep,
-    _ => PlayerVisualTransitionStyle.blurMorph,
+    _ => PlayerVisualTransitionStyle.deckLift,
   };
 }
 
@@ -210,7 +212,7 @@ class SettingsState {
     this.themeMode = AppThemeMode.dark,
     this.accent = AppAccent.white,
     this.appVisualTheme = AppVisualTheme.carbonNeutral,
-    this.appShapeStyle = AppShapeStyle.editorial,
+    this.appShapeStyle = AppShapeStyle.organic,
     this.surfaceBackgroundMode = SurfaceBackgroundMode.accent,
     this.appBackgroundFileName,
     this.appBackgroundPath,
@@ -226,15 +228,15 @@ class SettingsState {
     this.appleAnimatedArtworkEnabled = false,
     this.spotifyCanvasEnabled = false,
     this.preferAnimatedCover = true,
-    this.playerVisualTransitionStyle = PlayerVisualTransitionStyle.blurMorph,
+    this.playerVisualTransitionStyle = PlayerVisualTransitionStyle.deckLift,
     this.miniPlayerMode = defaultMiniPlayerMode,
     this.miniPlayerBackgroundMode = defaultMiniPlayerBackgroundMode,
-    this.miniPlayerEffectStyle = MiniPlayerEffectStyle.spectrum,
+    this.miniPlayerEffectStyle = MiniPlayerEffectStyle.starlight,
     this.seasonalEffectMode = SeasonalEffectMode.auto,
     this.lyricsTextAlignment = LyricsTextAlignment.normal,
     this.enabledLyricsProviders = defaultLyricsProviders,
     this.lyricsAnimationStyle = LyricsAnimationStyle.smooth,
-    this.lyricsBackdropOpacity = 0.78,
+    this.lyricsBackdropOpacity = 0.3,
     this.lyricsRomanizationEnabled = false,
     this.lyricsTranslationEnabled = false,
     this.lyricsRomanizationLanguages = defaultLyricsRomanizationLanguages,
@@ -656,7 +658,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       );
     }
     final lyricsBackdropOpacity =
-        (prefs.getDouble(_lyricsBackdropOpacityKey) ?? 0.78).clamp(0.15, 0.95);
+        (prefs.getDouble(_lyricsBackdropOpacityKey) ?? 0.3).clamp(0.15, 0.95);
     final lyricsTranslationEnabled =
         prefs.getBool(_lyricsTranslationEnabledKey) ?? false;
     final lyricsRomanizationEnabled =
