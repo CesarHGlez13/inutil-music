@@ -3523,13 +3523,21 @@ final audioStreamResolverProvider = Provider<AudioStreamResolver>((ref) {
 
   bool preferLowBitrate() {
     final pressure = PlaybackNetworkPressure.instance;
-    return pressure.shouldDeferHeavyVisuals || pressure.isSlowNetwork;
+    return pressure.preferLowBandwidth;
   }
 
   bool preferHighQuality() {
-    if (preferLowBitrate()) return false;
+    final pressure = PlaybackNetworkPressure.instance;
+    if (pressure.preferLowBandwidth) return false;
+    if (pressure.preferSuperiorQuality) return true;
     final settings = ref.read(settingsControllerProvider).value;
-    return (settings?.wifiAudioQuality ?? AudioQualityProfile.high) ==
+    final onWifi = pressure.currentTransport == AudioNetworkKind.wifi ||
+        pressure.currentTransport == AudioNetworkKind.unknown;
+    if (onWifi) {
+      return (settings?.wifiAudioQuality ?? AudioQualityProfile.high) ==
+          AudioQualityProfile.high;
+    }
+    return (settings?.mobileAudioQuality ?? AudioQualityProfile.standard) ==
         AudioQualityProfile.high;
   }
 

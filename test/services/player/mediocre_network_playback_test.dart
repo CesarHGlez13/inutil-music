@@ -1,7 +1,11 @@
+import 'dart:async';
+
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/core/errors/app_exception.dart';
 import 'package:inutil_music/features/music/domain/entities/track_info.dart';
 import 'package:inutil_music/features/music/presentation/providers/player/remote_playback_retry_coordinator.dart';
+import 'package:inutil_music/services/audio_sources/audio_network_monitor.dart';
+import 'package:inutil_music/services/audio_sources/audio_source_policy.dart';
 import 'package:inutil_music/services/player/playback_network_pressure.dart';
 import 'package:inutil_music/services/youtube_music/playback/innertube_playback_service.dart';
 import 'package:inutil_music/services/youtube_music/playback/innertube_stream_models.dart';
@@ -99,5 +103,84 @@ void main() {
         isTrue,
       );
     });
+
+    test(
+      'escalera de 4 niveles: survival (<=54k) en señal crítica, standard en datos y superior en Wi-Fi rápido',
+      () {
+        final pressure = PlaybackNetworkPressure.instance..resetForTesting();
+
+        // 2 stalls seguidos en 60s -> modo supervivencia (<=54 kbps Opus)
+        pressure.reportPlaybackStall();
+        expect(pressure.currentTier, AdaptiveAudioTier.low);
+        expect(pressure.adaptiveBitrateCapBps, 76000);
+        expect(pressure.shouldDeferBackgroundCache, isTrue);
+
+        pressure.reportPlaybackStall();
+        expect(pressure.currentTier, AdaptiveAudioTier.survival);
+        expect(pressure.adaptiveBitrateCapBps, 54000);
+
+        // Cambio a Wi-Fi rápido -> libera el latch y desbloquea calidad superior
+        pressure.recordTransportChange(AudioNetworkKind.wifi);
+        expect(pressure.currentTier, AdaptiveAudioTier.superior);
+        expect(pressure.preferSuperiorQuality, isTrue);
+        expect(pressure.adaptiveBitrateCapBps, isNull);
+        expect(pressure.shouldDeferBackgroundCache, isFalse);
+
+        // Wi-Fi débil / congestionado (latencia 1100 ms) -> baja a low incluso en Wi-Fi
+        pressure.recordObservedProbe(latency: const Duration(milliseconds: 1100));
+        expect(pressure.currentTier, AdaptiveAudioTier.low);
+        expect(pressure.preferLowBandwidth, isTrue);
+        expect(pressure.preferSuperiorQuality, isFalse);
+
+        // Cambio Wi-Fi -> Datos móviles -> paso limpio a standard tras recuperación
+        pressure.reportHealthyPlayback();
+        pressure.recordTransportChange(AudioNetworkKind.mobile);
+        expect(pressure.currentTier, AdaptiveAudioTier.standard);
+        expect(pressure.adaptiveBitrateCapBps, 160000);
+      },
+    );
+
+    test(
+      'AudioNetworkMonitor emite cambios Wi-Fi <-> Mobile <-> Offline en tiempo real',
+      () async {
+        final controller = StreamController<AudioNetworkKind>.broadcast();
+        final monitor = AudioNetworkMonitor(
+          reader: () async => AudioNetworkKind.mobile,
+          changes: controller.stream,
+        );
+        addTearDown(() async {
+          await monitor.dispose();
+          await controller.close();
+        });
+
+        final seen = <AudioNetworkKind>[];
+        final sub = monitor.changes.listen(seen.add);
+        addTearDown(sub.cancel);
+
+        controller.add(AudioNetworkKind.mobile);
+        controller.add(AudioNetworkKind.offline);
+        controller.add(AudioNetworkKind.wifi);
+        await Future<void>.delayed(Duration.zero);
+
+        expect(seen, [
+          AudioNetworkKind.mobile,
+          AudioNetworkKind.offline,
+          AudioNetworkKind.wifi,
+        ]);
+        expect(
+          PlaybackNetworkPressure.instance.currentTransport,
+          AudioNetworkKind.wifi,
+        );
+        expect(
+          PlaybackNetworkPressure.instance.currentTier,
+          AdaptiveAudioTier.standard,
+        );
+        // Al medir Wi-Fi veloz (<460ms), promueve automáticamente a calidad superior.
+        PlaybackNetworkPressure.instance.recordObservedProbe(
+          latency: const Duration(milliseconds: 180),
+        );
+        expect(PlaybackNetworkPressure.instance.preferSuperiorQuality, isTrue);
+      },
+    );
   });
 }

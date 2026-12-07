@@ -2,6 +2,7 @@ import 'dart:async';
 
 import 'package:connectivity_plus/connectivity_plus.dart';
 
+import '../player/playback_network_pressure.dart';
 import 'audio_source_policy.dart';
 
 typedef AudioNetworkReader = Future<AudioNetworkKind> Function();
@@ -28,6 +29,8 @@ class AudioNetworkMonitor {
 
   final AudioNetworkReader _reader;
   final DateTime Function() _clock;
+  final StreamController<AudioNetworkKind> _changesController =
+      StreamController<AudioNetworkKind>.broadcast();
   StreamSubscription<AudioNetworkKind>? _subscription;
   AudioNetworkKind _kind = AudioNetworkKind.unknown;
   DateTime? _checkedAt;
@@ -36,6 +39,10 @@ class AudioNetworkMonitor {
   int _readGeneration = 0;
 
   AudioNetworkKind get lastKnownKind => _kind;
+
+  /// Reactive broadcast stream of real transport transitions
+  /// (`wifi <-> mobile <-> offline`) so playback adapts automatically.
+  Stream<AudioNetworkKind> get changes => _changesController.stream;
 
   /// Lets callers back off retryable unknown/offline snapshots without timers
   /// or additional platform queries while the snapshot is still fresh.
@@ -85,8 +92,15 @@ class AudioNetworkMonitor {
 
   void _remember(AudioNetworkKind kind) {
     if (_disposed) return;
+    final changed = _kind != kind;
     _kind = kind;
     _checkedAt = _clock();
+    if (changed && kind != AudioNetworkKind.unknown) {
+      PlaybackNetworkPressure.instance.recordTransportChange(kind);
+      if (!_changesController.isClosed) {
+        _changesController.add(kind);
+      }
+    }
   }
 
   void _onNetworkChange(AudioNetworkKind kind) {
@@ -98,6 +112,7 @@ class AudioNetworkMonitor {
   Future<void> dispose() async {
     _disposed = true;
     await _subscription?.cancel();
+    await _changesController.close();
   }
 }
 

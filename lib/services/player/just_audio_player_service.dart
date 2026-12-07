@@ -68,19 +68,19 @@ class JustAudioPlayerService
   static const _interruptedLoadErrorCode = 10000000;
   static const _androidAudioLoadConfiguration = AudioLoadConfiguration(
     androidLoadControl: AndroidLoadControl(
-      // Fast initial start (600 ms) + fast dip recovery (1.5 s) paired with a
-      // deep 30 s–90 s steady buffer so slow Wi-Fi / 3G / congested cellular
-      // links start quickly and ride out signal drops without long pauses.
-      minBufferDuration: Duration(seconds: 30),
-      maxBufferDuration: Duration(seconds: 90),
-      bufferForPlaybackDuration: Duration(milliseconds: 600),
-      bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 1500),
+      // Ultra-fast initial start (500 ms) + smooth dip recovery (2.2 s) paired
+      // with a deep 35 s–120 s steady cushion so weak Wi-Fi / 3G / tunnels and
+      // Wi-Fi <-> Mobile antenna handoffs glide through with zero audible cuts.
+      minBufferDuration: Duration(seconds: 35),
+      maxBufferDuration: Duration(seconds: 120),
+      bufferForPlaybackDuration: Duration(milliseconds: 500),
+      bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 2200),
       prioritizeTimeOverSizeThresholds: true,
       backBufferDuration: Duration(seconds: 15),
     ),
     darwinLoadControl: DarwinLoadControl(
       automaticallyWaitsToMinimizeStalling: true,
-      preferredForwardBufferDuration: Duration(seconds: 45),
+      preferredForwardBufferDuration: Duration(seconds: 60),
     ),
   );
 
@@ -564,8 +564,9 @@ class JustAudioPlayerService
     _cancelBufferingStallWatchdog();
     final now = DateTime.now();
     _healthyPlaybackSince ??= now;
-    if (now.difference(_healthyPlaybackSince!) >= const Duration(seconds: 60)) {
+    if (now.difference(_healthyPlaybackSince!) >= const Duration(seconds: 25)) {
       _recentRebufferTimestamps.clear();
+      _healthyPlaybackSince = now;
       PlaybackNetworkPressure.instance.reportHealthyPlayback();
     }
   }
@@ -597,7 +598,19 @@ class JustAudioPlayerService
     _bufferingStallGeneration = generation;
     _bufferingStallStartPosition = player.position;
     _bufferingStallStartBuffered = player.bufferedPosition;
-    _bufferingStallTimer = Timer(_bufferingStallTimeout, () {
+    // Recover dead sockets aggressively right after a Wi-Fi <-> Mobile handoff
+    // (3.5s) or on an already weak link (5.0s) instead of sitting silent for 9s.
+    final pressure = PlaybackNetworkPressure.instance;
+    final effectiveTimeout = pressure.isRecentTransportHandoff
+        ? (_bufferingStallTimeout < const Duration(milliseconds: 3500)
+              ? _bufferingStallTimeout
+              : const Duration(milliseconds: 3500))
+        : (pressure.preferLowBandwidth
+              ? (_bufferingStallTimeout < const Duration(seconds: 5)
+                    ? _bufferingStallTimeout
+                    : const Duration(seconds: 5))
+              : _bufferingStallTimeout);
+    _bufferingStallTimer = Timer(effectiveTimeout, () {
       _bufferingStallTimer = null;
       if (_disposed ||
           generation != _playbackGeneration ||
@@ -625,7 +638,7 @@ class JustAudioPlayerService
         return;
       }
       developer.log(
-        'buffering stall detected after ${_bufferingStallTimeout.inMilliseconds}ms '
+        'buffering stall detected after ${effectiveTimeout.inMilliseconds}ms '
         '(pos=${player.position.inMilliseconds}ms, '
         'bufDelta=${bufDelta.inMilliseconds}ms); triggering adaptive reconnect',
         name: 'InutilPlayback',

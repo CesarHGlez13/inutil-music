@@ -312,6 +312,12 @@ class RemotePlaybackCache {
     if (!_policy.enabled || _disposed || !_hasStream(track)) {
       return Future<File?>.value();
     }
+    // Never steal constrained mobile/weak-Wi-Fi bandwidth from active audio
+    // startup or low-headroom ExoPlayer buffering.
+    if (!AppPlatform.isFlutterTest &&
+        PlaybackNetworkPressure.instance.shouldDeferBackgroundCache) {
+      return Future<File?>.value();
+    }
 
     final key = _cacheKey(track);
     final existing = _inFlight[key];

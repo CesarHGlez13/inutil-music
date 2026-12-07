@@ -635,6 +635,38 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         _maybeHandleCompletion(decorated);
       }
     });
+    StreamSubscription<AudioNetworkKind>? networkSubscription;
+    if (!AppPlatform.isFlutterTest) {
+      final networkMonitor = ref.read(audioNetworkMonitorProvider);
+      // Seed the initial transport state so PlaybackNetworkPressure knows
+      // immediately whether we started on fast Wi-Fi or cellular data.
+      unawaited(networkMonitor.current());
+      networkSubscription = networkMonitor.changes.listen((nextKind) {
+        if (_disposed) return;
+        if (nextKind == AudioNetworkKind.mobile) {
+          // Wi-Fi -> Mobile handoff: pause background disk cache downloads so
+          // the cellular radio gives 100% bandwidth to live audio playback.
+          ref.read(remotePlaybackCacheProvider).cancelPlaybackWarmups();
+        } else if (nextKind == AudioNetworkKind.wifi) {
+          // Mobile -> Wi-Fi: allow superior-quality re-evaluation for active &
+          // upcoming tracks seamlessly.
+          _lastAudioQualityUpgradeKey = null;
+        }
+        // Offline -> Online recovery: if playback failed because signal dropped
+        // and the user never explicitly paused/stopped, resume automatically!
+        final current = state.value;
+        if ((nextKind == AudioNetworkKind.wifi ||
+                nextKind == AudioNetworkKind.mobile) &&
+            current != null &&
+            current.status == PlayerStatus.failed &&
+            !_userPaused &&
+            !_explicitlyStopped &&
+            _queueIndex >= 0 &&
+            _queueIndex < _queue.length) {
+          unawaited(resume());
+        }
+      });
+    }
     final resumeStore = ref.read(playbackResumeStoreProvider);
     ref.onDispose(() {
       // Every asynchronous continuation checks this generation before it can
@@ -667,6 +699,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       }
       unawaited(historyShutdownRegistration.dispose());
       unawaited(subscription.cancel());
+      unawaited(networkSubscription?.cancel() ?? Future<void>.value());
     });
     final restoredSnapshot = await _restoreSavedPlaybackSessionIfEmpty(
       initialSnapshot,
@@ -2594,7 +2627,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
           _rememberPreparedAudioSource(networkSource);
           _clearPendingRemoteSnapshot(requestId);
           final activeCache = ref.read(remotePlaybackCacheProvider);
-          if (!AppPlatform.isFlutterTest && activeCache.isEnabled) {
+          if (!AppPlatform.isFlutterTest &&
+              activeCache.isEnabled &&
+              !PlaybackNetworkPressure.instance.shouldDeferBackgroundCache) {
             unawaited(activeCache.warmResolved(playableTrack));
           }
           unawaited(_warmUpcomingRemoteTracks(requestId));

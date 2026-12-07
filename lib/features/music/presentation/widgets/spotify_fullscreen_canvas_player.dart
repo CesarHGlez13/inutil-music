@@ -1280,12 +1280,8 @@ class _SpotifyFullscreenCanvasPlayerState
 
                   const SizedBox(height: 10),
 
-                  // Discreet reactive pill shown ONLY when adaptive low-bandwidth
-                  // protection (Opus <=76 kbps) is active.
-                  PlayerNetworkStatusPill(
-                    strings: strings,
-                    accentColor: effectiveAccent,
-                  ),
+                  // Adaptive bitrate & transport switching run silently in the
+                  // background so playback stays imperceptible to the listener.
 
                   // Bottom utility row: crisp micro-labeled controls so every action
                   // is self-explanatory at a glance without hunting tooltips.

@@ -71,7 +71,6 @@ import 'moment_share_sheet.dart';
 import 'now_playing_equalizer.dart';
 import 'playback_audio_quality.dart';
 import 'playback_dark_theme.dart';
-import 'player_network_status_pill.dart';
 import 'player_visual_backdrop_engines.dart';
 import 'playback_gradient_background.dart';
 import 'playback_menu_bottom_sheet.dart';

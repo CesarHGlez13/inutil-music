@@ -330,6 +330,9 @@ class InnerTubePlaybackService {
     final previous = _probeLatencyEmaMs;
     final ema = previous == null ? ms : (previous * 0.65) + (ms * 0.35);
     _probeLatencyEmaMs = ema;
+    if (reportNetworkPressure) {
+      PlaybackNetworkPressure.instance.recordObservedProbe(latency: elapsed);
+    }
     if (!_slowConnectionMode && ema >= _slowProbeThresholdMs) {
       _slowConnectionMode = true;
       if (reportNetworkPressure) {
@@ -337,7 +340,7 @@ class InnerTubePlaybackService {
       }
       developer.log(
         'slow network detected (probe EMA ${ema.round()}ms); '
-        'capping audio bitrate to ${lowBandwidthBitrateCap ~/ 1000}kbps',
+        'capping audio bitrate to ${(PlaybackNetworkPressure.instance.adaptiveBitrateCapBps ?? lowBandwidthBitrateCap) ~/ 1000}kbps',
         name: 'InutilInnerTube',
       );
     } else if (_slowConnectionMode && ema <= _fastProbeRecoveryThresholdMs) {
@@ -347,7 +350,7 @@ class InnerTubePlaybackService {
       }
       developer.log(
         'network recovered (probe EMA ${ema.round()}ms); '
-        'restoring full audio bitrate',
+        'restoring adaptive audio bitrate',
         name: 'InutilInnerTube',
       );
     }
@@ -980,7 +983,11 @@ class InnerTubePlaybackService {
               (!requireAudioOnly || format.isAudioOnly),
         )
         .toList(growable: true);
-    final bitrateCap = isSlowConnectionDetected ? lowBandwidthBitrateCap : null;
+    final pressureCap = reportNetworkPressure
+        ? PlaybackNetworkPressure.instance.adaptiveBitrateCapBps
+        : null;
+    final bitrateCap = pressureCap ??
+        (isSlowConnectionDetected ? lowBandwidthBitrateCap : null);
     final result = <InnerTubeAudioFormat>[];
     while (remaining.isNotEmpty) {
       final preferred = selectPreferredInnerTubeAudio(

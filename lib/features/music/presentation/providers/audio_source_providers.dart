@@ -6,7 +6,9 @@ import '../../../../core/platform/app_platform.dart';
 import '../../../../services/audio_sources/audio_network_monitor.dart';
 import '../../../../services/audio_sources/audio_source_policy.dart';
 import '../../../../services/downloader/audio_stream_resolver.dart';
+import '../../../../services/hifi/hifi_multi_instance_audio_resolver.dart';
 import '../../../../services/jiosaavn/jiosaavn_audio_resolver.dart';
+import '../../../../services/player/playback_network_pressure.dart';
 import '../../domain/entities/track_info.dart';
 import 'music_providers.dart';
 
@@ -24,7 +26,10 @@ final audioSourceUsesSingleProfileProvider = Provider<bool>(
 final audioSourcePolicyProvider = Provider<AudioSourcePolicy>((ref) {
   final settings = ref.watch(settingsControllerProvider).value;
   return AudioSourcePolicy(
-    jioSaavnEnabled: settings?.jioSaavnEnabled ?? false,
+    // Enable automatic superior-quality upgrades on fast Wi-Fi by default so
+    // listeners get 320 kbps / Lossless FLAC transparently without tweaking
+    // hidden toggles, while weak links automatically drop to <=54–76 kbps Opus.
+    jioSaavnEnabled: settings?.jioSaavnEnabled ?? true,
     wifiAudioQuality: settings?.wifiAudioQuality ?? AudioQualityProfile.high,
     mobileAudioQuality:
         settings?.mobileAudioQuality ?? AudioQualityProfile.standard,
@@ -44,9 +49,56 @@ final jioSaavnAudioResolverProvider = Provider<JioSaavnAudioResolver>((ref) {
   return resolver;
 });
 
-final audioSourceUpgradeLookupProvider = Provider<AudioSourceUpgradeLookup>(
-  (ref) => ref.watch(jioSaavnAudioResolverProvider).findUpgrade,
-);
+final hiFiUpgradeAudioResolverProvider =
+    Provider<HiFiMultiInstanceAudioResolver>((ref) {
+      final resolver = HiFiMultiInstanceAudioResolver(
+        preferLowBitrate: () =>
+            PlaybackNetworkPressure.instance.preferLowBandwidth,
+        preferHighQuality: () =>
+            PlaybackNetworkPressure.instance.preferSuperiorQuality,
+      );
+      ref.onDispose(() => unawaited(resolver.dispose()));
+      return resolver;
+    });
+
+final audioSourceUpgradeLookupProvider = Provider<AudioSourceUpgradeLookup>((
+  ref,
+) {
+  final jio = ref.watch(jioSaavnAudioResolverProvider);
+  if (AppPlatform.isFlutterTest) {
+    return jio.findUpgrade;
+  }
+  final hifi = ref.watch(hiFiUpgradeAudioResolverProvider);
+  return (
+    TrackInfo track, {
+    int? currentBitrate,
+    bool Function()? shouldContinue,
+  }) async {
+    if (PlaybackNetworkPressure.instance.preferLowBandwidth) return null;
+    // Try JioSaavn 320 kbps first, then HiFi Lossless/320k for fast Wi-Fi!
+    final jioHit = await jio.findUpgrade(
+      track,
+      currentBitrate: currentBitrate,
+      shouldContinue: shouldContinue,
+    );
+    if (jioHit != null && jioHit.isUsable) return jioHit;
+    if (shouldContinue != null && !shouldContinue()) return null;
+    if (!PlaybackNetworkPressure.instance.preferSuperiorQuality) return null;
+    try {
+      final hifiHit = await hifi.resolveWhileCurrent(
+        track,
+        shouldContinue: shouldContinue,
+      );
+      if (hifiHit.isUsable &&
+          (hifiHit.bitrate ?? 0) > (currentBitrate ?? 160000)) {
+        return hifiHit;
+      }
+    } catch (_) {
+      // Silent fallback to the primary stream — zero user disruption.
+    }
+    return null;
+  };
+});
 
 /// Maximum wait budget to resolve High Quality audio (JioSaavn 320 kbps) in
 /// parallel with YouTube BEFORE starting playback so the song begins directly
