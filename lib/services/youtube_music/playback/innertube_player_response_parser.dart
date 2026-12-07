@@ -32,6 +32,18 @@ final class InnerTubePlayerResponseParser {
       source: InnerTubeFormatSource.adaptiveFormats,
       responseHasDrm: responseHasDrm,
     );
+    final videoFormats = <InnerTubeAudioFormat>[
+      ..._parseVideoFormats(
+        streamingData?['adaptiveFormats'],
+        source: InnerTubeFormatSource.adaptiveFormats,
+        responseHasDrm: responseHasDrm,
+      ),
+      ..._parseVideoFormats(
+        streamingData?['formats'],
+        source: InnerTubeFormatSource.formats,
+        responseHasDrm: responseHasDrm,
+      ),
+    ];
     final details = _asMap(payload['videoDetails']);
     final playerConfig = _asMap(payload['playerConfig']);
     final audioConfig = _asMap(playerConfig?['audioConfig']);
@@ -47,6 +59,7 @@ final class InnerTubePlayerResponseParser {
       expiresIn: _secondsDuration(streamingData?['expiresInSeconds']),
       formats: formats,
       adaptiveFormats: adaptiveFormats,
+      videoFormats: videoFormats,
       hlsManifestUri: _httpUri(streamingData?['hlsManifestUrl']),
       dashManifestUri: _httpUri(streamingData?['dashManifestUrl']),
       loudnessDb: loudnessDb,
@@ -227,10 +240,64 @@ final class InnerTubePlayerResponseParser {
       audioChannels: _positiveInt(data['audioChannels']),
       audioQuality: audioQuality,
       qualityLabel: _text(data['qualityLabel']) ?? _text(data['quality']),
+      videoWidth: _positiveInt(data['width']),
+      videoHeight: _positiveInt(data['height']),
       audioTrack: audioTrack,
       isDrc: isDrc,
       isDrm: responseHasDrm || _hasDrmMetadata(data),
     );
+  }
+
+  List<InnerTubeAudioFormat> _parseVideoFormats(
+    Object? value, {
+    required InnerTubeFormatSource source,
+    required bool responseHasDrm,
+  }) {
+    if (value is! List) {
+      return const <InnerTubeAudioFormat>[];
+    }
+    final parsed = <InnerTubeAudioFormat>[];
+    for (final candidate in value) {
+      final data = _asMap(candidate);
+      if (data == null) continue;
+      final itag = _positiveInt(data['itag']);
+      final mime = _parseMimeType(_text(data['mimeType']));
+      if (itag == null || mime == null) continue;
+      if (!mime.mimeType.startsWith('video/')) continue;
+      // Stick to H.264 MP4 for universal hardware decoding on mobile Canvas.
+      if (mime.container != 'mp4' ||
+          !mime.codecs.any((c) => c.toLowerCase().startsWith('avc1'))) {
+        continue;
+      }
+      final directUri = _httpUri(data['url']);
+      final cipher = _parseCipher(
+        _text(data['signatureCipher']) ?? _text(data['cipher']),
+      );
+      final sourceUri = directUri ?? cipher?.uri;
+      if (sourceUri == null) continue;
+      var contentLength = _positiveInt(data['contentLength']);
+      contentLength ??= _positiveInt(sourceUri.queryParameters['clen']);
+      parsed.add(
+        InnerTubeAudioFormat(
+          source: source,
+          itag: itag,
+          uri: directUri,
+          cipher: cipher,
+          mimeType: mime.mimeType,
+          container: mime.container,
+          codecs: mime.codecs,
+          bitrate: _positiveInt(data['bitrate']),
+          averageBitrate: _positiveInt(data['averageBitrate']),
+          contentLength: contentLength,
+          approxDuration: _millisecondsDuration(data['approxDurationMs']),
+          qualityLabel: _text(data['qualityLabel']) ?? _text(data['quality']),
+          videoWidth: _positiveInt(data['width']),
+          videoHeight: _positiveInt(data['height']),
+          isDrm: responseHasDrm || _hasDrmMetadata(data),
+        ),
+      );
+    }
+    return parsed;
   }
 
   InnerTubeAudioTrack? _parseAudioTrack(Object? value) {

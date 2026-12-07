@@ -33,6 +33,7 @@ import '../../../../services/player/unified_visual_resolver.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import '../../../../services/visual_track_identity.dart';
 import '../../../../services/sharing/inutil_track_link.dart';
+import '../../../../services/youtube_music/playback/innertube_video_id.dart';
 import '../../../../services/sharing/moment_clip_models.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../domain/entities/local_track.dart';
@@ -928,6 +929,10 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
                 artist: snapshot.artist ?? '',
               )
         : (known: false, clip: null);
+    final extractedVideoId =
+        InnerTubeVideoId.extract(snapshot.trackId ?? '')?.value ??
+        InnerTubeVideoId.extract(snapshot.sourceUrl ?? '')?.value ??
+        snapshot.trackId;
     final fallbackVideoPreviewAsync =
         needsVideoPreviewCanvas &&
             !videoPreviewPeek.known &&
@@ -936,7 +941,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
             trackVideoPreviewProvider((
               title: snapshot.title ?? '',
               artist: snapshot.artist ?? '',
-              videoId: snapshot.trackId,
+              videoId: extractedVideoId,
             )),
           )
         : null;
@@ -1004,10 +1009,16 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     final primaryCanvasPending =
         resolvedCanvasUrl == null &&
         (spotifyCanvasPending || videoPreviewPending || appleArtworkPending);
-    // Official Apple Music animated covers are seamless 5-10s loops starting at
-    // frame 0; skipping 8s rejected almost every official motion loop on
-    // Android (`Artwork clip is shorter than its intro`). Play from 0:00.
-    const videoStartOffset = Duration.zero;
+    // Official Apple Music animated covers & Spotify Canvas are short seamless
+    // loops starting at 0:00. Full YouTube official music videos (googlevideo)
+    // often begin with 10-20s black/label intros, so jump straight into action
+    // when the video duration is long enough.
+    final isFullYouTubeVideoCanvas =
+        resolvedCanvasUrl?.host.toLowerCase().contains('googlevideo.com') ??
+        false;
+    final videoStartOffset = isFullYouTubeVideoCanvas
+        ? const Duration(seconds: 18)
+        : Duration.zero;
     final videoDurationHint = snapshot.duration ?? Duration.zero;
     final visualIdentity = playbackVisualIdentity(
       trackId: snapshot.trackId,

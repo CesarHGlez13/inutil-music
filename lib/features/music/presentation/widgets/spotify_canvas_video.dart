@@ -80,54 +80,74 @@ const animatedArtworkIntroOffset = Duration(seconds: 8);
   return (topOffset: topOffset, height: height);
 }
 
-/// Computes top-anchored full-screen portrait framing (`top = 0`) for the
-/// immersive Now Playing player so covers, Apple animated artwork, Spotify
-/// Canvas, and 16:9 video previews always start edge-to-edge behind the status
-/// bar with zero top gap, while bounding horizontal crop far below full-height
-/// `BoxFit.cover` over-zoom (e.g. ~1.32x vs 2.20x for 1:1; ~2.50x vs 3.91x
-/// for 16:9) and dissolving seamlessly into the dark lower control deck.
+/// Computes full-screen portrait framing for the immersive Now Playing player
+/// starting cleanly right below the status bar (~46-54px, melting seamlessly
+/// into pure OLED black with zero gray top bar) so covers, Apple animated art,
+/// Spotify Canvas, and 16:9 video previews sit lower in the golden center
+/// window without colliding with status bar icons or over-zooming.
 ({double topOffset, double height}) computeFullscreenPlayerPortraitFraming({
   required double viewportWidth,
   required double viewportHeight,
   required double videoAspect,
+  double topInset = 0.0,
 }) {
   if (viewportWidth <= 0 || viewportHeight <= 0) {
     return (topOffset: 0.0, height: 0.0);
   }
+  final safeTop = topInset.isFinite && topInset > 0 ? topInset : 0.0;
   final aspect = videoAspect.isFinite && videoAspect > 0 ? videoAspect : 1.0;
 
   // 1:1 square covers (still HD cover and Apple 1:1 animated artwork):
-  // ~1.32x zoom instead of ~2.20x full-height cover crop (~76% width kept).
+  // positioned just below status bar (~50px) and extending past the lyrics
+  // (~66% down), keeping zoom bounded at ~1.32x instead of ~2.20x.
   if (aspect >= 0.90 && aspect <= 1.08) {
+    final topOffset = (safeTop + 16.0).clamp(
+      viewportHeight * 0.055,
+      viewportHeight * 0.085,
+    );
     final minH = viewportHeight * 0.58;
-    final maxH = viewportHeight * 0.65;
+    final maxH = (viewportHeight - topOffset).clamp(0.0, viewportHeight * 0.65);
     final height = (viewportWidth * 1.32).clamp(minH, maxH);
-    return (topOffset: 0.0, height: height);
+    return (topOffset: topOffset, height: height);
   }
 
-  // 3:4 vertical Apple animated artwork: ~1.16x zoom instead of ~1.65x.
+  // 3:4 vertical Apple animated artwork: starts right below status bar (~42px)
+  // down through controls (~75% down), ~1.14x zoom instead of ~1.65x.
   if (aspect >= 0.68 && aspect < 0.90) {
+    final topOffset = (safeTop + 8.0).clamp(
+      viewportHeight * 0.04,
+      viewportHeight * 0.07,
+    );
     final naturalH = viewportWidth / aspect;
-    final minH = viewportHeight * 0.68;
-    final maxH = viewportHeight * 0.82;
-    final height = (naturalH * 1.16).clamp(minH, maxH);
-    return (topOffset: 0.0, height: height);
+    final minH = viewportHeight * 0.66;
+    final maxH = (viewportHeight - topOffset).clamp(0.0, viewportHeight * 0.80);
+    final height = (naturalH * 1.14).clamp(minH, maxH);
+    return (topOffset: topOffset, height: height);
   }
 
-  // 9:16 portrait Spotify Canvas: near-native ~1.08x zoom filling ~87-100%.
+  // 9:16 portrait Spotify Canvas: subtle status-bar clear (~34px), ~1.06x zoom.
   if (aspect < 0.68) {
+    final topOffset = (safeTop + 4.0).clamp(
+      viewportHeight * 0.03,
+      viewportHeight * 0.055,
+    );
     final naturalH = viewportWidth / aspect;
-    final minH = viewportHeight * 0.84;
-    final height = (naturalH * 1.08).clamp(minH, viewportHeight);
-    return (topOffset: 0.0, height: height);
+    final maxH = (viewportHeight - topOffset).clamp(0.0, viewportHeight);
+    final minH = math.min(maxH, viewportHeight * 0.80);
+    final height = (naturalH * 1.06).clamp(minH, maxH);
+    return (topOffset: topOffset, height: height);
   }
 
-  // 16:9 landscape music-video preview: anchored top=0 down through the lyrics
-  // (~64% height => ~2.50x crop instead of ~3.91x full-screen over-zoom).
-  final minH = math.min(viewportHeight * 0.68, viewportWidth * 1.32);
-  final maxH = viewportHeight * 0.68;
-  final height = (viewportHeight * 0.64).clamp(minH, maxH);
-  return (topOffset: 0.0, height: height);
+  // 16:9 landscape music-video preview: lowered ~54px below status bar and
+  // flowing past lyrics into track title (~70% down), ~2.46x vs ~3.91x zoom.
+  final topOffset = (safeTop + 18.0).clamp(
+    viewportHeight * 0.06,
+    viewportHeight * 0.09,
+  );
+  final maxH = (viewportHeight - topOffset).clamp(0.0, viewportHeight * 0.66);
+  final minH = math.min(maxH, viewportWidth * 1.30);
+  final height = (viewportHeight * 0.63).clamp(minH, maxH);
+  return (topOffset: topOffset, height: height);
 }
 
 @visibleForTesting
@@ -1206,28 +1226,34 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
         return ClipRect(child: SizedBox.expand(child: child));
       }
 
+      final topInset = MediaQuery.paddingOf(context).top;
       final framing = widget.fullscreenTopBleed
           ? computeFullscreenPlayerPortraitFraming(
               viewportWidth: vpW,
               viewportHeight: vpH,
               videoAspect: mediaAspect,
+              topInset: topInset,
             )
           : computePortraitVisualFraming(
               viewportWidth: vpW,
               viewportHeight: vpH,
-              topInset: MediaQuery.paddingOf(context).top,
+              topInset: topInset,
               videoAspect: mediaAspect,
             );
       if (framing.height <= 0) {
         return ClipRect(child: SizedBox.expand(child: child));
       }
 
-      final topEdgeColor = widget.ambientTopColor ?? const Color(0xFF0A0B0F);
       final bottomEdgeColor =
           widget.ambientBottomColor ?? const Color(0xFF06070A);
-      final topFeather = (framing.height * 0.13).clamp(24.0, 56.0);
+      final topEdgeColor = widget.fullscreenTopBleed
+          ? bottomEdgeColor
+          : (widget.ambientTopColor ?? const Color(0xFF0A0B0F));
+      final topFeather = widget.fullscreenTopBleed
+          ? (framing.height * 0.14).clamp(44.0, 76.0)
+          : (framing.height * 0.13).clamp(24.0, 56.0);
       final bottomFeather = widget.fullscreenTopBleed
-          ? (framing.height * 0.38).clamp(110.0, 230.0)
+          ? (framing.height * 0.36).clamp(110.0, 220.0)
           : (framing.height * 0.22).clamp(40.0, 96.0);
 
       // Zero-saveLayer edge feathering over native OES video textures: avoids

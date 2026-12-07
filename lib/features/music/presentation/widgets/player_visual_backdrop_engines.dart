@@ -842,16 +842,19 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
 
         Widget framedArtworkLayer = Positioned.fill(child: rawArtworkLayer);
         if (isPortraitPhone && hasArtwork) {
+          final topInset = MediaQuery.paddingOf(context).top;
           final framing = computeFullscreenPlayerPortraitFraming(
             viewportWidth: vpW,
             viewportHeight: vpH,
             videoAspect: 1.0,
+            topInset: topInset,
           );
           if (framing.height > 0) {
-            final bottomFeather = (framing.height * 0.38).clamp(110.0, 230.0);
+            final topFeather = (framing.height * 0.14).clamp(44.0, 76.0);
+            final bottomFeather = (framing.height * 0.36).clamp(110.0, 220.0);
             framedArtworkLayer = Positioned(
               key: const ValueKey('player-backdrop-portrait-framed-cover'),
-              top: 0,
+              top: framing.topOffset,
               left: 0,
               right: 0,
               height: framing.height,
@@ -860,6 +863,27 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                   fit: StackFit.expand,
                   children: [
                     rawArtworkLayer,
+                    if (framing.topOffset > 2)
+                      Positioned(
+                        top: 0,
+                        left: 0,
+                        right: 0,
+                        height: topFeather,
+                        child: DecoratedBox(
+                          decoration: BoxDecoration(
+                            gradient: LinearGradient(
+                              begin: Alignment.topCenter,
+                              end: Alignment.bottomCenter,
+                              colors: [
+                                ambientBottom,
+                                ambientBottom.withValues(alpha: 0.45),
+                                ambientBottom.withValues(alpha: 0.0),
+                              ],
+                              stops: const [0.0, 0.45, 1.0],
+                            ),
+                          ),
+                        ),
+                      ),
                     Positioned(
                       bottom: 0,
                       left: 0,

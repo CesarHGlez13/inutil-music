@@ -114,6 +114,8 @@ final class InnerTubeAudioFormat {
     this.audioChannels,
     this.audioQuality,
     this.qualityLabel,
+    this.videoWidth,
+    this.videoHeight,
     this.audioTrack,
     this.isDrc = false,
     this.isDrm = false,
@@ -134,6 +136,8 @@ final class InnerTubeAudioFormat {
   final int? audioChannels;
   final String? audioQuality;
   final String? qualityLabel;
+  final int? videoWidth;
+  final int? videoHeight;
   final InnerTubeAudioTrack? audioTrack;
   final bool isDrc;
   final bool isDrm;
@@ -155,6 +159,19 @@ final class InnerTubeAudioFormat {
   bool get hasDrm => isDrm;
 
   bool get isAudioOnly => mimeType.toLowerCase().startsWith('audio/');
+
+  bool get isVideoFormat => mimeType.toLowerCase().startsWith('video/');
+
+  bool get isH264Mp4Video =>
+      isVideoFormat &&
+      container.toLowerCase() == 'mp4' &&
+      codecs.any((c) => c.toLowerCase().startsWith('avc1'));
+
+  int get videoLongestSide {
+    final w = videoWidth ?? 0;
+    final h = videoHeight ?? 0;
+    return w > h ? w : h;
+  }
 
   bool get hasAudio => isAudioOnly || audioCodec != null;
 
@@ -212,6 +229,7 @@ final class InnerTubeParsedPlayerResponse {
     required this.playability,
     required List<InnerTubeAudioFormat> formats,
     required List<InnerTubeAudioFormat> adaptiveFormats,
+    List<InnerTubeAudioFormat> videoFormats = const <InnerTubeAudioFormat>[],
     this.videoId,
     this.title,
     this.author,
@@ -228,7 +246,8 @@ final class InnerTubeParsedPlayerResponse {
        ),
        audioFormats = List<InnerTubeAudioFormat>.unmodifiable(
          <InnerTubeAudioFormat>[...formats, ...adaptiveFormats],
-       );
+       ),
+       videoFormats = List<InnerTubeAudioFormat>.unmodifiable(videoFormats);
 
   final String clientId;
   final InnerTubePlayabilityStatus playability;
@@ -240,6 +259,7 @@ final class InnerTubeParsedPlayerResponse {
   final List<InnerTubeAudioFormat> formats;
   final List<InnerTubeAudioFormat> adaptiveFormats;
   final List<InnerTubeAudioFormat> audioFormats;
+  final List<InnerTubeAudioFormat> videoFormats;
   final Uri? hlsManifestUri;
   final Uri? dashManifestUri;
   /// Loudness relative to -14 LUFS reported by InnerTube
@@ -344,6 +364,74 @@ InnerTubeAudioFormat? selectPreferredInnerTubeAudio(
 
   candidates.sort(_comparePreferredFormats);
   return candidates.first;
+}
+
+/// Orders playable H.264 MP4 video formats for muted Canvas playback.
+///
+/// Prefers adaptive video-only H.264 MP4 streams (zero audio overhead,
+/// available on ~99.9% of YouTube music videos even when progressive `itag 18`
+/// is missing) around [targetHeight] (720p on Wi-Fi, 480p on slow networks),
+/// capping resolution at 1080p so mobile MediaCodec decoders stay fluid.
+List<InnerTubeAudioFormat> orderPreferredInnerTubeVideos(
+  Iterable<InnerTubeAudioFormat> formats, {
+  int targetHeight = 720,
+  int maxLongestSide = 1920,
+}) {
+  final candidates = formats
+      .where(
+        (format) =>
+            format.sourceUri != null &&
+            !format.hasDrm &&
+            format.isVideoFormat &&
+            (format.videoLongestSide == 0 ||
+                format.videoLongestSide <= maxLongestSide),
+      )
+      .toList(growable: true);
+  if (candidates.isEmpty) return const <InnerTubeAudioFormat>[];
+
+  int inferredHeight(InnerTubeAudioFormat format) {
+    if (format.videoHeight != null && format.videoHeight! > 0) {
+      return format.videoHeight!;
+    }
+    final label = format.qualityLabel ?? '';
+    final match = RegExp(r'(\d{3,4})p').firstMatch(label);
+    if (match != null) {
+      return int.tryParse(match.group(1)!) ?? 360;
+    }
+    return switch (format.itag) {
+      137 || 299 => 1080,
+      136 || 22 || 298 => 720,
+      135 => 480,
+      134 || 18 => 360,
+      _ => 360,
+    };
+  }
+
+  candidates.sort((a, b) {
+    // Prefer H.264 MP4 (hardware-decoded on every Android/iOS GPU).
+    final h264Cmp = (b.isH264Mp4Video ? 1 : 0).compareTo(
+      a.isH264Mp4Video ? 1 : 0,
+    );
+    if (h264Cmp != 0) return h264Cmp;
+
+    final aHeight = inferredHeight(a);
+    final bHeight = inferredHeight(b);
+    final distCmp = (aHeight - targetHeight).abs().compareTo(
+      (bHeight - targetHeight).abs(),
+    );
+    if (distCmp != 0) return distCmp;
+
+    // On equal distance from targetHeight, prefer the sharper stream.
+    final heightCmp = bHeight.compareTo(aHeight);
+    if (heightCmp != 0) return heightCmp;
+
+    // Prefer clean video-only adaptive MP4 (lighter than muxed audio+video).
+    final videoOnlyCmp = (!b.hasAudio ? 1 : 0).compareTo(!a.hasAudio ? 1 : 0);
+    if (videoOnlyCmp != 0) return videoOnlyCmp;
+
+    return b.effectiveBitrate.compareTo(a.effectiveBitrate);
+  });
+  return List<InnerTubeAudioFormat>.unmodifiable(candidates);
 }
 
 List<InnerTubeAudioFormat> _preferWhere(

@@ -254,37 +254,42 @@ void main() {
     expect(landscapePreview.height / landscapeNaturalH, lessThanOrEqualTo(1.65));
   });
 
-  test('computeFullscreenPlayerPortraitFraming ancla en top=0 sin zoom excesivo', () {
+  test('computeFullscreenPlayerPortraitFraming baja portada bajo barra de estado sin zoom excesivo', () {
     // Dimensiones lógicas reales de teléfono alto (~1272x2800 @ 3.5x = 363x800).
     const vpW = 363.0;
     const vpH = 800.0;
+    const topInset = 38.0;
 
     final square = computeFullscreenPlayerPortraitFraming(
       viewportWidth: vpW,
       viewportHeight: vpH,
       videoAspect: 1.0,
+      topInset: topInset,
     );
     final appleTall = computeFullscreenPlayerPortraitFraming(
       viewportWidth: vpW,
       viewportHeight: vpH,
       videoAspect: 0.75,
+      topInset: topInset,
     );
     final spotifyCanvas = computeFullscreenPlayerPortraitFraming(
       viewportWidth: vpW,
       viewportHeight: vpH,
       videoAspect: 9 / 16,
+      topInset: topInset,
     );
     final landscapeVideo = computeFullscreenPlayerPortraitFraming(
       viewportWidth: vpW,
       viewportHeight: vpH,
       videoAspect: 16 / 9,
+      topInset: topInset,
     );
 
-    // Todos inician en el borde superior real (pantalla completa sin franja superior).
+    // Arrancan justo bajo la barra de estado (sin caja gris gruesa ni choque con el reloj).
     for (final f in [square, appleTall, spotifyCanvas, landscapeVideo]) {
-      expect(f.topOffset, 0.0);
-      expect(f.height, greaterThanOrEqualTo(vpH * 0.58));
-      expect(f.height, lessThanOrEqualTo(vpH));
+      expect(f.topOffset, greaterThanOrEqualTo(20.0));
+      expect(f.topOffset, lessThanOrEqualTo(72.0));
+      expect(f.topOffset + f.height, lessThanOrEqualTo(vpH + 0.01));
     }
     // Zoom mucho menor al antiguo BoxFit.cover vertical (2.20x en 1:1 y 3.91x en 16:9).
     expect(square.height / vpW, closeTo(1.32, 0.02));

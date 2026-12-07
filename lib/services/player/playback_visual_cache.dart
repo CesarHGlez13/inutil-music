@@ -172,6 +172,7 @@ class PlaybackVisualCache extends ChangeNotifier {
     }
     if (videoUrl != null &&
         (videoUrl.scheme == 'https' || videoUrl.scheme == 'http') &&
+        !videoUrl.host.toLowerCase().contains('googlevideo.com') &&
         entry.videoFile == null &&
         entry.videoTransfer == null &&
         _mayRetry(entry.videoFailedAt)) {
@@ -256,6 +257,7 @@ class PlaybackVisualCache extends ChangeNotifier {
     }
     if (videoUrl != null &&
         (videoUrl.scheme == 'https' || videoUrl.scheme == 'http') &&
+        !videoUrl.host.toLowerCase().contains('googlevideo.com') &&
         entry.videoFile == null &&
         entry.videoTransfer == null &&
         _mayRetry(entry.videoFailedAt)) {

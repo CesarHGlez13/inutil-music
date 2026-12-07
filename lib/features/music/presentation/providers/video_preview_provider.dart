@@ -4,17 +4,15 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../services/video_preview/video_preview_resolver.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
-import '../../../../services/youtube_music/playback/innertube_playback_service.dart';
 import 'music_providers.dart';
 
 final videoPreviewResolverProvider = Provider<VideoPreviewResolver>(
   (ref) {
     final search = ref.watch(youtubeMusicSearchProvider);
-    final videoPlayback = InnerTubePlaybackService(
-      audioFormatPredicate: (format) => !format.isAudioOnly,
-      reportNetworkPressure: false,
-    );
-    ref.onDispose(videoPlayback.dispose);
+    // Reuse the shared warm InnerTubePlaybackService (with visitorData, EJS
+    // JS-challenge solver, and PO tokens) via `resolveVideo` so YouTube
+    // official music videos resolve reliably as HD H.264 Canvas loops.
+    final videoPlayback = ref.watch(innerTubePlaybackServiceProvider);
     return VideoPreviewResolver(
       innerTubePlayback: videoPlayback,
       catalog: search is InnerTubeSearchService ? search : null,

@@ -339,7 +339,143 @@ void main() {
         expect(resolved.tags, contains('#video canvas'));
       },
     );
+
+    test(
+      'resolveForTrack resolves YouTube adaptive video-only H.264 720p stream via resolveVideo',
+      () async {
+        final fakePlayback = _FakeVideoOnlyPlaybackService(
+          resolvedVideo: InnerTubeResolvedAudio(
+            videoId: '63UJL8AVkDU',
+            uri: Uri.parse(
+              'https://rr1---sn-test.googlevideo.com/videoplayback?id=63UJL8AVkDU&itag=136',
+            ),
+            headers: const {},
+            profile: InnerTubeClientRegistry.androidSdkless,
+            format: InnerTubeAudioFormat(
+              source: InnerTubeFormatSource.adaptiveFormats,
+              itag: 136,
+              uri: Uri.parse(
+                'https://rr1---sn-test.googlevideo.com/videoplayback?id=63UJL8AVkDU&itag=136',
+              ),
+              mimeType: 'video/mp4',
+              container: 'mp4',
+              codecs: const ['avc1.4d401f'],
+              bitrate: 1850000,
+              videoWidth: 1280,
+              videoHeight: 720,
+              qualityLabel: '720p',
+            ),
+            expiresAt: DateTime.now().add(const Duration(hours: 4)),
+            resolutionElapsed: const Duration(milliseconds: 85),
+            probe: const InnerTubeStreamProbe(
+              statusCode: 206,
+              elapsed: Duration(milliseconds: 25),
+              probedOffset: 0,
+              receivedBytes: 32768,
+              contentLength: 18000000,
+            ),
+          ),
+        );
+
+        final resolver = VideoPreviewResolver(
+          fetchJson: (_) async => {'results': []},
+          innerTubePlayback: fakePlayback,
+        );
+
+        final resolved = await resolver.resolveForTrack(
+          title: 'Ni Contigo Ni Sin Ti',
+          artist: 'Grupo Historia',
+          videoId: 'https://www.youtube.com/watch?v=63UJL8AVkDU',
+        );
+
+        expect(resolved, isNotNull);
+        expect(fakePlayback.requestedIds, ['63UJL8AVkDU']);
+        expect(
+          resolved!.videoUrl.toString(),
+          contains('itag=136'),
+        );
+      },
+    );
+
+    test(
+      'orderPreferredInnerTubeVideos picks 720p H.264 adaptive MP4 on Wi-Fi and 480p on slow networks',
+      () {
+        final f360Muxed = InnerTubeAudioFormat(
+          source: InnerTubeFormatSource.formats,
+          itag: 18,
+          uri: Uri.parse('https://googlevideo.com/360'),
+          mimeType: 'video/mp4',
+          container: 'mp4',
+          codecs: const ['avc1.42001E', 'mp4a.40.2'],
+          bitrate: 500000,
+          videoWidth: 640,
+          videoHeight: 360,
+        );
+        final f480Adaptive = InnerTubeAudioFormat(
+          source: InnerTubeFormatSource.adaptiveFormats,
+          itag: 135,
+          uri: Uri.parse('https://googlevideo.com/480'),
+          mimeType: 'video/mp4',
+          container: 'mp4',
+          codecs: const ['avc1.4d401e'],
+          bitrate: 900000,
+          videoWidth: 854,
+          videoHeight: 480,
+        );
+        final f720Adaptive = InnerTubeAudioFormat(
+          source: InnerTubeFormatSource.adaptiveFormats,
+          itag: 136,
+          uri: Uri.parse('https://googlevideo.com/720'),
+          mimeType: 'video/mp4',
+          container: 'mp4',
+          codecs: const ['avc1.4d401f'],
+          bitrate: 1900000,
+          videoWidth: 1280,
+          videoHeight: 720,
+        );
+        final f720Vp9 = InnerTubeAudioFormat(
+          source: InnerTubeFormatSource.adaptiveFormats,
+          itag: 247,
+          uri: Uri.parse('https://googlevideo.com/720vp9'),
+          mimeType: 'video/webm',
+          container: 'webm',
+          codecs: const ['vp9'],
+          bitrate: 1500000,
+          videoWidth: 1280,
+          videoHeight: 720,
+        );
+
+        final hdOrder = orderPreferredInnerTubeVideos(
+          [f360Muxed, f480Adaptive, f720Vp9, f720Adaptive],
+          targetHeight: 720,
+        );
+        expect(hdOrder.first.itag, 136);
+
+        final slowOrder = orderPreferredInnerTubeVideos(
+          [f360Muxed, f480Adaptive, f720Vp9, f720Adaptive],
+          targetHeight: 480,
+        );
+        expect(slowOrder.first.itag, 135);
+      },
+    );
   });
+}
+
+class _FakeVideoOnlyPlaybackService extends Fake
+    implements InnerTubePlaybackService {
+  _FakeVideoOnlyPlaybackService({required this.resolvedVideo});
+
+  final InnerTubeResolvedAudio resolvedVideo;
+  final List<String> requestedIds = [];
+
+  @override
+  Future<InnerTubeResolvedAudio> resolveVideo(
+    String videoReference, {
+    InnerTubeContinuation? shouldContinue,
+  }) async {
+    requestedIds.add(videoReference);
+    return resolvedVideo;
+  }
 }
 
 class _FakePlaybackService extends Fake implements InnerTubePlaybackService {

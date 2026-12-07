@@ -301,7 +301,7 @@ class InnerTubePlaybackService {
   final InnerTubeAudioFormatPredicate? audioFormatPredicate;
   final bool reportNetworkPressure;
 
-  final Map<(String, bool, bool, String), Future<InnerTubeResolvedAudio>>
+  final Map<(String, bool, bool, bool, String), Future<InnerTubeResolvedAudio>>
   _inFlight = {};
   String? _sessionVisitorData;
   DateTime? _ejsUnavailableUntil;
@@ -396,14 +396,69 @@ class InnerTubePlaybackService {
       );
     }
     final exclusionKey = (exclusions.toList()..sort()).join('\u0000');
-    final key = (videoId.value, skipPrimary, requireAudioOnly, exclusionKey);
+    final key = (
+      videoId.value,
+      skipPrimary,
+      requireAudioOnly,
+      false,
+      exclusionKey,
+    );
     final existing = _inFlight[key];
     if (existing != null) return existing;
     final future = _resolveWithTimeout(
       videoId,
       skipPrimary: skipPrimary,
       requireAudioOnly: requireAudioOnly,
+      videoOnly: false,
       excludedProfileKeys: exclusions,
+    );
+    _inFlight[key] = future;
+    unawaited(
+      future.then<void>(
+        (_) {
+          if (identical(_inFlight[key], future)) _inFlight.remove(key);
+        },
+        onError: (Object _, StackTrace _) {
+          if (identical(_inFlight[key], future)) _inFlight.remove(key);
+        },
+      ),
+    );
+    return future;
+  }
+
+  /// Resolves a direct H.264 MP4 video stream (720p on Wi-Fi, 480p on slow
+  /// links) for muted Canvas/video-preview playback using the same warm
+  /// visitor data, EJS challenge solver, and PO tokens as audio playback.
+  Future<InnerTubeResolvedAudio> resolveVideo(
+    String videoReference, {
+    InnerTubeContinuation? shouldContinue,
+  }) {
+    _ensureActive();
+    final videoId = InnerTubeVideoId.extract(videoReference);
+    if (videoId == null) {
+      return Future<InnerTubeResolvedAudio>.error(
+        FormatException('Not a valid YouTube video reference: $videoReference'),
+      );
+    }
+    if (shouldContinue != null) {
+      return _resolveWithTimeout(
+        videoId,
+        skipPrimary: false,
+        requireAudioOnly: false,
+        videoOnly: true,
+        excludedProfileKeys: const <String>{},
+        shouldContinue: shouldContinue,
+      );
+    }
+    final key = (videoId.value, false, false, true, '');
+    final existing = _inFlight[key];
+    if (existing != null) return existing;
+    final future = _resolveWithTimeout(
+      videoId,
+      skipPrimary: false,
+      requireAudioOnly: false,
+      videoOnly: true,
+      excludedProfileKeys: const <String>{},
     );
     _inFlight[key] = future;
     unawaited(
@@ -423,6 +478,7 @@ class InnerTubePlaybackService {
     InnerTubeVideoId videoId, {
     required bool skipPrimary,
     required bool requireAudioOnly,
+    bool videoOnly = false,
     required Set<String> excludedProfileKeys,
     InnerTubeContinuation? shouldContinue,
   }) {
@@ -433,6 +489,7 @@ class InnerTubePlaybackService {
       videoId,
       skipPrimary: skipPrimary,
       requireAudioOnly: requireAudioOnly,
+      videoOnly: videoOnly,
       excludedProfileKeys: excludedProfileKeys,
       shouldContinue: continueResolution,
     ).timeout(
@@ -454,6 +511,7 @@ class InnerTubePlaybackService {
     InnerTubeVideoId videoId, {
     required bool skipPrimary,
     required bool requireAudioOnly,
+    bool videoOnly = false,
     required Set<String> excludedProfileKeys,
     InnerTubeContinuation? shouldContinue,
   }) async {
@@ -504,6 +562,7 @@ class InnerTubePlaybackService {
           videoId,
           profile,
           requireAudioOnly: requireAudioOnly,
+          videoOnly: videoOnly,
           shouldContinue: shouldContinue,
           totalStopwatch: stopwatch,
         );
@@ -557,6 +616,7 @@ class InnerTubePlaybackService {
     InnerTubeVideoId videoId,
     InnerTubeClientProfile profile, {
     required bool requireAudioOnly,
+    bool videoOnly = false,
     required InnerTubeContinuation? shouldContinue,
     required Stopwatch totalStopwatch,
   }) async {
@@ -612,11 +672,29 @@ class InnerTubePlaybackService {
         affectsClientHealth: _playabilityAffectsClientHealth(response),
       );
     }
-    final candidates = _orderedAudioFormats(
-      response.audioFormats,
-      requireAudioOnly: requireAudioOnly,
-    );
+    final candidates = videoOnly
+        ? orderPreferredInnerTubeVideos(
+            <InnerTubeAudioFormat>[
+              ...response.videoFormats,
+              ...response.formats.where((f) => f.isVideoFormat),
+            ],
+            targetHeight: PlaybackNetworkPressure.instance.preferLowBandwidth
+                ? 480
+                : 720,
+          )
+        : _orderedAudioFormats(
+            response.audioFormats,
+            requireAudioOnly: requireAudioOnly,
+          );
     if (candidates.isEmpty) {
+      if (videoOnly) {
+        throw InnerTubeClientResponseException(
+          response.hasDrm
+              ? 'The player response only exposes DRM-protected video.'
+              : 'The player response contains no direct H.264 video format.',
+          affectsClientHealth: false,
+        );
+      }
       final unsupportedFormatAvailable = response.audioFormats.any(
         (format) =>
             format.sourceUri != null &&

@@ -8,6 +8,7 @@ import '../../core/platform/app_platform.dart';
 import '../visual_track_identity.dart';
 import '../youtube_music/innertube_search_service.dart';
 import '../youtube_music/playback/innertube_playback_service.dart';
+import '../youtube_music/playback/innertube_video_id.dart';
 
 typedef VideoPreviewJsonFetcher =
     Future<Map<String, dynamic>?> Function(Uri uri);
@@ -291,37 +292,96 @@ class VideoPreviewResolver {
         }
 
         // Official YouTube Video Canvas loop fallback:
-        // When iTunes has no clip, resolve the progressive MP4 format
-        // via InnerTubePlaybackService so video Canvas is available for YouTube songs.
+        // When iTunes has no clip, resolve an HD H.264 MP4 stream directly from
+        // InnerTube (adaptive video-only 720p/480p or progressive MP4) across
+        // verified official video search candidates AND the track's own videoId.
         final playback = innerTubePlayback;
         if (resolved == null && playback != null) {
-          try {
-            var targetVideoId = videoId?.trim();
-            final searchCatalog = catalog;
-            if (searchCatalog != null) {
-              final searchResults = await searchCatalog.searchVideos(
-                '$cleanTitle $cleanArtist video oficial',
-                limit: 5,
-              );
-              if (searchResults.isNotEmpty) {
-                final artistLower = cleanArtist.toLowerCase();
-                final matching = searchResults.firstWhere(
-                  (r) => r.artists.any(
-                    (a) =>
-                        a.toLowerCase().contains(artistLower) ||
-                        artistLower.contains(a.toLowerCase()),
-                  ),
-                  orElse: () => searchResults.first,
+          final candidateIds = <String>[];
+          void addCandidate(String? rawId) {
+            final trimmed = rawId?.trim() ?? '';
+            if (trimmed.isEmpty) return;
+            final extracted = InnerTubeVideoId.extract(trimmed)?.value ?? trimmed;
+            if (extracted.isNotEmpty && !candidateIds.contains(extracted)) {
+              candidateIds.add(extracted);
+            }
+          }
+
+          final searchCatalog = catalog;
+          if (searchCatalog != null) {
+            final artistLower = normalVisualText(cleanArtist);
+            final titleLower = normalVisualText(cleanTitle);
+
+            Future<void> collectMatches(String query) async {
+              try {
+                final results = await searchCatalog.searchVideos(
+                  query,
+                  limit: 5,
                 );
-                targetVideoId = matching.videoId;
+                if (results.isEmpty) return;
+                // Prefer results whose artist AND title match, skipping static
+                // Topic art-tracks when a real music video is available.
+                for (final r in results) {
+                  final artistMatch = r.artists.any((a) {
+                    final norm = normalVisualText(a);
+                    return norm.contains(artistLower) ||
+                        artistLower.contains(norm);
+                  });
+                  final rTitleNorm = normalVisualText(r.title);
+                  final titleMatch =
+                      sameVisualTitle(cleanTitle, r.title) ||
+                      rTitleNorm.contains(titleLower) ||
+                      titleLower.contains(rTitleNorm);
+                  if (artistMatch && titleMatch) {
+                    addCandidate(r.videoId);
+                  }
+                }
+                if (candidateIds.isEmpty) {
+                  for (final r in results) {
+                    final artistMatch = r.artists.any((a) {
+                      final norm = normalVisualText(a);
+                      return norm.contains(artistLower) ||
+                          artistLower.contains(norm);
+                    });
+                    if (artistMatch) {
+                      addCandidate(r.videoId);
+                      break;
+                    }
+                  }
+                }
+              } catch (_) {
+                // Catalog hiccup must never block resolving the track's videoId.
               }
             }
-            if (targetVideoId != null && targetVideoId.isNotEmpty) {
-              final ytResult = await playback.resolve(
-                targetVideoId,
-                requireAudioOnly: false,
-              );
-              if (!ytResult.format.isAudioOnly) {
+
+            await collectMatches('$cleanTitle $cleanArtist video oficial');
+            if (candidateIds.isEmpty) {
+              await collectMatches('$cleanTitle $cleanArtist');
+            }
+          }
+
+          // Always include the playing track's own YouTube videoId as fallback
+          // (e.g. youtube.com/watch?v=63UJL8AVkDU) so songs played directly
+          // from YouTube official videos always generate a live video Canvas.
+          addCandidate(videoId);
+
+          for (final candidateId in candidateIds.take(3)) {
+            try {
+              InnerTubeResolvedAudio? ytResult;
+              try {
+                ytResult = await playback.resolveVideo(candidateId);
+              } catch (_) {
+                // Compatibility fallback for mocks/clients that override only
+                // `resolve(..., requireAudioOnly: false)`.
+                final fallback = await playback.resolve(
+                  candidateId,
+                  requireAudioOnly: false,
+                );
+                if (!fallback.format.isAudioOnly) {
+                  ytResult = fallback;
+                }
+              }
+              if (ytResult != null && !ytResult.format.isAudioOnly) {
                 resolved = VideoPreviewClip(
                   videoUrl: ytResult.uri,
                   title: title,
@@ -329,10 +389,11 @@ class VideoPreviewResolver {
                   duration: ytResult.format.approxDuration,
                   tags: const ['#youtube', '#video canvas'],
                 );
+                break;
               }
+            } catch (_) {
+              // Try next candidate video ID.
             }
-          } catch (_) {
-            // Safe fallback to GenerativeMeshCanvas
           }
         }
       } catch (_) {
