@@ -54,6 +54,36 @@ class _TimeoutResolver implements AudioStreamResolver {
   Future<void> dispose() async {}
 }
 
+class _InternalFallbackPrimaryResolver
+    implements AudioStreamResolver, FallbackAwareAudioStreamResolver {
+  final List<AudioResolutionMode> modesSeen = [];
+
+  @override
+  Future<AudioStreamResolution> resolve(TrackInfo track) =>
+      resolveWithMode(track);
+
+  @override
+  Future<AudioStreamResolution> resolveWithMode(
+    TrackInfo track, {
+    AudioResolutionMode mode = AudioResolutionMode.primaryThenFallback,
+    AudioResolverFailureCallback? onResolverFailure,
+    AudioResolverContinuationCallback? shouldContinue,
+  }) async {
+    modesSeen.add(mode);
+    return AudioStreamResolution(
+      source: mode == AudioResolutionMode.fallbackOnly
+          ? AudioStreamSource.innerTubeFallback
+          : AudioStreamSource.innerTube,
+      streamUrl: 'https://cdn.example.com/innerTube-alt.opus',
+      streamExtension: 'webm',
+      bitrate: 64000,
+    );
+  }
+
+  @override
+  Future<void> dispose() async {}
+}
+
 void main() {
   group('HiFiMultiInstanceAudioResolver manifest parsing', () {
     Map<String, Object?> buildPayload({
@@ -280,6 +310,30 @@ void main() {
       expect(tier2.calls, 1);
       expect(tier3.calls, 1);
       expect(tier1.calls, 1);
+      await chain.dispose();
+    });
+
+    test('tryPrimaryInternalFallbackFirst invokes primary internal fallback clients before external catalogs', () async {
+      final primary = _InternalFallbackPrimaryResolver();
+      final tier2 = _AlwaysFailingResolver();
+      final chain = FallbackAudioResolver(
+        [primary, tier2],
+        tryPrimaryInternalFallbackFirst: true,
+        allowPrimaryRescueOnFallbackMiss: true,
+      );
+      const track = TrackInfo(
+        id: 't1',
+        title: 'Gemini',
+        artist: 'Neptunica, Teknoclash, Lost Identity',
+        url: 'https://music.youtube.com/watch?v=abc',
+      );
+      final res = await chain.resolveWithMode(
+        track,
+        mode: AudioResolutionMode.fallbackOnly,
+      );
+      expect(res.source, AudioStreamSource.innerTubeFallback);
+      expect(primary.modesSeen, [AudioResolutionMode.fallbackOnly]);
+      expect(tier2.calls, 0);
       await chain.dispose();
     });
 

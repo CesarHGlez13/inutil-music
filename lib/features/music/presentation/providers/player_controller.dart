@@ -2593,6 +2593,10 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
           }
           _rememberPreparedAudioSource(networkSource);
           _clearPendingRemoteSnapshot(requestId);
+          final activeCache = ref.read(remotePlaybackCacheProvider);
+          if (!AppPlatform.isFlutterTest && activeCache.isEnabled) {
+            unawaited(activeCache.warmResolved(playableTrack));
+          }
           unawaited(_warmUpcomingRemoteTracks(requestId));
           return;
         } catch (error) {
@@ -4701,9 +4705,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         isStartingLoad &&
         lastRequestAt != null &&
         DateTime.now().difference(lastRequestAt) <
-            const Duration(milliseconds: 900)) {
-      // Prevent impatient rapid double-taps right after pressing Play from
-      // self-cancelling the in-flight cache/stream load before audio starts.
+            const Duration(milliseconds: 400)) {
+      // Prevent accidental double-taps right after pressing Play from
+      // self-cancelling the in-flight load before audio starts.
       return;
     }
     if (snapshot.wantsToPlay) {

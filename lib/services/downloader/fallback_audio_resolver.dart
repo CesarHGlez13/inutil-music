@@ -26,6 +26,7 @@ class FallbackAudioResolver
     this.baseCooldown = const Duration(minutes: 3),
     this.maxCooldown = const Duration(minutes: 10),
     this.isAuthorized,
+    this.tryPrimaryInternalFallbackFirst = false,
     this.allowPrimaryRescueOnFallbackMiss = false,
     this.onSlowNetworkDetected,
   }) : _now = now ?? DateTime.now,
@@ -40,6 +41,7 @@ class FallbackAudioResolver
   final Duration baseCooldown;
   final Duration maxCooldown;
   final bool Function()? isAuthorized;
+  final bool tryPrimaryInternalFallbackFirst;
   final bool allowPrimaryRescueOnFallbackMiss;
   final VoidCallback? onSlowNetworkDetected;
   final List<_TierCircuitState> _tierHealth;
@@ -73,10 +75,55 @@ class FallbackAudioResolver
       );
     }
     final startIndex = mode == AudioResolutionMode.fallbackOnly ? 1 : 0;
-    if (startIndex >= _resolvers.length) {
+    if (startIndex >= _resolvers.length &&
+        !(mode == AudioResolutionMode.fallbackOnly &&
+            tryPrimaryInternalFallbackFirst &&
+            _resolvers.first is FallbackAwareAudioStreamResolver)) {
       throw const AudioStreamResolverException(
         'No fallback audio stream resolver is registered.',
       );
+    }
+
+    Object? lastError;
+
+    // When primary (InnerTube) itself supports internal fallback clients
+    // (iOS, TV, Android VR, Web Safari excluding the failed profile), try its
+    // internal fallback FIRST on `fallbackOnly` retries so full-catalog tracks
+    // (like niche EDM) recover immediately in low-bitrate Opus before trying
+    // external catalogs that may not host the recording.
+    if (mode == AudioResolutionMode.fallbackOnly &&
+        tryPrimaryInternalFallbackFirst &&
+        _resolvers.first is FallbackAwareAudioStreamResolver &&
+        !_tierHealth[0].isOpen(_now())) {
+      _ensureActive(shouldContinue);
+      try {
+        final primaryFallback =
+            await (_resolvers.first as FallbackAwareAudioStreamResolver)
+                .resolveWithMode(
+                  track,
+                  mode: AudioResolutionMode.fallbackOnly,
+                  onResolverFailure: onResolverFailure,
+                  shouldContinue: shouldContinue,
+                );
+        _ensureActive(shouldContinue);
+        if (primaryFallback.isUsable) {
+          _tierHealth[0].recordSuccess();
+          return primaryFallback.withSource(
+            AudioStreamSource.innerTubeFallback,
+          );
+        }
+      } catch (error) {
+        if (shouldContinue != null && !shouldContinue()) {
+          throw const AudioStreamResolverException(
+            'Audio stream resolution was superseded.',
+          );
+        }
+        lastError = error;
+        if (_isTransientLocalNetworkError(error)) {
+          onSlowNetworkDetected?.call();
+        }
+        onResolverFailure?.call(AudioStreamSource.innerTubeFallback, error);
+      }
     }
 
     final now = _now();
@@ -103,7 +150,6 @@ class FallbackAudioResolver
         0,
     ];
 
-    Object? lastError;
     for (var pos = 0; pos < executionOrder.length; pos++) {
       final index = executionOrder[pos];
       _ensureActive(shouldContinue);

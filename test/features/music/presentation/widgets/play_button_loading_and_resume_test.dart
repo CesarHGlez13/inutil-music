@@ -152,7 +152,7 @@ void main() {
   );
 
   testWidgets(
-    'MiniPlayer shows CircularProgressIndicator instead of Play icon while loading',
+    'MiniPlayer switches instantly to Pause icon (zero spinner) when wantsToPlay is true during loading',
     (tester) async {
       SharedPreferences.setMockInitialValues({});
       await tester.pumpWidget(
@@ -182,9 +182,16 @@ void main() {
       expect(
         find.descendant(
           of: primaryBtn,
-          matching: find.byType(CircularProgressIndicator),
+          matching: find.byIcon(Icons.pause_rounded),
         ),
         findsOneWidget,
+      );
+      expect(
+        find.descendant(
+          of: primaryBtn,
+          matching: find.byType(CircularProgressIndicator),
+        ),
+        findsNothing,
       );
       expect(
         find.descendant(

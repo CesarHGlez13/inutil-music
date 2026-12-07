@@ -1632,6 +1632,7 @@ class MiniPlayer extends ConsumerWidget {
         final rawError = player.error ?? snapshot?.errorMessage;
         return (
           status: snapshot?.status,
+          wantsToPlay: snapshot?.wantsToPlay ?? false,
           title: snapshot?.title,
           artist: snapshot?.artist,
           trackId: snapshot?.trackId,
@@ -1694,14 +1695,14 @@ class MiniPlayer extends ConsumerWidget {
         ? 64.0
         : 52.0;
     final isPlaying = presentation.status == PlayerStatus.playing;
-    final isLoadingAudio = presentation.status == PlayerStatus.loading;
+    final showPauseIcon = presentation.wantsToPlay;
     final playControlSize = compactMobile ? 50.0 : 54.0;
     final playIconSize = compactMobile
-        ? isPlaying
+        ? showPauseIcon
               ? 37.0
               : 45.0
         : windowsLayout
-        ? isPlaying
+        ? showPauseIcon
               ? 41.0
               : 45.0
         : 35.0;
@@ -1841,7 +1842,7 @@ class MiniPlayer extends ConsumerWidget {
       dimension: playControlSize,
       child: IconButton(
         key: const ValueKey('mini-player-primary-control'),
-        tooltip: isPlaying ? strings.pause : strings.play,
+        tooltip: showPauseIcon ? strings.pause : strings.play,
         style: IconButton.styleFrom(
           backgroundColor: Colors.transparent,
           foregroundColor: AppColors.playbackControlForegroundFor(context),
@@ -1854,32 +1855,25 @@ class MiniPlayer extends ConsumerWidget {
         iconSize: playIconSize,
         padding: EdgeInsets.zero,
         constraints: BoxConstraints.tight(Size.square(playControlSize)),
-        icon: isLoadingAudio
-            ? SizedBox(
-                width: compactMobile ? 22 : 24,
-                height: compactMobile ? 22 : 24,
-                child: CircularProgressIndicator(
-                  strokeWidth: 2.4,
-                  color:
-                      liquidLightTextColor ??
-                      AppColors.playbackControlForegroundFor(context),
-                ),
-              )
-            : compactMobile
+        icon: compactMobile
             ? Transform.translate(
-                offset: !isPlaying ? const Offset(1.0, 0) : Offset.zero,
+                offset: !showPauseIcon ? const Offset(1.0, 0) : Offset.zero,
                 child: Icon(
-                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  size: isPlaying ? 30 : 34,
+                  showPauseIcon
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
+                  size: showPauseIcon ? 30 : 34,
                   color: liquidLightTextColor ?? Colors.white,
                 ),
               )
             : Transform.translate(
-                offset: windowsLayout && !isPlaying
+                offset: windowsLayout && !showPauseIcon
                     ? const Offset(1, 0)
                     : Offset.zero,
                 child: Icon(
-                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  showPauseIcon
+                      ? Icons.pause_rounded
+                      : Icons.play_arrow_rounded,
                 ),
               ),
         onPressed: () {
