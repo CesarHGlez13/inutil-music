@@ -850,8 +850,8 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
             topInset: topInset,
           );
           if (framing.height > 0) {
-            final topFeather = (framing.height * 0.14).clamp(44.0, 76.0);
-            final bottomFeather = (framing.height * 0.36).clamp(110.0, 220.0);
+            final topFeather = (framing.height * 0.10).clamp(36.0, 62.0);
+            final bottomFeather = (framing.height * 0.21).clamp(72.0, 136.0);
             framedArtworkLayer = Positioned(
               key: const ValueKey('player-backdrop-portrait-framed-cover'),
               top: framing.topOffset,
@@ -876,10 +876,10 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                               end: Alignment.bottomCenter,
                               colors: [
                                 ambientBottom,
-                                ambientBottom.withValues(alpha: 0.45),
+                                ambientBottom.withValues(alpha: 0.40),
                                 ambientBottom.withValues(alpha: 0.0),
                               ],
-                              stops: const [0.0, 0.45, 1.0],
+                              stops: const [0.0, 0.44, 1.0],
                             ),
                           ),
                         ),
@@ -896,11 +896,11 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                             end: Alignment.bottomCenter,
                             colors: [
                               ambientBottom.withValues(alpha: 0.0),
-                              ambientBottom.withValues(alpha: 0.24),
-                              ambientBottom.withValues(alpha: 0.72),
+                              ambientBottom.withValues(alpha: 0.16),
+                              ambientBottom.withValues(alpha: 0.62),
                               ambientBottom,
                             ],
-                            stops: const [0.0, 0.36, 0.74, 1.0],
+                            stops: const [0.0, 0.44, 0.80, 1.0],
                           ),
                         ),
                       ),

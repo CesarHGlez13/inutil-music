@@ -285,17 +285,19 @@ void main() {
       topInset: topInset,
     );
 
-    // Arrancan justo bajo la barra de estado (sin caja gris gruesa ni choque con el reloj).
+    // Arrancan justo bajo la barra de estado y bajan hasta detrás de la barra
+    // de progreso y botón Play (alcance tipo Canvas 9:16 Billie Eilish) con
+    // menos zoom que el viejo BoxFit.cover vertical (2.20x en 1:1 y 3.91x en 16:9).
     for (final f in [square, appleTall, spotifyCanvas, landscapeVideo]) {
       expect(f.topOffset, greaterThanOrEqualTo(20.0));
-      expect(f.topOffset, lessThanOrEqualTo(72.0));
+      expect(f.topOffset, lessThanOrEqualTo(64.0));
+      expect(f.topOffset + f.height, greaterThanOrEqualTo(vpH * 0.76));
       expect(f.topOffset + f.height, lessThanOrEqualTo(vpH + 0.01));
     }
-    // Zoom mucho menor al antiguo BoxFit.cover vertical (2.20x en 1:1 y 3.91x en 16:9).
-    expect(square.height / vpW, closeTo(1.32, 0.02));
-    expect(appleTall.height / (vpW / 0.75), lessThanOrEqualTo(1.20));
+    expect(square.height / vpW, lessThanOrEqualTo(1.65));
+    expect(appleTall.height / (vpW / 0.75), lessThanOrEqualTo(1.35));
     expect(spotifyCanvas.height / (vpW / (9 / 16)), lessThanOrEqualTo(1.12));
-    expect(landscapeVideo.height / (vpW / (16 / 9)), lessThanOrEqualTo(2.60));
+    expect(landscapeVideo.height / (vpW / (16 / 9)), lessThanOrEqualTo(3.10));
   });
 }
 
