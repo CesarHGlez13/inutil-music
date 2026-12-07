@@ -12,6 +12,9 @@ import 'core/platform/app_platform.dart';
 import 'core/startup/app_startup_coordinator.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
+import 'core/theme/theme_builder.dart';
+import 'core/theme/theme_variant.dart';
+import 'features/music/presentation/providers/theme_variant_provider.dart';
 import 'core/widgets/liquid_glass_surface.dart';
 import 'core/widgets/desktop_window_shortcuts.dart';
 import 'features/music/presentation/pages/home_page.dart';
@@ -425,6 +428,12 @@ class InutilMusicApp extends ConsumerWidget {
     final surfaceBackgroundMode = appearance.surfaceBackgroundMode;
     final playerFont = appearance.playerFont;
     final themeMode = appearance.themeMode;
+    // Structural visual theme (iX CALM / Minimal / Immersive / Retro Hi-Fi).
+    // Applied on top of the legacy ThemeData so the whole app re-skins while
+    // playback logic stays untouched.
+    final themeVariant =
+        ref.watch(themeVariantProvider.select((v) => v.value)) ??
+        AppThemeVariant.classic;
     final isDesktop = AppPlatform.isDesktop;
     final iconButtonSize = isDesktop ? 52.0 : 48.0;
     final textButtonHeight = isDesktop ? 52.0 : 48.0;
@@ -449,25 +458,31 @@ class InutilMusicApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       themeMode: themeMode,
-      theme: _buildLightTheme(
-        accent: accent,
-        appVisualTheme: appVisualTheme,
-        appShapeStyle: appShapeStyle,
-        surfaceBackgroundMode: surfaceBackgroundMode,
-        playerFont: playerFont,
-        isDesktop: isDesktop,
-        iconButtonSize: iconButtonSize,
-        textButtonHeight: textButtonHeight,
+      theme: applyThemeVariant(
+        _buildLightTheme(
+          accent: accent,
+          appVisualTheme: appVisualTheme,
+          appShapeStyle: appShapeStyle,
+          surfaceBackgroundMode: surfaceBackgroundMode,
+          playerFont: playerFont,
+          isDesktop: isDesktop,
+          iconButtonSize: iconButtonSize,
+          textButtonHeight: textButtonHeight,
+        ),
+        themeVariant,
       ),
-      darkTheme: _buildDarkTheme(
-        accent: accent,
-        appVisualTheme: appVisualTheme,
-        appShapeStyle: appShapeStyle,
-        surfaceBackgroundMode: surfaceBackgroundMode,
-        playerFont: playerFont,
-        isDesktop: isDesktop,
-        iconButtonSize: iconButtonSize,
-        textButtonHeight: textButtonHeight,
+      darkTheme: applyThemeVariant(
+        _buildDarkTheme(
+          accent: accent,
+          appVisualTheme: appVisualTheme,
+          appShapeStyle: appShapeStyle,
+          surfaceBackgroundMode: surfaceBackgroundMode,
+          playerFont: playerFont,
+          isDesktop: isDesktop,
+          iconButtonSize: iconButtonSize,
+          textButtonHeight: textButtonHeight,
+        ),
+        themeVariant,
       ),
       builder: (context, child) => DesktopWindowShortcuts(
         child: ScrollNotificationObserver(

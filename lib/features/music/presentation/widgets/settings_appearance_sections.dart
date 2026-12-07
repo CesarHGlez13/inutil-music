@@ -1337,6 +1337,7 @@ class _AppearanceSettings extends StatelessWidget {
     required this.miniPlayerMode,
     required this.miniPlayerBackgroundMode,
     required this.minimalistMode,
+    required this.themeVariant,
     required this.strings,
     required this.onThemeModeChanged,
     required this.onAccentChanged,
@@ -1359,6 +1360,7 @@ class _AppearanceSettings extends StatelessWidget {
     required this.onMiniPlayerModeChanged,
     required this.onMiniPlayerBackgroundModeChanged,
     required this.onMinimalistModeChanged,
+    required this.onThemeVariantChanged,
   });
 
   final AppThemeMode themeMode;
@@ -1382,6 +1384,7 @@ class _AppearanceSettings extends StatelessWidget {
   final MiniPlayerMode miniPlayerMode;
   final MiniPlayerBackgroundMode miniPlayerBackgroundMode;
   final bool minimalistMode;
+  final AppThemeVariant themeVariant;
   final AppStrings strings;
   final ValueChanged<AppThemeMode> onThemeModeChanged;
   final ValueChanged<AppAccent> onAccentChanged;
@@ -1409,6 +1412,7 @@ class _AppearanceSettings extends StatelessWidget {
   final Future<void> Function(MiniPlayerBackgroundMode)
   onMiniPlayerBackgroundModeChanged;
   final Future<void> Function(bool) onMinimalistModeChanged;
+  final Future<void> Function(AppThemeVariant) onThemeVariantChanged;
 
   Future<void> _choosePlayerSaveButtonAction(BuildContext context) async {
     final selected = await showAppDialog<PlayerSaveButtonAction>(
@@ -1473,11 +1477,29 @@ class _AppearanceSettings extends StatelessWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           _SettingsSectionPanel(
-            title: strings.choose(
-              'Modo Minimalista iX CALM',
-              'iX CALM Minimalist Mode',
-            ),
+            title: strings.choose('Temas', 'Themes'),
             children: [
+              for (final variant in AppThemeVariant.values)
+                _SettingsItemSurface(
+                  key: ValueKey('theme-variant-$variant'),
+                  child: ListTile(
+                    key: ValueKey('theme-variant-tile-$variant'),
+                    title: Text(variant.displayName),
+                    subtitle: Text(
+                      variant.subtitle,
+                      style: appListCardSubtitleStyle(context),
+                    ),
+                    trailing: Icon(
+                      themeVariant == variant
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: themeVariant == variant
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    onTap: () => onThemeVariantChanged(variant),
+                  ),
+                ),
               _SettingsItemSurface(
                 key: const ValueKey('appearance-minimalist-mode-card'),
                 child: SwitchListTile.adaptive(
