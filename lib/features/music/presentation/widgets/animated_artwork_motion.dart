@@ -377,18 +377,18 @@ class _ArtworkMotionFrame {
 
     final zoomEnvelope = (1 - math.cos(zoomPhase)) / 2;
     final designedScale = cinematicBackdrop
-        // Restrained breathing push-in (1.0 -> ~1.075) so the full-width cover
+        // Restrained breathing push-in (1.0 -> ~1.045) so the full-width cover
         // stays well-framed and never looks overly zoomed in.
-        ? 1.0 + (0.075 * zoomEnvelope)
+        ? 1.0 + (0.045 * zoomEnvelope)
         : 1.0 + (AnimatedArtworkMotion.zoomAmount * zoomEnvelope * intensity);
 
     // Proportional pan kept subtle enough to feel alive without over-cropping
     // the full-width artwork frame.
     final horizontalAmplitude = cinematicBackdrop
-        ? ((viewportSize?.width ?? 400.0) * 0.026).clamp(10.0, 26.0)
+        ? ((viewportSize?.width ?? 400.0) * 0.015).clamp(6.0, 16.0)
         : AnimatedArtworkMotion.maxHorizontalPan * intensity;
     final verticalAmplitude = cinematicBackdrop
-        ? ((viewportSize?.height ?? 800.0) * 0.020).clamp(10.0, 22.0)
+        ? ((viewportSize?.height ?? 800.0) * 0.012).clamp(6.0, 14.0)
         : AnimatedArtworkMotion.maxVerticalPan * intensity;
 
     final translation = Offset(

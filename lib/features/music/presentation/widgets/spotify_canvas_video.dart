@@ -68,15 +68,17 @@ const animatedArtworkIntroOffset = Duration(seconds: 8);
     return (topOffset: topOffset, height: height);
   }
 
-  // Landscape music-video preview (e.g., 16:9) on portrait phone.
-  final topOffset = (safeTop + 64.0).clamp(
-    viewportHeight * 0.125,
-    viewportHeight * 0.18,
+  // Landscape music-video preview (e.g., 16:9) on portrait phone: keep crop
+  // bounded to ~1.48x instead of ~3.9x full-screen cover zoom so subjects stay
+  // recognizable and pixel density stays sharp.
+  final topOffset = (safeTop + 72.0).clamp(
+    viewportHeight * 0.14,
+    viewportHeight * 0.20,
   );
-  final height = (viewportHeight * 0.56).clamp(
-    0.0,
-    (viewportHeight - topOffset).clamp(0.0, viewportHeight),
-  );
+  final naturalHeight = viewportWidth / aspect;
+  final maxH = (viewportHeight - topOffset).clamp(0.0, viewportHeight * 0.44);
+  final minH = math.min(maxH, viewportHeight * 0.34);
+  final height = (naturalHeight * 1.48).clamp(minH, maxH);
   return (topOffset: topOffset, height: height);
 }
 
@@ -131,6 +133,8 @@ class SpotifyCanvasVideo extends StatefulWidget {
     this.durationHint = Duration.zero,
     this.autoFitInsetArtwork = false,
     this.portraitFitWidth = false,
+    this.ambientTopColor,
+    this.ambientBottomColor,
     this.coverPath,
     this.revealDuration = const Duration(milliseconds: 250),
     this.revealCurve = Curves.easeInOutCubic,
@@ -148,9 +152,11 @@ class SpotifyCanvasVideo extends StatefulWidget {
 
   /// On tall portrait phones (`height > width`), fits portrait/square Canvas
   /// and Apple animated covers to the exact screen width without excessive
-  /// vertical-cover zoom cropping, blending the bottom edge softly into the
-  /// ambient backdrop behind the controls.
+  /// vertical-cover zoom cropping, blending the top and bottom edges softly
+  /// into the ambient backdrop without `ShaderMask` / `saveLayer` overhead.
   final bool portraitFitWidth;
+  final Color? ambientTopColor;
+  final Color? ambientBottomColor;
   final String? coverPath;
   final Duration revealDuration;
   final Curve revealCurve;
@@ -1127,6 +1133,108 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
     final zoom = effectivePortraitArtworkZoom(size, _insetZoom);
     final bool useNativeTextureDirectly =
         canvas != null || linuxCanvas != null;
+
+    Widget wrapSurface({
+      required Widget child,
+      required BoxConstraints constraints,
+      required double mediaAspect,
+    }) {
+      final vpW = constraints.maxWidth;
+      final vpH = constraints.maxHeight;
+      final shouldFramePortrait =
+          widget.portraitFitWidth &&
+          vpW.isFinite &&
+          vpH.isFinite &&
+          vpW > 0 &&
+          vpH > vpW * 1.12;
+      if (!shouldFramePortrait) {
+        return ClipRect(child: SizedBox.expand(child: child));
+      }
+
+      final topInset = MediaQuery.paddingOf(context).top;
+      final framing = computePortraitVisualFraming(
+        viewportWidth: vpW,
+        viewportHeight: vpH,
+        topInset: topInset,
+        videoAspect: mediaAspect,
+      );
+      if (framing.height <= 0) {
+        return ClipRect(child: SizedBox.expand(child: child));
+      }
+
+      final topEdgeColor = widget.ambientTopColor ?? const Color(0xFF0A0B0F);
+      final bottomEdgeColor =
+          widget.ambientBottomColor ?? const Color(0xFF08090C);
+      final topFeather = (framing.height * 0.13).clamp(24.0, 56.0);
+      final bottomFeather = (framing.height * 0.22).clamp(40.0, 96.0);
+
+      // Zero-saveLayer edge feathering over native OES video textures: avoids
+      // ShaderMask FBO copies while dissolving top & bottom borders seamlessly
+      // into the player's ambient backdrop.
+      return Stack(
+        key: const ValueKey('spotify-canvas-portrait-framed'),
+        fit: StackFit.expand,
+        children: [
+          Positioned(
+            top: framing.topOffset,
+            left: 0,
+            right: 0,
+            height: framing.height,
+            child: ClipRect(
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  child,
+                  if (framing.topOffset > 2)
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: topFeather,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              topEdgeColor,
+                              topEdgeColor.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  if (framing.topOffset + framing.height < vpH - 2)
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      height: bottomFeather,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              bottomEdgeColor.withValues(alpha: 0.0),
+                              bottomEdgeColor,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                ],
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final double videoAspect = size.width > 0 && size.height > 0
+        ? size.width / size.height
+        : 1.0;
+
     final Widget surfaceChild = !hasSurface || size.isEmpty
         ? const SizedBox.shrink()
         : LayoutBuilder(
@@ -1141,22 +1249,21 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
                     : VideoPlayer(controller!),
               );
 
-              // Full-screen edge-to-edge cover framing (zero ShaderMask
-              // saveLayer FBO copies on live hardware OES textures!).
-              final fullBleed = ClipRect(
-                child: SizedBox.expand(
-                  child: FittedBox(
-                    fit: BoxFit.cover,
-                    alignment: Alignment.center,
-                    child: rawTexture,
-                  ),
-                ),
+              final fitted = FittedBox(
+                fit: BoxFit.cover,
+                alignment: Alignment.center,
+                child: rawTexture,
+              );
+              final framed = wrapSurface(
+                child: fitted,
+                constraints: constraints,
+                mediaAspect: videoAspect,
               );
               return useNativeTextureDirectly
-                  ? fullBleed
+                  ? framed
                   : RepaintBoundary(
                       key: _videoFrameBoundaryKey,
-                      child: fullBleed,
+                      child: framed,
                     );
             },
           );
@@ -1184,10 +1291,16 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
                 : Duration.zero,
             curve: Curves.easeInOutCubic,
             opacity: _loopFrameFadingOut ? 0 : 1,
-            child: RawImage(
-              image: frame,
-              fit: BoxFit.cover,
-              filterQuality: FilterQuality.medium,
+            child: LayoutBuilder(
+              builder: (context, constraints) => wrapSurface(
+                child: RawImage(
+                  image: frame,
+                  fit: BoxFit.cover,
+                  filterQuality: FilterQuality.medium,
+                ),
+                constraints: constraints,
+                mediaAspect: videoAspect,
+              ),
             ),
           ),
       ],

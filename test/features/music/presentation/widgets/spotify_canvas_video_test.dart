@@ -23,7 +23,7 @@ void main() {
       Finder opacityFinder() => find
           .descendant(
             of: find.byType(SpotifyCanvasVideo),
-            matching: find.byType(AnimatedOpacity),
+            matching: find.byType(Opacity),
           )
           .first;
 
@@ -39,20 +39,20 @@ void main() {
       await tester.pump(const Duration(milliseconds: 100));
       expect(platform.speeds, isNotEmpty);
       expect(platform.speeds, everyElement(8));
-      expect(tester.widget<AnimatedOpacity>(opacityFinder()).opacity, 0);
+      expect(tester.widget<Opacity>(opacityFinder()).opacity, 0);
       expect(tester.takeException(), isNull);
 
       platform.position = const Duration(milliseconds: 8120);
       await tester.pump(const Duration(milliseconds: 100));
       expect(platform.speeds, everyElement(8));
-      expect(tester.widget<AnimatedOpacity>(opacityFinder()).opacity, 0);
+      expect(tester.widget<Opacity>(opacityFinder()).opacity, 0);
 
       platform.position = const Duration(milliseconds: 8121);
       await tester.pump(const Duration(milliseconds: 100));
-      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 300));
       expect(platform.speeds.last, 1);
       expect(platform.speeds.length, lessThanOrEqualTo(4));
-      expect(tester.widget<AnimatedOpacity>(opacityFinder()).opacity, 1);
+      expect(tester.widget<Opacity>(opacityFinder()).opacity, 1);
       final video = tester.widget<VideoPlayer>(find.byType(VideoPlayer));
       expect(video.controller.value.playbackSpeed, 1);
       expect(video.controller.value.position, platform.position);
@@ -83,17 +83,17 @@ void main() {
     }
     platform.position = const Duration(milliseconds: 8121);
     await tester.pump(const Duration(milliseconds: 100));
-    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     final video = tester.widget<VideoPlayer>(find.byType(VideoPlayer));
     expect(video.controller.value.playbackSpeed, 1);
     expect(platform.speeds, isNot(contains(8)));
     expect(
       tester
-          .widget<AnimatedOpacity>(
+          .widget<Opacity>(
             find
                 .descendant(
                   of: find.byType(SpotifyCanvasVideo),
-                  matching: find.byType(AnimatedOpacity),
+                  matching: find.byType(Opacity),
                 )
                 .first,
           )
@@ -247,6 +247,11 @@ void main() {
       videoAspect: 1.0,
     );
     expect(tallerNotch.topOffset, greaterThan(square.topOffset));
+
+    // Un video 16:9 horizontal mantiene un recorte acotado (~1.48x) en vez del
+    // zoom extremo ~3.9x de BoxFit.cover a pantalla completa.
+    final landscapeNaturalH = vpW / (16 / 9);
+    expect(landscapePreview.height / landscapeNaturalH, lessThanOrEqualTo(1.65));
   });
 }
 

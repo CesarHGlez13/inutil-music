@@ -160,4 +160,31 @@ void main() {
       'https://example.com/cover.jpg',
     ]);
   });
+
+  test('upgrades low-res Apple, Tidal, and Deezer CDN covers to HD', () {
+    expect(
+      highResolutionGoogleArtworkSource(
+        'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/aa/bb/cc/100x100bb.jpg',
+      ),
+      'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/aa/bb/cc/1200x1200bb.jpg',
+    );
+    expect(
+      highResolutionGoogleArtworkSource(
+        'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/aa/bb/cc/600x600bb.jpg',
+      ),
+      'https://is1-ssl.mzstatic.com/image/thumb/Music126/v4/aa/bb/cc/1200x1200bb.jpg',
+    );
+    expect(
+      highResolutionGoogleArtworkSource(
+        'https://resources.tidal.com/images/1111/2222/320x320.jpg',
+      ),
+      'https://resources.tidal.com/images/1111/2222/1280x1280.jpg',
+    );
+    expect(
+      highResolutionGoogleArtworkSource(
+        'https://e-cdns-images.dzcdn.net/images/cover/abc123/250x250-000000-80-0-0.jpg',
+      ),
+      'https://e-cdns-images.dzcdn.net/images/cover/abc123/1000x1000-000000-80-0-0.jpg',
+    );
+  });
 }

@@ -568,4 +568,53 @@ void main() {
       expect(calls.length, callCountAfterTrack1);
     },
   );
+
+  test(
+    'picks crisp 1080p high-bitrate stream on fast networks and cleanest 720p on slow networks',
+    () async {
+      const masterPlaylist =
+          '#EXTM3U\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=750000,CODECS="avc1.64001f",RESOLUTION=720x720\n'
+          'media_720_low.m3u8\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=2400000,CODECS="avc1.64001f",RESOLUTION=720x720\n'
+          'media_720_clean.m3u8\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=2200000,CODECS="avc1.640028",RESOLUTION=1080x1080\n'
+          'media_1080_low.m3u8\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=5200000,CODECS="avc1.640028",RESOLUTION=1080x1080\n'
+          'media_1080_hd.m3u8\n'
+          '#EXT-X-STREAM-INF:BANDWIDTH=12000000,CODECS="avc1.640033",RESOLUTION=2160x2160\n'
+          'media_2160.m3u8\n';
+
+      Future<Uri?> resolveForMode({required bool lowBandwidth}) {
+        final resolver = AppleAnimatedArtworkResolver(
+          preferLowBandwidth: () => lowBandwidth,
+          fetchJson: (_) async => {
+            'artist': 'LINKIN PARK',
+            'album': 'METEORA',
+            'url': 'https://mvod.itunes.apple.com/master.m3u8',
+          },
+          fetchText: (uri) async {
+            if (uri.path == '/master.m3u8') return masterPlaylist;
+            final name = uri.path.replaceAll('/', '').replaceAll('.m3u8', '');
+            return '#EXTM3U\n#EXT-X-MAP:URI="$name.mp4",BYTERANGE="896@0"\n';
+          },
+        );
+        return resolver.resolve(_track);
+      }
+
+      // Fast/normal network must pick the crisp 1080p high-bitrate stream,
+      // never the blocky 720p low-bitrate stream or 4K 2160p.
+      expect(
+        await resolveForMode(lowBandwidth: false),
+        Uri.parse('https://mvod.itunes.apple.com/media_1080_hd.mp4'),
+      );
+
+      // Slow/weak network steps down to 720p but still picks the clean 2.4 Mbps
+      // variant instead of the heavily compressed 750 kbps stream.
+      expect(
+        await resolveForMode(lowBandwidth: true),
+        Uri.parse('https://mvod.itunes.apple.com/media_720_clean.mp4'),
+      );
+    },
+  );
 }

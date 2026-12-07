@@ -225,8 +225,9 @@ List<String> artworkSourceCandidates(String? source) {
   return [highResolution, normalized];
 }
 
-/// Upgrades a Google/YouTube Music image CDN URL to the largest size decoded
-/// by the app's artwork widgets. Non-CDN artwork is returned unchanged.
+/// Upgrades supported music artwork CDN URLs (Google/YouTube Music, Apple/iTunes
+/// `mzstatic.com`, Tidal `resources.tidal.com`, Deezer `dzcdn.net`) to the large
+/// HD rendition used by the full-screen player. Other URLs are returned unchanged.
 String? highResolutionGoogleArtworkSource(String? source) {
   final normalized = source?.trim();
   if (normalized == null || normalized.isEmpty) {
@@ -238,18 +239,69 @@ String? highResolutionGoogleArtworkSource(String? source) {
   }
 
   final host = uri.host.toLowerCase();
-  if (host != 'lh3.googleusercontent.com' &&
-      host != 'yt3.googleusercontent.com' &&
-      host != 'yt3.ggpht.com') {
+  if (host == 'lh3.googleusercontent.com' ||
+      host == 'yt3.googleusercontent.com' ||
+      host == 'yt3.ggpht.com') {
+    const rendition = '=w1280-h1280-l90-rj';
+    final resizedSuffix = RegExp(r'=(?:w\d+-h\d+|s\d+)(?:-[A-Za-z0-9]+)*$');
+    final path = resizedSuffix.hasMatch(uri.path)
+        ? uri.path.replaceFirst(resizedSuffix, rendition)
+        : '${uri.path}$rendition';
+    return uri.replace(path: path).toString();
+  }
+
+  if (host.endsWith('.mzstatic.com') || host == 'mzstatic.com') {
+    final appleSize = RegExp(
+      r'/(\d+)x(\d+)([a-z0-9]*)\.(?:jpg|jpeg|png|webp)$',
+      caseSensitive: false,
+    );
+    final match = appleSize.firstMatch(uri.path);
+    if (match != null) {
+      final width = int.tryParse(match.group(1) ?? '') ?? 0;
+      final height = int.tryParse(match.group(2) ?? '') ?? 0;
+      if (width < 1200 || height < 1200) {
+        final path = uri.path.replaceRange(
+          match.start,
+          match.end,
+          '/1200x1200bb.jpg',
+        );
+        return uri.replace(path: path).toString();
+      }
+    }
     return normalized;
   }
 
-  const rendition = '=w1280-h1280-l90-rj';
-  final resizedSuffix = RegExp(r'=(?:w\d+-h\d+|s\d+)(?:-[A-Za-z0-9]+)*$');
-  final path = resizedSuffix.hasMatch(uri.path)
-      ? uri.path.replaceFirst(resizedSuffix, rendition)
-      : '${uri.path}$rendition';
-  return uri.replace(path: path).toString();
+  if (host == 'resources.tidal.com') {
+    final tidalSize = RegExp(r'/(\d+)x(\d+)\.jpg$', caseSensitive: false);
+    final match = tidalSize.firstMatch(uri.path);
+    if (match != null) {
+      final width = int.tryParse(match.group(1) ?? '') ?? 0;
+      if (width < 1280) {
+        final path = uri.path.replaceRange(
+          match.start,
+          match.end,
+          '/1280x1280.jpg',
+        );
+        return uri.replace(path: path).toString();
+      }
+    }
+    return normalized;
+  }
+
+  if (host.endsWith('.dzcdn.net') || host == 'dzcdn.net') {
+    final deezerSize = RegExp(r'/(\d+)x(\d+)-', caseSensitive: false);
+    final match = deezerSize.firstMatch(uri.path);
+    if (match != null) {
+      final width = int.tryParse(match.group(1) ?? '') ?? 0;
+      if (width < 1000) {
+        final path = uri.path.replaceRange(match.start, match.end, '/1000x1000-');
+        return uri.replace(path: path).toString();
+      }
+    }
+    return normalized;
+  }
+
+  return normalized;
 }
 
 /// Requests a rendition close to the decoded size used by a widget.

@@ -786,7 +786,7 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
         source: plan.artworkSource,
         fallbackSource: plan.artworkFallbackSource,
         fit: fit,
-        cacheWidth: 1280,
+        cacheWidth: 1440,
         filterQuality: FilterQuality.high,
         onImageDecoded: notify && !plan.requiresVideoReady && isStaging
             ? (_) => _handleSlotReady(slot.id)
@@ -795,7 +795,7 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
             ? SourceImage(
                 source: plan.artworkFallbackSource,
                 fit: fit,
-                cacheWidth: 1280,
+                cacheWidth: 1440,
                 filterQuality: FilterQuality.high,
                 onImageDecoded: notify && !plan.requiresVideoReady && isStaging
                     ? (_) => _handleSlotReady(slot.id)
@@ -806,10 +806,16 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       );
     }
 
-    // Full-screen edge-to-edge cover art (zero full-screen ImageFiltered blur,
-    // zero ShaderMask dstIn offscreen saveLayer FBO copies!). On Android,
-    // AnimatedArtworkMotion stays pure 2D transform with zero depth saveLayers.
-    final Widget artworkLayer = hasArtwork
+    // Rich dark ambient canvas tinted by the track's dominant accent color so
+    // portrait-framed covers and videos dissolve seamlessly top & bottom with
+    // zero ShaderMask / saveLayer FBO overhead.
+    final ambientTop = Color.alphaBlend(
+      req.accentColor.withValues(alpha: 0.26),
+      const Color(0xFF0A0B0F),
+    );
+    const ambientBottom = Color(0xFF08090C);
+
+    final Widget rawArtworkLayer = hasArtwork
         ? (animateStill
               ? RepaintBoundary(
                   child: AnimatedArtworkMotion(
@@ -829,57 +835,147 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
               : buildArtworkSource(fit: BoxFit.cover, notify: true))
         : const SizedBox.expand();
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        Positioned.fill(child: artworkLayer),
-        if (plan.showAmbientAura && hasArtwork && !hasVideo)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: RepaintBoundary(
-                child: _BackdropAmbientAura(
-                  accentColor: req.accentColor,
-                  enabled: req.motionAllowed && !isOutgoing,
-                  isPlaying: req.isPlaying && !isOutgoing,
+    return LayoutBuilder(
+      builder: (context, constraints) {
+        final vpW = constraints.maxWidth;
+        final vpH = constraints.maxHeight;
+        final isPortraitPhone =
+            vpW.isFinite && vpH.isFinite && vpW > 0 && vpH > vpW * 1.12;
+
+        Widget framedArtworkLayer = Positioned.fill(child: rawArtworkLayer);
+        if (isPortraitPhone && hasArtwork) {
+          final topInset = MediaQuery.paddingOf(context).top;
+          final framing = computePortraitVisualFraming(
+            viewportWidth: vpW,
+            viewportHeight: vpH,
+            topInset: topInset,
+            videoAspect: 1.0,
+          );
+          if (framing.height > 0) {
+            final topFeather = (framing.height * 0.13).clamp(24.0, 56.0);
+            final bottomFeather = (framing.height * 0.22).clamp(40.0, 96.0);
+            framedArtworkLayer = Positioned(
+              key: const ValueKey('player-backdrop-portrait-framed-cover'),
+              top: framing.topOffset,
+              left: 0,
+              right: 0,
+              height: framing.height,
+              child: ClipRect(
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    rawArtworkLayer,
+                    Positioned(
+                      top: 0,
+                      left: 0,
+                      right: 0,
+                      height: topFeather,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              ambientTop,
+                              ambientTop.withValues(alpha: 0.0),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Positioned(
+                      bottom: 0,
+                      left: 0,
+                      right: 0,
+                      height: bottomFeather,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              ambientBottom.withValues(alpha: 0.0),
+                              ambientBottom,
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
                 ),
               ),
-            ),
-          ),
-        if (hasVideo)
-          Positioned.fill(
-            child: IgnorePointer(
-              child: SpotifyCanvasVideo(
-                key: ValueKey(
-                  'engine-video-${slot.id}-${plan.videoCanonicalKey ?? plan.videoUrl}',
+            );
+          }
+        }
+
+        return Stack(
+          fit: StackFit.expand,
+          children: [
+            if (isPortraitPhone)
+              Positioned.fill(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [ambientTop, ambientTop, ambientBottom],
+                      stops: const [0.0, 0.44, 0.72],
+                    ),
+                  ),
                 ),
-                url: plan.videoUrl!,
-                isPlaying:
-                    !isOutgoing && (req.isPlaying || req.isLoadingAudio),
-                identity: req.trackIdentity,
-                startOffset: req.videoStartOffset,
-                durationHint: req.videoDurationHint,
-                portraitFitWidth: false,
-                // Reveal instantaneously inside the slot because the Stage
-                // handles the single unified A -> B transition once ready.
-                revealDuration: Duration.zero,
-                revealCurve: Curves.easeInOutCubic,
-                onReadyChanged: (ready) {
-                  if (ready && isStaging && plan.requiresVideoReady) {
-                    _handleSlotReady(slot.id);
-                  }
-                },
-                onError: () {
-                  // Decoder failed on this staging video: commit immediately
-                  // so its crisp HD artwork underneath reveals without waiting
-                  // for the 2.4s safety timeout.
-                  if (isStaging && plan.requiresVideoReady) {
-                    _handleSlotReady(slot.id);
-                  }
-                },
               ),
-            ),
-          ),
-      ],
+            framedArtworkLayer,
+            if (plan.showAmbientAura && hasArtwork && !hasVideo)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: RepaintBoundary(
+                    child: _BackdropAmbientAura(
+                      accentColor: req.accentColor,
+                      enabled: req.motionAllowed && !isOutgoing,
+                      isPlaying: req.isPlaying && !isOutgoing,
+                    ),
+                  ),
+                ),
+              ),
+            if (hasVideo)
+              Positioned.fill(
+                child: IgnorePointer(
+                  child: SpotifyCanvasVideo(
+                    key: ValueKey(
+                      'engine-video-${slot.id}-${plan.videoCanonicalKey ?? plan.videoUrl}',
+                    ),
+                    url: plan.videoUrl!,
+                    isPlaying:
+                        !isOutgoing && (req.isPlaying || req.isLoadingAudio),
+                    identity: req.trackIdentity,
+                    startOffset: req.videoStartOffset,
+                    durationHint: req.videoDurationHint,
+                    portraitFitWidth: isPortraitPhone,
+                    ambientTopColor: ambientTop,
+                    ambientBottomColor: ambientBottom,
+                    // Reveal instantaneously inside the slot because the Stage
+                    // handles the single unified A -> B transition once ready.
+                    revealDuration: Duration.zero,
+                    revealCurve: Curves.easeInOutCubic,
+                    onReadyChanged: (ready) {
+                      if (ready && isStaging && plan.requiresVideoReady) {
+                        _handleSlotReady(slot.id);
+                      }
+                    },
+                    onError: () {
+                      // Decoder failed on this staging video: commit immediately
+                      // so its crisp HD artwork underneath reveals without waiting
+                      // for the 2.4s safety timeout.
+                      if (isStaging && plan.requiresVideoReady) {
+                        _handleSlotReady(slot.id);
+                      }
+                    },
+                  ),
+                ),
+              ),
+          ],
+        );
+      },
     );
   }
 
