@@ -364,6 +364,17 @@ class UnifiedVisualResolver {
       }
 
       final appleUrl = await appleFuture;
+      if (appleUrl != null && vaultEntry?.animated == null) {
+        unawaited(
+          mediaVault.contributeVisual(
+            title: title,
+            artist: artist,
+            album: album,
+            kind: MediaVaultContributeKind.animated,
+            sourceUrl: appleUrl,
+          ),
+        );
+      }
       return UnifiedVisualDecision(
         trackKey: trackKey,
         mode: mode,
@@ -424,6 +435,20 @@ class UnifiedVisualResolver {
 
     final previewClip = await previewFuture;
     if (previewClip != null) {
+      if (vaultEntry?.canvas == null) {
+        unawaited(
+          mediaVault.contributeVisual(
+            title: title,
+            artist: artist,
+            album: album,
+            kind: MediaVaultContributeKind.canvas,
+            youtubeVideoId: previewClip.youtubeVideoId,
+            sourceUrl: previewClip.youtubeVideoId == null
+                ? previewClip.videoUrl
+                : null,
+          ),
+        );
+      }
       return UnifiedVisualDecision(
         trackKey: trackKey,
         mode: mode,
@@ -448,6 +473,17 @@ class UnifiedVisualResolver {
 
     final appleUrl = await appleFuture;
     if (appleUrl != null) {
+      if (vaultEntry?.animated == null) {
+        unawaited(
+          mediaVault.contributeVisual(
+            title: title,
+            artist: artist,
+            album: album,
+            kind: MediaVaultContributeKind.animated,
+            sourceUrl: appleUrl,
+          ),
+        );
+      }
       return UnifiedVisualDecision(
         trackKey: trackKey,
         mode: mode,

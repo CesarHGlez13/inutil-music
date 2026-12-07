@@ -305,6 +305,151 @@ void main() {
         expect(canonicalVisualAssetKey(externalUrl), externalUrl);
       },
     );
+
+    test(
+      'prefers cover1200 over cover1024 and cover512 in resolve responses',
+      () async {
+        final client = InutixMediaVaultClient(
+          baseUrls: const <String>['https://api.inutix.com'],
+          bearerTokenProvider: () => 'tok',
+          httpGet: (uri, headers, timeout) async => (
+            statusCode: 200,
+            body: jsonEncode(<String, dynamic>{
+              'found': true,
+              'canonicalKey': 'tv|billie eilish',
+              'winner': 'cover',
+              'cover512': {
+                'sha256': 'a' * 64,
+                'mimeType': 'image/webp',
+                'bytes': 40000,
+                'width': 512,
+                'height': 512,
+                'url': '/v1/media/blob/cover/${'a' * 64}?exp=1&sig=s',
+              },
+              'cover1024': {
+                'sha256': 'b' * 64,
+                'mimeType': 'image/webp',
+                'bytes': 90000,
+                'width': 1024,
+                'height': 1024,
+                'url': '/v1/media/blob/cover/${'b' * 64}?exp=1&sig=s',
+              },
+              'cover1200': {
+                'sha256': 'c' * 64,
+                'mimeType': 'image/webp',
+                'bytes': 140000,
+                'width': 1200,
+                'height': 1200,
+                'url': '/v1/media/blob/cover/${'c' * 64}?exp=1&sig=s',
+              },
+            }),
+          ),
+        );
+
+        final entry = await client.resolveVisual(
+          title: 'TV',
+          artist: 'Billie Eilish',
+        );
+        expect(entry?.cover1200?.width, 1200);
+        expect(
+          entry?.bestCoverUrl.toString(),
+          'https://api.inutix.com/v1/media/blob/cover/${'c' * 64}?exp=1&sig=s',
+        );
+      },
+    );
+
+    test(
+      'contributeVisual enforces anti-SSRF allowlist, deduplicates per session, and handles 202/429 silently',
+      () async {
+        final posted = <Map<String, dynamic>>[];
+        var nextStatus = 202;
+        final client = InutixMediaVaultClient(
+          baseUrls: const <String>['https://api.inutix.com'],
+          bearerTokenProvider: () => 'user-jwt',
+          httpPost: (uri, headers, jsonBody, timeout) async {
+            expect(uri.path, '/v1/media/contribute');
+            expect(headers['Authorization'], 'Bearer user-jwt');
+            posted.add(jsonDecode(jsonBody) as Map<String, dynamic>);
+            return (
+              statusCode: nextStatus,
+              body: jsonEncode(<String, dynamic>{
+                'ok': nextStatus == 202,
+                'status': nextStatus == 202 ? 'accepted' : 'rate_limited',
+              }),
+            );
+          },
+        );
+
+        // 1. Rejects ephemeral googlevideo.com without making any HTTP request.
+        final blockedGoogleVideo = await client.contributeVisual(
+          title: 'Ni Contigo Ni Sin Ti',
+          artist: 'Grupo Historia',
+          kind: MediaVaultContributeKind.canvas,
+          sourceUrl: Uri.parse(
+            'https://rr1---sn-test.googlevideo.com/videoplayback?id=63UJL8AVkDU',
+          ),
+        );
+        expect(blockedGoogleVideo, isNull);
+        expect(posted, isEmpty);
+
+        // 2. Sends clean 11-char youtubeVideoId and deduplicates repeat calls.
+        final accepted = await client.contributeVisual(
+          title: 'Ni Contigo Ni Sin Ti',
+          artist: 'Grupo Historia',
+          kind: MediaVaultContributeKind.canvas,
+          youtubeVideoId: 'https://www.youtube.com/watch?v=63UJL8AVkDU',
+        );
+        expect(accepted, 'accepted');
+        expect(posted, hasLength(1));
+        expect(posted.single['youtubeVideoId'], '63UJL8AVkDU');
+        expect(posted.single.containsKey('sourceUrl'), isFalse);
+        expect(posted.single['canonicalKey'], 'ni contigo ni sin ti|grupo historia');
+
+        // Second call for the same track+kind is deduplicated locally (0 HTTP).
+        final duplicate = await client.contributeVisual(
+          title: 'Ni Contigo Ni Sin Ti',
+          artist: 'Grupo Historia',
+          kind: MediaVaultContributeKind.canvas,
+          youtubeVideoId: '63UJL8AVkDU',
+        );
+        expect(duplicate, isNull);
+        expect(posted, hasLength(1));
+
+        // 3. Album-level animated cover deduplicates across sibling tracks.
+        final animStatus = await client.contributeVisual(
+          title: 'Moscow Mule',
+          artist: 'Bad Bunny',
+          album: 'Un Verano Sin Ti',
+          kind: MediaVaultContributeKind.animated,
+          sourceUrl: Uri.parse('https://mvod.itunes.apple.com/loop.mp4'),
+        );
+        expect(animStatus, 'accepted');
+        expect(posted, hasLength(2));
+        expect(posted.last['albumKey'], 'un verano sin ti|bad bunny');
+
+        final siblingAnim = await client.contributeVisual(
+          title: 'Tití Me Preguntó',
+          artist: 'Bad Bunny',
+          album: 'Un Verano Sin Ti',
+          kind: MediaVaultContributeKind.animated,
+          sourceUrl: Uri.parse('https://mvod.itunes.apple.com/loop.mp4'),
+        );
+        expect(siblingAnim, isNull);
+        expect(posted, hasLength(2));
+
+        // 4. HTTP 429 is swallowed silently and never trips the main circuit.
+        nextStatus = 429;
+        final limited = await client.contributeVisual(
+          title: 'Stay With Me',
+          artist: 'Sam Smith',
+          kind: MediaVaultContributeKind.cover,
+          coverUrl:
+              'https://is1-ssl.mzstatic.com/image/thumb/x/1200x1200bb.jpg',
+        );
+        expect(limited, isNull);
+        expect(client.isCircuitOpen, isFalse);
+      },
+    );
   });
 
   group('UnifiedVisualResolver (Single-Decision Cascade)', () {

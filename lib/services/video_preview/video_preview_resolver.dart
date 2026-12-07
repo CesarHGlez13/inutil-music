@@ -25,6 +25,7 @@ class VideoPreviewClip {
     this.genre,
     this.tags = const <String>[],
     this.duration,
+    this.youtubeVideoId,
   });
 
   final Uri videoUrl;
@@ -34,6 +35,11 @@ class VideoPreviewClip {
   final String? genre;
   final List<String> tags;
   final Duration? duration;
+
+  /// Canonical 11-character YouTube video ID when resolved from YouTube
+  /// InnerTube (used by `POST /v1/media/contribute` so the server never
+  /// receives ephemeral signed `googlevideo.com` URLs).
+  final String? youtubeVideoId;
 
   @override
   bool operator ==(Object other) =>
@@ -388,6 +394,7 @@ class VideoPreviewResolver {
                   artist: artist,
                   duration: ytResult.format.approxDuration,
                   tags: const ['#youtube', '#video canvas'],
+                  youtubeVideoId: candidateId,
                 );
                 break;
               }

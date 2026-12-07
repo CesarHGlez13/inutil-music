@@ -10,6 +10,9 @@ import '../visual_track_identity.dart';
 /// Winning visual media kind returned by the Inutix Media Vault cascade.
 enum MediaVaultVisualWinner { canvas, animated, cover }
 
+/// Contribution asset kind accepted by `POST /v1/media/contribute`.
+enum MediaVaultContributeKind { canvas, animated, cover }
+
 /// Immutable media blob descriptor from `/v1/media/resolve`.
 @immutable
 class MediaVaultBlob {
@@ -73,6 +76,7 @@ class MediaVaultVisualEntry {
     this.animated,
     this.cover512,
     this.cover1024,
+    this.cover1200,
   });
 
   final bool found;
@@ -87,8 +91,9 @@ class MediaVaultVisualEntry {
   final MediaVaultBlob? animated;
   final MediaVaultBlob? cover512;
   final MediaVaultBlob? cover1024;
+  final MediaVaultBlob? cover1200;
 
-  Uri? get bestCoverUrl => cover1024?.url ?? cover512?.url;
+  Uri? get bestCoverUrl => cover1200?.url ?? cover1024?.url ?? cover512?.url;
 
   /// Picks the definitive video URL according to the user's selected mode.
   Uri? videoUrlForMode({required bool canvasMode, required bool animatedMode}) {
@@ -128,6 +133,10 @@ class MediaVaultVisualEntry {
       raw['cover1024'],
       baseUri: baseUri,
     );
+    final cover1200 = MediaVaultBlob.fromJson(
+      raw['cover1200'],
+      baseUri: baseUri,
+    );
     final rawWinner = (raw['winner'] ?? '').toString().trim().toLowerCase();
     final MediaVaultVisualWinner winner;
     if (rawWinner == 'canvas' && canvasBlob != null) {
@@ -161,6 +170,7 @@ class MediaVaultVisualEntry {
       animated: animatedBlob,
       cover512: cover512,
       cover1024: cover1024,
+      cover1200: cover1200,
     );
   }
 }
@@ -272,9 +282,11 @@ class InutixMediaVaultClient {
 
   static const int _maxCacheEntries = 300;
   static const int _maxAlbumCacheEntries = 180;
+  static const int _maxContributedEntries = 600;
   static const Duration _hitTtl = Duration(minutes: 30);
   static const Duration _missTtl = Duration(minutes: 5);
   static const int _failuresToTripCircuit = 2;
+  static final RegExp _youtubeVideoIdPattern = RegExp(r'^[A-Za-z0-9_-]{11}$');
 
   static HttpClient? _sharedHttpClient;
 
@@ -752,6 +764,179 @@ class InutixMediaVaultClient {
       }
     }
     return const <MediaVaultVisualEntry>[];
+  }
+
+  final Set<String> _contributedKeys = <String>{};
+
+  static bool _isAllowedCanvasSourceHost(String host) =>
+      host == 'video-ssl.itunes.apple.com' || host == 'mvod.itunes.apple.com';
+
+  static bool _isAllowedAnimatedSourceHost(String host) =>
+      host == 'mvod.itunes.apple.com' ||
+      host == 'video-ssl.itunes.apple.com' ||
+      host == 'mzstatic.com' ||
+      host.endsWith('.mzstatic.com');
+
+  static bool _isAllowedCoverHost(String host) =>
+      host == 'mzstatic.com' ||
+      host.endsWith('.mzstatic.com') ||
+      host == 'lh3.googleusercontent.com' ||
+      host == 'yt3.googleusercontent.com' ||
+      host == 'i.ytimg.com' ||
+      host == 'resources.tidal.com' ||
+      host == 'dzcdn.net' ||
+      host.endsWith('.dzcdn.net');
+
+  static String? _validatedHttpsUrl(
+    String? raw,
+    bool Function(String host) hostAllowed,
+  ) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    final uri = Uri.tryParse(trimmed);
+    if (uri == null || uri.scheme != 'https') return null;
+    final host = uri.host.toLowerCase();
+    if (host.isEmpty || !hostAllowed(host)) return null;
+    return uri.toString();
+  }
+
+  static String? _extractValidYouTubeId(String? raw) {
+    final trimmed = raw?.trim() ?? '';
+    if (trimmed.isEmpty) return null;
+    if (_youtubeVideoIdPattern.hasMatch(trimmed)) return trimmed;
+    final uri = Uri.tryParse(trimmed);
+    if (uri != null) {
+      final v = uri.queryParameters['v']?.trim() ?? '';
+      if (_youtubeVideoIdPattern.hasMatch(v)) return v;
+      if (uri.host.toLowerCase().contains('youtu.be') &&
+          uri.pathSegments.isNotEmpty) {
+        final seg = uri.pathSegments.first.trim();
+        if (_youtubeVideoIdPattern.hasMatch(seg)) return seg;
+      }
+    }
+    return null;
+  }
+
+  void _rememberContributed(String dedupeKey) {
+    if (_contributedKeys.length >= _maxContributedEntries) {
+      _contributedKeys.remove(_contributedKeys.first);
+    }
+    _contributedKeys.add(dedupeKey);
+  }
+
+  /// Fire-and-forget collaborative contribution (`POST /v1/media/contribute`)
+  /// sending ~300 bytes of verified official metadata so the server worker can
+  /// persist Canvas / Apple Animated / Cover 1200 blobs once for all users.
+  ///
+  /// Strictly enforces the server anti-SSRF allowlist client-side, deduplicates
+  /// per session in memory, never sends ephemeral `googlevideo.com` URLs, and
+  /// swallows 400/429/network errors silently without disturbing playback.
+  Future<String?> contributeVisual({
+    required String title,
+    required String artist,
+    String album = '',
+    required MediaVaultContributeKind kind,
+    String? youtubeVideoId,
+    Uri? sourceUrl,
+    String? coverUrl,
+  }) async {
+    final baseUrls = _effectiveBaseUrls();
+    if (baseUrls.isEmpty || isCircuitOpen) return null;
+
+    final cleanTitle = title.trim();
+    final cleanArtist = artist.trim();
+    final cleanAlbum = album.trim();
+    final canonicalKey = canonicalVisualTrackKey(cleanTitle, cleanArtist);
+    if (canonicalKey.isEmpty) return null;
+    final albumKey = canonicalVisualAlbumKey(cleanAlbum, cleanArtist);
+
+    final dedupeSubject =
+        (kind == MediaVaultContributeKind.animated ||
+                kind == MediaVaultContributeKind.cover) &&
+            albumKey.isNotEmpty
+        ? albumKey
+        : canonicalKey;
+    final dedupeKey = '${kind.name}:$dedupeSubject';
+    if (_contributedKeys.contains(dedupeKey)) return null;
+
+    String? validYtId;
+    String? validSourceUrl;
+    String? validCoverUrl;
+
+    switch (kind) {
+      case MediaVaultContributeKind.canvas:
+        validYtId = _extractValidYouTubeId(youtubeVideoId);
+        // Never transmit ephemeral signed `googlevideo.com` URLs to the server.
+        if (validYtId == null && sourceUrl != null) {
+          final host = sourceUrl.host.toLowerCase();
+          if (!host.contains('googlevideo.com')) {
+            validSourceUrl = _validatedHttpsUrl(
+              sourceUrl.toString(),
+              _isAllowedCanvasSourceHost,
+            );
+          }
+        }
+        if (validYtId == null && validSourceUrl == null) return null;
+      case MediaVaultContributeKind.animated:
+        validSourceUrl = _validatedHttpsUrl(
+          sourceUrl?.toString(),
+          _isAllowedAnimatedSourceHost,
+        );
+        if (validSourceUrl == null) return null;
+      case MediaVaultContributeKind.cover:
+        validCoverUrl = _validatedHttpsUrl(coverUrl, _isAllowedCoverHost);
+        if (validCoverUrl == null) return null;
+    }
+
+    final headers = <String, String>{
+      ..._headers(),
+      'Content-Type': 'application/json',
+    };
+    if (!headers.containsKey('Authorization')) return null;
+
+    // Mark immediately before awaiting network so parallel triggers from
+    // PlayerPanel + UnifiedVisualResolver never duplicate a contribution.
+    _rememberContributed(dedupeKey);
+
+    final payload = <String, dynamic>{
+      'canonicalKey': canonicalKey,
+      'albumKey': albumKey.isNotEmpty ? albumKey : canonicalKey,
+      'title': cleanTitle,
+      'artist': cleanArtist,
+      'album': cleanAlbum,
+      'kind': kind.name,
+      'youtubeVideoId': ?validYtId,
+      'sourceUrl': ?validSourceUrl,
+      'coverUrl': ?validCoverUrl,
+    };
+    final body = jsonEncode(payload);
+
+    for (final baseStr in baseUrls) {
+      final base = Uri.tryParse(baseStr);
+      if (base == null) continue;
+      final uri = base.replace(path: '/v1/media/contribute');
+      final resp = await _httpPost(uri, headers, body, requestTimeout);
+      if (resp == null) continue;
+      if (resp.statusCode == 200 || resp.statusCode == 202) {
+        final decoded = _tryDecodeJson(resp.body);
+        final status = decoded is Map
+            ? (decoded['status'] ?? '').toString().trim()
+            : '';
+        return status.isNotEmpty
+            ? status
+            : (resp.statusCode == 200 ? 'exists' : 'accepted');
+      }
+      // Contract: 400 / 429 / 404 / 501 are ignored silently without tripping
+      // the main resolve circuit and remain marked in `_contributedKeys`.
+      if (resp.statusCode == 400 ||
+          resp.statusCode == 401 ||
+          resp.statusCode == 404 ||
+          resp.statusCode == 429 ||
+          resp.statusCode == 501) {
+        return null;
+      }
+    }
+    return null;
   }
 
   void _indexEntryAlbumIfAnimated(

@@ -1158,22 +1158,89 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
           retainedEngineKind: _liveVisualEngineKind,
           currentEngineKind: visualEngineKind,
         );
+    final vaultClient = ref.read(inutixMediaVaultClientProvider);
     final vaultPeek =
         !AppPlatform.isFlutterTest &&
-            remoteArtworkAllowed &&
-            visualEngineKind != PlayerVisualEngineKind.hdCover
-        ? ref
-              .read(inutixMediaVaultClientProvider)
-              .peekCached(
-                title: snapshot.title ?? '',
-                artist: snapshot.artist ?? '',
-                album: snapshot.album ?? '',
-              )
+            remoteArtworkAllowed
+        ? vaultClient.peekCached(
+            title: snapshot.title ?? '',
+            artist: snapshot.artist ?? '',
+            album: snapshot.album ?? '',
+          )
         : (known: false, entry: null);
     final vaultVideoUrl = vaultPeek.entry?.videoUrlForMode(
       canvasMode: visualEngineKind == PlayerVisualEngineKind.canvas,
       animatedMode: visualEngineKind == PlayerVisualEngineKind.animatedCover,
     );
+    final vaultCoverUrl = vaultPeek.entry?.bestCoverUrl?.toString();
+    // Collaborative Media Vault contribution:
+    // First check Vault; ONLY when Vault confirmed a miss for `canvas`,
+    // `animated`, or `cover1200` and this client successfully resolved an
+    // official source, send ~300 bytes fire-and-forget to POST /v1/media/contribute
+    // (deduplicated per session inside `InutixMediaVaultClient`).
+    if (!AppPlatform.isFlutterTest &&
+        visualActive &&
+        snapshot.status == PlayerStatus.playing &&
+        (snapshot.title ?? '').trim().isNotEmpty &&
+        (snapshot.artist ?? '').trim().isNotEmpty) {
+      final trackTitle = snapshot.title!.trim();
+      final trackArtist = snapshot.artist!.trim();
+      final trackAlbum = (snapshot.album ?? '').trim();
+      if (!vaultPeek.known) {
+        unawaited(
+          vaultClient
+              .resolveVisual(
+                title: trackTitle,
+                artist: trackArtist,
+                album: trackAlbum,
+                videoId: extractedVideoId ?? '',
+              )
+              .catchError((_) => null),
+        );
+      } else {
+        final previewClip = videoPreviewPeek.known
+            ? videoPreviewPeek.clip
+            : fallbackVideoPreviewAsync?.value;
+        if (vaultPeek.entry?.canvas == null && previewClip != null) {
+          unawaited(
+            vaultClient.contributeVisual(
+              title: trackTitle,
+              artist: trackArtist,
+              album: trackAlbum,
+              kind: MediaVaultContributeKind.canvas,
+              youtubeVideoId: previewClip.youtubeVideoId,
+              sourceUrl: previewClip.youtubeVideoId == null
+                  ? previewClip.videoUrl
+                  : null,
+            ),
+          );
+        }
+        if (vaultPeek.entry?.animated == null && appleArtworkUrl != null) {
+          unawaited(
+            vaultClient.contributeVisual(
+              title: trackTitle,
+              artist: trackArtist,
+              album: trackAlbum,
+              kind: MediaVaultContributeKind.animated,
+              sourceUrl: appleArtworkUrl,
+            ),
+          );
+        }
+        if (vaultPeek.entry?.cover1200 == null &&
+            artworkSource != null &&
+            artworkSource.trim().isNotEmpty) {
+          unawaited(
+            vaultClient.contributeVisual(
+              title: trackTitle,
+              artist: trackArtist,
+              album: trackAlbum,
+              kind: MediaVaultContributeKind.cover,
+              coverUrl: artworkSource,
+            ),
+          );
+        }
+      }
+    }
     final forceReloadNonce = ref.watch(playerVisualForceReloadNonceProvider);
     if (forceReloadNonce != _lastVisualForceReloadNonce) {
       _lastVisualForceReloadNonce = forceReloadNonce;
@@ -1222,20 +1289,25 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
                   ? _liveVisualVideoUrl
                   : null))
         : (keepWarmWhileCollapsed ? _liveVisualVideoUrl : null);
+    final preferredArtworkSource = vaultCoverUrl ?? artworkSource;
+    final preferredArtworkFallback = vaultCoverUrl != null
+        ? (artworkSource ?? effectiveArtworkFallback)
+        : effectiveArtworkFallback;
     final effectiveArtworkSource =
         visualActive
         ? (appleCoverStillResolving &&
+                  vaultCoverUrl == null &&
                   sameRetainedSession &&
                   _liveVisualCoverSource != null
               ? _liveVisualCoverSource
-              : artworkSource)
+              : preferredArtworkSource)
         : (keepWarmWhileCollapsed
-              ? (_liveVisualCoverSource ?? artworkSource)
-              : artworkSource);
+              ? (_liveVisualCoverSource ?? preferredArtworkSource)
+              : preferredArtworkSource);
     final resolvedArtworkFallback =
         keepWarmWhileCollapsed
-        ? (_liveVisualCoverFallbackSource ?? effectiveArtworkFallback)
-        : effectiveArtworkFallback;
+        ? (_liveVisualCoverFallbackSource ?? preferredArtworkFallback)
+        : preferredArtworkFallback;
     if (visualActive) {
       if (_liveVisualTrackKey != visualIdentity ||
           _liveVisualEngineKind != visualEngineKind) {
