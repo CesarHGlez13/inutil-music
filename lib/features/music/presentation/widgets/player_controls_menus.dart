@@ -396,6 +396,57 @@ class _PlayerMenu extends ConsumerWidget {
                               .read(appleAnimatedArtworkUrlProvider(appleQuery))
                               .value !=
                           null;
+                  final visualCache = ref.read(playbackVisualCacheProvider);
+                  final trackVisualId = playbackVisualIdentity(
+                    trackId: snapshot.trackId,
+                    sourceUrl: snapshot.sourceUrl,
+                    title: snapshot.title,
+                    artist: snapshot.artist,
+                    thumbnailUrl: snapshot.thumbnailUrl,
+                  );
+                  final canonicalTitleMenu = normalVisualText(
+                    withoutFeaturedTitle(
+                      cleanVisualTrackTitle(snapshot.title ?? ''),
+                    ),
+                  );
+                  final canonicalArtistMenu = normalVisualText(
+                    primaryVisualArtist(snapshot.artist ?? ''),
+                  );
+                  final canonicalKeyMenu =
+                      canonicalTitleMenu.isNotEmpty &&
+                          canonicalArtistMenu.isNotEmpty
+                      ? '$canonicalTitleMenu|$canonicalArtistMenu'
+                      : null;
+                  final resolvedCanvasUri =
+                      canvasPeek.uri ??
+                      ref.read(spotifyCanvasUrlProvider(canvasTrack)).value ??
+                      ref
+                          .read(
+                            trackVideoPreviewProvider((
+                              title: snapshot.title ?? '',
+                              artist: snapshot.artist ?? '',
+                              videoId: snapshot.trackId,
+                            )),
+                          )
+                          .value
+                          ?.videoUrl;
+                  final resolvedAnimatedUri =
+                      applePeek.url ??
+                      ref.read(appleAnimatedArtworkUrlProvider(appleQuery)).value;
+                  final hasCachedCanvasLocal =
+                      visualCache.cachedVideoFileSync(
+                        trackVisualId,
+                        resolvedCanvasUri,
+                        canonicalTrackKey: canonicalKeyMenu,
+                      ) !=
+                      null;
+                  final hasCachedAnimatedLocal =
+                      visualCache.cachedVideoFileSync(
+                        trackVisualId,
+                        resolvedAnimatedUri,
+                        canonicalTrackKey: canonicalKeyMenu,
+                      ) !=
+                      null;
                   final String visualStatusLabel;
                   var canForceLoadVisual = false;
                   if (currentVisualMode ==
@@ -407,14 +458,20 @@ class _PlayerMenu extends ConsumerWidget {
                         : 'This track: HD Cover · 0 MB video';
                   } else if (currentVisualMode ==
                       PlayerVisualBackdropMode.videoCanvas) {
-                    if (hasCanvasLoaded) {
+                    if (hasCachedCanvasLocal) {
                       visualStatusLabel = spanish
                           ? 'En esta pista: Canvas activo'
                           : 'This track: Canvas active';
-                    } else if (hasAnimatedLoaded) {
+                    } else if (hasCachedAnimatedLocal) {
                       visualStatusLabel = spanish
-                          ? 'En esta pista: Portada animada (sin Canvas)'
-                          : 'This track: Animated cover (no Canvas)';
+                          ? 'En esta pista: Portada animada (en caché)'
+                          : 'This track: Animated cover (cached)';
+                      canForceLoadVisual = true;
+                    } else if (hasCanvasLoaded || hasAnimatedLoaded) {
+                      visualStatusLabel = spanish
+                          ? 'En esta pista: Portada HD · Canvas listo para cargar'
+                          : 'This track: HD Cover · Canvas ready to load';
+                      canForceLoadVisual = true;
                     } else if (lowBwActive) {
                       visualStatusLabel = spanish
                           ? 'En esta pista: Portada HD · pausado por Red ligera'
@@ -422,15 +479,20 @@ class _PlayerMenu extends ConsumerWidget {
                       canForceLoadVisual = true;
                     } else {
                       visualStatusLabel = spanish
-                          ? 'En esta pista: Portada HD · sin Canvas disponible'
-                          : 'This track: HD Cover · no Canvas available';
+                          ? 'En esta pista: Portada HD · sin Canvas en caché'
+                          : 'This track: HD Cover · no cached Canvas';
                       canForceLoadVisual = true;
                     }
                   } else {
-                    if (hasAnimatedLoaded) {
+                    if (hasCachedAnimatedLocal) {
                       visualStatusLabel = spanish
                           ? 'En esta pista: Portada animada activa'
                           : 'This track: Animated cover active';
+                    } else if (hasAnimatedLoaded) {
+                      visualStatusLabel = spanish
+                          ? 'En esta pista: Portada HD · animación lista para cargar'
+                          : 'This track: HD Cover · animation ready to load';
+                      canForceLoadVisual = true;
                     } else if (lowBwActive) {
                       visualStatusLabel = spanish
                           ? 'En esta pista: Portada HD · pausado por Red ligera'

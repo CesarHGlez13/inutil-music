@@ -400,7 +400,8 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
   static const _slowNetworkBlurDelay = Duration(milliseconds: 300);
   static const _slowNetworkBlurInDuration = Duration(milliseconds: 260);
   static const _slowNetworkBlurOutDuration = Duration(milliseconds: 220);
-  static const _safetyCommitTimeout = Duration(milliseconds: 1350);
+  static const _localVideoSafetyCommitTimeout = Duration(milliseconds: 520);
+  static const _forcedReloadSafetyCommitTimeout = Duration(milliseconds: 3600);
 
   late final AnimationController _transitionController;
   late final AnimationController _waitBlurController;
@@ -413,14 +414,16 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
   PlayerVisualTransitionStyle _activeTransitionStyle =
       PlayerVisualTransitionStyle.blurMorph;
 
-  /// Session Visual Lock: once a track commits its real video (Canvas or
-  /// official Apple Animated Cover) OR is explicitly in `hdCover` mode, lock
-  /// that `(trackIdentity, engineKind)` so background refreshes never cause
-  /// redundant video restarts. Temporary HD fallbacks during slow network
-  /// downloads do NOT lock out an arriving official video loop.
+  /// Session Visual Lock: once a track commits its single visual for this
+  /// playback session (either its cached Canvas / Apple Animated Cover OR its
+  /// crisp HD cover on Frame 0), lock `(trackIdentity, engineKind)` so rapid
+  /// track skips never suffer jarring mid-song cover -> video double-jumps.
+  /// Returning to the track later (once background caching finished) OR tapping
+  /// "Cargar" (`forceReloadNonce`) unlocks immediately.
   String? _lockedTrackIdentity;
   PlayerVisualEngineKind? _lockedEngineKind;
   int _lastForceReloadNonce = 0;
+  bool _isForcedReloadActive = false;
 
   Timer? _waitBlurDelayTimer;
   Timer? _safetyCommitTimer;
@@ -499,7 +502,10 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
         }
       });
     }
-    _safetyCommitTimer ??= Timer(_safetyCommitTimeout, () {
+    final timeout = _isForcedReloadActive
+        ? _forcedReloadSafetyCommitTimeout
+        : _localVideoSafetyCommitTimeout;
+    _safetyCommitTimer ??= Timer(timeout, () {
       if (!mounted) return;
       _onSafetyTimeout();
     });
@@ -573,10 +579,18 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
 
     // Unlock whenever the user switches to a different track, changes the
     // visual engine mode, or explicitly taps "Cargar" in the player menu.
+    final forceReloadTriggered =
+        request.forceReloadNonce != _lastForceReloadNonce;
     if (request.trackIdentity != _lockedTrackIdentity ||
         request.engineKind != _lockedEngineKind ||
-        request.forceReloadNonce != _lastForceReloadNonce) {
-      _lastForceReloadNonce = request.forceReloadNonce;
+        forceReloadTriggered) {
+      if (forceReloadTriggered) {
+        _lastForceReloadNonce = request.forceReloadNonce;
+        _isForcedReloadActive = true;
+      } else if (request.trackIdentity != _lockedTrackIdentity ||
+          request.engineKind != _lockedEngineKind) {
+        _isForcedReloadActive = false;
+      }
       _lockedTrackIdentity = null;
       _lockedEngineKind = null;
     }
@@ -631,7 +645,10 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
         // Opening fresh player while first track is still resolving: wait up
         // to the safety timeout cleanly over the ambient mesh canvas.
         _pendingSafetyFallback = true;
-        _safetyCommitTimer ??= Timer(_safetyCommitTimeout, () {
+        final timeout = _isForcedReloadActive
+            ? _forcedReloadSafetyCommitTimeout
+            : _localVideoSafetyCommitTimeout;
+        _safetyCommitTimer ??= Timer(timeout, () {
           if (mounted) _onSafetyTimeout();
         });
       }
@@ -669,8 +686,11 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       _outgoingSlot = null;
       _transitionController.value = 1.0;
     }
-    final hasArtwork = (plan.artworkSource?.trim().isNotEmpty ?? false);
-    final immediatelyReady = !plan.requiresVideoReady && !hasArtwork;
+    // Static HD covers commit immediately on Frame 0 (`SourceImage` already
+    // displays the cached preview with `gaplessPlayback: true` and sharpens
+    // in-place without stalling track-change transitions). Only real videos
+    // wait for frame 1 (~40-80ms for local cached files).
+    final immediatelyReady = !plan.requiresVideoReady;
     final slot = _VisualBackdropSlot(
       id: _nextSlotId++,
       sceneKey: plan.sceneKey,
@@ -707,15 +727,16 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
     final previous = _activeSlot;
     _activeSlot = incoming;
 
-    // Lock the track only when a real official video (Canvas or Apple Animated
-    // Cover) OR an explicit `hdCover` mode commits. Temporary HD fallbacks do
-    // NOT lock out a real Canvas / Apple Animated Cover video arriving right
-    // after fMP4 repair finishes.
-    if (!incoming.plan.isPendingResolution &&
-        (incoming.plan.videoUrl != null ||
-            incoming.request.engineKind == PlayerVisualEngineKind.hdCover)) {
+    // Lock EVERY non-pending committed visual (cached Canvas OR crisp HD cover)
+    // for this playback session so rapid skips stay 100% fluid with a single
+    // transition and zero abrupt mid-song pop-ins. Returning to this track
+    // later (after background cache completes) or tapping "Cargar" unlocks.
+    if (!incoming.plan.isPendingResolution) {
       _lockedTrackIdentity = incoming.request.trackIdentity;
       _lockedEngineKind = incoming.request.engineKind;
+      if (incoming.plan.videoUrl != null) {
+        _isForcedReloadActive = false;
+      }
     }
 
     if (previous == null || !_animationsAllowed) {

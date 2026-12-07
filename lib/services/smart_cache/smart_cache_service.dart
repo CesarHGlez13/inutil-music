@@ -273,6 +273,23 @@ class InutixSmartCacheService extends ChangeNotifier {
     return null;
   }
 
+  /// Synchronous check for unmetered Wi-Fi (excludes cellular AND metered Wi-Fi
+  /// hotspots so background Canvas harvesting never burns user data).
+  bool get isUnmeteredWifiNow =>
+      !_device.isOffline &&
+      _device.networkKind == SmartCacheNetworkKind.wifiUnmetered;
+
+  /// Refreshes device state and confirms the device is currently on unmetered
+  /// Wi-Fi (suitable for multi-track Spotify-style shuffle Canvas harvesting).
+  Future<bool> isOnUnmeteredWifi() async {
+    if (!_config.enabled) return false;
+    await initialize();
+    final device = await _deviceReader.read();
+    _device = device;
+    return !device.isOffline &&
+        device.networkKind == SmartCacheNetworkKind.wifiUnmetered;
+  }
+
   /// Synchronous snapshot check mirroring
   /// [shouldDownloadPlaybackVideoOnCurrentNetwork] for UI streaming gates.
   /// Already-cached assets always play offline with 0 bytes regardless of this.

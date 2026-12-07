@@ -6234,7 +6234,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
         .replace(
           _queue.map((item) => item.presentation).toList(growable: false),
           _queueIndex,
-          upcomingIndices: _computeUpcomingQueueIndices(maxTracks: 3),
+          upcomingIndices: _computeUpcomingQueueIndices(maxTracks: 6),
           previousIndex: _queueNavigation.peekPreviousIndex(),
         );
   }

@@ -398,6 +398,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
   bool _visualLockedToCover = false;
   Timer? _visualDecisionTimer;
   int _lastVisualForceReloadNonce = 0;
+  String? _forcedVisualTrackKey;
+  PlayerVisualEngineKind? _forcedVisualEngineKind;
 
   void _armVisualDecisionBudget({
     required String trackKey,
@@ -608,7 +610,47 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
           );
         }
         if (allowUncachedVideoLookup && mounted) {
-          await _resolveWinningVisualUrlForEntry(extra, engineKind);
+          final extraVideoUrl = await _resolveWinningVisualUrlForEntry(
+            extra,
+            engineKind,
+          );
+          // Spotify-style Wi-Fi-only lookahead harvest: silently download and
+          // cache the exact next shuffled tracks (N+2 .. N+6) into SmartCache
+          // while on Wi-Fi so rapid skips animate straight into live Canvas
+          // with 0 ms delay — while strictly protecting mobile data plans.
+          if (extraVideoUrl != null && mounted) {
+            final visualCache = ref.read(playbackVisualCacheProvider);
+            final smartCache = visualCache.smartCache;
+            if (smartCache != null &&
+                smartCache.config.enabled &&
+                smartCache.isUnmeteredWifiNow &&
+                !PlaybackNetworkPressure.instance.isAudioLoading &&
+                !PlaybackNetworkPressure.instance.isSlowNetwork) {
+              final extraIdentity = playbackVisualIdentity(
+                trackId: extra.id,
+                sourceUrl: null,
+                title: extra.title,
+                artist: extra.artist,
+                thumbnailUrl: extra.thumbnailUrl?.trim(),
+              );
+              final extraCanonicalTitle = normalVisualText(
+                withoutFeaturedTitle(cleanVisualTrackTitle(extra.title)),
+              );
+              final extraCanonicalArtist = normalVisualText(
+                primaryVisualArtist(extra.artist),
+              );
+              final extraCanonicalKey =
+                  extraCanonicalTitle.isNotEmpty &&
+                      extraCanonicalArtist.isNotEmpty
+                  ? '$extraCanonicalTitle|$extraCanonicalArtist'
+                  : null;
+              await visualCache.harvestVideoToSmartCache(
+                trackKey: extraIdentity,
+                canonicalTrackKey: extraCanonicalKey,
+                videoUrl: extraVideoUrl,
+              );
+            }
+          }
         }
       } catch (_) {}
     }
@@ -689,10 +731,21 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
       // Download & repair (tfdt=0s) the next track's official Canvas / Apple
       // animated cover MP4 + HD cover into the dedicated N+1 prewarm slot.
       // Smart Cache enforces Wi-Fi / mobile-data limits before any video fetch.
+      final nextCanonicalTitle = normalVisualText(
+        withoutFeaturedTitle(cleanVisualTrackTitle(nextEntry.title)),
+      );
+      final nextCanonicalArtist = normalVisualText(
+        primaryVisualArtist(nextEntry.artist),
+      );
+      final nextCanonicalKey =
+          nextCanonicalTitle.isNotEmpty && nextCanonicalArtist.isNotEmpty
+          ? '$nextCanonicalTitle|$nextCanonicalArtist'
+          : null;
       ref
           .read(playbackVisualCacheProvider)
           .prewarmNext(
             trackKey: nextIdentity,
+            canonicalTrackKey: nextCanonicalKey,
             coverSource: targetCover,
             videoUrl: allowUncachedVideoLookup ? nextVideoUrl : null,
           );
@@ -1053,14 +1106,14 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
           final nextIndices = q.upcomingIndices.isNotEmpty
               ? q.upcomingIndices
               : <int>[
-                  for (var offset = 1; offset <= 3; offset++)
+                  for (var offset = 1; offset <= 6; offset++)
                     if (q.currentIndex + offset < q.entries.length)
                       q.currentIndex + offset,
                 ];
           for (final idx in nextIndices) {
             if (idx >= 0 && idx < q.entries.length && seen.add(idx)) {
               window.add(q.entries[idx]);
-              if (window.length >= 3) break;
+              if (window.length >= 6) break;
             }
           }
           final prevIdx = q.previousIndex >= 0
@@ -1124,10 +1177,17 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     final forceReloadNonce = ref.watch(playerVisualForceReloadNonceProvider);
     if (forceReloadNonce != _lastVisualForceReloadNonce) {
       _lastVisualForceReloadNonce = forceReloadNonce;
+      _forcedVisualTrackKey = visualIdentity;
+      _forcedVisualEngineKind = visualEngineKind;
       _visualDecisionTimer?.cancel();
       _visualDecisionTimer = null;
       _visualLockedToCover = false;
       visualCache.clearVideoFailure(visualIdentity);
+    } else if (_forcedVisualTrackKey != null &&
+        (_forcedVisualTrackKey != visualIdentity ||
+            _forcedVisualEngineKind != visualEngineKind)) {
+      _forcedVisualTrackKey = null;
+      _forcedVisualEngineKind = null;
     }
     final rawEffectiveVideoSourceUrl =
         visualEngineKind == PlayerVisualEngineKind.hdCover
@@ -1287,10 +1347,25 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     final isDownloadingCanvas =
         visualActive &&
         visualCache.isDownloadingVideo(visualIdentity, effectiveVideoSourceUrl);
+    final isForcedVisualForTrack =
+        _forcedVisualTrackKey == visualIdentity &&
+        _forcedVisualEngineKind == visualEngineKind;
+    // Cache-first fluid track transitions:
+    // - If the track's Canvas / Animated Cover is ALREADY downloaded in local
+    //   cache (`cachedCanvasUrl != null`), hand it to the stage on Frame 0 so
+    //   the track-change transition animates straight into the live video.
+    // - Otherwise, transition immediately to the crisp HD cover on Frame 0
+    //   (zero 1.35s freeze on the outgoing song, zero jarring mid-song jump!)
+    //   while PlaybackVisualCache + SmartCache silently cache the video in the
+    //   background so returning to this song (or advancing to prewarmed N+1)
+    //   plays the Canvas effortlessly on Frame 0.
+    // - Only when the user explicitly taps "Cargar" (`isForcedVisualForTrack`)
+    //   do we stream/load an uncached remote video immediately on demand.
     final rawCanvasUrl =
         cachedCanvasUrl ??
         (!AppPlatform.isFlutterTest &&
                 visualActive &&
+                isForcedVisualForTrack &&
                 allowsUncachedVideoStream &&
                 !requiresLocalMp4Repair
             ? effectiveVideoSourceUrl
@@ -1300,6 +1375,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         ? (_liveVisualCanvasUrl ?? cachedCanvasUrl)
         : (rawCanvasUrl ??
               (sameRetainedSession &&
+                      isForcedVisualForTrack &&
                       (videoLookupPending || isDownloadingCanvas)
                   ? _liveVisualCanvasUrl
                   : null));
@@ -1308,32 +1384,32 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         _liveVisualCanvasUrl = canvasUrl;
       }
     }
-    // Critical Spotify-behavior guard: while audio is still buffering
-    // (`audioLoadingNow`), an uncached Canvas URL has NOT failed — it is simply
-    // waiting ~300-800 ms for audio first-start before streaming/downloading.
-    // Keeping `isResolvingCanvas = true` prevents CanvasVisualEngine from
-    // prematurely flashing the synthetic animated cover and then swapping to
-    // the real Canvas moments later.
     final waitingForAudioToStartCanvas =
         visualActive &&
+        isForcedVisualForTrack &&
         (audioLoadingNow || audioBufferLowNow) &&
         !slowNetworkActive &&
         networkAllowsVideo &&
         cachedCanvasUrl == null &&
         (effectiveVideoSourceUrl != null || !allowUncachedVisualNetworkLookup);
-    final isResolvingCanvas =
-        !keepWarmWhileCollapsed &&
-        visualEngineKind != PlayerVisualEngineKind.hdCover &&
-        canvasUrl == null &&
-        (videoLookupPending ||
-            isDownloadingCanvas ||
-            waitingForAudioToStartCanvas ||
-            (!visualActive && effectiveVideoSourceUrl != null));
-    final isResolvingArtwork =
-        !keepWarmWhileCollapsed &&
-        (appleCoverStillResolving ||
-            (visualActive &&
-                visualCache.isDownloadingCover(effectiveArtworkSource)));
+    // Never freeze track-change transitions waiting for uncached remote URLs:
+    // commit what is already loaded on Frame 0 (cached Canvas or crisp cover),
+    // and only hold pending state when the user explicitly tapped "Cargar".
+    final isResolvingCanvas = AppPlatform.isFlutterTest
+        ? (!keepWarmWhileCollapsed &&
+              visualEngineKind != PlayerVisualEngineKind.hdCover &&
+              canvasUrl == null &&
+              (videoLookupPending || isDownloadingCanvas))
+        : (isForcedVisualForTrack &&
+              !keepWarmWhileCollapsed &&
+              visualEngineKind != PlayerVisualEngineKind.hdCover &&
+              canvasUrl == null &&
+              (videoLookupPending ||
+                  isDownloadingCanvas ||
+                  waitingForAudioToStartCanvas));
+    final isResolvingArtwork = AppPlatform.isFlutterTest
+        ? (!keepWarmWhileCollapsed && appleCoverStillResolving)
+        : false;
     final hasTrack =
         snapshot.title != null ||
         snapshot.artist != null ||

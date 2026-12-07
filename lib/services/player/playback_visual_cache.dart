@@ -188,6 +188,7 @@ class PlaybackVisualCache extends ChangeNotifier {
   /// cellular / metered plans stay protected.
   void prewarmNext({
     required String trackKey,
+    String? canonicalTrackKey,
     String? coverSource,
     String? coverFallbackSource,
     Uri? videoUrl,
@@ -222,6 +223,9 @@ class PlaybackVisualCache extends ChangeNotifier {
       }
       entry = _VisualEntry(trackKey);
       _prewarmEntry = entry;
+    }
+    if (canonicalTrackKey != null && canonicalTrackKey.isNotEmpty) {
+      entry.canonicalTrackKey = canonicalTrackKey;
     }
 
     if (entry.coverSource != normalizedCover ||
@@ -264,6 +268,77 @@ class PlaybackVisualCache extends ChangeNotifier {
       final transfer = _Transfer();
       entry.videoTransfer = transfer;
       unawaited(_loadVideo(entry, videoUrl, transfer));
+    }
+  }
+
+  /// Spotify-style Wi-Fi-only background Canvas harvest for the upcoming
+  /// deterministic shuffle queue (`N+2 .. N+6`). Strictly refuses cellular /
+  /// metered connections and yields whenever audio is loading or network is slow.
+  Future<bool> harvestVideoToSmartCache({
+    required String trackKey,
+    String? canonicalTrackKey,
+    required Uri videoUrl,
+  }) async {
+    if (_disposed || trackKey.isEmpty) return false;
+    if (videoUrl.scheme != 'https' && videoUrl.scheme != 'http') return false;
+    if (videoUrl.host.toLowerCase().contains('googlevideo.com')) return false;
+    final cache = smartCache;
+    if (cache == null || !cache.config.enabled) return false;
+    final pressure = PlaybackNetworkPressure.instance;
+    if (pressure.isAudioLoading || pressure.isSlowNetwork) return false;
+    // Strict unmetered Wi-Fi-only guard: never burn mobile data or metered
+    // hotspots harvesting lookahead videos.
+    try {
+      if (!await cache.isOnUnmeteredWifi()) return false;
+    } catch (_) {
+      return false;
+    }
+    final existing = cache.lookupCachedCanvasSync(
+      trackKey: trackKey,
+      sourceUrl: videoUrl,
+      alternateTrackKeys: [
+        if (canonicalTrackKey != null && canonicalTrackKey.isNotEmpty)
+          canonicalTrackKey,
+      ],
+    );
+    if (existing != null && await existing.exists() && await existing.length() > 0) {
+      return true;
+    }
+    final transfer = _Transfer();
+    File? downloaded;
+    try {
+      downloaded = await _download(
+        trackKey,
+        videoUrl,
+        'video',
+        _maxVideoBytes,
+        transfer,
+      );
+      if (downloaded == null || _disposed) return false;
+      if (videoUrl.host == 'mvod.itunes.apple.com') {
+        await repairFragmentedArtworkMp4(downloaded);
+      }
+      final bytes = await downloaded.readAsBytes();
+      final effectiveKey =
+          (canonicalTrackKey != null && canonicalTrackKey.isNotEmpty)
+          ? canonicalTrackKey
+          : trackKey;
+      await cache.persistPlaybackAsset(
+        trackKey: effectiveKey,
+        trackLabel: effectiveKey,
+        kind: SmartCacheAssetKind.trackCanvas,
+        sourceUrl: videoUrl.toString(),
+        bytes: bytes,
+        extension: 'mp4',
+        priority: SmartCachePriority.medium,
+      );
+      return true;
+    } catch (_) {
+      return false;
+    } finally {
+      if (downloaded != null) {
+        _retireFile(downloaded, owned: true);
+      }
     }
   }
 
@@ -717,12 +792,17 @@ class PlaybackVisualCache extends ChangeNotifier {
               smartCache != null &&
               smartCache.config.enabled) {
             final downloadedFile = file;
+            final persistKey =
+                (entry.canonicalTrackKey != null &&
+                    entry.canonicalTrackKey!.isNotEmpty)
+                ? entry.canonicalTrackKey!
+                : entry.key;
             unawaited(() async {
               try {
                 final bytes = await downloadedFile.readAsBytes();
                 await smartCache.persistPlaybackAsset(
-                  trackKey: entry.key,
-                  trackLabel: entry.key,
+                  trackKey: persistKey,
+                  trackLabel: persistKey,
                   kind: SmartCacheAssetKind.trackCanvas,
                   sourceUrl: url.toString(),
                   bytes: bytes,
