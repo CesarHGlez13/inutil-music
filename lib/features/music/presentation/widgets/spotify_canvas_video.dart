@@ -68,18 +68,66 @@ const animatedArtworkIntroOffset = Duration(seconds: 8);
     return (topOffset: topOffset, height: height);
   }
 
-  // Landscape music-video preview (e.g., 16:9) on portrait phone: keep crop
-  // bounded to ~1.48x instead of ~3.9x full-screen cover zoom so subjects stay
-  // recognizable and pixel density stays sharp.
-  final topOffset = (safeTop + 72.0).clamp(
-    viewportHeight * 0.14,
-    viewportHeight * 0.20,
+  // Landscape music-video preview (e.g., 16:9) on portrait phone.
+  final topOffset = (safeTop + 64.0).clamp(
+    viewportHeight * 0.125,
+    viewportHeight * 0.18,
   );
   final naturalHeight = viewportWidth / aspect;
   final maxH = (viewportHeight - topOffset).clamp(0.0, viewportHeight * 0.44);
   final minH = math.min(maxH, viewportHeight * 0.34);
   final height = (naturalHeight * 1.48).clamp(minH, maxH);
   return (topOffset: topOffset, height: height);
+}
+
+/// Computes top-anchored full-screen portrait framing (`top = 0`) for the
+/// immersive Now Playing player so covers, Apple animated artwork, Spotify
+/// Canvas, and 16:9 video previews always start edge-to-edge behind the status
+/// bar with zero top gap, while bounding horizontal crop far below full-height
+/// `BoxFit.cover` over-zoom (e.g. ~1.32x vs 2.20x for 1:1; ~2.50x vs 3.91x
+/// for 16:9) and dissolving seamlessly into the dark lower control deck.
+({double topOffset, double height}) computeFullscreenPlayerPortraitFraming({
+  required double viewportWidth,
+  required double viewportHeight,
+  required double videoAspect,
+}) {
+  if (viewportWidth <= 0 || viewportHeight <= 0) {
+    return (topOffset: 0.0, height: 0.0);
+  }
+  final aspect = videoAspect.isFinite && videoAspect > 0 ? videoAspect : 1.0;
+
+  // 1:1 square covers (still HD cover and Apple 1:1 animated artwork):
+  // ~1.32x zoom instead of ~2.20x full-height cover crop (~76% width kept).
+  if (aspect >= 0.90 && aspect <= 1.08) {
+    final minH = viewportHeight * 0.58;
+    final maxH = viewportHeight * 0.65;
+    final height = (viewportWidth * 1.32).clamp(minH, maxH);
+    return (topOffset: 0.0, height: height);
+  }
+
+  // 3:4 vertical Apple animated artwork: ~1.16x zoom instead of ~1.65x.
+  if (aspect >= 0.68 && aspect < 0.90) {
+    final naturalH = viewportWidth / aspect;
+    final minH = viewportHeight * 0.68;
+    final maxH = viewportHeight * 0.82;
+    final height = (naturalH * 1.16).clamp(minH, maxH);
+    return (topOffset: 0.0, height: height);
+  }
+
+  // 9:16 portrait Spotify Canvas: near-native ~1.08x zoom filling ~87-100%.
+  if (aspect < 0.68) {
+    final naturalH = viewportWidth / aspect;
+    final minH = viewportHeight * 0.84;
+    final height = (naturalH * 1.08).clamp(minH, viewportHeight);
+    return (topOffset: 0.0, height: height);
+  }
+
+  // 16:9 landscape music-video preview: anchored top=0 down through the lyrics
+  // (~64% height => ~2.50x crop instead of ~3.91x full-screen over-zoom).
+  final minH = math.min(viewportHeight * 0.68, viewportWidth * 1.32);
+  final maxH = viewportHeight * 0.68;
+  final height = (viewportHeight * 0.64).clamp(minH, maxH);
+  return (topOffset: 0.0, height: height);
 }
 
 @visibleForTesting
@@ -133,6 +181,7 @@ class SpotifyCanvasVideo extends StatefulWidget {
     this.durationHint = Duration.zero,
     this.autoFitInsetArtwork = false,
     this.portraitFitWidth = false,
+    this.fullscreenTopBleed = false,
     this.ambientTopColor,
     this.ambientBottomColor,
     this.coverPath,
@@ -151,10 +200,16 @@ class SpotifyCanvasVideo extends StatefulWidget {
   final bool autoFitInsetArtwork;
 
   /// On tall portrait phones (`height > width`), fits portrait/square Canvas
-  /// and Apple animated covers to the exact screen width without excessive
-  /// vertical-cover zoom cropping, blending the top and bottom edges softly
-  /// into the ambient backdrop without `ShaderMask` / `saveLayer` overhead.
+  /// and Apple animated covers to a bounded aspect height without extreme
+  /// vertical-cover over-zoom, blending the edges softly into the ambient
+  /// backdrop without `ShaderMask` / `saveLayer` overhead.
   final bool portraitFitWidth;
+
+  /// When true alongside [portraitFitWidth], anchors the media at `top = 0`
+  /// (true full-screen behind the status bar & header) and paints an opaque
+  /// ambient base underneath so a static cover behind this video can never
+  /// poke out and create a split-screen artifact.
+  final bool fullscreenTopBleed;
   final Color? ambientTopColor;
   final Color? ambientBottomColor;
   final String? coverPath;
@@ -1151,30 +1206,41 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
         return ClipRect(child: SizedBox.expand(child: child));
       }
 
-      final topInset = MediaQuery.paddingOf(context).top;
-      final framing = computePortraitVisualFraming(
-        viewportWidth: vpW,
-        viewportHeight: vpH,
-        topInset: topInset,
-        videoAspect: mediaAspect,
-      );
+      final framing = widget.fullscreenTopBleed
+          ? computeFullscreenPlayerPortraitFraming(
+              viewportWidth: vpW,
+              viewportHeight: vpH,
+              videoAspect: mediaAspect,
+            )
+          : computePortraitVisualFraming(
+              viewportWidth: vpW,
+              viewportHeight: vpH,
+              topInset: MediaQuery.paddingOf(context).top,
+              videoAspect: mediaAspect,
+            );
       if (framing.height <= 0) {
         return ClipRect(child: SizedBox.expand(child: child));
       }
 
       final topEdgeColor = widget.ambientTopColor ?? const Color(0xFF0A0B0F);
       final bottomEdgeColor =
-          widget.ambientBottomColor ?? const Color(0xFF08090C);
+          widget.ambientBottomColor ?? const Color(0xFF06070A);
       final topFeather = (framing.height * 0.13).clamp(24.0, 56.0);
-      final bottomFeather = (framing.height * 0.22).clamp(40.0, 96.0);
+      final bottomFeather = widget.fullscreenTopBleed
+          ? (framing.height * 0.38).clamp(110.0, 230.0)
+          : (framing.height * 0.22).clamp(40.0, 96.0);
 
       // Zero-saveLayer edge feathering over native OES video textures: avoids
-      // ShaderMask FBO copies while dissolving top & bottom borders seamlessly
-      // into the player's ambient backdrop.
+      // ShaderMask FBO copies while dissolving borders seamlessly into the
+      // player's ambient backdrop. When fullscreenTopBleed is enabled, the
+      // opaque bottomEdgeColor base ensures the static cover underneath never
+      // peeks below a shorter video once revealed.
       return Stack(
         key: const ValueKey('spotify-canvas-portrait-framed'),
         fit: StackFit.expand,
         children: [
+          if (widget.fullscreenTopBleed)
+            Positioned.fill(child: ColoredBox(color: bottomEdgeColor)),
           Positioned(
             top: framing.topOffset,
             left: 0,
@@ -1217,8 +1283,11 @@ class _SpotifyCanvasVideoState extends State<SpotifyCanvasVideo>
                             end: Alignment.bottomCenter,
                             colors: [
                               bottomEdgeColor.withValues(alpha: 0.0),
+                              bottomEdgeColor.withValues(alpha: 0.24),
+                              bottomEdgeColor.withValues(alpha: 0.72),
                               bottomEdgeColor,
                             ],
+                            stops: const [0.0, 0.36, 0.74, 1.0],
                           ),
                         ),
                       ),

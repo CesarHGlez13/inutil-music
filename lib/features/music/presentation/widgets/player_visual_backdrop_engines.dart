@@ -806,14 +806,12 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
       );
     }
 
-    // Rich dark ambient canvas tinted by the track's dominant accent color so
-    // portrait-framed covers and videos dissolve seamlessly top & bottom with
-    // zero ShaderMask / saveLayer FBO overhead.
-    final ambientTop = Color.alphaBlend(
-      req.accentColor.withValues(alpha: 0.26),
-      const Color(0xFF0A0B0F),
+    // Deep tinted obsidian base so the top-anchored full-screen hero melts
+    // invisibly into the lower controls deck with zero ShaderMask / saveLayer.
+    final ambientBottom = Color.alphaBlend(
+      req.accentColor.withValues(alpha: 0.08),
+      const Color(0xFF06070A),
     );
-    const ambientBottom = Color(0xFF08090C);
 
     final Widget rawArtworkLayer = hasArtwork
         ? (animateStill
@@ -844,19 +842,16 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
 
         Widget framedArtworkLayer = Positioned.fill(child: rawArtworkLayer);
         if (isPortraitPhone && hasArtwork) {
-          final topInset = MediaQuery.paddingOf(context).top;
-          final framing = computePortraitVisualFraming(
+          final framing = computeFullscreenPlayerPortraitFraming(
             viewportWidth: vpW,
             viewportHeight: vpH,
-            topInset: topInset,
             videoAspect: 1.0,
           );
           if (framing.height > 0) {
-            final topFeather = (framing.height * 0.13).clamp(24.0, 56.0);
-            final bottomFeather = (framing.height * 0.22).clamp(40.0, 96.0);
+            final bottomFeather = (framing.height * 0.38).clamp(110.0, 230.0);
             framedArtworkLayer = Positioned(
               key: const ValueKey('player-backdrop-portrait-framed-cover'),
-              top: framing.topOffset,
+              top: 0,
               left: 0,
               right: 0,
               height: framing.height,
@@ -865,24 +860,6 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                   fit: StackFit.expand,
                   children: [
                     rawArtworkLayer,
-                    Positioned(
-                      top: 0,
-                      left: 0,
-                      right: 0,
-                      height: topFeather,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              ambientTop,
-                              ambientTop.withValues(alpha: 0.0),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
                     Positioned(
                       bottom: 0,
                       left: 0,
@@ -895,8 +872,11 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                             end: Alignment.bottomCenter,
                             colors: [
                               ambientBottom.withValues(alpha: 0.0),
+                              ambientBottom.withValues(alpha: 0.24),
+                              ambientBottom.withValues(alpha: 0.72),
                               ambientBottom,
                             ],
+                            stops: const [0.0, 0.36, 0.74, 1.0],
                           ),
                         ),
                       ),
@@ -912,18 +892,7 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
           fit: StackFit.expand,
           children: [
             if (isPortraitPhone)
-              Positioned.fill(
-                child: DecoratedBox(
-                  decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [ambientTop, ambientTop, ambientBottom],
-                      stops: const [0.0, 0.44, 0.72],
-                    ),
-                  ),
-                ),
-              ),
+              Positioned.fill(child: ColoredBox(color: ambientBottom)),
             framedArtworkLayer,
             if (plan.showAmbientAura && hasArtwork && !hasVideo)
               Positioned.fill(
@@ -951,7 +920,7 @@ class _PlayerVisualBackdropStageState extends State<PlayerVisualBackdropStage>
                     startOffset: req.videoStartOffset,
                     durationHint: req.videoDurationHint,
                     portraitFitWidth: isPortraitPhone,
-                    ambientTopColor: ambientTop,
+                    fullscreenTopBleed: isPortraitPhone,
                     ambientBottomColor: ambientBottom,
                     // Reveal instantaneously inside the slot because the Stage
                     // handles the single unified A -> B transition once ready.

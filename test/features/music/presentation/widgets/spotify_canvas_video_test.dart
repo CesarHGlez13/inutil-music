@@ -253,6 +253,45 @@ void main() {
     final landscapeNaturalH = vpW / (16 / 9);
     expect(landscapePreview.height / landscapeNaturalH, lessThanOrEqualTo(1.65));
   });
+
+  test('computeFullscreenPlayerPortraitFraming ancla en top=0 sin zoom excesivo', () {
+    // Dimensiones lógicas reales de teléfono alto (~1272x2800 @ 3.5x = 363x800).
+    const vpW = 363.0;
+    const vpH = 800.0;
+
+    final square = computeFullscreenPlayerPortraitFraming(
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      videoAspect: 1.0,
+    );
+    final appleTall = computeFullscreenPlayerPortraitFraming(
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      videoAspect: 0.75,
+    );
+    final spotifyCanvas = computeFullscreenPlayerPortraitFraming(
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      videoAspect: 9 / 16,
+    );
+    final landscapeVideo = computeFullscreenPlayerPortraitFraming(
+      viewportWidth: vpW,
+      viewportHeight: vpH,
+      videoAspect: 16 / 9,
+    );
+
+    // Todos inician en el borde superior real (pantalla completa sin franja superior).
+    for (final f in [square, appleTall, spotifyCanvas, landscapeVideo]) {
+      expect(f.topOffset, 0.0);
+      expect(f.height, greaterThanOrEqualTo(vpH * 0.58));
+      expect(f.height, lessThanOrEqualTo(vpH));
+    }
+    // Zoom mucho menor al antiguo BoxFit.cover vertical (2.20x en 1:1 y 3.91x en 16:9).
+    expect(square.height / vpW, closeTo(1.32, 0.02));
+    expect(appleTall.height / (vpW / 0.75), lessThanOrEqualTo(1.20));
+    expect(spotifyCanvas.height / (vpW / (9 / 16)), lessThanOrEqualTo(1.12));
+    expect(landscapeVideo.height / (vpW / (16 / 9)), lessThanOrEqualTo(2.60));
+  });
 }
 
 Widget _introArtworkHarness() => MaterialApp(
