@@ -694,10 +694,12 @@ class _InutixSeasonalOverlayState extends State<InutixSeasonalOverlay> {
   }
 
   void _syncTicker() {
-    final disableAnimations =
-        mounted && MediaQuery.disableAnimationsOf(context);
+    // Respect TickerMode (pauses automatically when offscreen) and Flutter test
+    // mode, but do not hide/freeze seasonal particles when Android OEMs
+    // (MIUI/HyperOS, etc.) report `animator_duration_scale = 0` — users
+    // already have a dedicated Seasonal Effects toggle in Settings.
     final tickerEnabled = mounted && TickerMode.valuesOf(context).enabled;
-    final run = _shouldAnimate && !disableAnimations && tickerEnabled;
+    final run = _shouldAnimate && tickerEnabled;
     if (run) {
       _ticker ??= _vsync.createTicker(_onTick);
       if (!_ticker!.isActive) {
@@ -735,8 +737,6 @@ class _InutixSeasonalOverlayState extends State<InutixSeasonalOverlay> {
     if (!widget.enabled || widget.theme == ActiveSeasonalTheme.none) {
       return const SizedBox.shrink();
     }
-    final disableAnimations = MediaQuery.disableAnimationsOf(context);
-    if (disableAnimations) return const SizedBox.shrink();
 
     return IgnorePointer(
       child: RepaintBoundary(

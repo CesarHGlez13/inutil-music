@@ -336,6 +336,40 @@ void main() {
     }
   });
 
+  testWidgets(
+    'InutixSeasonalOverlay still renders when OS reports disableAnimations=true (Xiaomi 0x scale)',
+    (tester) async {
+      await tester.pumpWidget(
+        const MaterialApp(
+          home: MediaQuery(
+            data: MediaQueryData(
+              size: Size(390, 200),
+              disableAnimations: true,
+            ),
+            child: SizedBox(
+              width: 390,
+              height: 175,
+              child: InutixSeasonalOverlay(
+                theme: ActiveSeasonalTheme.christmas,
+                variant: SeasonalSurfaceVariant.homeHeader,
+                countryCode: 'MX',
+              ),
+            ),
+          ),
+        ),
+      );
+      await tester.pump();
+      expect(
+        find.descendant(
+          of: find.byType(InutixSeasonalOverlay),
+          matching: find.byType(CustomPaint),
+        ),
+        findsOneWidget,
+      );
+      expect(tester.takeException(), isNull);
+    },
+  );
+
   test('paintSeasonalParticles renders multi-phase physics and landmarks cleanly for all 17 active themes', () {
     final activeThemes = ActiveSeasonalTheme.values
         .where((t) => t != ActiveSeasonalTheme.none)
