@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.6.6+10473 — 2026-12-07
+- Efectos visuales de temporada garantizados en todos los teléfonos: la nieve y las animaciones festivas de la barra superior y el reproductor ahora se muestran correctamente sin cambiar ajustes del sistema.
+- Reproductor a pantalla completa renovado con portadas más nítidas en alta definición, fondos animados Canvas en más canciones y transiciones instantáneas sin parpadeos.
+- Nuevo estilo predeterminado con curvas orgánicas, reproductor inmersivo y efecto Starlight en el mini-reproductor desde el primer inicio.
+- Ahorro inteligente de datos móviles: los fondos animados y portadas se precargan únicamente por Wi-Fi y el modo aleatorio prepara las siguientes canciones al instante.
+- Personalización de perfil mejorada con avatares exclusivos y mejoras generales de rendimiento, estabilidad y protección de tu cuenta.
+
 ## 2.6.5+10471 — 2026-12-06
 - Reproductor a pantalla completa renovado: portadas más nítidas en alta definición, fondos animados Canvas en más canciones y transiciones instantáneas sin parpadeos al cambiar de pista.
 - Nuevo estilo predeterminado con curvas orgánicas, reproductor inmersivo y efecto Starlight en el mini-reproductor para una apariencia más moderna desde el primer inicio.
