@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.7+10474 — 2026-12-07
+- Nuevo **Modo Minimalista iX CALM 2026**: un solo interruptor transforma TODA la app —incluido el inicio de sesión— a carbón suave con acento lavanda, curvas 24px y mini-reproductor de 1px; al desactivarlo se restaura tu diseño previo exacto.
+- Los efectos de temporada se apagan en modo calm para una inmersión profunda y completa.
+- Correcciones de pruebas y estabilidad general.
+
 ## 2.6.6+10473 — 2026-12-07
 - Efectos visuales de temporada garantizados en todos los teléfonos: la nieve y las animaciones festivas de la barra superior y el reproductor ahora se muestran correctamente sin cambiar ajustes del sistema.
 - Reproductor a pantalla completa renovado con portadas más nítidas en alta definición, fondos animados Canvas en más canciones y transiciones instantáneas sin parpadeos.

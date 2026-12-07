@@ -50,6 +50,7 @@ class _FakePlayerController extends PlayerController {
     List<TrackInfo>? queue,
     int? initialQueueIndex,
     String? queueSourceId,
+    Duration? initialPosition,
   }) async {
     playedRemote.add(track);
     _snapshot = PlayerSnapshot(

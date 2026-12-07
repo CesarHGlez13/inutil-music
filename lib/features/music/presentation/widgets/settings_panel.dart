@@ -495,6 +495,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         playerSaveButtonAction: state.playerSaveButtonAction,
         miniPlayerMode: state.miniPlayerMode,
         miniPlayerBackgroundMode: state.miniPlayerBackgroundMode,
+        minimalistMode: state.minimalistMode,
         strings: strings,
         onThemeModeChanged: (mode) =>
             ref.read(settingsControllerProvider.notifier).setThemeMode(mode),
@@ -549,6 +550,9 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         onMiniPlayerBackgroundModeChanged: (mode) => ref
             .read(settingsControllerProvider.notifier)
             .setMiniPlayerBackgroundMode(mode),
+        onMinimalistModeChanged: (enabled) => ref
+            .read(settingsControllerProvider.notifier)
+            .setMinimalistMode(enabled),
       ),
       _SettingsRoute.playerStyles => PlayerStyleGalleryPage(
         style: state.playerStyle,

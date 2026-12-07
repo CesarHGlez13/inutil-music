@@ -11816,6 +11816,7 @@ class _RecordingHomePlayerController extends PlayerController {
     List<TrackInfo>? queue,
     String? queueSourceId,
     int? initialQueueIndex,
+    Duration? initialPosition,
   }) async {
     remotePlayCalls++;
     lastRemoteTrack = track;

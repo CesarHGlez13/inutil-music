@@ -251,6 +251,7 @@ class SettingsState {
     this.playerSaveButtonAction = PlayerSaveButtonAction.smart,
     this.algorithmControl = AlgorithmControlSettings.defaults,
     this.echoMemoryBannerEnabled = true,
+    this.minimalistMode = false,
   });
 
   final String downloadDirectory;
@@ -301,6 +302,12 @@ class SettingsState {
   final PlayerSaveButtonAction playerSaveButtonAction;
   final AlgorithmControlSettings algorithmControl;
   final bool echoMemoryBannerEnabled;
+
+  /// iX CALM 2026 deep-immersion minimalism. When enabled the whole app —
+  /// including login, home, player, mini player and seasonal effects — is
+  /// re-skinned with the calm carbon/lavender preset, and the user's
+  /// previous appearance choices are restored exactly when it is disabled.
+  final bool minimalistMode;
 
   PlayerVisualBackdropMode get visualBackdropMode {
     if (spotifyCanvasEnabled) return PlayerVisualBackdropMode.videoCanvas;
@@ -356,6 +363,7 @@ class SettingsState {
     PlayerSaveButtonAction? playerSaveButtonAction,
     AlgorithmControlSettings? algorithmControl,
     bool? echoMemoryBannerEnabled,
+    bool? minimalistMode,
   }) {
     return SettingsState(
       downloadDirectory: downloadDirectory ?? this.downloadDirectory,
@@ -421,6 +429,7 @@ class SettingsState {
       algorithmControl: algorithmControl ?? this.algorithmControl,
       echoMemoryBannerEnabled:
           echoMemoryBannerEnabled ?? this.echoMemoryBannerEnabled,
+      minimalistMode: minimalistMode ?? this.minimalistMode,
     );
   }
 }
@@ -443,6 +452,8 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   static const _accentKey = 'settings.accent';
   static const _appVisualThemeKey = 'settings.appVisualTheme';
   static const _appShapeStyleKey = 'settings.appShapeStyle';
+  static const _minimalistModeKey = 'settings.minimalistMode';
+  static const _minimalistSnapshotKey = 'settings.minimalistSnapshot';
   static const _surfaceBackgroundModeKey = 'settings.surfaceBackgroundMode';
   static const _appBackgroundFileNameKey = 'settings.appBackgroundFileName';
   static const _playerStyleKey = 'settings.playerStyle';
@@ -693,6 +704,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     );
     final echoMemoryBannerEnabled =
         prefs.getBool(_echoMemoryBannerEnabledKey) ?? true;
+    final minimalistMode = prefs.getBool(_minimalistModeKey) ?? false;
     final storedDirectory = prefs.getString(_downloadDirectoryKey);
     final encodedMigrationJournal = prefs.getString(
       _downloadDirectoryMigrationJournalKey,
@@ -921,6 +933,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       playerSaveButtonAction: playerSaveButtonAction,
       algorithmControl: algorithmControl,
       echoMemoryBannerEnabled: echoMemoryBannerEnabled,
+      minimalistMode: minimalistMode,
     );
   }
 
@@ -1153,6 +1166,99 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     state = AsyncData(current.copyWith(appShapeStyle: shapeStyle));
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_appShapeStyleKey, shapeStyle.code);
+  }
+
+  /// Toggles the iX CALM 2026 deep-immersion minimalism mode.
+  ///
+  /// Enabling it snapshots the user's exact appearance choices (theme mode,
+  /// accent, visual theme, shape style, surface mode and mini-player effect)
+  /// into [SharedPreferences] and forces the whole app — login included —
+  /// onto the calm carbon/lavender preset. Disabling it restores the
+  /// snapshot verbatim, so nothing the user configured is ever lost.
+  Future<void> setMinimalistMode(bool enabled) async {
+    final current = state.asData?.value ?? await future;
+    if (current.minimalistMode == enabled) return;
+    final prefs = await SharedPreferences.getInstance();
+    if (enabled) {
+      final snapshot = <String, String>{
+        'themeMode': current.themeMode.code,
+        'accent': current.accent.code,
+        'appVisualTheme': current.appVisualTheme.code,
+        'appShapeStyle': current.appShapeStyle.code,
+        'surfaceBackgroundMode': current.surfaceBackgroundMode.code,
+        'miniPlayerEffectStyle': current.miniPlayerEffectStyle.code,
+      };
+      await prefs.setString(_minimalistSnapshotKey, jsonEncode(snapshot));
+      state = AsyncData(
+        current.copyWith(
+          minimalistMode: true,
+          themeMode: AppThemeMode.dark,
+          accent: AppAccent.lavender,
+          appVisualTheme: AppVisualTheme.calm2026,
+          appShapeStyle: AppShapeStyle.calm,
+          miniPlayerEffectStyle: MiniPlayerEffectStyle.minimal,
+        ),
+      );
+      await prefs.setBool(_minimalistModeKey, true);
+      await prefs.setString(_themeModeKey, AppThemeMode.dark.code);
+      await prefs.setString(_accentKey, AppAccent.lavender.code);
+      await prefs.setString(_appVisualThemeKey, AppVisualTheme.calm2026.code);
+      await prefs.setString(_appShapeStyleKey, AppShapeStyle.calm.code);
+      await prefs.setString(
+        _miniPlayerEffectStyleKey,
+        MiniPlayerEffectStyle.minimal.code,
+      );
+      return;
+    }
+    final snapshot = <String, dynamic>{};
+    final encoded = prefs.getString(_minimalistSnapshotKey);
+    if (encoded != null && encoded.isNotEmpty) {
+      try {
+        final decoded = jsonDecode(encoded);
+        if (decoded is Map) {
+          snapshot.addAll(decoded.map((k, v) => MapEntry('$k', '$v')));
+        }
+      } catch (_) {
+        // Corrupt snapshot: fall back to the current values below.
+      }
+    }
+    final restoredThemeMode =
+        AppThemeMode.fromCode(snapshot['themeMode']);
+    final restoredAccent = AppAccent.fromCode(snapshot['accent']);
+    final restoredVisualTheme = AppVisualTheme.fromCode(
+      snapshot['appVisualTheme'],
+    );
+    final restoredShapeStyle = AppShapeStyle.fromCode(
+      snapshot['appShapeStyle'],
+    );
+    final restoredSurfaceMode = SurfaceBackgroundMode.fromCode(
+      snapshot['surfaceBackgroundMode'],
+    );
+    final restoredMiniEffect = MiniPlayerEffectStyle.fromCode(
+      snapshot['miniPlayerEffectStyle'],
+    );
+    state = AsyncData(
+      current.copyWith(
+        minimalistMode: false,
+        themeMode: restoredThemeMode,
+        accent: restoredAccent,
+        appVisualTheme: restoredVisualTheme,
+        appShapeStyle: restoredShapeStyle,
+        surfaceBackgroundMode: restoredSurfaceMode,
+        miniPlayerEffectStyle: restoredMiniEffect,
+      ),
+    );
+    await prefs.setBool(_minimalistModeKey, false);
+    await prefs.setString(_themeModeKey, restoredThemeMode.code);
+    await prefs.setString(_accentKey, restoredAccent.code);
+    await prefs.setString(_appVisualThemeKey, restoredVisualTheme.code);
+    await prefs.setString(_appShapeStyleKey, restoredShapeStyle.code);
+    await prefs.setString(_surfaceBackgroundModeKey, restoredSurfaceMode.code);
+    await prefs.setString(
+      _miniPlayerEffectStyleKey,
+      restoredMiniEffect.code,
+    );
+    await prefs.remove(_minimalistSnapshotKey);
   }
 
   Future<void> setSurfaceBackgroundMode(SurfaceBackgroundMode mode) async {

@@ -1939,6 +1939,7 @@ class _RecordingPlayerController extends PlayerController {
     List<TrackInfo>? queue,
     String? queueSourceId,
     int? initialQueueIndex,
+    Duration? initialPosition,
   }) async {
     playCalls += 1;
     lastTrack = track;

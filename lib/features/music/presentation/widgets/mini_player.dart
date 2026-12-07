@@ -3154,6 +3154,7 @@ double appShapeStyleRadius(BuildContext context) {
     AppShapeStyle.editorial => 10.0,
     AppShapeStyle.organic => 18.0,
     AppShapeStyle.studio => 6.0,
+    AppShapeStyle.calm => 22.0,
   };
 }
 

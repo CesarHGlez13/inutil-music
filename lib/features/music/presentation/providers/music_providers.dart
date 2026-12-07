@@ -3399,6 +3399,12 @@ final effectiveSeasonalCountryCodeProvider = Provider<String>((ref) {
 /// (preserving [SeasonalEffectMode.off]) so regional holidays only fire
 /// automatically in their matching country.
 final activeSeasonalThemeProvider = Provider<ActiveSeasonalTheme>((ref) {
+  // iX CALM 2026 deep immersion: seasonal particles step aside completely so
+  // the calm carbon/lavender aesthetic stays pure across every surface.
+  final minimalistMode = ref.watch(
+    settingsControllerProvider.select((s) => s.value?.minimalistMode ?? false),
+  );
+  if (minimalistMode) return ActiveSeasonalTheme.none;
   final rawMode = ref.watch(
     settingsControllerProvider.select(
       (s) => s.value?.seasonalEffectMode ?? SeasonalEffectMode.auto,

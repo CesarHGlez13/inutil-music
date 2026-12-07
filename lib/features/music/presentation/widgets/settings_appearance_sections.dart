@@ -1336,6 +1336,7 @@ class _AppearanceSettings extends StatelessWidget {
     required this.playerSaveButtonAction,
     required this.miniPlayerMode,
     required this.miniPlayerBackgroundMode,
+    required this.minimalistMode,
     required this.strings,
     required this.onThemeModeChanged,
     required this.onAccentChanged,
@@ -1357,6 +1358,7 @@ class _AppearanceSettings extends StatelessWidget {
     required this.onPlayerSaveButtonActionChanged,
     required this.onMiniPlayerModeChanged,
     required this.onMiniPlayerBackgroundModeChanged,
+    required this.onMinimalistModeChanged,
   });
 
   final AppThemeMode themeMode;
@@ -1379,6 +1381,7 @@ class _AppearanceSettings extends StatelessWidget {
   final PlayerSaveButtonAction playerSaveButtonAction;
   final MiniPlayerMode miniPlayerMode;
   final MiniPlayerBackgroundMode miniPlayerBackgroundMode;
+  final bool minimalistMode;
   final AppStrings strings;
   final ValueChanged<AppThemeMode> onThemeModeChanged;
   final ValueChanged<AppAccent> onAccentChanged;
@@ -1405,6 +1408,7 @@ class _AppearanceSettings extends StatelessWidget {
   final Future<void> Function(MiniPlayerMode) onMiniPlayerModeChanged;
   final Future<void> Function(MiniPlayerBackgroundMode)
   onMiniPlayerBackgroundModeChanged;
+  final Future<void> Function(bool) onMinimalistModeChanged;
 
   Future<void> _choosePlayerSaveButtonAction(BuildContext context) async {
     final selected = await showAppDialog<PlayerSaveButtonAction>(
@@ -1468,6 +1472,37 @@ class _AppearanceSettings extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _SettingsSectionPanel(
+            title: strings.choose(
+              'Modo Minimalista iX CALM',
+              'iX CALM Minimalist Mode',
+            ),
+            children: [
+              _SettingsItemSurface(
+                key: const ValueKey('appearance-minimalist-mode-card'),
+                child: SwitchListTile.adaptive(
+                  key: const ValueKey('appearance-minimalist-mode-toggle'),
+                  value: minimalistMode,
+                  title: Text(
+                    strings.choose(
+                      'Inmersión profunda total',
+                      'Deep full immersion',
+                    ),
+                  ),
+                  subtitle: Text(
+                    strings.choose(
+                      'Transforma toda la app —incluido el inicio de sesión— al calm carbón/lavanda 2026. Al desactivarlo se restaura tu diseño previo exacto.',
+                      'Transforms the whole app —including login— into the 2026 calm carbon/lavender look. Turning it off restores your exact previous design.',
+                    ),
+                    style: appListCardSubtitleStyle(context),
+                  ),
+                  secondary: const Icon(Icons.self_improvement_rounded),
+                  onChanged: onMinimalistModeChanged,
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: appSectionGap),
           _SettingsSectionPanel(
             title: strings.theme,
             children: [
