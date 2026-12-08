@@ -213,6 +213,7 @@ class SettingsState {
     this.accent = AppAccent.white,
     this.appVisualTheme = AppVisualTheme.carbonNeutral,
     this.appShapeStyle = AppShapeStyle.organic,
+    this.interfaceTheme = AppInterfaceTheme.original,
     this.surfaceBackgroundMode = SurfaceBackgroundMode.accent,
     this.appBackgroundFileName,
     this.appBackgroundPath,
@@ -259,6 +260,7 @@ class SettingsState {
   final AppAccent accent;
   final AppVisualTheme appVisualTheme;
   final AppShapeStyle appShapeStyle;
+  final AppInterfaceTheme interfaceTheme;
   final SurfaceBackgroundMode surfaceBackgroundMode;
 
   /// Relative file name owned by [AppBackgroundImageService].
@@ -318,6 +320,7 @@ class SettingsState {
     AppAccent? accent,
     AppVisualTheme? appVisualTheme,
     AppShapeStyle? appShapeStyle,
+    AppInterfaceTheme? interfaceTheme,
     SurfaceBackgroundMode? surfaceBackgroundMode,
     Object? appBackgroundFileName = _unchangedAppBackground,
     Object? appBackgroundPath = _unchangedAppBackground,
@@ -364,6 +367,7 @@ class SettingsState {
       accent: accent ?? this.accent,
       appVisualTheme: appVisualTheme ?? this.appVisualTheme,
       appShapeStyle: appShapeStyle ?? this.appShapeStyle,
+      interfaceTheme: interfaceTheme ?? this.interfaceTheme,
       surfaceBackgroundMode:
           surfaceBackgroundMode ?? this.surfaceBackgroundMode,
       appBackgroundFileName:
@@ -443,6 +447,9 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   static const _accentKey = 'settings.accent';
   static const _appVisualThemeKey = 'settings.appVisualTheme';
   static const _appShapeStyleKey = 'settings.appShapeStyle';
+  static const _interfaceThemeKey = 'settings.interfaceTheme';
+  static const _interfaceThemeOriginalSnapshotKey =
+      'settings.interfaceThemeOriginalSnapshot';
   static const _surfaceBackgroundModeKey = 'settings.surfaceBackgroundMode';
   static const _appBackgroundFileNameKey = 'settings.appBackgroundFileName';
   static const _playerStyleKey = 'settings.playerStyle';
@@ -522,6 +529,9 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     );
     final appShapeStyle = AppShapeStyle.fromCode(
       prefs.getString(_appShapeStyleKey),
+    );
+    final interfaceTheme = AppInterfaceTheme.fromCode(
+      prefs.getString(_interfaceThemeKey),
     );
     final surfaceBackgroundMode = SurfaceBackgroundMode.fromCode(
       prefs.getString(_surfaceBackgroundModeKey),
@@ -881,6 +891,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       accent: accent,
       appVisualTheme: appVisualTheme,
       appShapeStyle: appShapeStyle,
+      interfaceTheme: interfaceTheme,
       surfaceBackgroundMode: surfaceBackgroundMode,
       appBackgroundFileName: appBackgroundPath == null
           ? null
@@ -2015,6 +2026,185 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     }
 
     return normalized;
+  }
+
+  bool _interfaceThemeSwitching = false;
+
+  Future<void> setInterfaceTheme(AppInterfaceTheme target) async {
+    if (_interfaceThemeSwitching) return;
+    _interfaceThemeSwitching = true;
+    try {
+      final current = await future;
+      if (current.interfaceTheme == target) return;
+      final prefs = await SharedPreferences.getInstance();
+
+      if (current.interfaceTheme.isOriginal && !target.isOriginal) {
+        // Snapshot every user visual setting once before leaving Original so
+        // returning to Original always restores their exact colors, theme,
+        // shapes, player style, mini-player style, and seasonal effects.
+        if (prefs.getString(_interfaceThemeOriginalSnapshotKey) == null) {
+          final snapshot = <String, dynamic>{
+            'themeMode': current.themeMode.code,
+            'accent': current.accent.code,
+            'appVisualTheme': current.appVisualTheme.code,
+            'appShapeStyle': current.appShapeStyle.code,
+            'surfaceBackgroundMode': current.surfaceBackgroundMode.code,
+            'playerStyle': current.playerStyle.code,
+            'playerFont': current.playerFont.code,
+            'playerArtworkStyle': current.playerArtworkStyle.code,
+            'animatedArtworkEnabled': current.animatedArtworkEnabled,
+            'spotifyCanvasEnabled': current.spotifyCanvasEnabled,
+            'appleAnimatedArtworkEnabled': current.appleAnimatedArtworkEnabled,
+            'miniPlayerMode': current.miniPlayerMode.code,
+            'miniPlayerBackgroundMode': current.miniPlayerBackgroundMode.code,
+            'miniPlayerEffectStyle': current.miniPlayerEffectStyle.code,
+            'seasonalEffectMode': current.seasonalEffectMode.code,
+            'dynamicPlayerAccent': current.dynamicPlayerAccent,
+          };
+          await prefs.setString(
+            _interfaceThemeOriginalSnapshotKey,
+            jsonEncode(snapshot),
+          );
+        }
+        await prefs.setString(_interfaceThemeKey, target.code);
+        final latest = state.asData?.value ?? current;
+        state = AsyncData(latest.copyWith(interfaceTheme: target));
+        return;
+      }
+
+    if (target.isOriginal) {
+      final rawSnapshot = prefs.getString(_interfaceThemeOriginalSnapshotKey);
+      var restored = (state.asData?.value ?? current).copyWith(
+        interfaceTheme: AppInterfaceTheme.original,
+      );
+      if (rawSnapshot != null && rawSnapshot.isNotEmpty) {
+        try {
+          final decoded = jsonDecode(rawSnapshot);
+          if (decoded is Map<String, dynamic>) {
+            final themeMode = AppThemeMode.fromCode(
+              decoded['themeMode'] as String?,
+            );
+            final accent = AppAccent.fromCode(decoded['accent'] as String?);
+            final appVisualTheme = AppVisualTheme.fromCode(
+              decoded['appVisualTheme'] as String?,
+            );
+            final appShapeStyle = AppShapeStyle.fromCode(
+              decoded['appShapeStyle'] as String?,
+            );
+            final surfaceBackgroundMode = SurfaceBackgroundMode.fromCode(
+              decoded['surfaceBackgroundMode'] as String?,
+            );
+            final playerStyle = PlayerStyle.fromCode(
+              decoded['playerStyle'] as String?,
+            );
+            final playerFont = PlayerFont.fromCode(
+              decoded['playerFont'] as String?,
+            );
+            final miniPlayerMode = MiniPlayerMode.fromCode(
+              decoded['miniPlayerMode'] as String?,
+              platform: defaultTargetPlatform,
+            );
+            final miniPlayerBackgroundMode = MiniPlayerBackgroundMode.fromCode(
+              decoded['miniPlayerBackgroundMode'] as String?,
+            );
+            final miniPlayerEffectStyle = MiniPlayerEffectStyle.fromCode(
+              decoded['miniPlayerEffectStyle'] as String?,
+            );
+            final seasonalEffectMode = SeasonalEffectMode.fromCode(
+              decoded['seasonalEffectMode'] as String?,
+            );
+            final dynamicPlayerAccent =
+                decoded['dynamicPlayerAccent'] as bool? ??
+                restored.dynamicPlayerAccent;
+            final playerArtworkStyle = PlayerArtworkStyle.fromCode(
+              decoded['playerArtworkStyle'] as String?,
+            );
+            final animatedArtworkEnabled =
+                decoded['animatedArtworkEnabled'] as bool? ??
+                restored.animatedArtworkEnabled;
+            final spotifyCanvasEnabled =
+                decoded['spotifyCanvasEnabled'] as bool? ??
+                restored.spotifyCanvasEnabled;
+            final appleAnimatedArtworkEnabled =
+                decoded['appleAnimatedArtworkEnabled'] as bool? ??
+                restored.appleAnimatedArtworkEnabled;
+
+            await prefs.setString(_themeModeKey, themeMode.code);
+            await prefs.setString(_accentKey, accent.code);
+            await prefs.setString(_appVisualThemeKey, appVisualTheme.code);
+            await prefs.setString(_appShapeStyleKey, appShapeStyle.code);
+            await prefs.setString(
+              _surfaceBackgroundModeKey,
+              surfaceBackgroundMode.code,
+            );
+            await prefs.setString(_playerStyleKey, playerStyle.code);
+            await prefs.setString(_playerFontKey, playerFont.code);
+            await prefs.setString(_miniPlayerModeKey, miniPlayerMode.code);
+            await prefs.setString(
+              _miniPlayerBackgroundModeKey,
+              miniPlayerBackgroundMode.code,
+            );
+            await prefs.setString(
+              _miniPlayerEffectStyleKey,
+              miniPlayerEffectStyle.code,
+            );
+            await prefs.setString(
+              _seasonalEffectModeKey,
+              seasonalEffectMode.code,
+            );
+            await prefs.setBool(_dynamicPlayerAccentKey, dynamicPlayerAccent);
+            await prefs.setString(
+              _playerArtworkStyleKey,
+              playerArtworkStyle.code,
+            );
+            await prefs.setBool(
+              _animatedArtworkEnabledKey,
+              animatedArtworkEnabled,
+            );
+            await prefs.setBool(_spotifyCanvasEnabledKey, spotifyCanvasEnabled);
+            await prefs.setBool(
+              _appleAnimatedArtworkEnabledKey,
+              appleAnimatedArtworkEnabled,
+            );
+
+            restored = restored.copyWith(
+              themeMode: themeMode,
+              accent: accent,
+              appVisualTheme: appVisualTheme,
+              appShapeStyle: appShapeStyle,
+              surfaceBackgroundMode: surfaceBackgroundMode,
+              playerStyle: playerStyle,
+              playerFont: playerFont,
+              playerArtworkStyle: playerArtworkStyle,
+              animatedArtworkEnabled: animatedArtworkEnabled,
+              spotifyCanvasEnabled: spotifyCanvasEnabled,
+              appleAnimatedArtworkEnabled: appleAnimatedArtworkEnabled,
+              miniPlayerMode: miniPlayerMode,
+              miniPlayerBackgroundMode: miniPlayerBackgroundMode,
+              miniPlayerEffectStyle: miniPlayerEffectStyle,
+              seasonalEffectMode: seasonalEffectMode,
+              dynamicPlayerAccent: dynamicPlayerAccent,
+              interfaceTheme: AppInterfaceTheme.original,
+            );
+          }
+        } catch (error) {
+          debugPrint('Could not restore interface theme snapshot: $error');
+        }
+        await prefs.remove(_interfaceThemeOriginalSnapshotKey);
+      }
+      await prefs.setString(_interfaceThemeKey, AppInterfaceTheme.original.code);
+      state = AsyncData(restored);
+      return;
+    }
+
+    // Switching directly between two cloned app skins: preserve the original
+    // snapshot untouched so returning to Original later still restores it.
+    await prefs.setString(_interfaceThemeKey, target.code);
+    final latest = state.asData?.value ?? current;
+    state = AsyncData(latest.copyWith(interfaceTheme: target));
+    } finally {
+      _interfaceThemeSwitching = false;
+    }
   }
 
   Future<void> _ensureMediaDirectories(String rootPath) async {

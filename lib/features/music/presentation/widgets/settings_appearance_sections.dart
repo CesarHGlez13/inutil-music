@@ -1672,6 +1672,19 @@ class _AppearanceSettings extends StatelessWidget {
               ],
             ),
           ],
+          const SizedBox(height: appSectionGap),
+          // Al final para no empujar `player-style-selector` fuera del
+          // viewport inicial en pantallas angostas (settings_navigation_test).
+          _SettingsSectionPanel(
+            title: 'Interfaz de la app',
+            children: const [
+              Padding(
+                key: ValueKey('interface-theme-selector-section'),
+                padding: EdgeInsets.fromLTRB(12, 6, 12, 12),
+                child: InterfaceThemeSelectorSection(),
+              ),
+            ],
+          ),
         ],
       ),
     );
@@ -2322,3 +2335,245 @@ class _AccentSwatch extends StatelessWidget {
   }
 }
 
+
+/// Selector de "Temas de interfaz" completo: clona la apariencia de las
+/// grandes apps de música (Apple Music, TIDAL, Spotify y YouTube Music) o
+/// restaura la interfaz original de Inutix Music con todos los ajustes
+/// previos del usuario (colores, formas, reproductor y efectos).
+class InterfaceThemeSelectorSection extends ConsumerWidget {
+  const InterfaceThemeSelectorSection({super.key});
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final active = ref.watch(
+      settingsControllerProvider.select(
+        (settings) =>
+            settings.value?.interfaceTheme ?? AppInterfaceTheme.original,
+      ),
+    );
+    return Column(
+      key: const ValueKey('interface-theme-selector'),
+      crossAxisAlignment: CrossAxisAlignment.stretch,
+      children: [
+        for (final option in AppInterfaceTheme.values) ...[
+          _InterfaceThemeOptionCard(
+            option: option,
+            selected: option == active,
+            onTap: option == active
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    unawaited(
+                      ref
+                          .read(settingsControllerProvider.notifier)
+                          .setInterfaceTheme(option),
+                    );
+                  },
+          ),
+          if (option != AppInterfaceTheme.values.last)
+            const SizedBox(height: 8),
+        ],
+      ],
+    );
+  }
+}
+
+class _InterfaceThemeOptionCard extends StatelessWidget {
+  const _InterfaceThemeOptionCard({
+    required this.option,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final AppInterfaceTheme option;
+  final bool selected;
+  final VoidCallback? onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Material(
+      color: selected
+          ? option.primaryAccent.withValues(alpha: 0.14)
+          : Theme.of(context).colorScheme.surfaceContainerHighest,
+      borderRadius: BorderRadius.circular(14),
+      child: InkWell(
+        borderRadius: BorderRadius.circular(14),
+        onTap: onTap,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            border: Border.all(
+              color: selected
+                  ? option.primaryAccent
+                  : Theme.of(context).colorScheme.outlineVariant,
+              width: selected ? 1.6 : 1,
+            ),
+          ),
+          child: Row(
+            children: [
+              // Mini teléfono con la paleta real de cada app.
+              _InterfaceThemePhonePreview(option: option),
+              const SizedBox(width: 12),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Row(
+                      children: [
+                        Flexible(
+                          child: Text(
+                            option.displayName,
+                            maxLines: 1,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              fontWeight: FontWeight.w800,
+                              fontSize: 15,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 6),
+                        Container(
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 6,
+                            vertical: 2,
+                          ),
+                          decoration: BoxDecoration(
+                            color: option.primaryAccent.withValues(
+                              alpha: 0.18,
+                            ),
+                            borderRadius: BorderRadius.circular(6),
+                          ),
+                          child: Text(
+                            option.badgeLabel,
+                            style: TextStyle(
+                              color: option.primaryAccent,
+                              fontSize: 10,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      option.subtitle,
+                      style: TextStyle(
+                        fontSize: 12.5,
+                        color: Theme.of(context).colorScheme.onSurfaceVariant,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(width: 8),
+              Icon(
+                selected
+                    ? Icons.radio_button_checked_rounded
+                    : Icons.radio_button_off_rounded,
+                color: selected
+                    ? option.primaryAccent
+                    : Theme.of(context).colorScheme.outline,
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _InterfaceThemePhonePreview extends StatelessWidget {
+  const _InterfaceThemePhonePreview({required this.option});
+
+  final AppInterfaceTheme option;
+
+  @override
+  Widget build(BuildContext context) {
+    final headerLabel = option.isOriginal
+        ? 'IM'
+        : switch (option) {
+            AppInterfaceTheme.appleMusic => 'Inicio',
+            AppInterfaceTheme.tidal => 'Home',
+            AppInterfaceTheme.spotify => 'Inicio',
+            AppInterfaceTheme.youtubeMusic => 'Music',
+            AppInterfaceTheme.original => 'IM',
+          };
+    return Container(
+      width: 44,
+      height: 84,
+      decoration: BoxDecoration(
+        color: option.canvasColor,
+        borderRadius: BorderRadius.circular(9),
+        border: Border.all(color: option.borderColor),
+      ),
+      clipBehavior: Clip.antiAlias,
+      child: Column(
+        children: [
+          Container(
+            height: 16,
+            alignment: Alignment.center,
+            child: Text(
+              headerLabel,
+              style: TextStyle(
+                color: option.onSurfaceColor,
+                fontSize: 7.5,
+                fontWeight: FontWeight.w800,
+                fontFamily: option.displayFontFamily,
+              ),
+            ),
+          ),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 6),
+            width: 32,
+            height: 26,
+            decoration: BoxDecoration(
+              color: option.surfaceColor,
+              borderRadius: BorderRadius.circular(4),
+              border: Border.all(color: option.borderColor, width: 0.5),
+            ),
+            child: Icon(
+              Icons.music_note_rounded,
+              size: 13,
+              color: option.primaryAccent,
+            ),
+          ),
+          const Spacer(),
+          Container(
+            margin: const EdgeInsets.symmetric(horizontal: 4, vertical: 3),
+            height: 12,
+            decoration: BoxDecoration(
+              color: option.chromeColor,
+              borderRadius: BorderRadius.circular(3),
+            ),
+          ),
+          Container(
+            height: 12,
+            decoration: BoxDecoration(
+              color: option.chromeColor,
+              border: Border(
+                top: BorderSide(color: option.borderColor, width: 0.5),
+              ),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+              children: [
+                for (var index = 0; index < 4; index++)
+                  Container(
+                    width: 5,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      shape: BoxShape.circle,
+                      color: index == 0
+                          ? option.primaryAccent
+                          : option.mutedTextColor.withValues(alpha: 0.6),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

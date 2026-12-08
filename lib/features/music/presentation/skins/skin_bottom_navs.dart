@@ -1,0 +1,316 @@
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+
+import '../../../../core/theme/app_interface_theme.dart';
+
+/// Renders the active cloned music-app bottom navigation bar mapped cleanly
+/// onto HomePage's existing tab indices.
+class SkinnedBottomNav extends StatelessWidget {
+  const SkinnedBottomNav({
+    required this.skin,
+    required this.selectedIndex,
+    required this.homeIndex,
+    required this.searchIndex,
+    required this.localIndex,
+    required this.libraryIndex,
+    required this.settingsIndex,
+    required this.systemBottomInset,
+    required this.onSelectIndex,
+    super.key,
+  });
+
+  final AppInterfaceTheme skin;
+  final int selectedIndex;
+  final int homeIndex;
+  final int searchIndex;
+  final int localIndex;
+  final int libraryIndex;
+  final int settingsIndex;
+  final double systemBottomInset;
+  final ValueChanged<int> onSelectIndex;
+
+  /// Approximate bar height (excluding system bottom inset) used to position
+  /// the mini-player cleanly above each skin's navigation chrome.
+  static double barHeightFor(AppInterfaceTheme skin) => switch (skin) {
+    AppInterfaceTheme.appleMusic => 62,
+    AppInterfaceTheme.tidal => 62,
+    AppInterfaceTheme.spotify => 60,
+    AppInterfaceTheme.youtubeMusic => 58,
+    AppInterfaceTheme.original => 68,
+  };
+
+  void _tap(int target) {
+    if (target != selectedIndex) {
+      HapticFeedback.selectionClick();
+    }
+    onSelectIndex(target);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (skin) {
+      AppInterfaceTheme.appleMusic => _buildAppleMusic(context),
+      AppInterfaceTheme.tidal => _buildTidal(context),
+      AppInterfaceTheme.spotify => _buildSpotify(context),
+      AppInterfaceTheme.youtubeMusic => _buildYouTubeMusic(context),
+      AppInterfaceTheme.original => const SizedBox.shrink(),
+    };
+  }
+
+  // Exact match to Coffee-Expert/Apple-Music-New-UI:
+  // Frosted dark translucent 5-tab bar where ONLY the active tab shows its
+  // crimson icon + red label beneath it.
+  Widget _buildAppleMusic(BuildContext context) {
+    final items = <(int, IconData, String)>[
+      (homeIndex, Icons.home_rounded, 'Inicio'),
+      (localIndex, Icons.grid_view_rounded, 'Local'),
+      (libraryIndex, Icons.library_music_rounded, 'Biblioteca'),
+      (searchIndex, Icons.search_rounded, 'Buscar'),
+      (settingsIndex, Icons.tune_rounded, 'Ajustes'),
+    ];
+    return ClipRect(
+      key: const ValueKey('skin-nav-apple-music'),
+      child: BackdropFilter(
+        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
+        child: Container(
+          padding: EdgeInsets.only(bottom: systemBottomInset),
+          decoration: BoxDecoration(
+            color: const Color(0xCC161618),
+            border: Border(
+              top: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+            ),
+          ),
+          child: SizedBox(
+            height: barHeightFor(AppInterfaceTheme.appleMusic),
+            child: Row(
+              children: [
+                for (final item in items)
+                  Expanded(
+                    child: InkWell(
+                      onTap: () => _tap(item.$1),
+                      child: Column(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            item.$2,
+                            size: 24,
+                            color: selectedIndex == item.$1
+                                ? const Color(0xFFFA2D48)
+                                : Colors.white.withValues(alpha: 0.88),
+                          ),
+                          if (selectedIndex == item.$1) ...[
+                            const SizedBox(height: 3),
+                            Text(
+                              item.$3,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFFA2D48),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+
+  // Exact match to yyan115/tidal-app (OpenTune):
+  // Pure dark 4-tab bar with thin outline icons & ice-blue active state.
+  // Settings is reached via the top-right gear icon on Home (and long-press).
+  Widget _buildTidal(BuildContext context) {
+    final items = <(int, IconData, String)>[
+      (homeIndex, Icons.headphones_outlined, 'Inicio'),
+      (searchIndex, Icons.search_rounded, 'Buscar'),
+      (libraryIndex, Icons.library_books_outlined, 'Biblioteca'),
+      (localIndex, Icons.smartphone_outlined, 'Dispositivo'),
+    ];
+    return Container(
+      key: const ValueKey('skin-nav-tidal'),
+      padding: EdgeInsets.only(bottom: systemBottomInset),
+      decoration: const BoxDecoration(
+        color: Color(0xFF0A0A0D),
+        border: Border(top: BorderSide(color: Color(0xFF1D1D22))),
+      ),
+      child: SizedBox(
+        height: barHeightFor(AppInterfaceTheme.tidal),
+        child: Row(
+          children: [
+            for (final item in items)
+              Expanded(
+                child: InkWell(
+                  onTap: () => _tap(item.$1),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        item.$2,
+                        size: 22,
+                        color: selectedIndex == item.$1
+                            ? const Color(0xFF6DA6FF)
+                            : const Color(0xFF8C8D96),
+                      ),
+                      const SizedBox(height: 4),
+                      Text(
+                        item.$3,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selectedIndex == item.$1
+                              ? const Color(0xFF6DA6FF)
+                              : const Color(0xFF8C8D96),
+                          fontSize: 10.5,
+                          fontWeight: selectedIndex == item.$1
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // Spotify gradient-fade bottom bar
+  Widget _buildSpotify(BuildContext context) {
+    final items = <(int, IconData, IconData, String)>[
+      (homeIndex, Icons.home_outlined, Icons.home_filled, 'Inicio'),
+      (searchIndex, Icons.search_rounded, Icons.search_rounded, 'Buscar'),
+      (
+        libraryIndex,
+        Icons.library_music_outlined,
+        Icons.library_music_rounded,
+        'Biblioteca',
+      ),
+      (settingsIndex, Icons.tune_outlined, Icons.tune_rounded, 'Ajustes'),
+    ];
+    return Container(
+      key: const ValueKey('skin-nav-spotify'),
+      padding: EdgeInsets.only(bottom: systemBottomInset),
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [
+            const Color(0xFF121212).withValues(alpha: 0.90),
+            const Color(0xFF0A0A0A),
+          ],
+        ),
+      ),
+      child: SizedBox(
+        height: barHeightFor(AppInterfaceTheme.spotify),
+        child: Row(
+          children: [
+            for (final item in items)
+              Expanded(
+                child: InkWell(
+                  onTap: () => _tap(item.$1),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        selectedIndex == item.$1 ? item.$3 : item.$2,
+                        size: 24,
+                        color: selectedIndex == item.$1
+                            ? Colors.white
+                            : const Color(0xFFB3B3B3),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        item.$4,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selectedIndex == item.$1
+                              ? Colors.white
+                              : const Color(0xFFB3B3B3),
+                          fontSize: 10.5,
+                          fontWeight: selectedIndex == item.$1
+                              ? FontWeight.w700
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
+  // YouTube Music docked #212121 bottom bar
+  Widget _buildYouTubeMusic(BuildContext context) {
+    final items = <(int, IconData, IconData, String)>[
+      (homeIndex, Icons.home_outlined, Icons.home_rounded, 'Inicio'),
+      (localIndex, Icons.explore_outlined, Icons.explore_rounded, 'Local'),
+      (
+        libraryIndex,
+        Icons.library_music_outlined,
+        Icons.library_music_rounded,
+        'Biblioteca',
+      ),
+      (settingsIndex, Icons.settings_outlined, Icons.settings_rounded, 'Ajustes'),
+    ];
+    return Container(
+      key: const ValueKey('skin-nav-youtube-music'),
+      padding: EdgeInsets.only(bottom: systemBottomInset),
+      color: const Color(0xFF212121),
+      child: SizedBox(
+        height: barHeightFor(AppInterfaceTheme.youtubeMusic),
+        child: Row(
+          children: [
+            for (final item in items)
+              Expanded(
+                child: InkWell(
+                  onTap: () => _tap(item.$1),
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    children: [
+                      Icon(
+                        selectedIndex == item.$1 ? item.$3 : item.$2,
+                        size: 23,
+                        color: selectedIndex == item.$1
+                            ? Colors.white
+                            : const Color(0xFFAAAAAA),
+                      ),
+                      const SizedBox(height: 3),
+                      Text(
+                        item.$4,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: selectedIndex == item.$1
+                              ? Colors.white
+                              : const Color(0xFFAAAAAA),
+                          fontSize: 10.5,
+                          fontWeight: selectedIndex == item.$1
+                              ? FontWeight.w600
+                              : FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+}

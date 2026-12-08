@@ -1,0 +1,679 @@
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../services/player/player_service.dart';
+import '../providers/music_providers.dart';
+import 'skin_data_bridge.dart';
+import 'skin_now_playing.dart';
+
+/// Apple Music full-screen player: blurred dynamic artwork backdrop, large
+/// rounded cover, pill-shaped controls, and a bottom action row (lyrics,
+/// queue, effects, timer) — faithful to Coffee-Expert/Apple-Music-New-UI.
+class AppleMusicNowPlaying extends StatelessWidget {
+  const AppleMusicNowPlaying({
+    required this.snapshot,
+    required this.artworkSource,
+    required this.artworkFallback,
+    required this.actions,
+    super.key,
+  });
+
+  final PlayerSnapshot? snapshot;
+  final String? artworkSource;
+  final String? artworkFallback;
+  final SkinnedPlayerActions actions;
+
+  @override
+  Widget build(BuildContext context) {
+    final snap = snapshot;
+    final title = snap?.title?.trim().isNotEmpty == true
+        ? snap!.title!.trim()
+        : 'Nada sonando';
+    final artist = snap?.artist?.trim().isNotEmpty == true
+        ? snap!.artist!.trim()
+        : 'Inutix Music';
+    final position = snap?.position ?? Duration.zero;
+    final isPlaying = snap?.wantsToPlay ?? false;
+
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Blurred dynamic mesh backdrop derived from the artwork itself.
+        Positioned.fill(
+          child: SkinArtwork(
+            source: artworkSource,
+            fallbackSource: artworkFallback,
+            borderRadius: 0,
+            cacheWidth: 320,
+          ),
+        ),
+        Positioned.fill(
+          child: BackdropFilter(
+            filter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
+            child: ColoredBox(color: Colors.black.withValues(alpha: 0.48)),
+          ),
+        ),
+        SafeArea(
+          child: Column(
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
+                child: Row(
+                  children: [
+                    IconButton(
+                      onPressed: () => Navigator.of(context).maybePop(),
+                      icon: const Icon(
+                        Icons.keyboard_arrow_down_rounded,
+                        color: Colors.white,
+                        size: 30,
+                      ),
+                    ),
+                    const Expanded(
+                      child: Text(
+                        'ESTÁS ESCUCHANDO',
+                        textAlign: TextAlign.center,
+                        style: TextStyle(
+                          color: Color(0xFFB8B8BE),
+                          fontSize: 10.5,
+                          letterSpacing: 1.6,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                    IconButton(
+                      onPressed: actions.openEffects,
+                      icon: const Icon(
+                        Icons.more_horiz_rounded,
+                        color: Colors.white,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              Expanded(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(36, 8, 36, 8),
+                  child: Center(
+                    child: AspectRatio(
+                      aspectRatio: 1,
+                      child: SkinArtwork(
+                        source: artworkSource,
+                        fallbackSource: artworkFallback,
+                        borderRadius: 18,
+                        cacheWidth: 900,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 26),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 21,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              GestureDetector(
+                                onTap: actions.openLyrics,
+                                child: Text(
+                                  artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFFFA2D48),
+                                    fontSize: 16,
+                                    fontWeight: FontWeight.w500,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: actions.toggleFavorite,
+                          icon: Icon(
+                            actions.isFavorite
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            color: actions.isFavorite
+                                ? const Color(0xFFFA2D48)
+                                : Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                      ],
+                    ),
+                    SkinnedSeekBar(
+                      position: position,
+                      duration: snap?.duration,
+                      onSeek: actions.seek,
+                      activeColor: Colors.white,
+                      trackColor: Colors.white24,
+                    ),
+                    const SizedBox(height: 6),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                      children: [
+                        IconButton(
+                          onPressed: actions.toggleShuffle,
+                          iconSize: 22,
+                          icon: Icon(
+                            Icons.shuffle_rounded,
+                            color: snap?.shuffleEnabled == true
+                                ? const Color(0xFFFA2D48)
+                                : Colors.white70,
+                          ),
+                        ),
+                        Row(
+                          children: [
+                            IconButton(
+                              onPressed: actions.playPrevious,
+                              iconSize: 40,
+                              icon: const Icon(
+                                Icons.skip_previous_rounded,
+                                color: Colors.white,
+                              ),
+                            ),
+                            const SizedBox(width: 18),
+                            Material(
+                              color: Colors.white,
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: actions.togglePlayPause,
+                                child: SizedBox(
+                                  width: 72,
+                                  height: 72,
+                                  child: Icon(
+                                    isPlaying
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    color: Colors.black,
+                                    size: 42,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 18),
+                            IconButton(
+                              onPressed: actions.playNext,
+                              iconSize: 40,
+                              icon: const Icon(
+                                Icons.skip_next_rounded,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ],
+                        ),
+                        IconButton(
+                          onPressed: actions.cycleRepeat,
+                          iconSize: 22,
+                          icon: Icon(
+                            snap?.repeatMode == PlaybackRepeatMode.off
+                                ? Icons.repeat_rounded
+                                : Icons.repeat_on_rounded,
+                            color: snap?.repeatMode != PlaybackRepeatMode.off
+                                ? const Color(0xFFFA2D48)
+                                : Colors.white70,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        _AppleAction(
+                          icon: Icons.lyrics_rounded,
+                          label: 'Letras',
+                          onTap: actions.openLyrics,
+                        ),
+                        _AppleAction(
+                          icon: Icons.timelapse_rounded,
+                          label: 'Descanso',
+                          onTap: actions.openSleepTimer,
+                        ),
+                        _AppleAction(
+                          icon: Icons.equalizer_rounded,
+                          label: 'Efectos',
+                          onTap: actions.openEffects,
+                        ),
+                        _AppleAction(
+                          icon: Icons.queue_music_rounded,
+                          label: 'Cola',
+                          onTap: actions.openQueue,
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+class _AppleAction extends StatelessWidget {
+  const _AppleAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(10),
+      child: Padding(
+        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Icon(icon, color: Colors.white70, size: 22),
+            const SizedBox(height: 4),
+            Text(
+              label,
+              style: const TextStyle(color: Colors.white54, fontSize: 10.5),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// TIDAL / OpenTune full-screen player: editorial serif title ABOVE the
+/// square cover, golden FLAC badge, monospace timestamps, and the bottom
+/// Lyrics | Timer | Download | Queue action strip — faithful to
+/// yyan115/tidal-app.
+class TidalNowPlaying extends ConsumerWidget {
+  const TidalNowPlaying({
+    required this.snapshot,
+    required this.artworkSource,
+    required this.artworkFallback,
+    required this.actions,
+    super.key,
+  });
+
+  final PlayerSnapshot? snapshot;
+  final String? artworkSource;
+  final String? artworkFallback;
+  final SkinnedPlayerActions actions;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snap = snapshot;
+    final album = snap?.album?.trim().isNotEmpty == true
+        ? snap!.album!.trim().toUpperCase()
+        : 'DEL ÁLBUM';
+    final title = snap?.title?.trim().isNotEmpty == true
+        ? snap!.title!.trim()
+        : 'Nada sonando';
+    final artist = snap?.artist?.trim().isNotEmpty == true
+        ? snap!.artist!.trim()
+        : 'Inutix Music';
+    final position = snap?.position ?? Duration.zero;
+    final isPlaying = snap?.wantsToPlay ?? false;
+    final upcoming =
+        ref.watch(playbackQueueProvider).upcomingIndices.length;
+
+    return SafeArea(
+      child: Column(
+        children: [
+          Padding(
+            padding: const EdgeInsets.fromLTRB(16, 6, 16, 0),
+            child: Row(
+              children: [
+                IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(
+                    Icons.keyboard_arrow_down_rounded,
+                    color: Color(0xFFD8D8DF),
+                    size: 30,
+                  ),
+                ),
+                Expanded(
+                  child: Column(
+                    children: [
+                      const Text(
+                        'REPRODUCIENDO DESDE',
+                        style: TextStyle(
+                          color: Color(0xFF8C8D96),
+                          fontSize: 9.5,
+                          letterSpacing: 1.4,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      Text(
+                        album,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+                IconButton(
+                  onPressed: actions.toggleFavorite,
+                  icon: Icon(
+                    actions.isFavorite
+                        ? Icons.favorite_rounded
+                        : Icons.favorite_border_rounded,
+                    color: actions.isFavorite
+                        ? const Color(0xFFE2BE74)
+                        : const Color(0xFFD8D8DF),
+                    size: 24,
+                  ),
+                ),
+              ],
+            ),
+          ),
+          Expanded(
+            child: SingleChildScrollView(
+              physics: const BouncingScrollPhysics(),
+              padding: const EdgeInsets.fromLTRB(24, 6, 24, 6),
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  // Editorial serif title + artist ABOVE the cover (OpenTune).
+                  Text(
+                    title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      fontFamily: 'Lora',
+                      color: Color(0xFFF4EFE4),
+                      fontSize: 30,
+                      fontWeight: FontWeight.w600,
+                      height: 1.12,
+                    ),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    artist,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Color(0xFF8C8D96),
+                      fontSize: 15,
+                    ),
+                  ),
+                  const SizedBox(height: 14),
+                  AspectRatio(
+                    aspectRatio: 1,
+                    child: Stack(
+                      children: [
+                        Positioned.fill(
+                          child: SkinArtwork(
+                            source: artworkSource,
+                            fallbackSource: artworkFallback,
+                            borderRadius: 12,
+                            cacheWidth: 900,
+                          ),
+                        ),
+                        Positioned(
+                          left: 12,
+                          bottom: 12,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 5,
+                            ),
+                            decoration: BoxDecoration(
+                              color: Colors.black.withValues(alpha: 0.66),
+                              borderRadius: BorderRadius.circular(5),
+                              border: Border.all(
+                                color: const Color(0x66E2BE74),
+                              ),
+                            ),
+                            child: const Text(
+                              'FLAC / 24 bit · 192 kHz',
+                              style: TextStyle(
+                                fontFamily: 'SpaceMono',
+                                color: Color(0xFFE2BE74),
+                                fontSize: 10.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                  const SizedBox(height: 16),
+                  SkinnedSeekBar(
+                    position: position,
+                    duration: snap?.duration,
+                    onSeek: actions.seek,
+                    activeColor: const Color(0xFFE2BE74),
+                    trackColor: const Color(0x29FFFFFF),
+                  ),
+                  const SizedBox(height: 10),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      IconButton(
+                        onPressed: actions.toggleShuffle,
+                        icon: Icon(
+                          Icons.shuffle_rounded,
+                          size: 20,
+                          color: snap?.shuffleEnabled == true
+                              ? const Color(0xFFE2BE74)
+                              : const Color(0xFF8C8D96),
+                        ),
+                      ),
+                      Row(
+                        children: [
+                          IconButton(
+                            onPressed: actions.playPrevious,
+                            icon: const Icon(
+                              Icons.skip_previous_rounded,
+                              color: Color(0xFFF4EFE4),
+                              size: 30,
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Material(
+                            color: const Color(0xFFF4EFE4),
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: actions.togglePlayPause,
+                              child: SizedBox(
+                                width: 64,
+                                height: 64,
+                                child: Icon(
+                                  isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  color: const Color(0xFF0A0A0D),
+                                  size: 36,
+                                ),
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          IconButton(
+                            onPressed: actions.playNext,
+                            icon: const Icon(
+                              Icons.skip_next_rounded,
+                              color: Color(0xFFF4EFE4),
+                              size: 30,
+                            ),
+                          ),
+                        ],
+                      ),
+                      IconButton(
+                        onPressed: actions.cycleRepeat,
+                        icon: Icon(
+                          snap?.repeatMode == PlaybackRepeatMode.off
+                              ? Icons.repeat_rounded
+                              : Icons.repeat_on_rounded,
+                          size: 20,
+                          color: snap?.repeatMode != PlaybackRepeatMode.off
+                              ? const Color(0xFFE2BE74)
+                              : const Color(0xFF8C8D96),
+                        ),
+                      ),
+                    ],
+                  ),
+                  const SizedBox(height: 14),
+                  // NEXT IN QUEUE strip (OpenTune).
+                  GestureDetector(
+                    onTap: actions.openQueue,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 14,
+                        vertical: 12,
+                      ),
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF141418),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: const Color(0xFF26262C)),
+                      ),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.queue_music_rounded,
+                            color: Color(0xFF8C8D96),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 10),
+                          const Expanded(
+                            child: Text(
+                              'SIGUIENTE EN LA COLA',
+                              style: TextStyle(
+                                color: Color(0xFF8C8D96),
+                                fontSize: 10.5,
+                                letterSpacing: 1.4,
+                              ),
+                            ),
+                          ),
+                          Text(
+                            upcoming > 0 ? '$upcoming' : '—',
+                            style: const TextStyle(
+                              fontFamily: 'SpaceMono',
+                              color: Color(0xFF6DA6FF),
+                              fontSize: 13,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          const Icon(
+                            Icons.chevron_right_rounded,
+                            color: Color(0xFF8C8D96),
+                            size: 20,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ),
+          // Bottom action strip: Lyrics | Timer | Download | Queue (OpenTune).
+          Container(
+            decoration: const BoxDecoration(
+              border: Border(top: BorderSide(color: Color(0xFF1D1D22))),
+            ),
+            child: Row(
+              children: [
+                _TidalStripAction(
+                  icon: Icons.lyrics_rounded,
+                  label: 'Letras',
+                  onTap: actions.openLyrics,
+                ),
+                _TidalStripAction(
+                  icon: Icons.bedtime_outlined,
+                  label: 'Temporizador',
+                  onTap: actions.openSleepTimer,
+                ),
+                _TidalStripAction(
+                  icon: Icons.equalizer_rounded,
+                  label: 'Efectos',
+                  onTap: actions.openEffects,
+                ),
+                _TidalStripAction(
+                  icon: Icons.playlist_play_rounded,
+                  label: 'Cola',
+                  onTap: actions.openQueue,
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _TidalStripAction extends StatelessWidget {
+  const _TidalStripAction({
+    required this.icon,
+    required this.label,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Expanded(
+      child: InkWell(
+        onTap: onTap,
+        child: Padding(
+          padding: const EdgeInsets.symmetric(vertical: 12),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(icon, color: const Color(0xFF8C8D96), size: 20),
+              const SizedBox(height: 4),
+              Text(
+                label,
+                maxLines: 1,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Color(0xFF8C8D96),
+                  fontSize: 10,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}

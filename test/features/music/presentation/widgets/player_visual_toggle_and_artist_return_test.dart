@@ -47,6 +47,7 @@ class _FakePlayerController extends PlayerController {
   @override
   Future<void> playRemote(
     TrackInfo track, {
+    Duration? initialPosition,
     List<TrackInfo>? queue,
     int? initialQueueIndex,
     String? queueSourceId,

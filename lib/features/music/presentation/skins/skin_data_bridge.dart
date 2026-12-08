@@ -1,0 +1,646 @@
+import 'dart:async';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/firebase/firebase_auth_service.dart';
+import '../../../../core/firebase/firebase_sync_providers.dart';
+import '../../../../core/theme/app_interface_theme.dart';
+import '../../../../services/player/player_service.dart';
+import '../../../../services/recommendations/personalized_releases_service.dart';
+import '../../domain/entities/local_track.dart';
+import '../../domain/entities/track_info.dart';
+import '../pages/artist_profile_page.dart';
+import '../pages/remote_collection_detail_page.dart';
+import '../providers/artwork_progress_color_provider.dart';
+import '../providers/listening_room_providers.dart';
+import '../providers/music_providers.dart';
+import '../providers/personalized_releases_provider.dart';
+import '../providers/playback_artwork_provider.dart';
+import '../providers/taste_profile_provider.dart';
+import '../providers/youtube_music_auth_controller.dart';
+import '../widgets/lyrics_page_route.dart';
+import '../widgets/source_image.dart';
+
+/// Unified playable / navigable item used across all cloned app Home skins.
+class SkinMediaEntry {
+  const SkinMediaEntry({
+    required this.id,
+    required this.title,
+    required this.subtitle,
+    this.artworkUrl,
+    this.fallbackArtworkUrl,
+    this.eyebrow,
+    this.localTrack,
+    this.remoteTrack,
+    this.remoteQueue = const <TrackInfo>[],
+    this.queueSourceId,
+    this.collection,
+    this.artist,
+    this.release,
+  });
+
+  final String id;
+  final String title;
+  final String subtitle;
+  final String? artworkUrl;
+  final String? fallbackArtworkUrl;
+  final String? eyebrow;
+  final LocalTrack? localTrack;
+  final TrackInfo? remoteTrack;
+  final List<TrackInfo> remoteQueue;
+  final String? queueSourceId;
+  final HomeRecommendationCollection? collection;
+  final HomeRecommendationArtist? artist;
+  final PersonalizedReleaseItem? release;
+
+  bool get isArtist => artist != null;
+  bool get isCollection => collection != null || release != null;
+}
+
+/// Snapshot of real Inutix Music feed data consumed by every Home skin without
+/// duplicating any business or playback logic.
+class SkinHomeFeedData {
+  const SkinHomeFeedData({
+    required this.userName,
+    required this.userInitial,
+    required this.heroItems,
+    required this.quickPickTracks,
+    required this.recentTracks,
+    required this.collections,
+    required this.artists,
+    required this.releases,
+    required this.libraryTracks,
+    required this.sections,
+    required this.isLoading,
+    required this.snapshot,
+    required this.activeArtworkUrl,
+    required this.activeCoverAccent,
+  });
+
+  final String userName;
+  final String userInitial;
+  final List<SkinMediaEntry> heroItems;
+  final List<SkinMediaEntry> quickPickTracks;
+  final List<SkinMediaEntry> recentTracks;
+  final List<SkinMediaEntry> collections;
+  final List<SkinMediaEntry> artists;
+  final List<SkinMediaEntry> releases;
+  final List<LocalTrack> libraryTracks;
+  final List<HomeRecommendationSection> sections;
+  final bool isLoading;
+  final PlayerSnapshot? snapshot;
+  final String? activeArtworkUrl;
+  final Color? activeCoverAccent;
+
+  /// Best featured entry for Hero cards (current playing track -> recent ->
+  /// first recommendation -> first library track).
+  SkinMediaEntry? get continueListeningHero {
+    final snap = snapshot;
+    if (snap != null && (snap.title?.trim().isNotEmpty ?? false)) {
+      return SkinMediaEntry(
+        id: snap.trackId ?? 'active-track',
+        title: snap.title!.trim(),
+        subtitle: (snap.artist?.trim().isNotEmpty ?? false)
+            ? snap.artist!.trim()
+            : 'Inutix Music',
+        artworkUrl: activeArtworkUrl ?? snap.thumbnailUrl,
+        eyebrow: snap.album?.trim().isNotEmpty == true ? snap.album!.trim() : null,
+      );
+    }
+    if (recentTracks.isNotEmpty) return recentTracks.first;
+    if (quickPickTracks.isNotEmpty) return quickPickTracks.first;
+    if (heroItems.isNotEmpty) return heroItems.first;
+    return null;
+  }
+}
+
+/// Collects live recommendations, taste sections, releases, history, library,
+/// and playback state for any Home skin.
+SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
+  final firebaseProfile = ref.watch(
+    inutilAuthProvider.select((auth) {
+      final user = auth.currentUser ?? InutilAuthService.instance.currentUser;
+      return (
+        displayName: user?.displayName.trim(),
+        email: user?.email.trim(),
+      );
+    }),
+  );
+  final ytName = ref.watch(
+    youtubeMusicAuthControllerProvider.select(
+      (state) => state.profile?.displayName.trim(),
+    ),
+  );
+  var userName = firebaseProfile.displayName ?? '';
+  if (userName.isEmpty) userName = ytName ?? '';
+  if (userName.isEmpty && (firebaseProfile.email?.contains('@') ?? false)) {
+    final prefix = firebaseProfile.email!
+        .split('@')
+        .first
+        .replaceAll(RegExp(r'[0-9._-]+'), ' ')
+        .trim();
+    if (prefix.isNotEmpty) {
+      userName = prefix[0].toUpperCase() + prefix.substring(1);
+    }
+  }
+  if (userName.isEmpty) userName = 'Música';
+  final userInitial = userName.trim().isNotEmpty
+      ? userName.trim().characters.first.toUpperCase()
+      : 'M';
+
+  final history = ref.watch(historyProvider).asData?.value ?? const <LocalTrack>[];
+  final library =
+      ref.watch(libraryTracksProvider).asData?.value ?? const <LocalTrack>[];
+  final recsAsync = ref.watch(homeRecommendationsProvider);
+  final tasteSections =
+      ref.watch(tasteSeededHomeSectionsProvider).asData?.value ??
+      const <HomeRecommendationSection>[];
+  final baseSections =
+      recsAsync.asData?.value ?? const <HomeRecommendationSection>[];
+  final sections = <HomeRecommendationSection>[
+    ...tasteSections,
+    ...baseSections,
+  ];
+  final releasesFeed =
+      ref.watch(personalizedReleasesProvider).asData?.value ??
+      PersonalizedReleasesFeed.empty;
+  final snapshot = ref.watch(playerControllerProvider).asData?.value;
+  final artwork = ref.watch(playbackArtworkProvider);
+  final activeCover = artwork.source ?? snapshot?.thumbnailUrl;
+  final activeCoverAccent = activeCover != null && activeCover.trim().isNotEmpty
+      ? ref.watch(artworkProgressColorProvider(activeCover)).asData?.value
+      : null;
+
+  final seenTrackIds = <String>{};
+  final quickPickTracks = <SkinMediaEntry>[];
+  final collections = <SkinMediaEntry>[];
+  final seenCollectionIds = <String>{};
+  final artists = <SkinMediaEntry>[];
+  final seenArtistIds = <String>{};
+
+  for (final section in sections) {
+    final sectionTracks = section.items
+        .whereType<HomeRecommendationTrackItem>()
+        .map((e) => e.track)
+        .toList(growable: false);
+    for (final item in section.items) {
+      switch (item) {
+        case HomeRecommendationTrackItem(:final track):
+          if (seenTrackIds.add(track.id)) {
+            quickPickTracks.add(
+              SkinMediaEntry(
+                id: track.id,
+                title: track.title,
+                subtitle: track.artist,
+                artworkUrl: track.thumbnailUrl ?? track.catalogThumbnailUrl,
+                fallbackArtworkUrl: track.catalogThumbnailUrl,
+                eyebrow: section.title,
+                remoteTrack: track,
+                remoteQueue: sectionTracks,
+                queueSourceId: section.queueSourceId ?? 'skin-home:${section.title}',
+              ),
+            );
+          }
+        case HomeRecommendationCollectionItem(:final collection):
+          if (seenCollectionIds.add(collection.browseId)) {
+            collections.add(
+              SkinMediaEntry(
+                id: collection.browseId,
+                title: collection.title,
+                subtitle: collection.subtitle?.trim().isNotEmpty == true
+                    ? collection.subtitle!.trim()
+                    : switch (collection.kind) {
+                        HomeRecommendationCollectionKind.mix => 'Mix',
+                        HomeRecommendationCollectionKind.album => 'Álbum',
+                        HomeRecommendationCollectionKind.playlist => 'Playlist',
+                      },
+                artworkUrl: collection.thumbnailUrl,
+                eyebrow: section.title,
+                collection: collection,
+              ),
+            );
+          }
+        case HomeRecommendationArtistItem(:final artist):
+          if (seenArtistIds.add(artist.browseId)) {
+            artists.add(
+              SkinMediaEntry(
+                id: artist.browseId,
+                title: artist.name,
+                subtitle: 'Artista',
+                artworkUrl: artist.thumbnailUrl,
+                eyebrow: section.title,
+                artist: artist,
+              ),
+            );
+          }
+      }
+    }
+  }
+
+  final recentTracks = <SkinMediaEntry>[
+    for (final track in history.take(18))
+      SkinMediaEntry(
+        id: 'hist:${track.id}',
+        title: track.title,
+        subtitle: track.artist,
+        artworkUrl: track.thumbnailPath ?? track.thumbnailUrl,
+        fallbackArtworkUrl: track.thumbnailUrl,
+        eyebrow: 'Reciente',
+        localTrack: track,
+      ),
+  ];
+
+  // Fallback to library tracks if remote feed is offline/empty so skins always
+  // render rich, playable cards immediately.
+  if (quickPickTracks.isEmpty && library.isNotEmpty) {
+    for (final track in library.take(24)) {
+      quickPickTracks.add(
+        SkinMediaEntry(
+          id: 'lib:${track.id}',
+          title: track.title,
+          subtitle: track.artist,
+          artworkUrl: track.thumbnailPath ?? track.thumbnailUrl,
+          fallbackArtworkUrl: track.thumbnailUrl,
+          eyebrow: 'Tu biblioteca',
+          localTrack: track,
+        ),
+      );
+    }
+  }
+
+  final releases = <SkinMediaEntry>[
+    for (final release in releasesFeed.releases.take(14))
+      SkinMediaEntry(
+        id: 'rel:${release.browseId}',
+        title: release.title,
+        subtitle: release.artistName,
+        artworkUrl: release.thumbnailUrl,
+        eyebrow: release.year ?? 'Estreno',
+        release: release,
+      ),
+  ];
+
+  final heroItems = <SkinMediaEntry>[
+    ...collections.take(4),
+    ...releases.take(3),
+    ...quickPickTracks.take(6),
+    ...recentTracks.take(4),
+  ];
+
+  return SkinHomeFeedData(
+    userName: userName,
+    userInitial: userInitial,
+    heroItems: heroItems,
+    quickPickTracks: quickPickTracks,
+    recentTracks: recentTracks,
+    collections: collections,
+    artists: artists,
+    releases: releases,
+    libraryTracks: library,
+    sections: sections,
+    isLoading: recsAsync.isLoading && quickPickTracks.isEmpty && recentTracks.isEmpty,
+    snapshot: snapshot,
+    activeArtworkUrl: activeCover,
+    activeCoverAccent: activeCoverAccent,
+  );
+}
+
+/// Executes the real playback or navigation action for any [SkinMediaEntry].
+Future<void> activateSkinMediaEntry({
+  required BuildContext context,
+  required WidgetRef ref,
+  required SkinMediaEntry entry,
+  required List<LocalTrack> libraryQueue,
+  required VoidCallback onOpenPlayer,
+  required AddRemoteTracksToPlaylist onAddRemoteTracksToPlaylist,
+}) async {
+  HapticFeedback.selectionClick();
+  final strings = ref.read(appStringsProvider);
+  final player = ref.read(playerControllerProvider.notifier);
+
+  if (entry.artist != null) {
+    final artist = entry.artist!;
+    final request = (
+      artistBrowseId: artist.browseId,
+      artistName: artist.name,
+      artistThumbnailUrl: artist.thumbnailUrl,
+    );
+    unawaited(
+      ref.read(artistProfileProvider(request).future).then<void>(
+            (_) {},
+            onError: (Object _, StackTrace _) {},
+          ),
+    );
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => ArtistProfilePage(
+          artistBrowseId: artist.browseId,
+          artistName: artist.name,
+          artistThumbnailUrl: artist.thumbnailUrl,
+          seedVideoId: artist.seedVideoId,
+          onOpenPlayer: onOpenPlayer,
+        ),
+      ),
+    );
+    return;
+  }
+
+  if (entry.collection != null) {
+    final collection = entry.collection!;
+    final kindLabel = switch (collection.kind) {
+      HomeRecommendationCollectionKind.mix => strings.mix,
+      HomeRecommendationCollectionKind.playlist => strings.playlist,
+      HomeRecommendationCollectionKind.album => strings.album,
+    };
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => RemoteCollectionDetailPage(
+          title: collection.title,
+          subtitle: entry.subtitle,
+          artworkSource: collection.thumbnailUrl,
+          metadata: entry.subtitle == kindLabel ? const [] : [kindLabel],
+          queueSourceId: 'home-collection:${collection.browseId}',
+          tracksProvider: collection.isAlbum
+              ? homeAlbumTracksProvider(collection.browseId)
+              : homeCollectionTracksProvider(collection.browseId),
+          preferCollectionArtworkForTracks: collection.isAlbum,
+          emptyMessage: strings.homeCollectionEmpty,
+          errorMessage: strings.homeCollectionLoadError,
+          onOpenPlayer: onOpenPlayer,
+          onAddToPlaylist: onAddRemoteTracksToPlaylist,
+        ),
+      ),
+    );
+    return;
+  }
+
+  if (entry.release != null) {
+    final release = entry.release!;
+    final spanish = ref.read(settingsControllerProvider).asData?.value.language ==
+        AppLanguage.spanish;
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        builder: (_) => RemoteCollectionDetailPage(
+          title: release.title,
+          subtitle: release.artistName,
+          artworkSource: release.thumbnailUrl,
+          metadata: [
+            release.localizedTypeLabel(spanish: spanish),
+            if (release.year != null && release.year!.isNotEmpty) release.year!,
+          ],
+          queueSourceId: 'home-release:${release.browseId}',
+          tracksProvider: homeAlbumTracksProvider(release.browseId),
+          preferCollectionArtworkForTracks: true,
+          emptyMessage: strings.homeCollectionEmpty,
+          errorMessage: strings.homeCollectionLoadError,
+          onOpenPlayer: onOpenPlayer,
+          onAddToPlaylist: onAddRemoteTracksToPlaylist,
+        ),
+      ),
+    );
+    return;
+  }
+
+  if (entry.remoteTrack != null) {
+    final queue = entry.remoteQueue.isNotEmpty
+        ? entry.remoteQueue
+        : <TrackInfo>[entry.remoteTrack!];
+    final playFuture = player.playRemote(
+      entry.remoteTrack!,
+      queue: queue,
+      queueSourceId: entry.queueSourceId ?? 'skin-home:${entry.remoteTrack!.id}',
+    );
+    if (!ref.read(listeningRoomServiceProvider).isGuest) {
+      onOpenPlayer();
+    }
+    await playFuture;
+    return;
+  }
+
+  if (entry.localTrack != null) {
+    final queue = libraryQueue.isNotEmpty
+        ? libraryQueue
+        : <LocalTrack>[entry.localTrack!];
+    final playFuture = player.playLocal(entry.localTrack!, queue: queue);
+    if (!ref.read(listeningRoomServiceProvider).isGuest) {
+      onOpenPlayer();
+    }
+    await playFuture;
+    return;
+  }
+
+  // Hero pointing at the currently playing track -> simply open player.
+  onOpenPlayer();
+}
+
+/// Shared artwork widget backed by [SourceImage] (supports local files,
+/// cached artwork, HTTP URLs, and deterministic fallback).
+class SkinArtwork extends StatelessWidget {
+  const SkinArtwork({
+    required this.source,
+    this.fallbackSource,
+    this.width,
+    this.height,
+    this.borderRadius = 10,
+    this.isCircle = false,
+    this.placeholderColor = const Color(0xFF242428),
+    this.iconSize = 28,
+    this.cacheWidth = 420,
+    super.key,
+  });
+
+  final String? source;
+  final String? fallbackSource;
+  final double? width;
+  final double? height;
+  final double borderRadius;
+  final bool isCircle;
+  final Color placeholderColor;
+  final double iconSize;
+  final int cacheWidth;
+
+  @override
+  Widget build(BuildContext context) {
+    final fallback = Container(
+      width: width,
+      height: height,
+      color: placeholderColor,
+      alignment: Alignment.center,
+      child: Icon(
+        Icons.music_note_rounded,
+        size: iconSize,
+        color: Colors.white38,
+      ),
+    );
+    final img = SourceImage(
+      source: source,
+      fallbackSource: fallbackSource,
+      fit: BoxFit.cover,
+      cacheWidth: cacheWidth,
+      fallback: fallback,
+    );
+    final sized = SizedBox(width: width, height: height, child: img);
+    if (isCircle) {
+      return ClipOval(child: sized);
+    }
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: sized,
+    );
+  }
+}
+
+/// Formats playback durations cleanly (`m:ss` or `h:mm:ss`).
+String formatSkinDuration(Duration duration) {
+  final totalSeconds = duration.inSeconds.clamp(0, 86400 * 7);
+  final hours = totalSeconds ~/ 3600;
+  final minutes = (totalSeconds % 3600) ~/ 60;
+  final seconds = totalSeconds % 60;
+  final ss = seconds.toString().padLeft(2, '0');
+  if (hours > 0) {
+    final mm = minutes.toString().padLeft(2, '0');
+    return '$hours:$mm:$ss';
+  }
+  return '$minutes:$ss';
+}
+
+/// Opens a skin-styled bottom sheet listing the active playback queue.
+Future<void> showSkinQueueSheet(
+  BuildContext context, {
+  required AppInterfaceTheme skin,
+}) async {
+  await showModalBottomSheet<void>(
+    context: context,
+    isScrollControlled: true,
+    backgroundColor: skin.surfaceColor,
+    shape: const RoundedRectangleBorder(
+      borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+    ),
+    builder: (ctx) => _SkinQueueBottomSheet(skin: skin),
+  );
+}
+
+class _SkinQueueBottomSheet extends ConsumerWidget {
+  const _SkinQueueBottomSheet({required this.skin});
+
+  final AppInterfaceTheme skin;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final queue = ref.watch(playbackQueueProvider);
+    final entries = queue.entries;
+    final currentIdx = queue.currentIndex;
+
+    return DraggableScrollableSheet(
+      initialChildSize: 0.62,
+      minChildSize: 0.35,
+      maxChildSize: 0.9,
+      expand: false,
+      builder: (context, scrollController) => Column(
+        children: [
+          const SizedBox(height: 10),
+          Container(
+            width: 38,
+            height: 4,
+            decoration: BoxDecoration(
+              color: Colors.white24,
+              borderRadius: BorderRadius.circular(99),
+            ),
+          ),
+          Padding(
+            padding: const EdgeInsets.fromLTRB(20, 14, 20, 10),
+            child: Row(
+              children: [
+                Text(
+                  'Cola de reproducción',
+                  style: TextStyle(
+                    color: skin.onSurfaceColor,
+                    fontSize: 18,
+                    fontWeight: FontWeight.w700,
+                    fontFamily: skin.displayFontFamily,
+                  ),
+                ),
+                const Spacer(),
+                Text(
+                  '${entries.length} pistas',
+                  style: TextStyle(color: skin.mutedTextColor, fontSize: 13),
+                ),
+              ],
+            ),
+          ),
+          Divider(height: 1, color: skin.borderColor),
+          Expanded(
+            child: entries.isEmpty
+                ? Center(
+                    child: Text(
+                      'No hay canciones en la cola',
+                      style: TextStyle(color: skin.mutedTextColor),
+                    ),
+                  )
+                : ListView.builder(
+                    controller: scrollController,
+                    itemCount: entries.length,
+                    itemBuilder: (context, index) {
+                      final entry = entries[index];
+                      final active = index == currentIdx;
+                      return ListTile(
+                        leading: SkinArtwork(
+                          source: entry.thumbnailUrl,
+                          width: 46,
+                          height: 46,
+                          borderRadius: skin == AppInterfaceTheme.tidal ? 4 : 8,
+                        ),
+                        title: Text(
+                          entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: active
+                                ? skin.primaryAccent
+                                : skin.onSurfaceColor,
+                            fontWeight: active
+                                ? FontWeight.w700
+                                : FontWeight.w500,
+                          ),
+                        ),
+                        subtitle: Text(
+                          entry.artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: skin.mutedTextColor,
+                            fontSize: 12.5,
+                          ),
+                        ),
+                        trailing: active
+                            ? Icon(
+                                Icons.graphic_eq_rounded,
+                                color: skin.primaryAccent,
+                                size: 20,
+                              )
+                            : null,
+                        onTap: () {
+                          unawaited(
+                            ref
+                                .read(playerControllerProvider.notifier)
+                                .playQueueIndex(index),
+                          );
+                          Navigator.of(context).pop();
+                        },
+                      );
+                    },
+                  ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Opens the native full-screen Lyrics route cleanly from any skin.
+Future<void> openSkinLyrics(BuildContext context) async {
+  FocusManager.instance.primaryFocus?.unfocus();
+  await Navigator.of(context).push<void>(buildLyricsPageRoute(context));
+}

@@ -1,7 +1,9 @@
+import 'dart:io' show Platform;
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
 
+import '../../../../core/animation/frame_rate_ticker_provider.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_ui.dart';
 
@@ -31,27 +33,71 @@ class AnimatedVoiceSearchButton extends StatefulWidget {
 }
 
 class _AnimatedVoiceSearchButtonState extends State<AnimatedVoiceSearchButton>
-    with SingleTickerProviderStateMixin {
+    with WidgetsBindingObserver {
+  // Keep decorative voice pulse throttled on desktop/Linux so idle laptops
+  // do not wake the UI and raster threads 60 times per second.
+  late final FrameRateTickerProvider _vsync = FrameRateTickerProvider(
+    maxFramesPerSecond: !AppPlatform.isFlutterTest && Platform.isLinux ? 12 : 30,
+  );
   late final AnimationController _controller;
+  bool _tickerEnabled = true;
+  bool _appResumed = true;
 
   @override
   void initState() {
     super.initState();
+    WidgetsBinding.instance.addObserver(this);
+    _appResumed =
+        WidgetsBinding.instance.lifecycleState == null ||
+        WidgetsBinding.instance.lifecycleState == AppLifecycleState.resumed;
     _controller = AnimationController(
-      vsync: this,
+      vsync: _vsync,
       duration: const Duration(milliseconds: 2400),
       animationBehavior: AppPlatform.isFlutterTest
           ? AnimationBehavior.normal
           : AnimationBehavior.preserve,
     );
-    if (!AppPlatform.isFlutterTest) {
-      _controller.repeat();
+    _syncLoop();
+  }
+
+  @override
+  void didChangeDependencies() {
+    super.didChangeDependencies();
+    _vsync.setDisplayRefreshRate(View.of(context).display.refreshRate);
+    final nextEnabled = TickerMode.valuesOf(context).enabled;
+    if (_tickerEnabled != nextEnabled) {
+      _tickerEnabled = nextEnabled;
+      _syncLoop();
+    }
+  }
+
+  @override
+  void didChangeAppLifecycleState(AppLifecycleState state) {
+    final nextResumed = state == AppLifecycleState.resumed;
+    if (_appResumed != nextResumed) {
+      _appResumed = nextResumed;
+      _syncLoop();
+    }
+  }
+
+  void _syncLoop() {
+    if (AppPlatform.isFlutterTest) return;
+    final shouldRun = _tickerEnabled && _appResumed;
+    _vsync.enabled = shouldRun;
+    if (shouldRun) {
+      if (!_controller.isAnimating) {
+        _controller.repeat();
+      }
+    } else {
+      _controller.stop();
     }
   }
 
   @override
   void dispose() {
+    WidgetsBinding.instance.removeObserver(this);
     _controller.dispose();
+    _vsync.dispose();
     super.dispose();
   }
 

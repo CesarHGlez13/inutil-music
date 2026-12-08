@@ -1,0 +1,1928 @@
+import 'dart:async';
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
+
+import '../../../../core/theme/app_interface_theme.dart';
+import '../pages/remote_collection_detail_page.dart';
+import '../providers/music_providers.dart';
+import 'skin_data_bridge.dart';
+
+/// Renders the active cloned music-app Home screen connected to Inutix Music's
+/// real recommendations, history, releases, and playback controllers.
+class SkinnedHomeView extends ConsumerWidget {
+  const SkinnedHomeView({
+    required this.skin,
+    required this.bottomContentPadding,
+    required this.onOpenPlayer,
+    required this.onOpenSearch,
+    required this.onOpenLibrary,
+    required this.onOpenSettings,
+    required this.onAddRemoteTracksToPlaylist,
+    super.key,
+  });
+
+  final AppInterfaceTheme skin;
+  final double bottomContentPadding;
+  final VoidCallback onOpenPlayer;
+  final VoidCallback onOpenSearch;
+  final VoidCallback onOpenLibrary;
+  final VoidCallback onOpenSettings;
+  final AddRemoteTracksToPlaylist onAddRemoteTracksToPlaylist;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final data = watchSkinHomeFeed(ref);
+
+    Future<void> handleRefresh() async {
+      await ref.read(homeRecommendationsProvider.notifier).refresh();
+    }
+
+    Future<void> handleActivate(SkinMediaEntry entry) {
+      return activateSkinMediaEntry(
+        context: context,
+        ref: ref,
+        entry: entry,
+        libraryQueue: data.libraryTracks,
+        onOpenPlayer: onOpenPlayer,
+        onAddRemoteTracksToPlaylist: onAddRemoteTracksToPlaylist,
+      );
+    }
+
+    return switch (skin) {
+      AppInterfaceTheme.appleMusic => _AppleMusicHomeView(
+        data: data,
+        bottomPadding: bottomContentPadding,
+        onRefresh: handleRefresh,
+        onActivate: handleActivate,
+        onOpenSettings: onOpenSettings,
+      ),
+      AppInterfaceTheme.tidal => _TidalHomeView(
+        data: data,
+        bottomPadding: bottomContentPadding,
+        onRefresh: handleRefresh,
+        onActivate: handleActivate,
+        onOpenPlayer: onOpenPlayer,
+        onOpenLibrary: onOpenLibrary,
+        onOpenSettings: onOpenSettings,
+      ),
+      AppInterfaceTheme.spotify => _SpotifyHomeView(
+        data: data,
+        bottomPadding: bottomContentPadding,
+        onRefresh: handleRefresh,
+        onActivate: handleActivate,
+        onOpenSettings: onOpenSettings,
+      ),
+      AppInterfaceTheme.youtubeMusic => _YouTubeMusicHomeView(
+        data: data,
+        bottomPadding: bottomContentPadding,
+        onRefresh: handleRefresh,
+        onActivate: handleActivate,
+        onOpenSearch: onOpenSearch,
+        onOpenSettings: onOpenSettings,
+      ),
+      AppInterfaceTheme.original => const SizedBox.shrink(),
+    };
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 1. APPLE MUSIC HOME (Coffee-Expert/Apple-Music-New-UI + iOS Apple Music)
+// ═════════════════════════════════════════════════════════════════════════════
+
+class _AppleMusicHomeView extends StatelessWidget {
+  const _AppleMusicHomeView({
+    required this.data,
+    required this.bottomPadding,
+    required this.onRefresh,
+    required this.onActivate,
+    required this.onOpenSettings,
+  });
+
+  final SkinHomeFeedData data;
+  final double bottomPadding;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final topPicks = data.heroItems.isNotEmpty
+        ? data.heroItems.take(8).toList(growable: false)
+        : data.quickPickTracks.take(8).toList(growable: false);
+    final spatialItems = data.quickPickTracks.length > 3
+        ? data.quickPickTracks.skip(2).take(10).toList(growable: false)
+        : data.quickPickTracks;
+    final recentItems = data.recentTracks.isNotEmpty
+        ? data.recentTracks
+        : data.quickPickTracks.reversed.take(8).toList(growable: false);
+    final collectionItems = data.collections.isNotEmpty
+        ? data.collections
+        : data.releases;
+
+    return ColoredBox(
+      color: AppInterfaceTheme.appleMusic.canvasColor,
+      child: RefreshIndicator(
+        color: AppInterfaceTheme.appleMusic.primaryAccent,
+        backgroundColor: AppInterfaceTheme.appleMusic.surfaceColor,
+        onRefresh: onRefresh,
+        child: CustomScrollView(
+          key: const ValueKey('skin-home-apple-music'),
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Inicio',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 34,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.8,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: onOpenSettings,
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: const BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: SweepGradient(
+                              colors: [
+                                Color(0xFFFA2D48),
+                                Color(0xFF8B5CF6),
+                                Color(0xFF38BDF8),
+                                Color(0xFFFA2D48),
+                              ],
+                            ),
+                          ),
+                          padding: const EdgeInsets.all(2),
+                          child: CircleAvatar(
+                            backgroundColor: const Color(0xFF1C1C1E),
+                            child: Text(
+                              data.userInitial,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (data.isLoading)
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.symmetric(vertical: 48),
+                  child: Center(
+                    child: CircularProgressIndicator(color: Color(0xFFFA2D48)),
+                  ),
+                ),
+              ),
+            if (topPicks.isNotEmpty) ...[
+              const SliverToBoxAdapter(
+                child: Padding(
+                  padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  child: Text(
+                    'Selección para ti',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 362,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: topPicks.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 14),
+                    itemBuilder: (context, index) {
+                      final entry = topPicks[index];
+                      final eyebrow = entry.eyebrow ??
+                          (index == 0 ? 'Éxitos del momento' : 'Para ti');
+                      return _AppleEditorialTallCard(
+                        entry: entry,
+                        eyebrow: eyebrow,
+                        onTap: () => unawaited(onActivate(entry)),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+            if (spatialItems.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _AppleSquareShelf(
+                  title: 'Audio Espacial',
+                  entries: spatialItems,
+                  onActivate: onActivate,
+                ),
+              ),
+            if (collectionItems.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _AppleSquareShelf(
+                  title: 'Te recomendamos',
+                  entries: collectionItems,
+                  onActivate: onActivate,
+                ),
+              ),
+            if (recentItems.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _AppleSquareShelf(
+                  title: 'Escuchado recientemente',
+                  entries: recentItems,
+                  onActivate: onActivate,
+                ),
+              ),
+            if (data.releases.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _AppleSquareShelf(
+                  title: 'Nuevos lanzamientos',
+                  entries: data.releases,
+                  onActivate: onActivate,
+                ),
+              ),
+            SliverToBoxAdapter(child: SizedBox(height: bottomPadding + 28)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AppleEditorialTallCard extends StatelessWidget {
+  const _AppleEditorialTallCard({
+    required this.entry,
+    required this.eyebrow,
+    required this.onTap,
+  });
+
+  final SkinMediaEntry entry;
+  final String eyebrow;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      onTap: onTap,
+      child: SizedBox(
+        width: 248,
+        child: Column(
+          crossAxisAlignment: CrossAxisAlignment.start,
+          children: [
+            Text(
+              eyebrow,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Color(0xFF98989F),
+                fontSize: 13.5,
+                fontWeight: FontWeight.w500,
+              ),
+            ),
+            const SizedBox(height: 8),
+            Expanded(
+              child: ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    SkinArtwork(
+                      source: entry.artworkUrl,
+                      fallbackSource: entry.fallbackArtworkUrl,
+                      borderRadius: 0,
+                      cacheWidth: 520,
+                    ),
+                    // Apple Music frosted/darkened editorial bottom caption plate
+                    Positioned(
+                      left: 0,
+                      right: 0,
+                      bottom: 0,
+                      child: ClipRect(
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
+                          child: Container(
+                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
+                            decoration: BoxDecoration(
+                              gradient: LinearGradient(
+                                begin: Alignment.topCenter,
+                                end: Alignment.bottomCenter,
+                                colors: [
+                                  Colors.black.withValues(alpha: 0.42),
+                                  Colors.black.withValues(alpha: 0.78),
+                                ],
+                              ),
+                            ),
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                Text(
+                                  entry.title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 17,
+                                    fontWeight: FontWeight.w700,
+                                    letterSpacing: -0.2,
+                                  ),
+                                ),
+                                const SizedBox(height: 3),
+                                Text(
+                                  entry.subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  textAlign: TextAlign.center,
+                                  style: const TextStyle(
+                                    color: Color(0xFFD1D1D6),
+                                    fontSize: 13.5,
+                                    fontWeight: FontWeight.w400,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _AppleSquareShelf extends StatelessWidget {
+  const _AppleSquareShelf({
+    required this.title,
+    required this.entries,
+    required this.onActivate,
+  });
+
+  final String title;
+  final List<SkinMediaEntry> entries;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Text(
+                  title,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                const Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFF98989F),
+                  size: 22,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 214,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: entries.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return GestureDetector(
+                  onTap: () => unawaited(onActivate(entry)),
+                  child: SizedBox(
+                    width: 158,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkinArtwork(
+                          source: entry.artworkUrl,
+                          fallbackSource: entry.fallbackArtworkUrl,
+                          width: 158,
+                          height: 158,
+                          borderRadius: 11,
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          entry.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFF98989F),
+                            fontSize: 12.5,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 2. TIDAL / OPENTUNE HOME (yyan115/tidal-app)
+// ═════════════════════════════════════════════════════════════════════════════
+
+class _TidalHomeView extends ConsumerWidget {
+  const _TidalHomeView({
+    required this.data,
+    required this.bottomPadding,
+    required this.onRefresh,
+    required this.onActivate,
+    required this.onOpenPlayer,
+    required this.onOpenLibrary,
+    required this.onOpenSettings,
+  });
+
+  final SkinHomeFeedData data;
+  final double bottomPadding;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+  final VoidCallback onOpenPlayer;
+  final VoidCallback onOpenLibrary;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final hero = data.continueListeningHero;
+    final snap = data.snapshot;
+    final isPlaying = snap?.wantsToPlay ?? false;
+    final durationMs = snap?.duration?.inMilliseconds ?? 0;
+    final positionMs = snap?.position.inMilliseconds ?? 0;
+    final progress = durationMs > 0
+        ? (positionMs / durationMs).clamp(0.0, 1.0)
+        : 0.35;
+    final savedAlbums = data.collections.isNotEmpty
+        ? data.collections
+        : data.releases.isNotEmpty
+        ? data.releases
+        : data.quickPickTracks.skip(1).take(10).toList(growable: false);
+    final hifiTracks = data.quickPickTracks.take(12).toList(growable: false);
+
+    return ColoredBox(
+      color: AppInterfaceTheme.tidal.canvasColor,
+      child: RefreshIndicator(
+        color: AppInterfaceTheme.tidal.secondaryAccent,
+        backgroundColor: AppInterfaceTheme.tidal.surfaceColor,
+        onRefresh: onRefresh,
+        child: CustomScrollView(
+          key: const ValueKey('skin-home-tidal'),
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 16, 4),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      // Minimal OpenTune / TIDAL brand row + settings gear
+                      Row(
+                        children: [
+                          Container(
+                            width: 24,
+                            height: 24,
+                            decoration: BoxDecoration(
+                              shape: BoxShape.circle,
+                              border: Border.all(
+                                color: const Color(0xFF6DA6FF),
+                                width: 1.5,
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: const Icon(
+                              Icons.graphic_eq_rounded,
+                              size: 13,
+                              color: Color(0xFF6DA6FF),
+                            ),
+                          ),
+                          const SizedBox(width: 10),
+                          const Text(
+                            'OpenTune',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 13.5,
+                              fontWeight: FontWeight.w500,
+                              letterSpacing: 1.4,
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            onPressed: onOpenSettings,
+                            icon: const Icon(
+                              Icons.settings_outlined,
+                              color: Color(0xFFD8D8DF),
+                              size: 22,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 8),
+                      const Text(
+                        'Inicio',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.6,
+                        ),
+                      ),
+                      const SizedBox(height: 20),
+                      const Text(
+                        'CONTINUAR ESCUCHANDO',
+                        style: TextStyle(
+                          color: Color(0xFF8C8D96),
+                          fontSize: 11,
+                          fontWeight: FontWeight.w600,
+                          letterSpacing: 1.8,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (hero != null)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 12, 20, 4),
+                  child: Column(
+                    children: [
+                      GestureDetector(
+                        onTap: () {
+                          if (snap != null &&
+                              (snap.title?.trim().isNotEmpty ?? false)) {
+                            onOpenPlayer();
+                          } else {
+                            unawaited(onActivate(hero));
+                          }
+                        },
+                        child: AspectRatio(
+                          aspectRatio: 16 / 10.5,
+                          child: ClipRRect(
+                            borderRadius: BorderRadius.circular(14),
+                            child: Stack(
+                              fit: StackFit.expand,
+                              children: [
+                                SkinArtwork(
+                                  source: hero.artworkUrl,
+                                  fallbackSource: hero.fallbackArtworkUrl,
+                                  borderRadius: 0,
+                                  cacheWidth: 680,
+                                ),
+                                Container(
+                                  decoration: BoxDecoration(
+                                    gradient: LinearGradient(
+                                      begin: Alignment.topCenter,
+                                      end: Alignment.bottomCenter,
+                                      colors: [
+                                        Colors.black.withValues(alpha: 0.25),
+                                        Colors.transparent,
+                                        Colors.black.withValues(alpha: 0.65),
+                                      ],
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  top: 12,
+                                  left: 12,
+                                  child: Container(
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 10,
+                                      vertical: 5,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      color: Colors.black.withValues(
+                                        alpha: 0.72,
+                                      ),
+                                      borderRadius: BorderRadius.circular(5),
+                                      border: Border.all(
+                                        color: const Color(0x40E2BE74),
+                                      ),
+                                    ),
+                                    child: const Text(
+                                      'FLAC · 24 bit · 192 kHz',
+                                      style: TextStyle(
+                                        fontFamily: 'SpaceMono',
+                                        color: Color(0xFFE9E2D0),
+                                        fontSize: 10.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                Positioned(
+                                  left: 16,
+                                  right: 16,
+                                  bottom: 12,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(99),
+                                    child: LinearProgressIndicator(
+                                      value: progress,
+                                      minHeight: 2.5,
+                                      backgroundColor: Colors.white24,
+                                      valueColor: const AlwaysStoppedAnimation(
+                                        Colors.white,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(height: 16),
+                      Row(
+                        children: [
+                          Expanded(
+                            child: GestureDetector(
+                              onTap: () => unawaited(onActivate(hero)),
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    hero.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 22,
+                                      fontWeight: FontWeight.w700,
+                                      letterSpacing: -0.3,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 3),
+                                  Text(
+                                    hero.subtitle,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFF8C8D96),
+                                      fontSize: 14,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 14),
+                          Material(
+                            color: const Color(0xFFF3F3F5),
+                            shape: const CircleBorder(),
+                            child: InkWell(
+                              customBorder: const CircleBorder(),
+                              onTap: () {
+                                if (snap != null &&
+                                    (snap.title?.trim().isNotEmpty ?? false)) {
+                                  unawaited(
+                                    ref
+                                        .read(playerControllerProvider.notifier)
+                                        .togglePlayPause(),
+                                  );
+                                } else {
+                                  unawaited(onActivate(hero));
+                                }
+                              },
+                              child: SizedBox(
+                                width: 54,
+                                height: 54,
+                                child: Icon(
+                                  isPlaying
+                                      ? Icons.pause_rounded
+                                      : Icons.play_arrow_rounded,
+                                  color: const Color(0xFF0A0A0D),
+                                  size: 30,
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            if (savedAlbums.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _TidalShelf(
+                  title: 'Álbumes y mixes',
+                  actionLabel: 'Ver todo →',
+                  onAction: onOpenLibrary,
+                  entries: savedAlbums,
+                  onActivate: onActivate,
+                ),
+              ),
+            if (hifiTracks.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _TidalShelf(
+                  title: 'Master Hi-Fi para ti',
+                  actionLabel: null,
+                  onAction: null,
+                  entries: hifiTracks,
+                  onActivate: onActivate,
+                ),
+              ),
+            if (data.recentTracks.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _TidalShelf(
+                  title: 'Historial reciente',
+                  actionLabel: null,
+                  onAction: null,
+                  entries: data.recentTracks,
+                  onActivate: onActivate,
+                ),
+              ),
+            SliverToBoxAdapter(child: SizedBox(height: bottomPadding + 28)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _TidalShelf extends StatelessWidget {
+  const _TidalShelf({
+    required this.title,
+    required this.actionLabel,
+    required this.onAction,
+    required this.entries,
+    required this.onActivate,
+  });
+
+  final String title;
+  final String? actionLabel;
+  final VoidCallback? onAction;
+  final List<SkinMediaEntry> entries;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 28),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.3,
+                    ),
+                  ),
+                ),
+                if (actionLabel != null && onAction != null)
+                  GestureDetector(
+                    onTap: onAction,
+                    child: Text(
+                      actionLabel!,
+                      style: const TextStyle(
+                        color: Color(0xFF6DA6FF),
+                        fontSize: 13.5,
+                        fontWeight: FontWeight.w500,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 14),
+          SizedBox(
+            height: 208,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: entries.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return GestureDetector(
+                  onTap: () => unawaited(onActivate(entry)),
+                  child: SizedBox(
+                    width: 154,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Container(
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(12),
+                            border: Border.all(
+                              color: const Color(0xFF24242A),
+                            ),
+                          ),
+                          child: SkinArtwork(
+                            source: entry.artworkUrl,
+                            fallbackSource: entry.fallbackArtworkUrl,
+                            width: 154,
+                            height: 154,
+                            borderRadius: 11,
+                          ),
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          entry.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFF8C8D96),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 3. SPOTIFY HOME (ChunhThanhDe/spotify-with-flutter + Spotify Mobile)
+// ═════════════════════════════════════════════════════════════════════════════
+
+enum _SpotifyHomeFilter { all, music, discover, local }
+
+class _SpotifyHomeView extends StatefulWidget {
+  const _SpotifyHomeView({
+    required this.data,
+    required this.bottomPadding,
+    required this.onRefresh,
+    required this.onActivate,
+    required this.onOpenSettings,
+  });
+
+  final SkinHomeFeedData data;
+  final double bottomPadding;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+  final VoidCallback onOpenSettings;
+
+  @override
+  State<_SpotifyHomeView> createState() => _SpotifyHomeViewState();
+}
+
+class _SpotifyHomeViewState extends State<_SpotifyHomeView> {
+  _SpotifyHomeFilter _filter = _SpotifyHomeFilter.all;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = widget.data;
+    final quickGridPool = <SkinMediaEntry>[
+      ...data.recentTracks.take(4),
+      ...data.collections.take(4),
+      ...data.quickPickTracks.take(6),
+    ];
+    final seenQuick = <String>{};
+    final quickGrid = <SkinMediaEntry>[
+      for (final item in quickGridPool)
+        if (seenQuick.add(item.id)) item,
+    ].take(6).toList(growable: false);
+
+    final localEntries = <SkinMediaEntry>[
+      for (final t in data.libraryTracks.take(14))
+        SkinMediaEntry(
+          id: 'sp-loc:${t.id}',
+          title: t.title,
+          subtitle: t.artist,
+          artworkUrl: t.thumbnailPath ?? t.thumbnailUrl,
+          fallbackArtworkUrl: t.thumbnailUrl,
+          localTrack: t,
+        ),
+    ];
+
+    final madeForYou = data.collections.isNotEmpty
+        ? data.collections
+        : data.quickPickTracks.take(10).toList(growable: false);
+
+    return ColoredBox(
+      color: AppInterfaceTheme.spotify.canvasColor,
+      child: RefreshIndicator(
+        color: AppInterfaceTheme.spotify.primaryAccent,
+        backgroundColor: AppInterfaceTheme.spotify.chromeColor,
+        onRefresh: widget.onRefresh,
+        child: CustomScrollView(
+          key: const ValueKey('skin-home-spotify'),
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 14, 16, 14),
+                  child: SingleChildScrollView(
+                    scrollDirection: Axis.horizontal,
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          onTap: widget.onOpenSettings,
+                          child: CircleAvatar(
+                            radius: 17,
+                            backgroundColor: const Color(0xFF1ED760),
+                            child: Text(
+                              data.userInitial,
+                              style: const TextStyle(
+                                color: Colors.black,
+                                fontWeight: FontWeight.w800,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                        for (final item in const [
+                          (_SpotifyHomeFilter.all, 'Todo'),
+                          (_SpotifyHomeFilter.music, 'Música'),
+                          (_SpotifyHomeFilter.discover, 'Descubrir'),
+                          (_SpotifyHomeFilter.local, 'Local'),
+                        ]) ...[
+                          Padding(
+                            padding: const EdgeInsets.only(right: 8),
+                            child: GestureDetector(
+                              onTap: () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _filter = item.$1);
+                              },
+                              child: AnimatedContainer(
+                                duration: const Duration(milliseconds: 180),
+                                padding: const EdgeInsets.symmetric(
+                                  horizontal: 16,
+                                  vertical: 8,
+                                ),
+                                decoration: BoxDecoration(
+                                  color: _filter == item.$1
+                                      ? const Color(0xFF1ED760)
+                                      : const Color(0xFF282828),
+                                  borderRadius: BorderRadius.circular(999),
+                                ),
+                                child: Text(
+                                  item.$2,
+                                  style: TextStyle(
+                                    color: _filter == item.$1
+                                        ? Colors.black
+                                        : Colors.white,
+                                    fontSize: 13,
+                                    fontWeight: FontWeight.w600,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            // Signature 2-column compact quick-access grid
+            if (quickGrid.isNotEmpty && _filter != _SpotifyHomeFilter.local)
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(16, 2, 16, 10),
+                sliver: SliverGrid(
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final entry = quickGrid[index];
+                    return GestureDetector(
+                      onTap: () => unawaited(widget.onActivate(entry)),
+                      child: Container(
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF282828),
+                          borderRadius: BorderRadius.circular(6),
+                        ),
+                        clipBehavior: Clip.antiAlias,
+                        child: Row(
+                          children: [
+                            SkinArtwork(
+                              source: entry.artworkUrl,
+                              fallbackSource: entry.fallbackArtworkUrl,
+                              width: 56,
+                              height: 56,
+                              borderRadius: 0,
+                              cacheWidth: 200,
+                            ),
+                            const SizedBox(width: 10),
+                            Expanded(
+                              child: Padding(
+                                padding: const EdgeInsets.only(right: 8),
+                                child: Text(
+                                  entry.title,
+                                  maxLines: 2,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.2,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }, childCount: quickGrid.length),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 2,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    mainAxisExtent: 56,
+                  ),
+                ),
+              ),
+            if (_filter == _SpotifyHomeFilter.local && localEntries.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _SpotifySquareShelf(
+                  title: 'En tu dispositivo',
+                  entries: localEntries,
+                  cardSize: 148,
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            if (_filter != _SpotifyHomeFilter.local && madeForYou.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _SpotifySquareShelf(
+                  title: 'Hecho para ${data.userName}',
+                  entries: madeForYou,
+                  cardSize: 152,
+                  showGreenTag: true,
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            if (_filter != _SpotifyHomeFilter.discover &&
+                data.recentTracks.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _SpotifySquareShelf(
+                  title: 'Escuchado recientemente',
+                  entries: data.recentTracks,
+                  cardSize: 124,
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            if (data.artists.isNotEmpty && _filter != _SpotifyHomeFilter.local)
+              SliverToBoxAdapter(
+                child: _SpotifyArtistsShelf(
+                  title: 'Tus artistas favoritos',
+                  entries: data.artists,
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            if (data.quickPickTracks.isNotEmpty &&
+                _filter != _SpotifyHomeFilter.local)
+              SliverToBoxAdapter(
+                child: _SpotifySquareShelf(
+                  title: 'Recomendaciones de hoy',
+                  entries: data.quickPickTracks,
+                  cardSize: 148,
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            if (data.releases.isNotEmpty && _filter != _SpotifyHomeFilter.local)
+              SliverToBoxAdapter(
+                child: _SpotifySquareShelf(
+                  title: 'Novedades para ti',
+                  entries: data.releases,
+                  cardSize: 148,
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: SizedBox(height: widget.bottomPadding + 28),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _SpotifySquareShelf extends StatelessWidget {
+  const _SpotifySquareShelf({
+    required this.title,
+    required this.entries,
+    required this.cardSize,
+    required this.onActivate,
+    this.showGreenTag = false,
+  });
+
+  final String title;
+  final List<SkinMediaEntry> entries;
+  final double cardSize;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+  final bool showGreenTag;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: cardSize + 52,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: entries.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return GestureDetector(
+                  onTap: () => unawaited(onActivate(entry)),
+                  child: SizedBox(
+                    width: cardSize,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        Stack(
+                          children: [
+                            SkinArtwork(
+                              source: entry.artworkUrl,
+                              fallbackSource: entry.fallbackArtworkUrl,
+                              width: cardSize,
+                              height: cardSize,
+                              borderRadius: 6,
+                            ),
+                            if (showGreenTag)
+                              Positioned(
+                                left: 0,
+                                bottom: 10,
+                                child: Container(
+                                  width: 4,
+                                  height: 22,
+                                  color: const Color(0xFF1ED760),
+                                ),
+                              ),
+                          ],
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          entry.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFB3B3B3),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _SpotifyArtistsShelf extends StatelessWidget {
+  const _SpotifyArtistsShelf({
+    required this.title,
+    required this.entries,
+    required this.onActivate,
+  });
+
+  final String title;
+  final List<SkinMediaEntry> entries;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 22),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 22,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 170,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: entries.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return GestureDetector(
+                  onTap: () => unawaited(onActivate(entry)),
+                  child: SizedBox(
+                    width: 128,
+                    child: Column(
+                      children: [
+                        SkinArtwork(
+                          source: entry.artworkUrl,
+                          width: 128,
+                          height: 128,
+                          isCircle: true,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w700,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+// ═════════════════════════════════════════════════════════════════════════════
+// 4. YOUTUBE MUSIC HOME (Akinsola1/YouTube_music_clone + YTM Mobile)
+// ═════════════════════════════════════════════════════════════════════════════
+
+class _YouTubeMusicHomeView extends StatefulWidget {
+  const _YouTubeMusicHomeView({
+    required this.data,
+    required this.bottomPadding,
+    required this.onRefresh,
+    required this.onActivate,
+    required this.onOpenSearch,
+    required this.onOpenSettings,
+  });
+
+  final SkinHomeFeedData data;
+  final double bottomPadding;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+  final VoidCallback onOpenSearch;
+  final VoidCallback onOpenSettings;
+
+  @override
+  State<_YouTubeMusicHomeView> createState() => _YouTubeMusicHomeViewState();
+}
+
+class _YouTubeMusicHomeViewState extends State<_YouTubeMusicHomeView> {
+  static const _moods = [
+    'Energía',
+    'Entrenamiento',
+    'Relax',
+    'Concentración',
+    'Viaje',
+  ];
+  int? _selectedMood;
+
+  @override
+  Widget build(BuildContext context) {
+    final data = widget.data;
+    final glowColor =
+        data.activeCoverAccent ?? const Color(0xFF4A192C);
+
+    final quickPicks = data.quickPickTracks.isNotEmpty
+        ? data.quickPickTracks
+        : data.recentTracks;
+    final pageCount = (quickPicks.length / 4).ceil().clamp(0, 5);
+    final speedDial = <SkinMediaEntry>[
+      ...data.recentTracks.take(5),
+      ...data.quickPickTracks.take(9),
+    ];
+    final seenDial = <String>{};
+    final dialGrid = <SkinMediaEntry>[
+      for (final e in speedDial)
+        if (seenDial.add(e.id)) e,
+    ].take(9).toList(growable: false);
+
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        color: AppInterfaceTheme.youtubeMusic.canvasColor,
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: const Alignment(0, -0.35),
+          colors: [
+            glowColor.withValues(alpha: 0.42),
+            AppInterfaceTheme.youtubeMusic.canvasColor,
+          ],
+        ),
+      ),
+      child: RefreshIndicator(
+        color: Colors.white,
+        backgroundColor: const Color(0xFF212121),
+        onRefresh: widget.onRefresh,
+        child: CustomScrollView(
+          key: const ValueKey('skin-home-youtube-music'),
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: SafeArea(
+                bottom: false,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    // YTM top app bar
+                    Padding(
+                      padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
+                      child: Row(
+                        children: [
+                          Container(
+                            width: 28,
+                            height: 28,
+                            decoration: const BoxDecoration(
+                              color: Color(0xFFFF0033),
+                              shape: BoxShape.circle,
+                            ),
+                            alignment: Alignment.center,
+                            child: Container(
+                              width: 18,
+                              height: 18,
+                              decoration: BoxDecoration(
+                                shape: BoxShape.circle,
+                                border: Border.all(
+                                  color: Colors.white,
+                                  width: 1.4,
+                                ),
+                              ),
+                              alignment: Alignment.center,
+                              child: const Icon(
+                                Icons.play_arrow_rounded,
+                                size: 12,
+                                color: Colors.white,
+                              ),
+                            ),
+                          ),
+                          const SizedBox(width: 8),
+                          const Text(
+                            'Music',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 22,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.6,
+                            ),
+                          ),
+                          const Spacer(),
+                          IconButton(
+                            onPressed: widget.onOpenSearch,
+                            icon: const Icon(
+                              Icons.search_rounded,
+                              color: Colors.white,
+                              size: 24,
+                            ),
+                          ),
+                          GestureDetector(
+                            onTap: widget.onOpenSettings,
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 6,
+                              ),
+                              child: CircleAvatar(
+                                radius: 14,
+                                backgroundColor: const Color(0xFF3A3A3A),
+                                child: Text(
+                                  data.userInitial,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12,
+                                    fontWeight: FontWeight.w700,
+                                  ),
+                                ),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    // YTM translucent mood filter pills
+                    SizedBox(
+                      height: 36,
+                      child: ListView.separated(
+                        padding: const EdgeInsets.symmetric(horizontal: 16),
+                        scrollDirection: Axis.horizontal,
+                        itemCount: _moods.length,
+                        separatorBuilder: (_, _) => const SizedBox(width: 8),
+                        itemBuilder: (context, index) {
+                          final selected = _selectedMood == index;
+                          return GestureDetector(
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              setState(() {
+                                _selectedMood = selected ? null : index;
+                              });
+                            },
+                            child: AnimatedContainer(
+                              duration: const Duration(milliseconds: 160),
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              alignment: Alignment.center,
+                              decoration: BoxDecoration(
+                                color: selected
+                                    ? Colors.white
+                                    : Colors.white.withValues(alpha: 0.10),
+                                borderRadius: BorderRadius.circular(8),
+                                border: Border.all(
+                                  color: selected
+                                      ? Colors.white
+                                      : Colors.white.withValues(alpha: 0.14),
+                                ),
+                              ),
+                              child: Text(
+                                _moods[index],
+                                style: TextStyle(
+                                  color: selected ? Colors.black : Colors.white,
+                                  fontSize: 13.5,
+                                  fontWeight: FontWeight.w500,
+                                ),
+                              ),
+                            ),
+                          );
+                        },
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            // Signature 4-row horizontal PageView "Selecciones rápidas"
+            if (pageCount > 0) ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 22, 16, 10),
+                  child: Row(
+                    crossAxisAlignment: CrossAxisAlignment.end,
+                    children: [
+                      const Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'EMPIEZA UNA RADIO CON UNA CANCIÓN',
+                              style: TextStyle(
+                                color: Color(0xFFAAAAAA),
+                                fontSize: 11,
+                                fontWeight: FontWeight.w500,
+                                letterSpacing: 0.6,
+                              ),
+                            ),
+                            SizedBox(height: 2),
+                            Text(
+                              'Selecciones rápidas',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 22,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                      OutlinedButton(
+                        onPressed: () {
+                          if (quickPicks.isNotEmpty) {
+                            unawaited(widget.onActivate(quickPicks.first));
+                          }
+                        },
+                        style: OutlinedButton.styleFrom(
+                          foregroundColor: Colors.white,
+                          side: const BorderSide(color: Colors.white24),
+                          padding: const EdgeInsets.symmetric(
+                            horizontal: 12,
+                            vertical: 4,
+                          ),
+                          minimumSize: const Size(0, 30),
+                          shape: const StadiumBorder(),
+                        ),
+                        child: const Text(
+                          'Reproducir todo',
+                          style: TextStyle(fontSize: 12),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 268,
+                  child: PageView.builder(
+                    controller: PageController(viewportFraction: 0.90),
+                    padEnds: false,
+                    itemCount: pageCount,
+                    itemBuilder: (context, pageIndex) {
+                      final start = pageIndex * 4;
+                      final slice = quickPicks
+                          .skip(start)
+                          .take(4)
+                          .toList(growable: false);
+                      return Padding(
+                        padding: EdgeInsets.only(
+                          left: pageIndex == 0 ? 16 : 6,
+                          right: 8,
+                        ),
+                        child: Column(
+                          children: [
+                            for (final entry in slice)
+                              InkWell(
+                                borderRadius: BorderRadius.circular(8),
+                                onTap: () =>
+                                    unawaited(widget.onActivate(entry)),
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 6,
+                                  ),
+                                  child: Row(
+                                    children: [
+                                      SkinArtwork(
+                                        source: entry.artworkUrl,
+                                        fallbackSource:
+                                            entry.fallbackArtworkUrl,
+                                        width: 52,
+                                        height: 52,
+                                        borderRadius: 4,
+                                        cacheWidth: 180,
+                                      ),
+                                      const SizedBox(width: 12),
+                                      Expanded(
+                                        child: Column(
+                                          crossAxisAlignment:
+                                              CrossAxisAlignment.start,
+                                          children: [
+                                            Text(
+                                              entry.title,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Colors.white,
+                                                fontSize: 14.5,
+                                                fontWeight: FontWeight.w600,
+                                              ),
+                                            ),
+                                            const SizedBox(height: 2),
+                                            Text(
+                                              entry.subtitle,
+                                              maxLines: 1,
+                                              overflow: TextOverflow.ellipsis,
+                                              style: const TextStyle(
+                                                color: Color(0xFFAAAAAA),
+                                                fontSize: 12.5,
+                                              ),
+                                            ),
+                                          ],
+                                        ),
+                                      ),
+                                      const Icon(
+                                        Icons.more_vert_rounded,
+                                        color: Color(0xFFAAAAAA),
+                                        size: 20,
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                          ],
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            ],
+            // Signature 3x3 "Marcado rápido" (Speed Dial)
+            if (dialGrid.length >= 3) ...[
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 22, 16, 12),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        data.userName.toUpperCase(),
+                        style: const TextStyle(
+                          color: Color(0xFFAAAAAA),
+                          fontSize: 11,
+                          letterSpacing: 0.8,
+                        ),
+                      ),
+                      const SizedBox(height: 2),
+                      const Text(
+                        'Marcado rápido',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 22,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.4,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.symmetric(horizontal: 16),
+                sliver: SliverGrid(
+                  delegate: SliverChildBuilderDelegate((context, index) {
+                    final entry = dialGrid[index];
+                    return GestureDetector(
+                      onTap: () => unawaited(widget.onActivate(entry)),
+                      child: ClipRRect(
+                        borderRadius: BorderRadius.circular(6),
+                        child: Stack(
+                          fit: StackFit.expand,
+                          children: [
+                            SkinArtwork(
+                              source: entry.artworkUrl,
+                              fallbackSource: entry.fallbackArtworkUrl,
+                              borderRadius: 0,
+                              cacheWidth: 280,
+                            ),
+                            DecoratedBox(
+                              decoration: BoxDecoration(
+                                gradient: LinearGradient(
+                                  begin: Alignment.topCenter,
+                                  end: Alignment.bottomCenter,
+                                  colors: [
+                                    Colors.transparent,
+                                    Colors.black.withValues(alpha: 0.78),
+                                  ],
+                                ),
+                              ),
+                            ),
+                            Positioned(
+                              left: 7,
+                              right: 7,
+                              bottom: 6,
+                              child: Text(
+                                entry.title,
+                                maxLines: 2,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 11.5,
+                                  fontWeight: FontWeight.w700,
+                                  height: 1.15,
+                                ),
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  }, childCount: dialGrid.length),
+                  gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+                    crossAxisCount: 3,
+                    mainAxisSpacing: 8,
+                    crossAxisSpacing: 8,
+                    childAspectRatio: 1,
+                  ),
+                ),
+              ),
+            ],
+            if (data.collections.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _YtmHorizontalShelf(
+                  title: 'Mixes para ti',
+                  entries: data.collections,
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            if (data.recentTracks.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _YtmHorizontalShelf(
+                  title: 'Escuchar de nuevo',
+                  entries: data.recentTracks,
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: SizedBox(height: widget.bottomPadding + 28),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _YtmHorizontalShelf extends StatelessWidget {
+  const _YtmHorizontalShelf({
+    required this.title,
+    required this.entries,
+    required this.onActivate,
+  });
+
+  final String title;
+  final List<SkinMediaEntry> entries;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(top: 24),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 16),
+            child: Text(
+              title,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.4,
+              ),
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 202,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 16),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: entries.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 12),
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return GestureDetector(
+                  onTap: () => unawaited(onActivate(entry)),
+                  child: SizedBox(
+                    width: 148,
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        SkinArtwork(
+                          source: entry.artworkUrl,
+                          fallbackSource: entry.fallbackArtworkUrl,
+                          width: 148,
+                          height: 148,
+                          borderRadius: 6,
+                        ),
+                        const SizedBox(height: 7),
+                        Text(
+                          entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                        const SizedBox(height: 2),
+                        Text(
+                          entry.subtitle,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Color(0xFFAAAAAA),
+                            fontSize: 12,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}

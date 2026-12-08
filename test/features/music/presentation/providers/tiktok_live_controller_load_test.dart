@@ -292,6 +292,7 @@ class _RecordingPlayerController extends PlayerController {
   @override
   Future<void> playRemote(
     TrackInfo track, {
+    Duration? initialPosition,
     List<TrackInfo>? queue,
     String? queueSourceId,
     int? initialQueueIndex,

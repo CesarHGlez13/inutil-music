@@ -473,6 +473,8 @@ class InutilPlaybackSyncService extends ChangeNotifier {
   int _cloudPollFailures = 0;
   DateTime _cloudPollBlockedUntil = DateTime.fromMillisecondsSinceEpoch(0);
   DateTime _lastPositionPushTime = DateTime.fromMillisecondsSinceEpoch(0);
+  String _lastPushedTrackId = '';
+  bool? _lastPushedIsPlaying;
   String _lastProcessedCommandId = '';
   RemotePlaybackCommandHandler? onRemoteCommandReceived;
 
@@ -3144,16 +3146,24 @@ class InutilPlaybackSyncService extends ChangeNotifier {
 
     notifyListeners();
 
-    // Debouncing inteligente para ahorrar cuota de Firestore:
+    // Debouncing inteligente para ahorrar cuota de Firestore sin perder cambios
+    // reales de estado:
     // - En LAN `/api/session` ya sirve cada actualización al instante (0 cuota).
-    // - A Firestore sólo escribimos en cambios reales (`force`) cada >= 1.5 s,
-    //   o cada 25 s durante reproducción continua (antes cada 8 s).
+    // - Si cambió la canción (`trackId`) o el estado `isPlaying` respecto a lo
+    //   último publicado en la nube (p. ej. buffering `false` -> `true` a los
+    //   300 ms), se publica de inmediato sin esperar 1.5 s ni 25 s.
+    // - Durante reproducción continua sin cambio de estado, cada 25 s.
+    final stateChanged =
+        trackId != _lastPushedTrackId || isPlaying != _lastPushedIsPlaying;
     final timeSinceLastPush = now.difference(_lastPositionPushTime);
-    if ((!force && timeSinceLastPush.inSeconds < 25) ||
-        (force && timeSinceLastPush.inMilliseconds < 1500)) {
+    if (!stateChanged &&
+        ((!force && timeSinceLastPush.inSeconds < 25) ||
+            (force && timeSinceLastPush.inMilliseconds < 1500))) {
       return;
     }
     _lastPositionPushTime = now;
+    _lastPushedTrackId = trackId;
+    _lastPushedIsPlaying = isPlaying;
 
     final uid = _auth.currentUser?.uid;
     // Sólo el dispositivo que está sonando de verdad escribe la sesión en la
@@ -3177,7 +3187,7 @@ class InutilPlaybackSyncService extends ChangeNotifier {
     // La tarjeta de este equipo en la lista de dispositivos muestra lo que
     // está sonando: se refresca cuando cambia algo visible (play, pause,
     // canción nueva), no en cada tick de posición.
-    if (force && uid != null && uid.isNotEmpty) {
+    if ((force || stateChanged) && uid != null && uid.isNotEmpty) {
       unawaited(_publishPresence(force: true));
     }
   }

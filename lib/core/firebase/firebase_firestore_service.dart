@@ -113,6 +113,15 @@ class InutilFirestoreService {
     required int receivedAtMs,
     Map<String, dynamic>? decodedBody,
   }) {
+    // 0. Piggyback de época de licencia: detecta en <=60 s si el admin
+    //    suspendió la cuenta, liberó dispositivos o actualizó vigencia.
+    final epochHeader = response.headers['x-inutix-license-epoch'];
+    if (epochHeader != null && epochHeader.isNotEmpty) {
+      final serverEpoch = int.tryParse(epochHeader.trim());
+      if (serverEpoch != null && serverEpoch > 0) {
+        _auth.onServerLicenseEpochObserved(serverEpoch);
+      }
+    }
     // 1. On writes (PATCH), Firestore returns exact microsecond `updateTime`.
     final updateTimeRaw = decodedBody?['updateTime']?.toString();
     if (updateTimeRaw != null && updateTimeRaw.isNotEmpty) {

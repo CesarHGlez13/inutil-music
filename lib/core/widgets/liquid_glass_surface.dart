@@ -23,7 +23,9 @@ enum LiquidGlassEdgeTreatment {
 bool _usesBoundedBackdropHost(BuildContext context) =>
     _LiquidGlassShaderProgram.isSupported &&
     switch (Theme.of(context).platform) {
-      TargetPlatform.android || TargetPlatform.windows => true,
+      TargetPlatform.android ||
+      TargetPlatform.windows ||
+      TargetPlatform.linux => true,
       _ => false,
     };
 
@@ -273,7 +275,9 @@ class LiquidGlassSurface extends StatelessWidget {
     final textDirection = Directionality.maybeOf(context) ?? TextDirection.ltr;
     final highContrast = MediaQuery.maybeHighContrastOf(context) ?? false;
     final compatibleBlendMode = switch (Theme.of(context).platform) {
-      TargetPlatform.android || TargetPlatform.windows => true,
+      TargetPlatform.android ||
+      TargetPlatform.windows ||
+      TargetPlatform.linux => true,
       _ => false,
     };
     final resolvedEdgeTreatment = perimeterOpticsEnabled

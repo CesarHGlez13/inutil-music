@@ -16,6 +16,7 @@ import '../../../../core/firebase/firebase_sync_providers.dart';
 import '../../../../core/firebase/inutil_promo_popup_service.dart';
 import '../../../../core/firebase/inutil_wrapped_service.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/theme/inutil_icons.dart';
@@ -49,6 +50,7 @@ import '../providers/smart_cache_provider.dart';
 import '../providers/taste_profile_provider.dart';
 import '../providers/track_selection_controller.dart';
 import '../providers/video_preview_provider.dart';
+import '../skins/skin_shell.dart';
 import '../widgets/algorithm_control_settings.dart';
 import '../widgets/animated_voice_search_button.dart';
 import '../widgets/echo_memory_sheet.dart';
@@ -1581,6 +1583,68 @@ class _HomePageState extends ConsumerState<HomePage>
       },
     );
     _scheduleHomeFeedActivityUpdate();
+    // Clones de interfaz completa (Apple Music / TIDAL / Spotify / YouTube
+    // Music). El shell nativo de abajo se conserva intacto como tema
+    // "Original"; aquí sólo se cambia la presentación visual, nunca la
+    // lógica de reproducción, feeds ni seguridad.
+    final interfaceSkin = ref.watch(
+      settingsControllerProvider.select(
+        (settings) =>
+            settings.value?.interfaceTheme ?? AppInterfaceTheme.original,
+      ),
+    );
+    if (interfaceSkin != AppInterfaceTheme.original) {
+      return Focus(
+        key: const ValueKey('skin-playback-keyboard-shortcut'),
+        focusNode: _desktopPlaybackShortcutFocus,
+        autofocus: AppPlatform.isDesktop,
+        skipTraversal: true,
+        includeSemantics: false,
+        onKeyEvent: _handleDesktopPlaybackKey,
+        child: PopScope(
+          canPop: _isPlayerSelected && _playerHistoryEntry != null,
+          onPopInvokedWithResult: (didPop, _) {
+            if (!didPop) {
+              _handleSystemBack();
+            }
+          },
+          child: Scaffold(
+            backgroundColor: interfaceSkin.canvasColor,
+            resizeToAvoidBottomInset: true,
+            body: _MobilePlaybackSystemBars(
+              playerVisible: _isPlayerSelected,
+              regionKey: const ValueKey('skin-shell-status-bar-style'),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 320),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: SkinnedInterfaceShell(
+                  key: ValueKey('skinned-shell-${interfaceSkin.code}'),
+                  skin: interfaceSkin,
+                  selectedIndex: _selectedIndex,
+                  homeIndex: _homeIndex,
+                  searchIndex: _searchIndex,
+                  localIndex: _localIndex,
+                  libraryIndex: _libraryIndex,
+                  settingsIndex: _settingsIndex,
+                  playerIndex: _playerIndex,
+                  systemBottomInset: _shellSystemBottomInset(context),
+                  libraryNavigationController: _libraryNavigationController,
+                  localMusicNavigationController:
+                      _localMusicNavigationController,
+                  settingsNavigationController: _settingsNavigationController,
+                  onSelectIndex: _setSelectedIndex,
+                  onOpenPlayer: () => _setSelectedIndex(_playerIndex),
+                  onCollapsePlayer: _handleSystemBack,
+                  onOpenSearch: _openSearch,
+                  onAddRemoteTracksToPlaylist: _addRemoteTracksToPlaylist,
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
     final width = MediaQuery.sizeOf(context).width;
     final useSideNavigation = width >= 920 && !_usesMobileNavigation;
     final showBottomNavigation = !useSideNavigation && !_isPlayerSelected;

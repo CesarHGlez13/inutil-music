@@ -281,8 +281,8 @@ class InutilLinuxCanvasController {
   bool _decodingImage = false;
   bool _dimensionsResolved = false;
 
-  int _renderWidth = 384;
-  int _renderHeight = 640;
+  int _renderWidth = 256;
+  int _renderHeight = 456;
 
   ffi.Pointer<ffi.Void> _mpvHandle = ffi.nullptr;
   ffi.Pointer<ffi.Void> _renderCtx = ffi.nullptr;
@@ -292,6 +292,7 @@ class InutilLinuxCanvasController {
   ffi.Pointer<ffi.Int32> _blockPtr = ffi.nullptr;
   ffi.Pointer<ffi.Uint8> _pixelBuffer = ffi.nullptr;
   ffi.Pointer<_MpvRenderParam> _renderParams = ffi.nullptr;
+  Uint8List? _decodeScratchBuffer;
   Timer? _frameTimer;
 
   void _setOption(String key, String value) {
@@ -333,6 +334,18 @@ class InutilLinuxCanvasController {
     }
   }
 
+  static const _pollInterval = Duration(milliseconds: 50);
+
+  void _ensureFrameTimer() {
+    if (_disposed || _frameTimer != null) return;
+    _frameTimer = Timer.periodic(_pollInterval, (_) => _pollFrame());
+  }
+
+  void _stopFrameTimer() {
+    _frameTimer?.cancel();
+    _frameTimer = null;
+  }
+
   void _initialize() {
     _mpvHandle = _bindings.mpvCreate();
     if (_mpvHandle == ffi.nullptr) {
@@ -346,6 +359,7 @@ class InutilLinuxCanvasController {
     _setOption('profile', 'sw-fast');
     _setOption('hwdec', 'no');
     _setOption('vd-lavc-threads', '2');
+    _setOption('framedrop', 'vo');
     if (startOffset > Duration.zero) {
       final sec = (startOffset.inMilliseconds / 1000.0).toStringAsFixed(2);
       _setOption('start', '+$sec');
@@ -394,10 +408,7 @@ class InutilLinuxCanvasController {
         ? File.fromUri(uri).path
         : uri.toString();
     _command(['loadfile', target, 'replace']);
-    _frameTimer = Timer.periodic(
-      const Duration(milliseconds: 66),
-      (_) => _pollFrame(),
-    );
+    _ensureFrameTimer();
   }
 
   void _allocateRenderBuffers(int width, int height) {
@@ -411,7 +422,9 @@ class InutilLinuxCanvasController {
           .cast<ffi.Int32>();
     }
     if (_formatPtr == ffi.nullptr) {
-      _formatPtr = _bindings.allocCString('rgb0');
+      // 'rgba' delivers opaque alpha natively in C/SIMD, avoiding per-pixel
+      // alpha patching in Dart on the UI isolate.
+      _formatPtr = _bindings.allocCString('rgba');
     }
     if (_stridePtr == ffi.nullptr) {
       _stridePtr = _bindings
@@ -435,6 +448,7 @@ class InutilLinuxCanvasController {
     _sizePtr[1] = height;
     _stridePtr.value = stride;
     _pixelBuffer = _bindings.malloc(stride * height).cast<ffi.Uint8>();
+    _decodeScratchBuffer = Uint8List(stride * height);
 
     (_renderParams + 0).ref.type = 17; // MPV_RENDER_PARAM_SW_SIZE
     (_renderParams + 0).ref.data = _sizePtr.cast();
@@ -493,14 +507,14 @@ class InutilLinuxCanvasController {
         final int targetW;
         final int targetH;
         if (ratio < 0.75) {
-          targetW = 320;
-          targetH = 568;
+          targetW = 256;
+          targetH = 456;
         } else if (ratio <= 1.15) {
-          targetW = 384;
-          targetH = 384;
+          targetW = 320;
+          targetH = 320;
         } else {
-          targetW = 480;
-          targetH = 270;
+          targetW = 384;
+          targetH = 216;
         }
         if (targetW != _renderWidth || targetH != _renderHeight) {
           _allocateRenderBuffers(targetW, targetH);
@@ -522,27 +536,37 @@ class InutilLinuxCanvasController {
 
     final byteCount = _renderWidth * _renderHeight * 4;
     final rawView = _pixelBuffer.asTypedList(byteCount);
-    final copy = Uint8List.fromList(rawView);
-    final words = copy.buffer.asUint32List();
-    // Ignore completely black uninitialized priming frames before first decode
-    var nonZeroSamples = 0;
-    final step = (words.length ~/ 32).clamp(1, 4096);
-    for (var i = 0; i < words.length; i += step) {
-      if ((words[i] & 0x00FFFFFF) != 0) {
-        nonZeroSamples++;
+    final scratch = _decodeScratchBuffer;
+    if (scratch == null || scratch.length != byteCount) return;
+    final wordCount64 = byteCount >> 3;
+    scratch.buffer.asUint64List().setRange(
+      0,
+      wordCount64,
+      _pixelBuffer.cast<ffi.Uint64>().asTypedList(wordCount64),
+    );
+    final tailStart = wordCount64 << 3;
+    if (tailStart < byteCount) {
+      scratch.setRange(tailStart, byteCount, rawView, tailStart);
+    }
+    if (!_readyNotified) {
+      // Ignore completely black uninitialized priming frames before first decode
+      final words = scratch.buffer.asUint32List();
+      var nonZeroSamples = 0;
+      final step = (words.length ~/ 32).clamp(1, 4096);
+      for (var i = 0; i < words.length; i += step) {
+        if ((words[i] & 0x00FFFFFF) != 0) {
+          nonZeroSamples++;
+        }
       }
-    }
-    for (var i = 0; i < words.length; i++) {
-      words[i] |= 0xFF000000;
-    }
-    if (!_readyNotified && nonZeroSamples == 0) {
-      return;
+      if (nonZeroSamples == 0) {
+        return;
+      }
     }
 
     _decodingImage = true;
     final w = _renderWidth;
     final h = _renderHeight;
-    ui.decodeImageFromPixels(copy, w, h, ui.PixelFormat.rgba8888, (image) {
+    ui.decodeImageFromPixels(scratch, w, h, ui.PixelFormat.rgba8888, (image) {
       _decodingImage = false;
       if (_disposed) {
         image.dispose();
@@ -557,6 +581,7 @@ class InutilLinuxCanvasController {
         _readyNotified = true;
         if (!_playing) {
           _setProperty('pause', 'yes');
+          _stopFrameTimer();
         }
         onReady?.call();
       }
@@ -568,6 +593,11 @@ class InutilLinuxCanvasController {
     _playing = playing;
     if (_readyNotified) {
       _setProperty('pause', playing ? 'no' : 'yes');
+      if (playing) {
+        _ensureFrameTimer();
+      } else {
+        _stopFrameTimer();
+      }
     }
   }
 
@@ -606,6 +636,7 @@ class InutilLinuxCanvasController {
         _bindings.free(ptr);
       }
     }
+    _decodeScratchBuffer = null;
     _renderParams = ffi.nullptr;
     _pixelBuffer = ffi.nullptr;
     _blockPtr = ffi.nullptr;
@@ -622,16 +653,18 @@ class InutilLinuxCanvasTextureView extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return ValueListenableBuilder<ui.Image?>(
-      valueListenable: controller.frameListenable,
-      builder: (context, frame, _) {
-        if (frame == null) return const SizedBox.shrink();
-        return RawImage(
-          image: frame,
-          fit: BoxFit.cover,
-          filterQuality: FilterQuality.medium,
-        );
-      },
+    return RepaintBoundary(
+      child: ValueListenableBuilder<ui.Image?>(
+        valueListenable: controller.frameListenable,
+        builder: (context, frame, _) {
+          if (frame == null) return const SizedBox.shrink();
+          return RawImage(
+            image: frame,
+            fit: BoxFit.cover,
+            filterQuality: FilterQuality.medium,
+          );
+        },
+      ),
     );
   }
 }

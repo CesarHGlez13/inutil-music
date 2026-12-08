@@ -273,13 +273,15 @@ class DesktopNowPlayingRail extends ConsumerWidget {
                           else
                             const _ArtworkFallback(),
                           if (effectiveCanvasUrl != null)
-                            SpotifyCanvasVideo(
-                              key: ValueKey(
-                                'desktop-rail-canvas-$effectiveCanvasUrl',
+                            RepaintBoundary(
+                              child: SpotifyCanvasVideo(
+                                key: ValueKey(
+                                  'desktop-rail-canvas-$effectiveCanvasUrl',
+                                ),
+                                url: effectiveCanvasUrl,
+                                isPlaying: isPlaying,
+                                identity: snapshot.trackId ?? snapshot.title,
                               ),
-                              url: effectiveCanvasUrl,
-                              isPlaying: isPlaying,
-                              identity: snapshot.trackId ?? snapshot.title,
                             ),
                           Positioned(
                             top: 12,
@@ -619,13 +621,16 @@ class DesktopNowPlayingRail extends ConsumerWidget {
       ),
     );
 
-    return ClipRect(
-      child: BackdropFilter(
-        filter: ImageFilter.blur(
-          sigmaX: transparent ? 18 : 28,
-          sigmaY: transparent ? 18 : 28,
+    if (!transparent) {
+      return RepaintBoundary(child: railSurface);
+    }
+    final blurSigma = AppPlatform.isLinux ? 9.0 : 14.0;
+    return RepaintBoundary(
+      child: ClipRect(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
+          child: railSurface,
         ),
-        child: railSurface,
       ),
     );
   }

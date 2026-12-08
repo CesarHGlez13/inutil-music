@@ -4,6 +4,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/rendering.dart'
     show ScrollCacheExtent, ScrollDirection, SliverPaintOrder;
 
+import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/widgets/liquid_glass_surface.dart';
@@ -165,9 +166,12 @@ class _ScrolledUnderTabFrameState extends State<ScrolledUnderTabFrame> {
         ),
       );
     }
+    final blurSigma = !AppPlatform.isFlutterTest && AppPlatform.isLinux
+        ? 9.0
+        : 22.0;
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: surface,
       ),
     );
@@ -218,9 +222,12 @@ class _ScrolledUnderTabFrameState extends State<ScrolledUnderTabFrame> {
     if (mode.isLiquidGlass) {
       return surface;
     }
+    final blurSigma = !AppPlatform.isFlutterTest && AppPlatform.isLinux
+        ? 9.0
+        : 22.0;
     return ClipRect(
       child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
+        filter: ImageFilter.blur(sigmaX: blurSigma, sigmaY: blurSigma),
         child: surface,
       ),
     );

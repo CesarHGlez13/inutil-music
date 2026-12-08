@@ -356,18 +356,30 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
   DateTime? lastGuestSeekAt;
   bool guestSyncBusy = false;
 
-  double userBaseSpeed() {
-    final speed =
-        ref.read(settingsControllerProvider).asData?.value.playbackSpeed ?? 1.0;
-    return clampPlaybackSpeed(speed);
-  }
+  // Cache the user's base playback speed so the dispose path below never
+  // calls `ref.read` inside a Riverpod life-cycle callback (which trips the
+  // `_debugCallbackStack == 0` assertion in Riverpod 3).
+  double cachedBaseSpeed = clampPlaybackSpeed(
+    ref.read(settingsControllerProvider).asData?.value.playbackSpeed ?? 1.0,
+  );
+  ref.listen(settingsControllerProvider, (_, next) {
+    cachedBaseSpeed = clampPlaybackSpeed(
+      next.asData?.value.playbackSpeed ?? 1.0,
+    );
+  });
+  PlaybackSpeedCapablePlayer? guestSpeedPlayer;
+  bool guestSpeedActive = false;
 
-  Future<void> applyGuestSpeed(double speed) async {
+  double userBaseSpeed() => cachedBaseSpeed;
+
+  Future<void> applyGuestSpeed(double speed, {bool isGuest = true}) async {
     final normalized = clampPlaybackSpeed(speed);
     if ((appliedGuestSpeed - normalized).abs() < 0.005) return;
     appliedGuestSpeed = normalized;
     final playerService = ref.read(playerServiceProvider);
     if (playerService is PlaybackSpeedCapablePlayer) {
+      guestSpeedPlayer = playerService as PlaybackSpeedCapablePlayer;
+      guestSpeedActive = isGuest;
       try {
         await (playerService as PlaybackSpeedCapablePlayer).setPlaybackSpeed(
           normalized,
@@ -378,7 +390,8 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
     }
   }
 
-  Future<void> restoreGuestBaseSpeed() => applyGuestSpeed(userBaseSpeed());
+  Future<void> restoreGuestBaseSpeed() =>
+      applyGuestSpeed(cachedBaseSpeed, isGuest: false);
 
   void maybePrewarmUpcomingTrack(ListeningRoomState room) {
     final upcoming = room.sortedQueue.isNotEmpty
@@ -704,6 +717,16 @@ final listeningRoomPlayerBridgeProvider = Provider<void>((ref) {
   ref.onDispose(() {
     service.removeListener(onRoomChanged);
     InutilPlaybackSyncService.instance.setListeningRoomGuestMode(false);
-    unawaited(restoreGuestBaseSpeed());
+    // Zero `ref.read` calls inside this life-cycle callback: restore the
+    // cached base speed through the player captured while guest mode was
+    // active, which keeps Riverpod 3's `_debugCallbackStack` assertion happy.
+    final player = guestSpeedPlayer;
+    if (guestSpeedActive && player != null) {
+      unawaited(
+        player.setPlaybackSpeed(cachedBaseSpeed).catchError((Object e) {
+          debugPrint('ListeningRoom dispose speed restore failed: $e');
+        }),
+      );
+    }
   });
 });

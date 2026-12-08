@@ -11,6 +11,7 @@ import 'core/firebase/firebase_config.dart';
 import 'core/platform/app_platform.dart';
 import 'core/startup/app_startup_coordinator.dart';
 import 'core/theme/app_colors.dart';
+import 'core/theme/app_interface_theme.dart';
 import 'core/theme/app_theme.dart';
 import 'core/widgets/liquid_glass_surface.dart';
 import 'core/widgets/desktop_window_shortcuts.dart';
@@ -411,6 +412,7 @@ class InutilMusicApp extends ConsumerWidget {
           appVisualTheme:
               value?.appVisualTheme ?? AppVisualTheme.carbonNeutral,
           appShapeStyle: value?.appShapeStyle ?? AppShapeStyle.organic,
+          interfaceTheme: value?.interfaceTheme ?? AppInterfaceTheme.original,
           surfaceBackgroundMode:
               value?.surfaceBackgroundMode ?? SurfaceBackgroundMode.accent,
           playerFont: value?.playerFont ?? defaultPlayerFont,
@@ -422,12 +424,35 @@ class InutilMusicApp extends ConsumerWidget {
     final accent = appearance.accent;
     final appVisualTheme = appearance.appVisualTheme;
     final appShapeStyle = appearance.appShapeStyle;
+    final interfaceTheme = appearance.interfaceTheme;
     final surfaceBackgroundMode = appearance.surfaceBackgroundMode;
     final playerFont = appearance.playerFont;
-    final themeMode = appearance.themeMode;
+    final themeMode = interfaceTheme.isOriginal
+        ? appearance.themeMode
+        : ThemeMode.dark;
     final isDesktop = AppPlatform.isDesktop;
     final iconButtonSize = isDesktop ? 52.0 : 48.0;
     final textButtonHeight = isDesktop ? 52.0 : 48.0;
+    final baseLightTheme = _buildLightTheme(
+      accent: accent,
+      appVisualTheme: appVisualTheme,
+      appShapeStyle: appShapeStyle,
+      surfaceBackgroundMode: surfaceBackgroundMode,
+      playerFont: playerFont,
+      isDesktop: isDesktop,
+      iconButtonSize: iconButtonSize,
+      textButtonHeight: textButtonHeight,
+    );
+    final baseDarkTheme = _buildDarkTheme(
+      accent: accent,
+      appVisualTheme: appVisualTheme,
+      appShapeStyle: appShapeStyle,
+      surfaceBackgroundMode: surfaceBackgroundMode,
+      playerFont: playerFont,
+      isDesktop: isDesktop,
+      iconButtonSize: iconButtonSize,
+      textButtonHeight: textButtonHeight,
+    );
 
     return MaterialApp(
       debugShowCheckedModeBanner: false,
@@ -449,26 +474,8 @@ class InutilMusicApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       themeMode: themeMode,
-      theme: _buildLightTheme(
-        accent: accent,
-        appVisualTheme: appVisualTheme,
-        appShapeStyle: appShapeStyle,
-        surfaceBackgroundMode: surfaceBackgroundMode,
-        playerFont: playerFont,
-        isDesktop: isDesktop,
-        iconButtonSize: iconButtonSize,
-        textButtonHeight: textButtonHeight,
-      ),
-      darkTheme: _buildDarkTheme(
-        accent: accent,
-        appVisualTheme: appVisualTheme,
-        appShapeStyle: appShapeStyle,
-        surfaceBackgroundMode: surfaceBackgroundMode,
-        playerFont: playerFont,
-        isDesktop: isDesktop,
-        iconButtonSize: iconButtonSize,
-        textButtonHeight: textButtonHeight,
-      ),
+      theme: applyInterfaceThemeOverride(baseLightTheme, interfaceTheme),
+      darkTheme: applyInterfaceThemeOverride(baseDarkTheme, interfaceTheme),
       builder: (context, child) => DesktopWindowShortcuts(
         child: ScrollNotificationObserver(
           child: child ?? const SizedBox.shrink(),
