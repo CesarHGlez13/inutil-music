@@ -449,6 +449,10 @@ class InutilMusicApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       themeMode: themeMode,
+      // Smooth, flicker-free re-skin when the user picks another whole-app
+      // theme preset: MaterialApp cross-fades between ThemeData instances.
+      themeAnimationDuration: const Duration(milliseconds: 280),
+      themeAnimationCurve: Curves.easeOutCubic,
       theme: _buildLightTheme(
         accent: accent,
         appVisualTheme: appVisualTheme,

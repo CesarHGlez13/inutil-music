@@ -198,7 +198,8 @@ enum AppVisualTheme {
   inutixOriginal,
   pureBlackNeutral,
   spotifyOled,
-  calm2026;
+  calm2026,
+  appleObsidian;
 
   String get code => name;
 
@@ -218,6 +219,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => 'Negro Puro',
     AppVisualTheme.spotifyOled => 'Spotify',
     AppVisualTheme.calm2026 => 'Calm 2026',
+    AppVisualTheme.appleObsidian => 'Apple',
   };
 
   String get subtitle => switch (this) {
@@ -226,6 +228,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => 'OLED neutro',
     AppVisualTheme.spotifyOled => 'Negro + verde',
     AppVisualTheme.calm2026 => 'Minimalismo inmersivo',
+    AppVisualTheme.appleObsidian => 'Obsidiana + rojo',
   };
 
   Color get scaffoldDark => switch (this) {
@@ -234,6 +237,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => const Color(0xFF000000),
     AppVisualTheme.spotifyOled => const Color(0xFF000000),
     AppVisualTheme.calm2026 => const Color(0xFF101014),
+    AppVisualTheme.appleObsidian => const Color(0xFF1C1C1E),
   };
 
   Color get surfaceDark => switch (this) {
@@ -242,6 +246,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => const Color(0xFF0B0B0B),
     AppVisualTheme.spotifyOled => const Color(0xFF0A0A0A),
     AppVisualTheme.calm2026 => const Color(0xFF1A1A20),
+    AppVisualTheme.appleObsidian => const Color(0xFF2C2C2E),
   };
 
   Color get surfaceElevatedDark => switch (this) {
@@ -250,6 +255,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => const Color(0xFF161616),
     AppVisualTheme.spotifyOled => const Color(0xFF161616),
     AppVisualTheme.calm2026 => const Color(0xFF22222A),
+    AppVisualTheme.appleObsidian => const Color(0xFF3A3A3C),
   };
 
   /// Fully opaque solid surface color for the floating navigation dock and
@@ -260,6 +266,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => const Color(0xFF171717),
     AppVisualTheme.spotifyOled => const Color(0xFF171717),
     AppVisualTheme.calm2026 => const Color(0xFF1E1E26),
+    AppVisualTheme.appleObsidian => const Color(0xFF2C2C2E),
   };
 
   Color get chipDark => switch (this) {
@@ -268,6 +275,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => const Color(0xFF1E1E1E),
     AppVisualTheme.spotifyOled => const Color(0xFF1E1E1E),
     AppVisualTheme.calm2026 => const Color(0xFF26262E),
+    AppVisualTheme.appleObsidian => const Color(0xFF3A3A3C),
   };
 
   Color get primaryAccent => switch (this) {
@@ -276,6 +284,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => const Color(0xFFFFFFFF),
     AppVisualTheme.spotifyOled => const Color(0xFF1ED760),
     AppVisualTheme.calm2026 => const Color(0xFFA78BFA),
+    AppVisualTheme.appleObsidian => const Color(0xFFFA243C),
   };
 
   Color get avatarFill => switch (this) {
@@ -284,6 +293,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => const Color(0xFF222222),
     AppVisualTheme.spotifyOled => const Color(0xFF242424),
     AppVisualTheme.calm2026 => const Color(0xFF26262E),
+    AppVisualTheme.appleObsidian => const Color(0xFF3A3A3C),
   };
 
   AppAccent get matchingAccent => switch (this) {
@@ -292,6 +302,7 @@ enum AppVisualTheme {
     AppVisualTheme.pureBlackNeutral => AppAccent.white,
     AppVisualTheme.spotifyOled => AppAccent.green,
     AppVisualTheme.calm2026 => AppAccent.lavender,
+    AppVisualTheme.appleObsidian => AppAccent.red,
   };
 
   static AppVisualTheme fromCode(String? code) => switch (code) {
@@ -302,6 +313,7 @@ enum AppVisualTheme {
     'appleNoir' => AppVisualTheme.pureBlackNeutral,
     'spotifyOled' => AppVisualTheme.spotifyOled,
     'calm2026' => AppVisualTheme.calm2026,
+    'appleObsidian' => AppVisualTheme.appleObsidian,
     _ => AppVisualTheme.carbonNeutral,
   };
 }

@@ -252,6 +252,7 @@ class SettingsState {
     this.algorithmControl = AlgorithmControlSettings.defaults,
     this.echoMemoryBannerEnabled = true,
     this.minimalistMode = false,
+    this.themePreset,
   });
 
   final String downloadDirectory;
@@ -309,6 +310,11 @@ class SettingsState {
   /// previous appearance choices are restored exactly when it is disabled.
   final bool minimalistMode;
 
+  /// Last whole-app theme preset applied (Apple Music, Spotify, Tidal…).
+  /// Purely a marker for the "Temas" selector UI; the actual appearance
+  /// lives in the individual persisted appearance fields.
+  final AppThemePreset? themePreset;
+
   PlayerVisualBackdropMode get visualBackdropMode {
     if (spotifyCanvasEnabled) return PlayerVisualBackdropMode.videoCanvas;
     if (appleAnimatedArtworkEnabled) {
@@ -364,6 +370,7 @@ class SettingsState {
     AlgorithmControlSettings? algorithmControl,
     bool? echoMemoryBannerEnabled,
     bool? minimalistMode,
+    AppThemePreset? themePreset,
   }) {
     return SettingsState(
       downloadDirectory: downloadDirectory ?? this.downloadDirectory,
@@ -430,6 +437,7 @@ class SettingsState {
       echoMemoryBannerEnabled:
           echoMemoryBannerEnabled ?? this.echoMemoryBannerEnabled,
       minimalistMode: minimalistMode ?? this.minimalistMode,
+      themePreset: themePreset ?? this.themePreset,
     );
   }
 }
@@ -454,6 +462,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
   static const _appShapeStyleKey = 'settings.appShapeStyle';
   static const _minimalistModeKey = 'settings.minimalistMode';
   static const _minimalistSnapshotKey = 'settings.minimalistSnapshot';
+  static const _themePresetKey = 'settings.themePreset';
   static const _surfaceBackgroundModeKey = 'settings.surfaceBackgroundMode';
   static const _appBackgroundFileNameKey = 'settings.appBackgroundFileName';
   static const _playerStyleKey = 'settings.playerStyle';
@@ -705,6 +714,9 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     final echoMemoryBannerEnabled =
         prefs.getBool(_echoMemoryBannerEnabledKey) ?? true;
     final minimalistMode = prefs.getBool(_minimalistModeKey) ?? false;
+    final themePreset = AppThemePreset.fromCode(
+      prefs.getString(_themePresetKey),
+    );
     final storedDirectory = prefs.getString(_downloadDirectoryKey);
     final encodedMigrationJournal = prefs.getString(
       _downloadDirectoryMigrationJournalKey,
@@ -934,6 +946,7 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       algorithmControl: algorithmControl,
       echoMemoryBannerEnabled: echoMemoryBannerEnabled,
       minimalistMode: minimalistMode,
+      themePreset: themePreset,
     );
   }
 
@@ -1166,6 +1179,35 @@ class SettingsController extends AsyncNotifier<SettingsState> {
     state = AsyncData(current.copyWith(appShapeStyle: shapeStyle));
     final prefs = await SharedPreferences.getInstance();
     await prefs.setString(_appShapeStyleKey, shapeStyle.code);
+  }
+
+  /// Applies a whole-app theme preset (Apple Music, Spotify, Tidal…).
+  ///
+  /// One tap re-skins EVERYTHING — palette, geometry, accent, brightness and
+  /// surface treatment — because the presets bundle every appearance field
+  /// that ThemeData and the widgets already consume. Playback logic is
+  /// untouched.
+  Future<void> applyThemePreset(AppThemePreset preset) async {
+    final current = state.asData?.value ?? await future;
+    final next = current.copyWith(
+      themeMode: preset.themeMode,
+      accent: preset.accent,
+      appVisualTheme: preset.visualTheme,
+      appShapeStyle: preset.shapeStyle,
+      surfaceBackgroundMode: preset.surfaceBackgroundMode,
+      themePreset: preset,
+    );
+    state = AsyncData(next);
+    final prefs = await SharedPreferences.getInstance();
+    await prefs.setString(_themeModeKey, preset.themeMode.code);
+    await prefs.setString(_accentKey, preset.accent.code);
+    await prefs.setString(_appVisualThemeKey, preset.visualTheme.code);
+    await prefs.setString(_appShapeStyleKey, preset.shapeStyle.code);
+    await prefs.setString(
+      _surfaceBackgroundModeKey,
+      preset.surfaceBackgroundMode.code,
+    );
+    await prefs.setString(_themePresetKey, preset.code);
   }
 
   /// Toggles the iX CALM 2026 deep-immersion minimalism mode.

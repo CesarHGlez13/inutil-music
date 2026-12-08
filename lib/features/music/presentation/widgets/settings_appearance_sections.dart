@@ -1337,6 +1337,7 @@ class _AppearanceSettings extends StatelessWidget {
     required this.miniPlayerMode,
     required this.miniPlayerBackgroundMode,
     required this.minimalistMode,
+    required this.themePreset,
     required this.strings,
     required this.onThemeModeChanged,
     required this.onAccentChanged,
@@ -1359,6 +1360,7 @@ class _AppearanceSettings extends StatelessWidget {
     required this.onMiniPlayerModeChanged,
     required this.onMiniPlayerBackgroundModeChanged,
     required this.onMinimalistModeChanged,
+    required this.onThemePresetChanged,
   });
 
   final AppThemeMode themeMode;
@@ -1382,6 +1384,7 @@ class _AppearanceSettings extends StatelessWidget {
   final MiniPlayerMode miniPlayerMode;
   final MiniPlayerBackgroundMode miniPlayerBackgroundMode;
   final bool minimalistMode;
+  final AppThemePreset? themePreset;
   final AppStrings strings;
   final ValueChanged<AppThemeMode> onThemeModeChanged;
   final ValueChanged<AppAccent> onAccentChanged;
@@ -1409,6 +1412,7 @@ class _AppearanceSettings extends StatelessWidget {
   final Future<void> Function(MiniPlayerBackgroundMode)
   onMiniPlayerBackgroundModeChanged;
   final Future<void> Function(bool) onMinimalistModeChanged;
+  final Future<void> Function(AppThemePreset) onThemePresetChanged;
 
   Future<void> _choosePlayerSaveButtonAction(BuildContext context) async {
     final selected = await showAppDialog<PlayerSaveButtonAction>(
@@ -1472,6 +1476,53 @@ class _AppearanceSettings extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _SettingsSectionPanel(
+            title: strings.choose('Temas de la app', 'App themes'),
+            children: [
+              for (final preset in AppThemePreset.values)
+                _SettingsItemSurface(
+                  key: ValueKey('theme-preset-$preset'),
+                  child: ListTile(
+                    key: ValueKey('theme-preset-tile-$preset'),
+                    leading: Container(
+                      width: 40,
+                      height: 40,
+                      decoration: BoxDecoration(
+                        shape: BoxShape.circle,
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: preset.previewColors,
+                        ),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.14),
+                        ),
+                      ),
+                      child: Icon(
+                        Icons.music_note_rounded,
+                        size: 18,
+                        color: preset.previewColors.last.withValues(alpha: 0.9),
+                      ),
+                    ),
+                    title: Text(preset.displayName),
+                    subtitle: Text(
+                      preset.subtitle,
+                      style: appListCardSubtitleStyle(context),
+                    ),
+                    trailing: Icon(
+                      themePreset == preset
+                          ? Icons.radio_button_checked_rounded
+                          : Icons.radio_button_off_rounded,
+                      color: themePreset == preset
+                          ? Theme.of(context).colorScheme.primary
+                          : null,
+                    ),
+                    onTap: () => onThemePresetChanged(preset),
+                  ),
+                ),
+            ],
+          ),
+          const SizedBox(height: appSectionGap),
           _SettingsSectionPanel(
             title: strings.choose(
               'Modo Minimalista iX CALM',
