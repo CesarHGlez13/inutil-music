@@ -1,4 +1,3 @@
-import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -7,6 +6,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../services/player/player_service.dart';
 import '../providers/music_providers.dart';
 import '../widgets/inutil_logo.dart';
+import 'skin_data_bridge.dart';
 import 'skin_now_playing.dart';
 
 /// Apple Music full-screen player: blurred dynamic artwork backdrop, large
@@ -57,209 +57,265 @@ class AppleMusicNowPlaying extends StatelessWidget {
     final position = snap?.position ?? Duration.zero;
     final isPlaying = snap?.wantsToPlay ?? false;
 
-    return ColoredBox(
-      color: const Color(0xFF1B1B1D),
-      child: SafeArea(
-        child: Column(
-          children: [
-            // Drag handle of the native compact player: tapping collapses.
-            // The 32dp hit-box keeps the 5dp pill comfortably tappable.
-            GestureDetector(
-              onTap: onCollapse,
-              behavior: HitTestBehavior.opaque,
-              child: SizedBox(
-                height: 32,
-                child: Center(
-                  child: Container(
-                    width: 38,
-                    height: 5,
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.38),
-                      borderRadius: BorderRadius.circular(3),
+    return Stack(
+      fit: StackFit.expand,
+      children: [
+        // Full-bleed artwork backdrop, exactly like the real iOS 26 player.
+        Positioned.fill(
+          child: SkinArtwork(
+            source: artworkSource,
+            fallbackSource: artworkFallback,
+            borderRadius: 0,
+            cacheWidth: 720,
+          ),
+        ),
+        Positioned.fill(
+          child: DecoratedBox(
+            decoration: const BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0x99000000),
+                  Color(0x33000000),
+                  Color(0xE6000000),
+                ],
+                stops: [0.0, 0.35, 1.0],
+              ),
+            ),
+          ),
+        ),
+        SafeArea(
+          child: Column(
+            children: [
+              // Drag handle of the native compact player: tapping collapses.
+              // The 32dp hit-box keeps the 5dp pill comfortably tappable.
+              GestureDetector(
+                onTap: onCollapse,
+                behavior: HitTestBehavior.opaque,
+                child: SizedBox(
+                  height: 32,
+                  child: Center(
+                    child: Container(
+                      width: 38,
+                      height: 5,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.38),
+                        borderRadius: BorderRadius.circular(3),
+                      ),
                     ),
                   ),
                 ),
               ),
-            ),
-            Expanded(
-              child: LayoutBuilder(
-                builder: (context, constraints) {
-                  // Cap the cover so short screens / large text scales never
-                  // overflow: the narrower of width share and height share.
-                  final side = min(
-                    constraints.maxWidth * 0.68,
-                    constraints.maxHeight * 0.42,
-                  );
-                  return _CollapseDragDetector(
-                    onCollapse: onCollapse,
-                    child: Center(
-                      child: SizedBox(
-                        width: side,
-                        height: side,
-                        child: Opacity(
-                          // Hide the real cover while the shell's morph proxy
-                          // flies in/out; never Offstage so layout stays stable.
-                          opacity: hideArtwork ? 0 : 1,
-                          child: GestureDetector(
-                            onTap: actions.openArtworkStyleSheet,
-                            child: SkinNowPlayingArtwork(
-                              key: artworkKey,
-                              snapshot: snap,
-                              artworkSource: artworkSource,
-                              artworkFallbackSource: artworkFallback,
-                              visible: visible && !hideArtwork,
-                              borderRadius: 8,
-                            ),
+              // Top mini row: small cover + title/artist + star + more, the
+              // real player's header. The small cover hosts the morph key.
+              _morphStaggered(
+                morphAnimation,
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 2, 16, 0),
+                  child: Row(
+                    children: [
+                      Opacity(
+                        // Hide the real cover while the shell's morph proxy
+                        // flies in/out; never Offstage so layout stays stable.
+                        opacity: hideArtwork ? 0 : 1,
+                        child: GestureDetector(
+                          onTap: actions.openArtworkStyleSheet,
+                          child: SkinArtwork(
+                            key: artworkKey,
+                            source: artworkSource,
+                            fallbackSource: artworkFallback,
+                            width: 44,
+                            height: 44,
+                            borderRadius: 8,
+                            cacheWidth: 160,
                           ),
                         ),
                       ),
-                    ),
-                  );
-                },
-              ),
-            ),
-            _morphStaggered(
-              morphAnimation,
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 26),
-                child: Column(
-                  children: [
-                    Row(
-                      children: [
-                        Expanded(
-                          child: Column(
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 17,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -0.2,
-                                ),
+                      const SizedBox(width: 10),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              title,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15,
+                                fontWeight: FontWeight.w600,
                               ),
-                              const SizedBox(height: 2),
-                              GestureDetector(
-                                onTap: actions.openLyrics,
-                                child: Text(
-                                  artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Color(0xFFA7A7A7),
-                                    fontSize: 15,
-                                  ),
-                                ),
+                            ),
+                            const SizedBox(height: 1),
+                            Text(
+                              artist,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: const TextStyle(
+                                color: Color(0xFFA7A7A7),
+                                fontSize: 13,
                               ),
-                            ],
-                          ),
+                            ),
+                          ],
                         ),
-                        IconButton(
-                          onPressed: actions.toggleFavorite,
-                          icon: Icon(
-                            actions.isFavorite
-                                ? Icons.star_rounded
-                                : Icons.star_border_rounded,
-                            color: actions.isFavorite
-                                ? const Color(0xFFFA243C)
-                                : Colors.white,
-                            size: 24,
-                          ),
+                      ),
+                      IconButton(
+                        onPressed: actions.toggleFavorite,
+                        icon: Icon(
+                          actions.isFavorite
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          color: actions.isFavorite
+                              ? const Color(0xFFFA243C)
+                              : Colors.white,
+                          size: 24,
                         ),
-                        IconButton(
-                          onPressed: actions.openOverflowMenu,
-                          icon: const Icon(
-                            Icons.more_horiz_rounded,
-                            color: Colors.white,
-                          ),
+                      ),
+                      IconButton(
+                        onPressed: actions.openOverflowMenu,
+                        icon: const Icon(
+                          Icons.more_horiz_rounded,
+                          color: Colors.white,
                         ),
-                      ],
-                    ),
-                    SkinnedSeekBar(
-                      position: position,
-                      duration: snap?.duration,
-                      onSeek: actions.seek,
-                      activeColor: Colors.white,
-                      trackColor: Colors.white24,
-                      showTimestamps: false,
-                    ),
-                    const SizedBox(height: 2),
-                    // Flat transport of the official compact player: plain
-                    // white glyphs, no filled circle behind play/pause.
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        IconButton(
-                          onPressed: actions.playPrevious,
-                          iconSize: 32,
-                          icon: const Icon(
-                            Icons.skip_previous_rounded,
-                            color: Colors.white,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: actions.togglePlayPause,
-                          iconSize: 42,
-                          icon: Icon(
-                            isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: Colors.white,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: actions.playNext,
-                          iconSize: 32,
-                          icon: const Icon(
-                            Icons.skip_next_rounded,
-                            color: Colors.white,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 4),
-                    // Three bottom glyphs only, exactly like the official
-                    // compact player; modifiers live in the overflow menu.
-                    Row(
-                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                      children: [
-                        IconButton(
-                          onPressed: actions.openLyrics,
-                          icon: const Icon(
-                            Icons.lyrics_rounded,
-                            color: Colors.white54,
-                            size: 22,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: actions.openEffects,
-                          icon: const Icon(
-                            Icons.equalizer_rounded,
-                            color: Colors.white54,
-                            size: 22,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: actions.openQueue,
-                          icon: const Icon(
-                            Icons.queue_music_rounded,
-                            color: Colors.white54,
-                            size: 22,
-                          ),
-                        ),
-                      ],
-                    ),
-                    const SizedBox(height: 10),
-                  ],
+                      ),
+                    ],
+                  ),
                 ),
               ),
-            ),
-          ],
+              // Wide lyrics area (official capture 3): the real player shows
+              // synced lyrics here; this cycle keeps the tap/swipe-down zone.
+              Expanded(
+                child: _CollapseDragDetector(
+                  onCollapse: onCollapse,
+                  child: const SizedBox.expand(),
+                ),
+              ),
+              _morphStaggered(
+                morphAnimation,
+                Padding(
+                  padding: const EdgeInsets.symmetric(horizontal: 26),
+                  child: Column(
+                    children: [
+                      SkinnedSeekBar(
+                        position: position,
+                        duration: snap?.duration,
+                        onSeek: actions.seek,
+                        activeColor: Colors.white,
+                        trackColor: Colors.white24,
+                        showTimestamps: true,
+                      ),
+                      const SizedBox(height: 10),
+                      // Flat transport of the official compact player: plain
+                      // white glyphs, no filled circle behind play/pause.
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          IconButton(
+                            onPressed: actions.playPrevious,
+                            iconSize: 32,
+                            icon: const Icon(
+                              Icons.skip_previous_rounded,
+                              color: Colors.white,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: actions.togglePlayPause,
+                            iconSize: 42,
+                            icon: Icon(
+                              isPlaying
+                                  ? Icons.pause_rounded
+                                  : Icons.play_arrow_rounded,
+                              color: Colors.white,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: actions.playNext,
+                            iconSize: 32,
+                            icon: const Icon(
+                              Icons.skip_next_rounded,
+                              color: Colors.white,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 6),
+                      // Real volume row (speaker icons + live slider), exactly
+                      // like the official iOS 26 player.
+                      Row(
+                        children: [
+                          Icon(
+                            Icons.volume_down_rounded,
+                            color: Colors.white.withValues(alpha: 0.7),
+                            size: 20,
+                          ),
+                          Expanded(
+                            child: SliderTheme(
+                              data: SliderTheme.of(context).copyWith(
+                                overlayShape: const RoundSliderOverlayShape(
+                                  overlayRadius: 12,
+                                ),
+                                thumbShape: const RoundSliderThumbShape(
+                                  enabledThumbRadius: 6,
+                                ),
+                                trackHeight: 3,
+                                activeTrackColor: Colors.white,
+                                inactiveTrackColor: Colors.white24,
+                              ),
+                              child: Slider(
+                                value: snap?.volume.clamp(0.0, 1.0) ?? 1.0,
+                                onChanged: actions.setVolume,
+                              ),
+                            ),
+                          ),
+                          Icon(
+                            Icons.volume_up_rounded,
+                            color: Colors.white.withValues(alpha: 0.7),
+                            size: 20,
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 4),
+                      // Three bottom glyphs only, exactly like the official
+                      // compact player; modifiers live in the overflow menu.
+                      Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                        children: [
+                          IconButton(
+                            onPressed: actions.openLyrics,
+                            icon: const Icon(
+                              Icons.lyrics_rounded,
+                              color: Colors.white54,
+                              size: 22,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: actions.openEffects,
+                            icon: const Icon(
+                              Icons.equalizer_rounded,
+                              color: Colors.white54,
+                              size: 22,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: actions.openQueue,
+                            icon: const Icon(
+                              Icons.queue_music_rounded,
+                              color: Colors.white54,
+                              size: 22,
+                            ),
+                          ),
+                        ],
+                      ),
+                      const SizedBox(height: 10),
+                    ],
+                  ),
+                ),
+              ),
+            ],
+          ),
         ),
-      ),
+      ],
     );
   }
 }

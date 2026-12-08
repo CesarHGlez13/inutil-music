@@ -34,7 +34,8 @@ class SkinnedBottomNav extends StatelessWidget {
   /// Approximate bar height (excluding system bottom inset) used to position
   /// the mini-player cleanly above each skin's navigation chrome.
   static double barHeightFor(AppInterfaceTheme skin) => switch (skin) {
-    AppInterfaceTheme.appleMusic => 62,
+    // Floating capsule (64) + bottom margin (8) + breathing gap (4).
+    AppInterfaceTheme.appleMusic => 76,
     AppInterfaceTheme.tidal => 62,
     AppInterfaceTheme.spotify => 60,
     AppInterfaceTheme.youtubeMusic => 58,
@@ -77,28 +78,36 @@ class SkinnedBottomNav extends StatelessWidget {
       ),
       (searchIndex, Icons.search_rounded, Icons.search_outlined, 'Buscar'),
     ];
-    return ClipRect(
+    return Padding(
       key: const ValueKey('skin-nav-apple-music'),
-      child: BackdropFilter(
-        filter: ImageFilter.blur(sigmaX: 24, sigmaY: 24),
-        child: Container(
-          padding: EdgeInsets.only(bottom: systemBottomInset),
-          decoration: BoxDecoration(
-            // Official Apple Music 7.0.3 `apple_material_background_thick_dark`
-            // (#BF262628, 75% alpha) for the frosted tab bar.
-            color: const Color(0xBF262628),
-            border: Border(
-              top: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
+      padding: EdgeInsets.fromLTRB(12, 0, 12, 8 + systemBottomInset),
+      // iOS 26 Liquid Glass: the tab bar is a FLOATING translucent capsule,
+      // not a full-width bar. The capsule refracts the content behind it.
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(32),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: Container(
+            height: 64,
+            decoration: BoxDecoration(
+              color: const Color(0xD93A3A3C),
+              borderRadius: BorderRadius.circular(32),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  blurRadius: 24,
+                  offset: const Offset(0, 8),
+                ),
+              ],
             ),
-          ),
-          child: SizedBox(
-            height: barHeightFor(AppInterfaceTheme.appleMusic),
             child: Row(
               children: [
                 for (final item in items)
                   Expanded(
                     child: InkWell(
                       onTap: () => _tap(item.$1),
+                      borderRadius: BorderRadius.circular(24),
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
@@ -109,15 +118,27 @@ class SkinnedBottomNav extends StatelessWidget {
                             scale: selectedIndex == item.$1 ? 1.09 : 1.0,
                             duration: const Duration(milliseconds: 270),
                             curve: Curves.easeOutBack,
-                            child: Icon(
-                              selectedIndex == item.$1 ? item.$2 : item.$3,
-                              size: 24,
-                              color: selectedIndex == item.$1
-                                  ? const Color(0xFFFA243C)
-                                  : Colors.white.withValues(alpha: 0.88),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                                vertical: 3,
+                              ),
+                              decoration: BoxDecoration(
+                                color: selectedIndex == item.$1
+                                    ? Colors.white.withValues(alpha: 0.12)
+                                    : Colors.transparent,
+                                borderRadius: BorderRadius.circular(16),
+                              ),
+                              child: Icon(
+                                selectedIndex == item.$1 ? item.$2 : item.$3,
+                                size: 22,
+                                color: selectedIndex == item.$1
+                                    ? const Color(0xFFFA243C)
+                                    : Colors.white.withValues(alpha: 0.88),
+                              ),
                             ),
                           ),
-                          const SizedBox(height: 3),
+                          const SizedBox(height: 2),
                           AnimatedDefaultTextStyle(
                             duration: const Duration(milliseconds: 270),
                             curve: Curves.easeOutCubic,
@@ -125,7 +146,7 @@ class SkinnedBottomNav extends StatelessWidget {
                               color: selectedIndex == item.$1
                                   ? const Color(0xFFFA243C)
                                   : Colors.white.withValues(alpha: 0.55),
-                              fontSize: 10.5,
+                              fontSize: 10,
                               fontWeight: selectedIndex == item.$1
                                   ? FontWeight.w600
                                   : FontWeight.w400,
