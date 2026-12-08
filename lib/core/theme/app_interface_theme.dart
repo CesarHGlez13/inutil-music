@@ -44,7 +44,7 @@ enum AppInterfaceTheme {
   String get subtitle => switch (this) {
     AppInterfaceTheme.original => 'Interfaz original con tus colores y ajustes',
     AppInterfaceTheme.appleMusic => 'Editorial · Barra translúcida · Crimson',
-    AppInterfaceTheme.tidal => 'Hi-Fi · Portada editorial Lora · Oro y negro',
+    AppInterfaceTheme.tidal => 'Hi-Fi · Negro puro · Insignias HiRes FLAC',
     AppInterfaceTheme.spotify => 'Grid rápido 2×3 · Chips · Verde vibrante',
     AppInterfaceTheme.youtubeMusic => 'Selecciones 4 filas · Marcado 3×3 · Rojo',
   };
@@ -53,7 +53,7 @@ enum AppInterfaceTheme {
   String get badgeLabel => switch (this) {
     AppInterfaceTheme.original => 'Predeterminado',
     AppInterfaceTheme.appleMusic => 'iOS Editorial',
-    AppInterfaceTheme.tidal => 'Hi-Fi Serif',
+    AppInterfaceTheme.tidal => 'Hi-Fi FLAC',
     AppInterfaceTheme.spotify => 'Streaming',
     AppInterfaceTheme.youtubeMusic => 'Radio & Mix',
   };
@@ -61,26 +61,37 @@ enum AppInterfaceTheme {
   /// Primary brand accent used across active controls and badges.
   Color get primaryAccent => switch (this) {
     AppInterfaceTheme.original => const Color(0xFFF5F7F5),
-    AppInterfaceTheme.appleMusic => const Color(0xFFFA2D48),
+    AppInterfaceTheme.appleMusic => const Color(0xFFFA243C),
     AppInterfaceTheme.tidal => const Color(0xFF6DA6FF),
     AppInterfaceTheme.spotify => const Color(0xFF1ED760),
-    AppInterfaceTheme.youtubeMusic => const Color(0xFFFF0033),
+    AppInterfaceTheme.youtubeMusic => const Color(0xFFFF0000),
   };
 
   /// Secondary accent (e.g. Tidal golden FLAC badge / player highlight).
   Color get secondaryAccent => switch (this) {
     AppInterfaceTheme.original => const Color(0xFF3D8BFF),
-    AppInterfaceTheme.appleMusic => const Color(0xFFFF6482),
+    AppInterfaceTheme.appleMusic => const Color(0xFFFF4DC3),
     AppInterfaceTheme.tidal => const Color(0xFFE2BE74),
     AppInterfaceTheme.spotify => const Color(0xFF1DB954),
     AppInterfaceTheme.youtubeMusic => const Color(0xFFFFFFFF),
+  };
+
+  /// Signature Apple Music hero gradient (red → magenta → aubergine) used on
+  /// editorial hero cards and the profile ring.
+  List<Color> get heroGradient => switch (this) {
+    AppInterfaceTheme.appleMusic => const [
+      Color(0xFFFA243C),
+      Color(0xFFFF4DC3),
+      Color(0xFF591962),
+    ],
+    _ => const [Color(0xFF1E1E20), Color(0xFF121212)],
   };
 
   /// Base scaffold canvas color for the skin.
   Color get canvasColor => switch (this) {
     AppInterfaceTheme.original => const Color(0xFF0A0D0B),
     AppInterfaceTheme.appleMusic => const Color(0xFF000000),
-    AppInterfaceTheme.tidal => const Color(0xFF0A0A0D),
+    AppInterfaceTheme.tidal => const Color(0xFF000000),
     AppInterfaceTheme.spotify => const Color(0xFF121212),
     AppInterfaceTheme.youtubeMusic => const Color(0xFF030303),
   };
@@ -90,7 +101,7 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => const Color(0xFF161B18),
     AppInterfaceTheme.appleMusic => const Color(0xFF1C1C1E),
     AppInterfaceTheme.tidal => const Color(0xFF141418),
-    AppInterfaceTheme.spotify => const Color(0xFF1E1E1E),
+    AppInterfaceTheme.spotify => const Color(0xFF181818),
     AppInterfaceTheme.youtubeMusic => const Color(0xFF1D1D1D),
   };
 
@@ -118,11 +129,11 @@ enum AppInterfaceTheme {
   /// Brand typeface used across the cloned interface so each skin reads with
   /// the same typographic personality as the real app (Apple: SF-Pro-like
   /// Inter; Spotify: Circular-like Montserrat; YTM: Roboto/Google Sans;
-  /// TIDAL keeps its editorial serif for titles and system body).
+  /// TIDAL: neutral grotesque Inter per the official redesign).
   String? get brandFontFamily => switch (this) {
     AppInterfaceTheme.original => null,
     AppInterfaceTheme.appleMusic => 'Inter',
-    AppInterfaceTheme.tidal => null,
+    AppInterfaceTheme.tidal => 'Inter',
     AppInterfaceTheme.spotify => 'Montserrat',
     AppInterfaceTheme.youtubeMusic => 'Roboto',
   };
@@ -147,7 +158,6 @@ enum AppInterfaceTheme {
 
   /// Editorial font family override for titles when applicable.
   String? get displayFontFamily => switch (this) {
-    AppInterfaceTheme.tidal => 'Lora',
     _ => null,
   };
 }

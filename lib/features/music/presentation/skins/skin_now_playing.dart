@@ -131,10 +131,10 @@ class SkinnedPlayerActions {
   /// Per-skin accent used by the native share/save sheets so the "nuestro"
   /// moment clip always carries the cloned app's identity.
   Color get accentColor => switch (skin) {
-    AppInterfaceTheme.appleMusic => const Color(0xFFFA2D48),
+    AppInterfaceTheme.appleMusic => const Color(0xFFFA243C),
     AppInterfaceTheme.tidal => const Color(0xFFE2BE74),
     AppInterfaceTheme.spotify => const Color(0xFF1ED760),
-    AppInterfaceTheme.youtubeMusic => const Color(0xFFFF0033),
+    AppInterfaceTheme.youtubeMusic => const Color(0xFFFF0000),
     AppInterfaceTheme.original => const Color(0xFFFFFFFF),
   };
 
@@ -591,7 +591,7 @@ class SkinnedSeekBar extends StatelessWidget {
                   style: TextStyle(
                     color: activeColor,
                     fontSize: 11,
-                    fontFamily: 'SpaceMono',
+                    fontFamily: 'Space Mono',
                   ),
                 ),
                 Text(
@@ -599,7 +599,7 @@ class SkinnedSeekBar extends StatelessWidget {
                   style: TextStyle(
                     color: activeColor,
                     fontSize: 11,
-                    fontFamily: 'SpaceMono',
+                    fontFamily: 'Space Mono',
                   ),
                 ),
               ],

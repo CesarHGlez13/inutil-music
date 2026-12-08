@@ -97,7 +97,7 @@ class SkinnedBottomNav extends StatelessWidget {
                             item.$2,
                             size: 24,
                             color: selectedIndex == item.$1
-                                ? const Color(0xFFFA2D48)
+                                ? const Color(0xFFFA243C)
                                 : Colors.white.withValues(alpha: 0.88),
                           ),
                           if (selectedIndex == item.$1) ...[
@@ -107,7 +107,7 @@ class SkinnedBottomNav extends StatelessWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                color: Color(0xFFFA2D48),
+                                color: Color(0xFFFA243C),
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w600,
                               ),
@@ -139,7 +139,7 @@ class SkinnedBottomNav extends StatelessWidget {
       key: const ValueKey('skin-nav-tidal'),
       padding: EdgeInsets.only(bottom: systemBottomInset),
       decoration: const BoxDecoration(
-        color: Color(0xFF0A0A0D),
+        color: Color(0xFF000000),
         border: Border(top: BorderSide(color: Color(0xFF1D1D22))),
       ),
       child: SizedBox(

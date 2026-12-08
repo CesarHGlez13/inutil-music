@@ -172,14 +172,14 @@ class _AppleMusicHomeView extends StatelessWidget {
                         child: Container(
                           width: 36,
                           height: 36,
-                          decoration: const BoxDecoration(
+                          decoration: BoxDecoration(
                             shape: BoxShape.circle,
+                            // Firma Apple Music: rojo→magenta→aubergine, con el
+                            // loop cerrado para evitar el corte duro en 0°.
                             gradient: SweepGradient(
                               colors: [
-                                Color(0xFFFA2D48),
-                                Color(0xFF8B5CF6),
-                                Color(0xFF38BDF8),
-                                Color(0xFFFA2D48),
+                                ...AppInterfaceTheme.appleMusic.heroGradient,
+                                AppInterfaceTheme.appleMusic.heroGradient.first,
                               ],
                             ),
                           ),
@@ -207,7 +207,7 @@ class _AppleMusicHomeView extends StatelessWidget {
                 child: Padding(
                   padding: EdgeInsets.symmetric(vertical: 48),
                   child: Center(
-                    child: CircularProgressIndicator(color: Color(0xFFFA2D48)),
+                    child: CircularProgressIndicator(color: Color(0xFFFA243C)),
                   ),
                 ),
               ),
@@ -661,7 +661,7 @@ class _TidalHomeView extends ConsumerWidget {
                                     child: const Text(
                                       'FLAC · 24 bit · 192 kHz',
                                       style: TextStyle(
-                                        fontFamily: 'SpaceMono',
+                                        fontFamily: 'Space Mono',
                                         color: Color(0xFFE9E2D0),
                                         fontSize: 10.5,
                                         fontWeight: FontWeight.w500,
@@ -749,7 +749,7 @@ class _TidalHomeView extends ConsumerWidget {
                                   isPlaying
                                       ? Icons.pause_rounded
                                       : Icons.play_arrow_rounded,
-                                  color: const Color(0xFF0A0A0D),
+                                  color: const Color(0xFF000000),
                                   size: 30,
                                 ),
                               ),

@@ -157,7 +157,7 @@ class AppleMusicNowPlaying extends StatelessWidget {
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    color: Color(0xFFFA2D48),
+                                    color: Color(0xFFFA243C),
                                     fontSize: 16,
                                     fontWeight: FontWeight.w500,
                                   ),
@@ -173,7 +173,7 @@ class AppleMusicNowPlaying extends StatelessWidget {
                                 ? Icons.favorite_rounded
                                 : Icons.favorite_border_rounded,
                             color: actions.isFavorite
-                                ? const Color(0xFFFA2D48)
+                                ? const Color(0xFFFA243C)
                                 : Colors.white,
                             size: 26,
                           ),
@@ -197,7 +197,7 @@ class AppleMusicNowPlaying extends StatelessWidget {
                           icon: Icon(
                             Icons.shuffle_rounded,
                             color: snap?.shuffleEnabled == true
-                                ? const Color(0xFFFA2D48)
+                                ? const Color(0xFFFA243C)
                                 : Colors.white70,
                           ),
                         ),
@@ -250,7 +250,7 @@ class AppleMusicNowPlaying extends StatelessWidget {
                                 ? Icons.repeat_rounded
                                 : Icons.repeat_on_rounded,
                             color: snap?.repeatMode != PlaybackRepeatMode.off
-                                ? const Color(0xFFFA2D48)
+                                ? const Color(0xFFFA243C)
                                 : Colors.white70,
                           ),
                         ),
@@ -446,14 +446,13 @@ class TidalNowPlaying extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Editorial serif title + artist ABOVE the cover (OpenTune).
+                  // Clean grotesque title + artist ABOVE the cover (TIDAL oficial).
                   Text(
                     title,
                     maxLines: 2,
                     overflow: TextOverflow.ellipsis,
                     style: const TextStyle(
-                      fontFamily: 'Lora',
-                      color: Color(0xFFF4EFE4),
+                      color: Color(0xFFFFFFFF),
                       fontSize: 30,
                       fontWeight: FontWeight.w600,
                       height: 1.12,
@@ -503,7 +502,7 @@ class TidalNowPlaying extends ConsumerWidget {
                             child: const Text(
                               'FLAC / 24 bit · 192 kHz',
                               style: TextStyle(
-                                fontFamily: 'SpaceMono',
+                                fontFamily: 'Space Mono',
                                 color: Color(0xFFE2BE74),
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w500,
@@ -542,13 +541,13 @@ class TidalNowPlaying extends ConsumerWidget {
                             onPressed: actions.playPrevious,
                             icon: const Icon(
                               Icons.skip_previous_rounded,
-                              color: Color(0xFFF4EFE4),
+                              color: Color(0xFFFFFFFF),
                               size: 30,
                             ),
                           ),
                           const SizedBox(width: 14),
                           Material(
-                            color: const Color(0xFFF4EFE4),
+                            color: const Color(0xFFFFFFFF),
                             shape: const CircleBorder(),
                             child: InkWell(
                               customBorder: const CircleBorder(),
@@ -560,7 +559,7 @@ class TidalNowPlaying extends ConsumerWidget {
                                   isPlaying
                                       ? Icons.pause_rounded
                                       : Icons.play_arrow_rounded,
-                                  color: const Color(0xFF0A0A0D),
+                                  color: const Color(0xFF000000),
                                   size: 36,
                                 ),
                               ),
@@ -571,7 +570,7 @@ class TidalNowPlaying extends ConsumerWidget {
                             onPressed: actions.playNext,
                             icon: const Icon(
                               Icons.skip_next_rounded,
-                              color: Color(0xFFF4EFE4),
+                              color: Color(0xFFFFFFFF),
                               size: 30,
                             ),
                           ),
@@ -626,7 +625,7 @@ class TidalNowPlaying extends ConsumerWidget {
                           Text(
                             upcoming > 0 ? '$upcoming' : '—',
                             style: const TextStyle(
-                              fontFamily: 'SpaceMono',
+                              fontFamily: 'Space Mono',
                               color: Color(0xFF6DA6FF),
                               fontSize: 13,
                             ),
