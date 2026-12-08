@@ -1630,53 +1630,57 @@ class _AppearanceSettings extends ConsumerWidget {
                 strings: strings,
                 onChanged: onPlayerVisualBackdropModeChanged,
               ),
-              const SizedBox(height: appCardGap),
-              _PlayerVisualTransitionCard(
-                key: const ValueKey('player-visual-transition-selector'),
-                style: playerVisualTransitionStyle,
-                strings: strings,
-                onChanged: onPlayerVisualTransitionStyleChanged,
-              ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('dynamic-player-accent-toggle'),
-                icon: Icons.palette_outlined,
-                title: strings.dynamicPlayerAccent,
-                subtitle: strings.dynamicPlayerAccentDescription,
-                onTap: () => onDynamicPlayerAccentChanged(!dynamicPlayerAccent),
-                trailing: Switch.adaptive(
-                  key: const ValueKey('dynamic-player-accent-switch'),
-                  value: dynamicPlayerAccent,
-                  onChanged: onDynamicPlayerAccentChanged,
+              if (showOriginalAppearance) ...[
+                const SizedBox(height: appCardGap),
+                _PlayerVisualTransitionCard(
+                  key: const ValueKey('player-visual-transition-selector'),
+                  style: playerVisualTransitionStyle,
+                  strings: strings,
+                  onChanged: onPlayerVisualTransitionStyleChanged,
                 ),
-              ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('player-save-button-action-selector'),
-                icon: Icons.playlist_add_check_circle_outlined,
-                title: strings.playerSaveButtonActionTitle,
-                subtitle: switch (playerSaveButtonAction) {
-                  PlayerSaveButtonAction.smart => strings.playerSaveButtonSmart,
-                  PlayerSaveButtonAction.picker =>
-                    strings.playerSaveButtonPicker,
-                  PlayerSaveButtonAction.favoritesOnly =>
-                    strings.playerSaveButtonFavoritesOnly,
-                },
-                onTap: () => _choosePlayerSaveButtonAction(context),
-              ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('show-audio-quality-toggle'),
-                icon: Icons.high_quality_rounded,
-                title: strings.showAudioQuality,
-                subtitle: strings.showAudioQualityDescription,
-                onTap: () => onShowAudioQualityChanged(!showAudioQuality),
-                trailing: Switch.adaptive(
-                  key: const ValueKey('show-audio-quality-switch'),
-                  value: showAudioQuality,
-                  onChanged: onShowAudioQualityChanged,
+                const SizedBox(height: appCardGap),
+                _SettingsEntryCard(
+                  key: const ValueKey('dynamic-player-accent-toggle'),
+                  icon: Icons.palette_outlined,
+                  title: strings.dynamicPlayerAccent,
+                  subtitle: strings.dynamicPlayerAccentDescription,
+                  onTap: () =>
+                      onDynamicPlayerAccentChanged(!dynamicPlayerAccent),
+                  trailing: Switch.adaptive(
+                    key: const ValueKey('dynamic-player-accent-switch'),
+                    value: dynamicPlayerAccent,
+                    onChanged: onDynamicPlayerAccentChanged,
+                  ),
                 ),
-              ),
+                const SizedBox(height: appCardGap),
+                _SettingsEntryCard(
+                  key: const ValueKey('player-save-button-action-selector'),
+                  icon: Icons.playlist_add_check_circle_outlined,
+                  title: strings.playerSaveButtonActionTitle,
+                  subtitle: switch (playerSaveButtonAction) {
+                    PlayerSaveButtonAction.smart =>
+                      strings.playerSaveButtonSmart,
+                    PlayerSaveButtonAction.picker =>
+                      strings.playerSaveButtonPicker,
+                    PlayerSaveButtonAction.favoritesOnly =>
+                      strings.playerSaveButtonFavoritesOnly,
+                  },
+                  onTap: () => _choosePlayerSaveButtonAction(context),
+                ),
+                const SizedBox(height: appCardGap),
+                _SettingsEntryCard(
+                  key: const ValueKey('show-audio-quality-toggle'),
+                  icon: Icons.high_quality_rounded,
+                  title: strings.showAudioQuality,
+                  subtitle: strings.showAudioQualityDescription,
+                  onTap: () => onShowAudioQualityChanged(!showAudioQuality),
+                  trailing: Switch.adaptive(
+                    key: const ValueKey('show-audio-quality-switch'),
+                    value: showAudioQuality,
+                    onChanged: onShowAudioQualityChanged,
+                  ),
+                ),
+              ],
             ],
           ),
           const SizedBox(height: appSectionGap),

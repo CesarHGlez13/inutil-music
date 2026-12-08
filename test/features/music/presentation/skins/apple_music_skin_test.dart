@@ -1,0 +1,91 @@
+import 'package:flutter/material.dart';
+import 'package:flutter_test/flutter_test.dart';
+import 'package:inutil_music/core/theme/app_interface_theme.dart';
+import 'package:inutil_music/features/music/presentation/skins/skin_bottom_navs.dart';
+
+void main() {
+  testWidgets('Apple Music iOS 26 bottom nav renders all 5 official tabs', (
+    tester,
+  ) async {
+    var selected = 0;
+    var appleNew = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: StatefulBuilder(
+            builder: (context, setState) => SkinnedBottomNav(
+              skin: AppInterfaceTheme.appleMusic,
+              selectedIndex: selected,
+              homeIndex: 0,
+              searchIndex: 1,
+              localIndex: 2,
+              libraryIndex: 3,
+              settingsIndex: 4,
+              systemBottomInset: 0,
+              appleNewSelected: appleNew,
+              onSelectAppleNew: () => setState(() {
+                selected = 0;
+                appleNew = true;
+              }),
+              onSelectIndex: (index) => setState(() {
+                selected = index;
+                if (index == 0) appleNew = false;
+              }),
+            ),
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byKey(const ValueKey('skin-nav-apple-music')), findsOneWidget);
+    expect(find.text('Inicio'), findsOneWidget);
+    expect(find.text('Nuevo'), findsOneWidget);
+    expect(find.text('Radio'), findsOneWidget);
+    expect(find.text('Biblioteca'), findsOneWidget);
+    expect(find.text('Buscar'), findsOneWidget);
+
+    await tester.tap(find.text('Nuevo'));
+    await tester.pumpAndSettle();
+    expect(appleNew, isTrue);
+
+    await tester.tap(find.text('Biblioteca'));
+    await tester.pumpAndSettle();
+    expect(selected, 3);
+  });
+
+  testWidgets('AppleCollapsedLiquidDock expands tabs and opens search', (
+    tester,
+  ) async {
+    var expanded = false;
+    var searched = false;
+
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: AppleCollapsedLiquidDock(
+            activeIcon: Icons.home_rounded,
+            systemBottomInset: 0,
+            miniPlayer: const Text('Cruel World'),
+            onExpandTabs: () => expanded = true,
+            onOpenSearch: () => searched = true,
+          ),
+        ),
+      ),
+    );
+
+    expect(
+      find.byKey(const ValueKey('skin-nav-apple-collapsed')),
+      findsOneWidget,
+    );
+    expect(find.text('Cruel World'), findsOneWidget);
+
+    await tester.tap(find.byIcon(Icons.home_rounded));
+    await tester.pump();
+    expect(expanded, isTrue);
+
+    await tester.tap(find.byIcon(Icons.search_rounded));
+    await tester.pump();
+    expect(searched, isTrue);
+  });
+}

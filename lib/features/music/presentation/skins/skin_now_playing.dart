@@ -541,8 +541,9 @@ class SkinNowPlayingArtwork extends ConsumerWidget {
   }
 }
 
-/// Reusable seek bar with monospace-capable timestamps.
-class SkinnedSeekBar extends StatelessWidget {
+/// Reusable seek bar with smooth local drag state (never hammers `onSeek` on
+/// every frame) and configurable timestamp font.
+class SkinnedSeekBar extends StatefulWidget {
   const SkinnedSeekBar({
     required this.position,
     required this.duration,
@@ -550,6 +551,7 @@ class SkinnedSeekBar extends StatelessWidget {
     required this.activeColor,
     this.trackColor = const Color(0x33FFFFFF),
     this.showTimestamps = true,
+    this.timestampFontFamily,
     super.key,
   });
 
@@ -559,43 +561,50 @@ class SkinnedSeekBar extends StatelessWidget {
   final Color activeColor;
   final Color trackColor;
   final bool showTimestamps;
+  final String? timestampFontFamily;
+
+  @override
+  State<SkinnedSeekBar> createState() => _SkinnedSeekBarState();
+}
+
+class _SkinnedSeekBarState extends State<SkinnedSeekBar> {
+  double? _dragFraction;
 
   @override
   Widget build(BuildContext context) {
-    final total = duration ?? Duration.zero;
-    final value = total.inMilliseconds > 0
-        ? position.inMilliseconds.clamp(0, total.inMilliseconds) /
-              total.inMilliseconds
+    final total = widget.duration ?? Duration.zero;
+    final hasDuration = total.inMilliseconds > 0;
+    final liveFraction = hasDuration
+        ? (widget.position.inMilliseconds.clamp(0, total.inMilliseconds) /
+                  total.inMilliseconds)
+              .clamp(0.0, 1.0)
         : 0.0;
+    final shownFraction = _dragFraction ?? liveFraction;
+    final shownPosition = hasDuration
+        ? Duration(milliseconds: (shownFraction * total.inMilliseconds).round())
+        : widget.position;
+
     return Column(
       children: [
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
             trackHeight: 3,
-            activeTrackColor: activeColor,
-            inactiveTrackColor: trackColor,
-            thumbColor: activeColor,
+            activeTrackColor: widget.activeColor,
+            inactiveTrackColor: widget.trackColor,
+            thumbColor: widget.activeColor,
             overlayShape: const RoundSliderOverlayShape(overlayRadius: 12),
             thumbShape: const RoundSliderThumbShape(enabledThumbRadius: 5),
           ),
           child: Slider(
-            value: value.clamp(0.0, 1.0),
-            onChanged: total.inMilliseconds > 0
-                ? (fraction) {
-                    unawaited(
-                      onSeek(
-                        Duration(
-                          milliseconds: (fraction * total.inMilliseconds)
-                              .round(),
-                        ),
-                      ),
-                    );
-                  }
+            value: shownFraction,
+            onChanged: hasDuration
+                ? (fraction) => setState(() => _dragFraction = fraction)
                 : null,
-            onChangeEnd: total.inMilliseconds > 0
+            onChangeEnd: hasDuration
                 ? (fraction) {
+                    setState(() => _dragFraction = null);
                     unawaited(
-                      onSeek(
+                      widget.onSeek(
                         Duration(
                           milliseconds: (fraction * total.inMilliseconds)
                               .round(),
@@ -606,26 +615,28 @@ class SkinnedSeekBar extends StatelessWidget {
                 : null,
           ),
         ),
-        if (showTimestamps)
+        if (widget.showTimestamps)
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 6),
             child: Row(
               mainAxisAlignment: MainAxisAlignment.spaceBetween,
               children: [
                 Text(
-                  formatSkinDuration(position),
+                  formatSkinDuration(shownPosition),
                   style: TextStyle(
-                    color: activeColor,
+                    color: widget.activeColor.withValues(alpha: 0.72),
                     fontSize: 11,
-                    fontFamily: 'Space Mono',
+                    fontFamily: widget.timestampFontFamily,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
                 Text(
                   formatSkinDuration(total),
                   style: TextStyle(
-                    color: activeColor,
+                    color: widget.activeColor.withValues(alpha: 0.72),
                     fontSize: 11,
-                    fontFamily: 'Space Mono',
+                    fontFamily: widget.timestampFontFamily,
+                    fontFeatures: const [FontFeature.tabularFigures()],
                   ),
                 ),
               ],

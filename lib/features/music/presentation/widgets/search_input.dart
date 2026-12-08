@@ -1,5 +1,6 @@
 import 'package:flutter/material.dart';
 
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import 'animated_voice_search_button.dart';
 
@@ -124,14 +125,22 @@ class _SearchInputState extends State<SearchInput> {
     final theme = Theme.of(context);
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
+    final isAppleSkin =
+        appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic;
     final visual = appVisualThemeFor(context);
-    final surfaceColor = isDark
+    final surfaceColor = isAppleSkin
+        ? const Color(0xFF1C1C1E)
+        : isDark
         ? visual.surfaceElevatedDark
         : colors.surfaceContainerHighest.withValues(alpha: 0.72);
-    final borderColor = _focusNode.hasFocus
+    final borderColor = isAppleSkin
+        ? Colors.white.withValues(alpha: _focusNode.hasFocus ? 0.16 : 0.0)
+        : _focusNode.hasFocus
         ? visual.primaryAccent.withValues(alpha: isDark ? 0.55 : 0.45)
         : colors.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.45);
-    final radius = BorderRadius.circular(widget.compact ? 999 : 18);
+    final radius = BorderRadius.circular(
+      isAppleSkin || widget.compact ? 999 : 18,
+    );
 
     return AnimatedContainer(
       key: const ValueKey('search-input-surface'),
@@ -150,28 +159,36 @@ class _SearchInputState extends State<SearchInput> {
           autofocus: widget.autofocus,
           textInputAction: TextInputAction.search,
           style: theme.textTheme.bodyLarge?.copyWith(
-            fontWeight: FontWeight.w600,
+            fontWeight: isAppleSkin ? FontWeight.w400 : FontWeight.w600,
           ),
           onChanged: widget.onChanged,
           onSubmitted: (_) => submit(),
           decoration: InputDecoration(
-            hintText: widget.hintText,
+            hintText: isAppleSkin
+                ? 'Artistas, canciones, letras y más'
+                : widget.hintText,
             hintStyle: theme.textTheme.bodyLarge?.copyWith(
-              color: colors.onSurfaceVariant.withValues(alpha: 0.72),
-              fontWeight: FontWeight.w500,
+              color: isAppleSkin
+                  ? const Color(0xFF8E8E93)
+                  : colors.onSurfaceVariant.withValues(alpha: 0.72),
+              fontWeight: isAppleSkin ? FontWeight.w400 : FontWeight.w500,
             ),
             filled: false,
             border: InputBorder.none,
             enabledBorder: InputBorder.none,
             focusedBorder: InputBorder.none,
-            isDense: widget.compact,
-            contentPadding: widget.compact
+            isDense: widget.compact || isAppleSkin,
+            contentPadding: isAppleSkin
+                ? const EdgeInsets.symmetric(horizontal: 14, vertical: 11)
+                : widget.compact
                 ? const EdgeInsets.symmetric(horizontal: 14, vertical: 11)
                 : const EdgeInsets.symmetric(horizontal: 16, vertical: 14),
             prefixIcon: Icon(
               Icons.search_rounded,
-              size: 21,
-              color: _focusNode.hasFocus
+              size: isAppleSkin ? 20 : 21,
+              color: isAppleSkin
+                  ? const Color(0xFF8E8E93)
+                  : _focusNode.hasFocus
                   ? colors.onSurface
                   : colors.onSurfaceVariant,
             ),
@@ -179,17 +196,31 @@ class _SearchInputState extends State<SearchInput> {
               mainAxisSize: MainAxisSize.min,
               children: [
                 if (widget.onHumSearch != null)
-                  Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 2),
-                    child: AnimatedVoiceSearchButton(
-                      key: const ValueKey('search-hum-button'),
-                      tooltip:
-                          widget.humSearchTooltip ??
-                          'Escuchar canción o buscar por voz',
-                      compact: true,
-                      onPressed: widget.onHumSearch,
-                    ),
-                  ),
+                  isAppleSkin
+                      ? IconButton(
+                          key: const ValueKey('search-hum-button'),
+                          tooltip:
+                              widget.humSearchTooltip ??
+                              'Escuchar canción o buscar por voz',
+                          visualDensity: VisualDensity.compact,
+                          icon: const Icon(
+                            Icons.mic_none_rounded,
+                            color: Color(0xFF8E8E93),
+                            size: 21,
+                          ),
+                          onPressed: widget.onHumSearch,
+                        )
+                      : Padding(
+                          padding: const EdgeInsets.symmetric(horizontal: 2),
+                          child: AnimatedVoiceSearchButton(
+                            key: const ValueKey('search-hum-button'),
+                            tooltip:
+                                widget.humSearchTooltip ??
+                                'Escuchar canción o buscar por voz',
+                            compact: true,
+                            onPressed: widget.onHumSearch,
+                          ),
+                        ),
                 if (hasText)
                   IconButton(
                     key: const ValueKey('search-clear-button'),

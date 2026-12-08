@@ -184,7 +184,14 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
         (miniPlayerMode == MiniPlayerMode.capsule ||
             miniPlayerAppearance.backgroundMode.usesBackdrop);
     final miniPlayerHeight = miniPlayerHeightFor(context, mode: miniPlayerMode);
-    final bottomContentPadding = underlayMiniPlayer
+    final isAppleSkin = interfaceSkin == AppInterfaceTheme.appleMusic;
+    final bottomContentPadding = isAppleSkin
+        ? skinnedDetailBottomPadding(
+            skin: interfaceSkin,
+            hasActivePlayback: hasActivePlayback,
+            systemBottomInset: MediaQuery.viewPaddingOf(context).bottom,
+          )
+        : underlayMiniPlayer
         ? miniPlayerHeight + MediaQuery.viewPaddingOf(context).bottom
         : MediaQuery.viewPaddingOf(context).bottom;
     final profile =
@@ -202,7 +209,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
 
     return ArtworkDetailScaffold(
       key: const ValueKey('artist-profile-page'),
-      extendBody: underlayMiniPlayer,
+      extendBody: underlayMiniPlayer || isAppleSkin,
       backButtonKey: const ValueKey('artist-profile-back'),
       statusBarFadeExtent: 0,
       // Render the identity and artwork immediately. Mix pages feel faster
@@ -428,24 +435,6 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
 
     return Stack(
       children: [
-        if (appleHero)
-          Positioned(
-            top: MediaQuery.viewPaddingOf(context).top + 8,
-            left: 12,
-            child: Material(
-              color: Colors.black.withValues(alpha: 0.38),
-              shape: const CircleBorder(),
-              clipBehavior: Clip.antiAlias,
-              child: IconButton(
-                onPressed: () => Navigator.of(context).maybePop(),
-                icon: const Icon(
-                  Icons.arrow_back_rounded,
-                  color: Colors.white,
-                  size: 22,
-                ),
-              ),
-            ),
-          ),
         CustomScrollView(
           controller: _scrollController,
           key: const ValueKey('artist-profile-scroll'),
@@ -1625,9 +1614,10 @@ String? _firstYouTubeChannelId(Iterable<String?> candidates) {
   return null;
 }
 
-/// Official Apple Music artist hero: full-bleed photo that fades into the
-/// page background, overlapping avatar, name, real listener count and a row
-/// of glass action buttons, matching the iOS 26 "Para ti" page.
+/// Official Apple Music iOS 26 artist hero: full-bleed edge-to-edge artist
+/// photo fading smoothly into the dynamic `ArtworkColorPageBackground` wash,
+/// centered artist name over the lower fade, and the signature 3-button glass
+/// row (`Radio` / large white `Play` / `★`), matching the real iPhone captures.
 class _AppleArtistHero extends StatelessWidget {
   const _AppleArtistHero({
     required this.name,
@@ -1657,148 +1647,190 @@ class _AppleArtistHero extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    const heroHeight = 280.0;
+    final topInset = MediaQuery.viewPaddingOf(context).top;
+    final heroHeight = 360.0 + topInset;
     final hasArtwork = avatarUrl != null && avatarUrl!.trim().isNotEmpty;
     final listeners = listenersLabel?.trim();
     final showListeners =
         listeners != null &&
         listeners.isNotEmpty &&
         !listeners.startsWith('0 ');
-    return Stack(
-      children: [
-        // Background photo with a top scrim (floating back legibility) and a
-        // bottom fade into the page background. Absolutely positioned so the
-        // content column below defines the stack size without gaps.
-        Positioned(
-          top: 0,
-          left: 0,
-          right: 0,
-          height: heroHeight,
-          child: Stack(
-            fit: StackFit.expand,
-            children: [
-              if (hasArtwork)
-                Image.network(
-                  avatarUrl!,
-                  fit: BoxFit.cover,
-                  cacheWidth: 720,
-                  errorBuilder: (_, _, _) =>
-                      const ColoredBox(color: Color(0xFF1F1F22)),
-                )
-              else
-                const ColoredBox(color: Color(0xFF1F1F22)),
-              IgnorePointer(
-                child: DecoratedBox(
+
+    return SizedBox(
+      height: heroHeight,
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // Full-bleed artist photo masked smoothly into the dynamic color wash
+          // painted underneath by ArtworkColorPageBackground.
+          ShaderMask(
+            shaderCallback: (bounds) => const LinearGradient(
+              begin: Alignment.topCenter,
+              end: Alignment.bottomCenter,
+              colors: [
+                Colors.white,
+                Colors.white,
+                Color(0xBBFFFFFF),
+                Colors.transparent,
+              ],
+              stops: [0.0, 0.48, 0.72, 1.0],
+            ).createShader(bounds),
+            blendMode: BlendMode.dstIn,
+            child: hasArtwork
+                ? Image.network(
+                    avatarUrl!,
+                    fit: BoxFit.cover,
+                    alignment: const Alignment(0, -0.25),
+                    cacheWidth: 900,
+                    errorBuilder: (_, _, _) =>
+                        const ColoredBox(color: Color(0xFF1F1F22)),
+                  )
+                : const ColoredBox(color: Color(0xFF1F1F22)),
+          ),
+          // Gentle legibility gradient behind the centered name + action row.
+          IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.28),
+                    Colors.transparent,
+                    Colors.black.withValues(alpha: 0.26),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.22, 0.68, 1.0],
+                ),
+              ),
+            ),
+          ),
+          if (onMore != null)
+            Positioned(
+              top: topInset + 8,
+              right: 14,
+              child: GestureDetector(
+                onTap: onMore,
+                child: Container(
+                  width: 38,
+                  height: 38,
                   decoration: BoxDecoration(
-                    gradient: LinearGradient(
-                      begin: Alignment.topCenter,
-                      end: Alignment.bottomCenter,
-                      colors: [
-                        Colors.black.withValues(alpha: 0.35),
-                        Colors.transparent,
-                        Theme.of(context).scaffoldBackgroundColor,
-                      ],
-                      stops: const [0.0, 0.35, 1.0],
+                    shape: BoxShape.circle,
+                    color: Colors.white.withValues(alpha: 0.16),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.22),
+                      width: 0.8,
                     ),
+                  ),
+                  child: const Icon(
+                    Icons.more_horiz_rounded,
+                    color: Colors.white,
+                    size: 20,
                   ),
                 ),
               ),
-            ],
-          ),
-        ),
-        Padding(
-          padding: const EdgeInsets.only(top: heroHeight - 44),
-          child: Column(
-            children: [
-              CircleAvatar(
-                radius: 44,
-                backgroundColor: const Color(0xFF2A2A2E),
-                foregroundImage: hasArtwork ? NetworkImage(avatarUrl!) : null,
-                child: const Icon(
-                  Icons.person_rounded,
-                  size: 40,
-                  color: Colors.white54,
-                ),
-              ),
-              Padding(
-                padding: const EdgeInsets.only(top: 6),
-                child: Text(
+            ),
+          // Centered artist title + official 3-button row (Radio / Play / ★).
+          Positioned(
+            left: 20,
+            right: 20,
+            bottom: 22,
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Text(
                   name,
                   textAlign: TextAlign.center,
-                  maxLines: 1,
+                  maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: const TextStyle(
                     color: Colors.white,
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
+                    fontSize: 32,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.7,
+                    height: 1.08,
+                    shadows: [
+                      Shadow(
+                        color: Color(0x66000000),
+                        blurRadius: 16,
+                        offset: Offset(0, 4),
+                      ),
+                    ],
                   ),
                 ),
-              ),
-              if (showListeners)
-                Padding(
-                  padding: const EdgeInsets.only(top: 2),
-                  child: Text(
+                if (showListeners) ...[
+                  const SizedBox(height: 4),
+                  Text(
                     listeners,
-                    style: const TextStyle(
-                      color: Color(0xFFA7A7A7),
-                      fontSize: 12.5,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.72),
+                      fontSize: 13,
+                      fontWeight: FontWeight.w500,
                     ),
                   ),
-                ),
-              const SizedBox(height: 14),
-              Padding(
-                padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Row(
+                ],
+                const SizedBox(height: 18),
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
                   children: [
-                    Expanded(
-                      child: _AppleHeroAction(
-                        icon: Icons.shuffle_rounded,
-                        label: 'Aleatorio',
-                        enabled: canRadio && !busy,
-                        onTap: onRadio,
+                    _AppleHeroAction(
+                      icon: Icons.sensors_rounded,
+                      label: 'Radio',
+                      enabled: canRadio && !busy,
+                      onTap: onRadio,
+                    ),
+                    const SizedBox(width: 20),
+                    Opacity(
+                      opacity: canPlay && !busy ? 1.0 : 0.45,
+                      child: GestureDetector(
+                        onTap: canPlay && !busy ? onPlayAll : null,
+                        child: Container(
+                          width: 60,
+                          height: 60,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            color: Colors.white.withValues(alpha: 0.92),
+                            boxShadow: [
+                              BoxShadow(
+                                color: Colors.black.withValues(alpha: 0.28),
+                                blurRadius: 20,
+                                offset: const Offset(0, 6),
+                              ),
+                            ],
+                          ),
+                          child: const Icon(
+                            Icons.play_arrow_rounded,
+                            color: Color(0xFF141416),
+                            size: 34,
+                          ),
+                        ),
                       ),
                     ),
-                    Expanded(
-                      child: _AppleHeroAction(
-                        icon: Icons.play_arrow_rounded,
-                        label: 'Reproducir',
-                        enabled: canPlay && !busy,
-                        onTap: onPlayAll,
-                      ),
-                    ),
-                    Expanded(
-                      child: _AppleHeroAction(
-                        icon: subscribed
-                            ? Icons.favorite_rounded
-                            : Icons.favorite_border_rounded,
-                        label: 'Me gusta',
-                        active: subscribed,
-                        enabled: true,
-                        onTap: onSubscription,
-                      ),
-                    ),
-                    Expanded(
-                      child: _AppleHeroAction(
-                        icon: Icons.more_horiz_rounded,
-                        label: 'Más',
-                        enabled: onMore != null,
-                        onTap: onMore ?? () {},
-                      ),
+                    const SizedBox(width: 20),
+                    _AppleHeroAction(
+                      icon: subscribed
+                          ? Icons.star_rounded
+                          : Icons.star_border_rounded,
+                      label: 'Favorito',
+                      active: subscribed,
+                      enabled: true,
+                      onTap: onSubscription,
                     ),
                   ],
                 ),
-              ),
-              const SizedBox(height: 16),
-            ],
+              ],
+            ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
 
-/// Circular glass action button with a caption, matching the Apple Music
-/// artist page action row.
+/// Circular translucent glass button flanking the central Play button on the
+/// Apple Music iOS 26 artist page.
 class _AppleHeroAction extends StatelessWidget {
   const _AppleHeroAction({
     required this.icon,
@@ -1816,39 +1848,29 @@ class _AppleHeroAction extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Opacity(
-      opacity: enabled ? 1 : 0.4,
-      child: InkWell(
-        onTap: enabled ? onTap : null,
-        borderRadius: BorderRadius.circular(12),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Container(
-              width: 52,
-              height: 52,
-              decoration: BoxDecoration(
-                shape: BoxShape.circle,
-                color: Colors.white.withValues(alpha: 0.10),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
-              ),
-              child: Icon(
-                icon,
-                size: 24,
-                color: active ? const Color(0xFFFA243C) : Colors.white,
+    return Tooltip(
+      message: label,
+      child: Opacity(
+        opacity: enabled ? 1 : 0.4,
+        child: GestureDetector(
+          onTap: enabled ? onTap : null,
+          child: Container(
+            width: 46,
+            height: 46,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              color: Colors.white.withValues(alpha: 0.16),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.22),
+                width: 0.8,
               ),
             ),
-            const SizedBox(height: 6),
-            Text(
-              label,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: active ? const Color(0xFFFA243C) : Colors.white70,
-                fontSize: 10.5,
-              ),
+            child: Icon(
+              icon,
+              size: 22,
+              color: active ? const Color(0xFFFA243C) : Colors.white,
             ),
-          ],
+          ),
         ),
       ),
     );

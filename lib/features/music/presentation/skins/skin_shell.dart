@@ -76,6 +76,9 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
   // native Apple Music capsule morph (400ms open / 320ms close).
   final GlobalKey _stackKey = GlobalKey(debugLabel: 'skin-shell-stack');
   final GlobalKey _miniArtKey = GlobalKey(debugLabel: 'skin-mini-artwork');
+  final GlobalKey _miniCompactArtKey = GlobalKey(
+    debugLabel: 'skin-mini-artwork-compact',
+  );
   final GlobalKey _playerArtKey = GlobalKey(debugLabel: 'skin-player-artwork');
 
   late final AnimationController _morphController;
@@ -83,9 +86,14 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
   Rect? _playerRect;
   bool _lastMorphAnimating = false;
 
-  /// Apple Music scroll collapse: the mini player hides while the user
-  /// scrolls down and returns when scrolling up.
-  bool _miniHidden = false;
+  /// Apple Music iOS 26 scroll collapse: scrolling down collapses the 5-tab
+  /// capsule + mini-player into the single-row `[Tab] [Mini] [Search]` Liquid
+  /// Glass dock; scrolling up expands it back.
+  bool _dockCollapsed = false;
+
+  /// Whether the Apple Music 5th tab ("Nuevo") is currently active inside the
+  /// home slot.
+  bool _appleNewTab = false;
 
   @override
   void initState() {
@@ -154,8 +162,11 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedIndex != widget.selectedIndex) {
       _visited.add(widget.selectedIndex);
-      // A fresh tab always starts at its scroll origin with the mini shown.
-      _miniHidden = false;
+      // A fresh tab always starts at its scroll origin with the dock expanded.
+      _dockCollapsed = false;
+      if (widget.selectedIndex != widget.homeIndex) {
+        _appleNewTab = false;
+      }
     }
     if (oldWidget.skin != widget.skin) {
       _morphController.stop();
@@ -163,7 +174,8 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
       _cachedMiniRect = null;
       _playerRect = null;
       _lastMorphAnimating = false;
-      _miniHidden = false;
+      _dockCollapsed = false;
+      _appleNewTab = false;
       return;
     }
     final isApple = widget.skin == AppInterfaceTheme.appleMusic;
@@ -178,7 +190,10 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
     if (isVisible) {
       // Opening: the mini-player is still mounted in the current tree, so
       // capture its cover rect before this frame removes it.
-      _cachedMiniRect = _measureRect(_miniArtKey) ?? _cachedMiniRect;
+      _cachedMiniRect =
+          _measureRect(_dockCollapsed ? _miniCompactArtKey : _miniArtKey) ??
+          _measureRect(_dockCollapsed ? _miniArtKey : _miniCompactArtKey) ??
+          _cachedMiniRect;
       _playerRect = null;
       _morphController.forward();
       WidgetsBinding.instance.addPostFrameCallback((_) {
@@ -217,9 +232,10 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
       child: ColoredBox(
         color: skin.canvasColor,
         child: NotificationListener<UserScrollNotification>(
-          // Apple Music scroll collapse: vertical scrolling down hides the
-          // mini player (it slides behind the frosted nav), scrolling up
-          // brings it back. Horizontal carousels are ignored.
+          // Apple Music iOS 26 scroll collapse: vertical scrolling down
+          // collapses the 5-tab bar + mini-player into a single floating
+          // Liquid Glass row ([Tab] [Compact Mini] [Search]); scrolling up
+          // expands both capsules back.
           onNotification: (notification) {
             if (skin != AppInterfaceTheme.appleMusic) {
               return false;
@@ -228,11 +244,12 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
               return false;
             }
             if (notification.direction == ScrollDirection.reverse &&
-                !_miniHidden) {
-              setState(() => _miniHidden = true);
+                notification.metrics.pixels > 48 &&
+                !_dockCollapsed) {
+              setState(() => _dockCollapsed = true);
             } else if (notification.direction == ScrollDirection.forward &&
-                _miniHidden) {
-              setState(() => _miniHidden = false);
+                _dockCollapsed) {
+              setState(() => _dockCollapsed = false);
             }
             return false;
           },
@@ -264,58 +281,122 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
                     hideArtwork: morphAnimating,
                   ),
                 ),
-              // Mini-player docked above the navigation chrome.
-              if (!playerVisible)
-                Positioned(
-                  left: 0,
-                  right: 0,
-                  bottom: navHeight + widget.systemBottomInset,
-                  child: IgnorePointer(
-                    ignoring: _miniHidden,
-                    child: AnimatedSlide(
-                      // Slides behind the frosted nav (painted later in the
-                      // Stack) instead of leaving a dead gap, mirroring the
-                      // native scroll collapse.
-                      offset: _miniHidden ? const Offset(0, 1.4) : Offset.zero,
-                      duration: const Duration(milliseconds: 240),
-                      curve: Curves.easeInOutCubic,
-                      child: AnimatedOpacity(
-                        opacity: _miniHidden ? 0 : 1,
-                        duration: const Duration(milliseconds: 160),
-                        child: Opacity(
-                          // Hide the real mini/nav while the morph proxy covers
-                          // the same area; fade back when the morph settles.
-                          opacity: morphAnimating ? 0 : 1,
-                          child: SkinnedMiniPlayer(
-                            skin: skin,
-                            onTapOpenPlayer: widget.onOpenPlayer,
-                            artworkKey: _miniArtKey,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ),
-                ),
-              // Faithful per-app bottom navigation (hidden while the full-screen
-              // skinned player is open, mirroring the native shell).
-              if (!playerVisible)
+              // Apple Music iOS 26 Liquid Glass dock (supports live scroll
+              // collapse into `[ActiveTab] [CompactMini] [Search]`).
+              if (!playerVisible && isApple)
                 Positioned(
                   left: 0,
                   right: 0,
                   bottom: 0,
                   child: Opacity(
                     opacity: morphAnimating ? 0 : 1,
-                    child: SkinnedBottomNav(
-                      skin: skin,
-                      selectedIndex: widget.selectedIndex,
-                      homeIndex: widget.homeIndex,
-                      searchIndex: widget.searchIndex,
-                      localIndex: widget.localIndex,
-                      libraryIndex: widget.libraryIndex,
-                      settingsIndex: widget.settingsIndex,
-                      systemBottomInset: widget.systemBottomInset,
-                      onSelectIndex: widget.onSelectIndex,
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 280),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      transitionBuilder: (child, animation) => FadeTransition(
+                        opacity: animation,
+                        child: SlideTransition(
+                          position: Tween<Offset>(
+                            begin: const Offset(0, 0.14),
+                            end: Offset.zero,
+                          ).animate(animation),
+                          child: child,
+                        ),
+                      ),
+                      child: _dockCollapsed
+                          ? AppleCollapsedLiquidDock(
+                              key: const ValueKey('apple-dock-collapsed'),
+                              activeIcon: SkinnedBottomNav.appleTabIcon(
+                                selectedIndex: widget.selectedIndex,
+                                homeIndex: widget.homeIndex,
+                                localIndex: widget.localIndex,
+                                libraryIndex: widget.libraryIndex,
+                                searchIndex: widget.searchIndex,
+                                appleNewSelected: _appleNewTab,
+                              ),
+                              systemBottomInset: widget.systemBottomInset,
+                              miniPlayer: SkinnedMiniPlayer(
+                                skin: skin,
+                                compactApple: true,
+                                onTapOpenPlayer: widget.onOpenPlayer,
+                                artworkKey: _miniCompactArtKey,
+                              ),
+                              onExpandTabs: () =>
+                                  setState(() => _dockCollapsed = false),
+                              onOpenSearch: () {
+                                setState(() {
+                                  _dockCollapsed = false;
+                                  _appleNewTab = false;
+                                });
+                                widget.onSelectIndex(widget.searchIndex);
+                              },
+                            )
+                          : Column(
+                              key: const ValueKey('apple-dock-expanded'),
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                SkinnedMiniPlayer(
+                                  skin: skin,
+                                  onTapOpenPlayer: widget.onOpenPlayer,
+                                  artworkKey: _miniArtKey,
+                                ),
+                                SkinnedBottomNav(
+                                  skin: skin,
+                                  selectedIndex: widget.selectedIndex,
+                                  homeIndex: widget.homeIndex,
+                                  searchIndex: widget.searchIndex,
+                                  localIndex: widget.localIndex,
+                                  libraryIndex: widget.libraryIndex,
+                                  settingsIndex: widget.settingsIndex,
+                                  systemBottomInset: widget.systemBottomInset,
+                                  appleNewSelected: _appleNewTab,
+                                  onSelectAppleNew: () {
+                                    setState(() {
+                                      _appleNewTab = true;
+                                      _dockCollapsed = false;
+                                    });
+                                    widget.onSelectIndex(widget.homeIndex);
+                                  },
+                                  onSelectIndex: (target) {
+                                    if (target == widget.homeIndex &&
+                                        _appleNewTab) {
+                                      setState(() => _appleNewTab = false);
+                                    }
+                                    widget.onSelectIndex(target);
+                                  },
+                                ),
+                              ],
+                            ),
                     ),
+                  ),
+                ),
+              // Non-Apple skins: Mini-player docked above the navigation chrome.
+              if (!playerVisible && !isApple)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: navHeight + widget.systemBottomInset,
+                  child: SkinnedMiniPlayer(
+                    skin: skin,
+                    onTapOpenPlayer: widget.onOpenPlayer,
+                  ),
+                ),
+              if (!playerVisible && !isApple)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: SkinnedBottomNav(
+                    skin: skin,
+                    selectedIndex: widget.selectedIndex,
+                    homeIndex: widget.homeIndex,
+                    searchIndex: widget.searchIndex,
+                    localIndex: widget.localIndex,
+                    libraryIndex: widget.libraryIndex,
+                    settingsIndex: widget.settingsIndex,
+                    systemBottomInset: widget.systemBottomInset,
+                    onSelectIndex: widget.onSelectIndex,
                   ),
                 ),
               // LAST child: the morph proxy must paint above the mini/nav
@@ -353,6 +434,19 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
       );
     }
     if (index == widget.localIndex) {
+      if (widget.skin == AppInterfaceTheme.appleMusic) {
+        return AppleMusicRadioView(
+          bottomContentPadding: bottomPadding,
+          onOpenPlayer: widget.onOpenPlayer,
+          onOpenSettings: () => widget.onSelectIndex(widget.settingsIndex),
+          onAddRemoteTracksToPlaylist: widget.onAddRemoteTracksToPlaylist,
+          localFallbackBuilder: (_) => LocalMusicPanel(
+            bottomContentPadding: bottomPadding,
+            onOpenPlayer: widget.onOpenPlayer,
+            navigationController: widget.localMusicNavigationController,
+          ),
+        );
+      }
       return LocalMusicPanel(
         bottomContentPadding: bottomPadding,
         onOpenPlayer: widget.onOpenPlayer,
@@ -364,6 +458,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
         bottomContentPadding: bottomPadding,
         onOpenPlayer: widget.onOpenPlayer,
         navigationController: widget.libraryNavigationController,
+        onOpenSettings: () => widget.onSelectIndex(widget.settingsIndex),
       );
     }
     if (index == widget.settingsIndex) {
@@ -376,6 +471,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
     return SkinnedHomeView(
       skin: widget.skin,
       bottomContentPadding: bottomPadding,
+      appleNewTab: _appleNewTab,
       onOpenPlayer: widget.onOpenPlayer,
       onOpenSearch: widget.onOpenSearch,
       onOpenLibrary: () {

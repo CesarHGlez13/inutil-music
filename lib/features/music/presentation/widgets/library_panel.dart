@@ -12,6 +12,7 @@ import '../../../../core/firebase/listening_room_service.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dialog.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/utils/duration_formatter.dart';
@@ -33,6 +34,7 @@ import '../providers/playback_queue_selection_provider.dart';
 import '../providers/subscribed_artists_controller.dart';
 import '../providers/youtube_music_auth_controller.dart';
 import '../pages/artist_profile_page.dart';
+import '../skins/apple_library_view.dart';
 import 'favorite_star_badge.dart';
 import 'artwork_gradient_header_background.dart';
 import 'gradient_progress_bar.dart';
@@ -187,12 +189,14 @@ class LibraryPanel extends ConsumerStatefulWidget {
     required this.onOpenPlayer,
     this.navigationController,
     this.bottomContentPadding = 0,
+    this.onOpenSettings,
     super.key,
   });
 
   final VoidCallback onOpenPlayer;
   final LibraryNavigationController? navigationController;
   final double bottomContentPadding;
+  final VoidCallback? onOpenSettings;
 
   @override
   ConsumerState<LibraryPanel> createState() => _LibraryPanelState();
@@ -342,21 +346,43 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
         key: currentRouteKey,
         child: KeyedSubtree(
           child: switch (_route.type) {
-            _LibraryRouteType.root => _LibraryRootView(
-              artworkRotationSeed: _artworkRotationSeed,
-              bottomContentPadding: widget.bottomContentPadding,
-              tracks: tracks,
-              playlists: playlists,
-              catalogPlaylists: catalogPlaylists,
-              subscribedArtists: subscribedArtists,
-              strings: strings,
-              onOpenDownloads: _openDownloads,
-              supportsTikTokLive: _supportsTikTokLive,
-              onOpenLive: _openLive,
-              onOpenPlaylist: _openPlaylist,
-              onCreatePlaylist: () => _showCreateDialog(context),
-              onOpenArtist: _openSubscribedArtist,
-            ),
+            _LibraryRouteType.root =>
+              ref.watch(
+                        settingsControllerProvider.select(
+                          (s) => s.value?.interfaceTheme,
+                        ),
+                      ) ==
+                      AppInterfaceTheme.appleMusic
+                  ? AppleLibraryRootView(
+                      bottomContentPadding: widget.bottomContentPadding,
+                      tracks: tracks,
+                      playlists: playlists,
+                      catalogPlaylists: catalogPlaylists,
+                      subscribedArtists: subscribedArtists,
+                      supportsTikTokLive: _supportsTikTokLive,
+                      onOpenDownloads: _openDownloads,
+                      onOpenLive: _openLive,
+                      onOpenPlaylist: _openPlaylist,
+                      onCreatePlaylist: () => _showCreateDialog(context),
+                      onOpenArtist: _openSubscribedArtist,
+                      onOpenPlayer: widget.onOpenPlayer,
+                      onOpenSettings: widget.onOpenSettings,
+                    )
+                  : _LibraryRootView(
+                      artworkRotationSeed: _artworkRotationSeed,
+                      bottomContentPadding: widget.bottomContentPadding,
+                      tracks: tracks,
+                      playlists: playlists,
+                      catalogPlaylists: catalogPlaylists,
+                      subscribedArtists: subscribedArtists,
+                      strings: strings,
+                      onOpenDownloads: _openDownloads,
+                      supportsTikTokLive: _supportsTikTokLive,
+                      onOpenLive: _openLive,
+                      onOpenPlaylist: _openPlaylist,
+                      onCreatePlaylist: () => _showCreateDialog(context),
+                      onOpenArtist: _openSubscribedArtist,
+                    ),
             _LibraryRouteType.downloads => tracks.when(
               data: (items) => _TrackListView(
                 bottomContentPadding: widget.bottomContentPadding,
@@ -1494,8 +1520,7 @@ class _LibraryRootViewState extends State<_LibraryRootView> {
                   ),
                   Consumer(
                     builder: (context, ref, _) {
-                      final showLabel =
-                          MediaQuery.sizeOf(context).width >= 390;
+                      final showLabel = MediaQuery.sizeOf(context).width >= 390;
                       final colors = theme.colorScheme;
                       final button = OutlinedButton.icon(
                         key: const ValueKey('library-import-spotify-button'),
@@ -1541,10 +1566,7 @@ class _LibraryRootViewState extends State<_LibraryRootView> {
                       );
                       return showLabel
                           ? button
-                          : Tooltip(
-                              message: 'Importar Spotify',
-                              child: button,
-                            );
+                          : Tooltip(message: 'Importar Spotify', child: button);
                     },
                   ),
                 ],
@@ -1641,107 +1663,107 @@ class _LibraryBentoCard extends StatelessWidget {
           child: Padding(
             padding: EdgeInsets.all(compact ? 13 : 16),
             child: Column(
-            crossAxisAlignment: CrossAxisAlignment.start,
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Row(
-                children: [
-                  Container(
-                    width: compact ? 36 : 40,
-                    height: compact ? 36 : 40,
-                    decoration: BoxDecoration(
-                      gradient: LinearGradient(
-                        begin: Alignment.topLeft,
-                        end: Alignment.bottomRight,
-                        colors: [
-                          accent.withValues(alpha: 0.92),
-                          accent.withValues(alpha: 0.52),
-                        ],
+              crossAxisAlignment: CrossAxisAlignment.start,
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Row(
+                  children: [
+                    Container(
+                      width: compact ? 36 : 40,
+                      height: compact ? 36 : 40,
+                      decoration: BoxDecoration(
+                        gradient: LinearGradient(
+                          begin: Alignment.topLeft,
+                          end: Alignment.bottomRight,
+                          colors: [
+                            accent.withValues(alpha: 0.92),
+                            accent.withValues(alpha: 0.52),
+                          ],
+                        ),
+                        borderRadius: BorderRadius.circular(12),
                       ),
-                      borderRadius: BorderRadius.circular(12),
+                      child: Icon(
+                        icon,
+                        size: compact ? 18 : 20,
+                        color: accent.computeLuminance() > 0.42
+                            ? const Color(0xFF0A0A0A)
+                            : Colors.white,
+                      ),
                     ),
-                    child: Icon(
-                      icon,
-                      size: compact ? 18 : 20,
-                      color: accent.computeLuminance() > 0.42
-                          ? const Color(0xFF0A0A0A)
-                          : Colors.white,
-                    ),
-                  ),
-                  if (badge != null) ...[
-                    const SizedBox(width: 8),
-                    Expanded(
-                      child: Align(
-                        alignment: Alignment.centerRight,
-                        child: Container(
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 7,
-                            vertical: 3,
-                          ),
-                          decoration: BoxDecoration(
-                            color: accent.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(999),
-                          ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              if (isLive) ...[
-                                Container(
-                                  width: 6,
-                                  height: 6,
-                                  decoration: BoxDecoration(
-                                    color: accent,
-                                    shape: BoxShape.circle,
+                    if (badge != null) ...[
+                      const SizedBox(width: 8),
+                      Expanded(
+                        child: Align(
+                          alignment: Alignment.centerRight,
+                          child: Container(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 7,
+                              vertical: 3,
+                            ),
+                            decoration: BoxDecoration(
+                              color: accent.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(999),
+                            ),
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                if (isLive) ...[
+                                  Container(
+                                    width: 6,
+                                    height: 6,
+                                    decoration: BoxDecoration(
+                                      color: accent,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                  const SizedBox(width: 4),
+                                ],
+                                Flexible(
+                                  child: Text(
+                                    badge!,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      fontSize: 9.8,
+                                      fontWeight: FontWeight.w800,
+                                      color: isDark ? Colors.white : accent,
+                                    ),
                                   ),
                                 ),
-                                const SizedBox(width: 4),
                               ],
-                              Flexible(
-                                child: Text(
-                                  badge!,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    fontSize: 9.8,
-                                    fontWeight: FontWeight.w800,
-                                    color: isDark ? Colors.white : accent,
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
                         ),
                       ),
-                    ),
+                    ],
                   ],
-                ],
-              ),
-              const SizedBox(height: 12),
-              Text(
-                title,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.titleSmall?.copyWith(
-                  fontSize: 14.5,
-                  fontWeight: FontWeight.w800,
-                  letterSpacing: -0.25,
                 ),
-              ),
-              const SizedBox(height: 3),
-              Text(
-                subtitle,
-                maxLines: 1,
-                overflow: TextOverflow.ellipsis,
-                style: theme.textTheme.bodySmall?.copyWith(
-                  fontSize: 11.5,
-                  color: theme.colorScheme.onSurfaceVariant,
+                const SizedBox(height: 12),
+                Text(
+                  title,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.titleSmall?.copyWith(
+                    fontSize: 14.5,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.25,
+                  ),
                 ),
-              ),
-            ],
+                const SizedBox(height: 3),
+                Text(
+                  subtitle,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: theme.textTheme.bodySmall?.copyWith(
+                    fontSize: 11.5,
+                    color: theme.colorScheme.onSurfaceVariant,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),
-    ),
     );
   }
 }
@@ -4718,7 +4740,9 @@ class _PlaylistRow extends StatelessWidget {
               Expanded(
                 child: MarqueeText(
                   title,
-                  style: appListCardTitleStyle(context).copyWith(fontSize: 15.2),
+                  style: appListCardTitleStyle(
+                    context,
+                  ).copyWith(fontSize: 15.2),
                 ),
               ),
             ],

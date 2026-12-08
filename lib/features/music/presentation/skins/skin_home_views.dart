@@ -21,11 +21,13 @@ class SkinnedHomeView extends ConsumerWidget {
     required this.onOpenLibrary,
     required this.onOpenSettings,
     required this.onAddRemoteTracksToPlaylist,
+    this.appleNewTab = false,
     super.key,
   });
 
   final AppInterfaceTheme skin;
   final double bottomContentPadding;
+  final bool appleNewTab;
   final VoidCallback onOpenPlayer;
   final VoidCallback onOpenSearch;
   final VoidCallback onOpenLibrary;
@@ -52,13 +54,22 @@ class SkinnedHomeView extends ConsumerWidget {
     }
 
     return switch (skin) {
-      AppInterfaceTheme.appleMusic => _AppleMusicHomeView(
-        data: data,
-        bottomPadding: bottomContentPadding,
-        onRefresh: handleRefresh,
-        onActivate: handleActivate,
-        onOpenSettings: onOpenSettings,
-      ),
+      AppInterfaceTheme.appleMusic =>
+        appleNewTab
+            ? _AppleMusicNewView(
+                data: data,
+                bottomPadding: bottomContentPadding,
+                onRefresh: handleRefresh,
+                onActivate: handleActivate,
+                onOpenSettings: onOpenSettings,
+              )
+            : _AppleMusicHomeView(
+                data: data,
+                bottomPadding: bottomContentPadding,
+                onRefresh: handleRefresh,
+                onActivate: handleActivate,
+                onOpenSettings: onOpenSettings,
+              ),
       AppInterfaceTheme.tidal => _TidalHomeView(
         data: data,
         bottomPadding: bottomContentPadding,
@@ -333,57 +344,75 @@ class _AppleEditorialTallCard extends StatelessWidget {
                       borderRadius: 0,
                       cacheWidth: 520,
                     ),
-                    // Apple Music frosted/darkened editorial bottom caption plate
+                    // Subtle top-right Inutix watermark mirroring Apple Music's
+                    // editorial card mark.
+                    const Positioned(
+                      top: 12,
+                      right: 12,
+                      child: InutixBrandMark(
+                        logoSize: 13,
+                        textColor: Colors.white,
+                        fontSize: 11.5,
+                        fontWeight: FontWeight.w700,
+                        opacity: 0.88,
+                      ),
+                    ),
+                    // Soft seamless editorial fade (no hard dark rectangular box).
                     Positioned(
                       left: 0,
                       right: 0,
                       bottom: 0,
-                      child: ClipRect(
-                        child: BackdropFilter(
-                          filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                          child: Container(
-                            padding: const EdgeInsets.fromLTRB(16, 16, 16, 18),
-                            decoration: BoxDecoration(
-                              gradient: LinearGradient(
-                                begin: Alignment.topCenter,
-                                end: Alignment.bottomCenter,
-                                colors: [
-                                  Colors.black.withValues(alpha: 0.42),
-                                  Colors.black.withValues(alpha: 0.78),
-                                ],
-                              ),
-                            ),
-                            child: Column(
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                Text(
-                                  entry.title,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 17,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.2,
-                                  ),
-                                ),
-                                const SizedBox(height: 3),
-                                Text(
-                                  entry.subtitle,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  textAlign: TextAlign.center,
-                                  style: const TextStyle(
-                                    color: Color(0xFFD1D1D6),
-                                    fontSize: 13.5,
-                                    fontWeight: FontWeight.w400,
-                                  ),
-                                ),
-                              ],
-                            ),
+                      height: 150,
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.32),
+                              Colors.black.withValues(alpha: 0.84),
+                            ],
+                            stops: const [0.0, 0.42, 1.0],
                           ),
                         ),
+                      ),
+                    ),
+                    Positioned(
+                      left: 16,
+                      right: 16,
+                      bottom: 16,
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            entry.title,
+                            maxLines: 2,
+                            overflow: TextOverflow.ellipsis,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 18,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.3,
+                              height: 1.15,
+                            ),
+                          ),
+                          if (entry.subtitle.isNotEmpty) ...[
+                            const SizedBox(height: 4),
+                            Text(
+                              entry.subtitle,
+                              maxLines: 2,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.78),
+                                fontSize: 13,
+                                fontWeight: FontWeight.w400,
+                                height: 1.25,
+                              ),
+                            ),
+                          ],
+                        ],
                       ),
                     ),
                   ],
@@ -489,6 +518,617 @@ class _AppleSquareShelf extends StatelessWidget {
                 );
               },
             ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Official Apple Music iOS 26 "Nuevo" tab: wide featured editorial cards,
+/// horizontal spotlight shelf, and stacked "Mejores canciones nuevas" rows.
+class _AppleMusicNewView extends StatelessWidget {
+  const _AppleMusicNewView({
+    required this.data,
+    required this.bottomPadding,
+    required this.onRefresh,
+    required this.onActivate,
+    required this.onOpenSettings,
+  });
+
+  final SkinHomeFeedData data;
+  final double bottomPadding;
+  final Future<void> Function() onRefresh;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+  final VoidCallback onOpenSettings;
+
+  @override
+  Widget build(BuildContext context) {
+    final featured = <SkinMediaEntry>[
+      ...data.releases.take(6),
+      ...data.heroItems.take(4),
+    ];
+    final spotlight = data.collections.isNotEmpty
+        ? data.collections
+        : data.heroItems;
+    final songs = data.quickPickTracks.isNotEmpty
+        ? data.quickPickTracks.take(12).toList(growable: false)
+        : data.recentTracks.take(12).toList(growable: false);
+
+    return ColoredBox(
+      color: AppInterfaceTheme.appleMusic.canvasColor,
+      child: RefreshIndicator(
+        color: AppInterfaceTheme.appleMusic.primaryAccent,
+        backgroundColor: AppInterfaceTheme.appleMusic.surfaceColor,
+        onRefresh: onRefresh,
+        child: CustomScrollView(
+          key: const ValueKey('skin-home-apple-new'),
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
+                  child: Row(
+                    children: [
+                      const Expanded(
+                        child: Text(
+                          'Nuevo',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 34,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.8,
+                          ),
+                        ),
+                      ),
+                      GestureDetector(
+                        onTap: onOpenSettings,
+                        child: Container(
+                          width: 36,
+                          height: 36,
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: SweepGradient(
+                              colors: [
+                                ...AppInterfaceTheme.appleMusic.heroGradient,
+                                AppInterfaceTheme.appleMusic.heroGradient.first,
+                              ],
+                            ),
+                          ),
+                          padding: const EdgeInsets.all(2),
+                          child: CircleAvatar(
+                            backgroundColor: const Color(0xFF1C1C1E),
+                            child: Text(
+                              data.userInitial,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            if (featured.isNotEmpty)
+              SliverToBoxAdapter(
+                child: SizedBox(
+                  height: 318,
+                  child: ListView.separated(
+                    padding: const EdgeInsets.symmetric(horizontal: 20),
+                    scrollDirection: Axis.horizontal,
+                    physics: const BouncingScrollPhysics(),
+                    itemCount: featured.length,
+                    separatorBuilder: (_, _) => const SizedBox(width: 14),
+                    itemBuilder: (context, index) {
+                      final entry = featured[index];
+                      return GestureDetector(
+                        onTap: () => unawaited(onActivate(entry)),
+                        child: SizedBox(
+                          width: 312,
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                (entry.eyebrow ?? 'DESTACADO').toUpperCase(),
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFF8E8E93),
+                                  fontSize: 11,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: 0.4,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              Text(
+                                entry.title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 20,
+                                  fontWeight: FontWeight.w500,
+                                  letterSpacing: -0.3,
+                                ),
+                              ),
+                              if (entry.subtitle.isNotEmpty)
+                                Text(
+                                  entry.subtitle,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFF8E8E93),
+                                    fontSize: 15,
+                                  ),
+                                ),
+                              const SizedBox(height: 10),
+                              Expanded(
+                                child: ClipRRect(
+                                  borderRadius: BorderRadius.circular(14),
+                                  child: SkinArtwork(
+                                    source: entry.artworkUrl,
+                                    fallbackSource: entry.fallbackArtworkUrl,
+                                    borderRadius: 0,
+                                    cacheWidth: 640,
+                                  ),
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      );
+                    },
+                  ),
+                ),
+              ),
+            if (spotlight.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _AppleSquareShelf(
+                  title: 'Nuevos lanzamientos',
+                  entries: spotlight,
+                  onActivate: onActivate,
+                ),
+              ),
+            if (songs.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 26),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 20),
+                        child: Row(
+                          children: [
+                            Text(
+                              'Mejores canciones nuevas',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            SizedBox(width: 4),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: Color(0xFF8E8E93),
+                              size: 22,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 10),
+                      for (var i = 0; i < songs.length; i++) ...[
+                        InkWell(
+                          onTap: () => unawaited(onActivate(songs[i])),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 20,
+                              vertical: 7,
+                            ),
+                            child: Row(
+                              children: [
+                                SkinArtwork(
+                                  source: songs[i].artworkUrl,
+                                  fallbackSource: songs[i].fallbackArtworkUrl,
+                                  width: 48,
+                                  height: 48,
+                                  borderRadius: 8,
+                                  cacheWidth: 160,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        songs[i].title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 15.5,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                      if (songs[i].subtitle.isNotEmpty)
+                                        Text(
+                                          songs[i].subtitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: const TextStyle(
+                                            color: Color(0xFF8E8E93),
+                                            fontSize: 13.5,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                const Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: Color(0xFF8E8E93),
+                                  size: 20,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (i < songs.length - 1)
+                          const Divider(
+                            height: 1,
+                            indent: 80,
+                            endIndent: 20,
+                            color: Color(0x1FFFFFFF),
+                          ),
+                      ],
+                    ],
+                  ),
+                ),
+              ),
+            SliverToBoxAdapter(child: SizedBox(height: bottomPadding + 28)),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Official Apple Music iOS 26 "Radio" tab: live stations, mixes, and quick
+/// access to the device's local music folders when desired.
+class AppleMusicRadioView extends ConsumerStatefulWidget {
+  const AppleMusicRadioView({
+    required this.bottomContentPadding,
+    required this.onOpenPlayer,
+    required this.onOpenSettings,
+    required this.onAddRemoteTracksToPlaylist,
+    required this.localFallbackBuilder,
+    super.key,
+  });
+
+  final double bottomContentPadding;
+  final VoidCallback onOpenPlayer;
+  final VoidCallback onOpenSettings;
+  final AddRemoteTracksToPlaylist onAddRemoteTracksToPlaylist;
+  final WidgetBuilder localFallbackBuilder;
+
+  @override
+  ConsumerState<AppleMusicRadioView> createState() =>
+      _AppleMusicRadioViewState();
+}
+
+class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
+  bool _showLocalFiles = false;
+
+  @override
+  Widget build(BuildContext context) {
+    if (_showLocalFiles) {
+      return Stack(
+        children: [
+          widget.localFallbackBuilder(context),
+          Positioned(
+            top: MediaQuery.viewPaddingOf(context).top + 10,
+            right: 16,
+            child: GestureDetector(
+              onTap: () => setState(() => _showLocalFiles = false),
+              child: Container(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 12,
+                  vertical: 7,
+                ),
+                decoration: BoxDecoration(
+                  color: const Color(0xFFFA243C),
+                  borderRadius: BorderRadius.circular(20),
+                ),
+                child: const Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Icon(Icons.sensors_rounded, color: Colors.white, size: 16),
+                    SizedBox(width: 5),
+                    Text(
+                      'Radio',
+                      style: TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+        ],
+      );
+    }
+
+    final data = watchSkinHomeFeed(ref);
+    Future<void> handleActivate(SkinMediaEntry entry) {
+      return activateSkinMediaEntry(
+        context: context,
+        ref: ref,
+        entry: entry,
+        libraryQueue: data.libraryTracks,
+        onOpenPlayer: widget.onOpenPlayer,
+        onAddRemoteTracksToPlaylist: widget.onAddRemoteTracksToPlaylist,
+      );
+    }
+
+    final stations = <SkinMediaEntry>[
+      ...data.collections.take(6),
+      ...data.heroItems.take(6),
+    ];
+    final mixes = data.quickPickTracks.take(10).toList(growable: false);
+
+    return ColoredBox(
+      color: AppInterfaceTheme.appleMusic.canvasColor,
+      child: CustomScrollView(
+        key: const ValueKey('skin-apple-radio'),
+        physics: const AlwaysScrollableScrollPhysics(
+          parent: BouncingScrollPhysics(),
+        ),
+        slivers: [
+          SliverToBoxAdapter(
+            child: SafeArea(
+              bottom: false,
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
+                child: Row(
+                  children: [
+                    const Expanded(
+                      child: Text(
+                        'Radio',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 34,
+                          fontWeight: FontWeight.w800,
+                          letterSpacing: -0.8,
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        setState(() => _showLocalFiles = true);
+                      },
+                      child: Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 12,
+                          vertical: 7,
+                        ),
+                        margin: const EdgeInsets.only(right: 10),
+                        decoration: BoxDecoration(
+                          color: Colors.white.withValues(alpha: 0.12),
+                          borderRadius: BorderRadius.circular(20),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.16),
+                            width: 0.8,
+                          ),
+                        ),
+                        child: const Row(
+                          mainAxisSize: MainAxisSize.min,
+                          children: [
+                            Icon(
+                              Icons.folder_outlined,
+                              color: Colors.white,
+                              size: 16,
+                            ),
+                            SizedBox(width: 5),
+                            Text(
+                              'Local',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ),
+                    GestureDetector(
+                      onTap: widget.onOpenSettings,
+                      child: Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          gradient: SweepGradient(
+                            colors: [
+                              ...AppInterfaceTheme.appleMusic.heroGradient,
+                              AppInterfaceTheme.appleMusic.heroGradient.first,
+                            ],
+                          ),
+                        ),
+                        padding: const EdgeInsets.all(2),
+                        child: CircleAvatar(
+                          backgroundColor: const Color(0xFF1C1C1E),
+                          child: Text(
+                            data.userInitial,
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontWeight: FontWeight.w700,
+                              fontSize: 14,
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          ),
+          // Featured live radio station cards.
+          if (stations.isNotEmpty)
+            SliverToBoxAdapter(
+              child: SizedBox(
+                height: 248,
+                child: ListView.separated(
+                  padding: const EdgeInsets.symmetric(horizontal: 20),
+                  scrollDirection: Axis.horizontal,
+                  physics: const BouncingScrollPhysics(),
+                  itemCount: stations.length,
+                  separatorBuilder: (_, _) => const SizedBox(width: 14),
+                  itemBuilder: (context, index) {
+                    final entry = stations[index];
+                    return GestureDetector(
+                      onTap: () => unawaited(handleActivate(entry)),
+                      child: SizedBox(
+                        width: 296,
+                        child: ClipRRect(
+                          borderRadius: BorderRadius.circular(14),
+                          child: Stack(
+                            fit: StackFit.expand,
+                            children: [
+                              SkinArtwork(
+                                source: entry.artworkUrl,
+                                fallbackSource: entry.fallbackArtworkUrl,
+                                borderRadius: 0,
+                                cacheWidth: 640,
+                              ),
+                              DecoratedBox(
+                                decoration: BoxDecoration(
+                                  gradient: LinearGradient(
+                                    begin: Alignment.topCenter,
+                                    end: Alignment.bottomCenter,
+                                    colors: [
+                                      Colors.black.withValues(alpha: 0.20),
+                                      Colors.transparent,
+                                      Colors.black.withValues(alpha: 0.82),
+                                    ],
+                                    stops: const [0.0, 0.4, 1.0],
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                top: 12,
+                                left: 12,
+                                child: Container(
+                                  padding: const EdgeInsets.symmetric(
+                                    horizontal: 9,
+                                    vertical: 4,
+                                  ),
+                                  decoration: BoxDecoration(
+                                    color: const Color(0xFFFA243C),
+                                    borderRadius: BorderRadius.circular(6),
+                                  ),
+                                  child: const Row(
+                                    mainAxisSize: MainAxisSize.min,
+                                    children: [
+                                      Icon(
+                                        Icons.sensors_rounded,
+                                        color: Colors.white,
+                                        size: 13,
+                                      ),
+                                      SizedBox(width: 4),
+                                      Text(
+                                        'ESTACIÓN',
+                                        style: TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 10,
+                                          fontWeight: FontWeight.w800,
+                                          letterSpacing: 0.6,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                              ),
+                              Positioned(
+                                left: 14,
+                                right: 14,
+                                bottom: 14,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      entry.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 19,
+                                        fontWeight: FontWeight.w700,
+                                        letterSpacing: -0.3,
+                                      ),
+                                    ),
+                                    if (entry.subtitle.isNotEmpty)
+                                      Text(
+                                        entry.subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.78,
+                                          ),
+                                          fontSize: 13.5,
+                                        ),
+                                      ),
+                                  ],
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+            ),
+          if (mixes.isNotEmpty)
+            SliverToBoxAdapter(
+              child: _AppleSquareShelf(
+                title: 'Estaciones para ti',
+                entries: mixes,
+                onActivate: handleActivate,
+              ),
+            ),
+          if (data.recentTracks.isNotEmpty)
+            SliverToBoxAdapter(
+              child: _AppleSquareShelf(
+                title: 'Reproducido recientemente',
+                entries: data.recentTracks,
+                onActivate: handleActivate,
+              ),
+            ),
+          SliverToBoxAdapter(
+            child: SizedBox(height: widget.bottomContentPadding + 28),
           ),
         ],
       ),

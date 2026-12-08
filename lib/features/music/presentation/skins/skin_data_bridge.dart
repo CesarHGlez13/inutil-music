@@ -147,31 +147,64 @@ Widget? skinnedDetailBottomChrome({
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
-  return ColoredBox(
-    color: skin.canvasColor,
-    child: Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        if (hasActivePlayback)
-          SkinnedMiniPlayer(
-            skin: skin,
-            onTapOpenPlayer: () =>
-                selectTab(bridge.player >= 0 ? bridge.player : bridge.selected),
-          ),
-        SkinnedBottomNav(
+  final isApple = skin == AppInterfaceTheme.appleMusic;
+  final stack = Column(
+    mainAxisSize: MainAxisSize.min,
+    children: [
+      if (hasActivePlayback)
+        SkinnedMiniPlayer(
           skin: skin,
-          selectedIndex: bridge.selected,
-          homeIndex: bridge.home,
-          searchIndex: bridge.search,
-          localIndex: bridge.local,
-          libraryIndex: bridge.library,
-          settingsIndex: bridge.settings,
-          systemBottomInset: bottomInset,
-          onSelectIndex: selectTab,
+          onTapOpenPlayer: () =>
+              selectTab(bridge.player >= 0 ? bridge.player : bridge.selected),
         ),
-      ],
-    ),
+      SkinnedBottomNav(
+        skin: skin,
+        selectedIndex: bridge.selected,
+        homeIndex: bridge.home,
+        searchIndex: bridge.search,
+        localIndex: bridge.local,
+        libraryIndex: bridge.library,
+        settingsIndex: bridge.settings,
+        systemBottomInset: bottomInset,
+        onSelectIndex: selectTab,
+      ),
+    ],
   );
+
+  // Apple Music iOS 26 Liquid Glass capsules float transparently over scrolled
+  // content; wrapping them in an opaque canvas ColoredBox destroys the glass
+  // refraction. Other skins keep their solid docked footer backdrop.
+  if (isApple) {
+    return Container(
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.35)],
+          stops: const [0.0, 1.0],
+        ),
+      ),
+      child: stack,
+    );
+  }
+
+  return ColoredBox(color: skin.canvasColor, child: stack);
+}
+
+/// Extra scroll bottom reserve needed when a detail route uses `extendBody`
+/// beneath floating Apple Music Liquid Glass capsules.
+double skinnedDetailBottomPadding({
+  required AppInterfaceTheme skin,
+  required bool hasActivePlayback,
+  required double systemBottomInset,
+}) {
+  if (skin != AppInterfaceTheme.appleMusic) {
+    return systemBottomInset;
+  }
+  return SkinnedBottomNav.barHeightFor(skin) +
+      (hasActivePlayback ? SkinnedMiniPlayer.heightFor(skin) + 12 : 0) +
+      systemBottomInset +
+      16;
 }
 
 /// Unified playable / navigable item used across all cloned app Home skins.

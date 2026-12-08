@@ -18,6 +18,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     required this.skin,
     required this.onTapOpenPlayer,
     this.artworkKey,
+    this.compactApple = false,
     super.key,
   });
 
@@ -27,8 +28,13 @@ class SkinnedMiniPlayer extends ConsumerWidget {
   /// Key attached to the Apple Music mini cover for the morph transition.
   final Key? artworkKey;
 
+  /// Renders the compact iOS 26 scroll-collapsed mini-player capsule (no outer
+  /// horizontal padding, single play/pause action) so it sits cleanly between
+  /// the circular active-tab pill and the circular Search button.
+  final bool compactApple;
+
   static double heightFor(AppInterfaceTheme skin) => switch (skin) {
-    AppInterfaceTheme.appleMusic => 60,
+    AppInterfaceTheme.appleMusic => 56,
     AppInterfaceTheme.tidal => 64,
     AppInterfaceTheme.spotify => 58,
     AppInterfaceTheme.youtubeMusic => 58,
@@ -69,8 +75,10 @@ class SkinnedMiniPlayer extends ConsumerWidget {
         coverSource: coverSource,
         fallback: artwork.fallback,
         title: title,
+        artist: artist,
         isPlaying: isPlaying,
         artworkKey: artworkKey,
+        compact: compactApple,
         onToggle: () {
           HapticFeedback.lightImpact();
           unawaited(player.togglePlayPause());
@@ -131,90 +139,151 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     };
   }
 
-  // Apple Music frosted floating bar
+  // Official Apple Music iOS 26 Liquid Glass floating mini-player capsule:
+  // 2-line title + artist, crisp specular rim, tight iOS pause & fast-forward
+  // controls. When [compact] is true it fits inside the scroll-collapsed row.
   Widget _buildAppleMusic({
     required String? coverSource,
     required String? fallback,
     required String title,
+    required String artist,
     required bool isPlaying,
+    required bool compact,
     required VoidCallback onToggle,
     required VoidCallback onNext,
     Key? artworkKey,
   }) {
-    return Padding(
-      key: const ValueKey('skin-mini-apple-music'),
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
-      child: GestureDetector(
-        onTap: onTapOpenPlayer,
-        child: ClipRRect(
-          // iOS 26: the mini player is a floating Liquid-Glass capsule that
-          // hovers above the floating tab-bar capsule.
-          borderRadius: BorderRadius.circular(30),
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 26, sigmaY: 26),
-            child: Container(
-              height: heightFor(AppInterfaceTheme.appleMusic),
-              padding: const EdgeInsets.symmetric(horizontal: 10),
-              decoration: BoxDecoration(
-                color: const Color(0xD93A3A3C),
-                borderRadius: BorderRadius.circular(30),
-                border: Border.all(color: Colors.white.withValues(alpha: 0.16)),
-                boxShadow: [
-                  BoxShadow(
-                    color: Colors.black.withValues(alpha: 0.45),
-                    blurRadius: 20,
-                    offset: const Offset(0, 6),
-                  ),
+    final height = compact ? 52.0 : heightFor(AppInterfaceTheme.appleMusic);
+    final coverSize = compact ? 36.0 : 40.0;
+    final capsule = GestureDetector(
+      key: ValueKey(
+        compact ? 'skin-mini-apple-music-compact' : 'skin-mini-apple-music',
+      ),
+      onTap: onTapOpenPlayer,
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(30),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: Container(
+            height: height,
+            padding: EdgeInsets.fromLTRB(
+              compact ? 8 : 10,
+              0,
+              compact ? 6 : 8,
+              0,
+            ),
+            decoration: BoxDecoration(
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  const Color(0xFF3A3A3E).withValues(alpha: 0.78),
+                  const Color(0xFF242427).withValues(alpha: 0.85),
                 ],
               ),
-              child: Row(
-                children: [
-                  SkinArtwork(
-                    key: artworkKey,
-                    source: coverSource,
-                    fallbackSource: fallback,
-                    width: 42,
-                    height: 42,
-                    borderRadius: 7,
-                    cacheWidth: 160,
-                  ),
-                  const SizedBox(width: 12),
-                  Expanded(
-                    child: Text(
-                      title,
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 15,
-                        fontWeight: FontWeight.w600,
+              borderRadius: BorderRadius.circular(30),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.20),
+                width: 0.85,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.38),
+                  blurRadius: 20,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Row(
+              children: [
+                SkinArtwork(
+                  key: artworkKey,
+                  source: coverSource,
+                  fallbackSource: fallback,
+                  width: coverSize,
+                  height: coverSize,
+                  borderRadius: 7,
+                  cacheWidth: 160,
+                ),
+                const SizedBox(width: 10),
+                Expanded(
+                  child: Column(
+                    mainAxisAlignment: MainAxisAlignment.center,
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      Text(
+                        title,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: compact ? 13.5 : 14.5,
+                          fontWeight: FontWeight.w600,
+                          height: 1.15,
+                          letterSpacing: -0.15,
+                        ),
                       ),
-                    ),
+                      if (artist.isNotEmpty)
+                        Text(
+                          artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.68),
+                            fontSize: compact ? 11.5 : 12.5,
+                            fontWeight: FontWeight.w400,
+                            height: 1.15,
+                            letterSpacing: -0.1,
+                          ),
+                        ),
+                    ],
                   ),
-                  IconButton(
-                    onPressed: onToggle,
-                    icon: Icon(
+                ),
+                const SizedBox(width: 4),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: onToggle,
+                  child: SizedBox(
+                    width: 36,
+                    height: 36,
+                    child: Icon(
                       isPlaying
                           ? Icons.pause_rounded
                           : Icons.play_arrow_rounded,
                       color: Colors.white,
-                      size: 28,
+                      size: compact ? 24 : 27,
                     ),
                   ),
-                  IconButton(
-                    onPressed: onNext,
-                    icon: const Icon(
-                      Icons.fast_forward_rounded,
-                      color: Colors.white,
-                      size: 26,
+                ),
+                if (!compact) ...[
+                  const SizedBox(width: 2),
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: onNext,
+                    child: const SizedBox(
+                      width: 36,
+                      height: 36,
+                      child: Icon(
+                        Icons.fast_forward_rounded,
+                        color: Colors.white,
+                        size: 24,
+                      ),
                     ),
                   ),
                 ],
-              ),
+              ],
             ),
           ),
         ),
       ),
+    );
+
+    if (compact) {
+      return capsule;
+    }
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      child: capsule,
     );
   }
 

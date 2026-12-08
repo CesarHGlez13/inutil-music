@@ -18,6 +18,8 @@ class SkinnedBottomNav extends StatelessWidget {
     required this.settingsIndex,
     required this.systemBottomInset,
     required this.onSelectIndex,
+    this.appleNewSelected = false,
+    this.onSelectAppleNew,
     super.key,
   });
 
@@ -31,16 +33,47 @@ class SkinnedBottomNav extends StatelessWidget {
   final double systemBottomInset;
   final ValueChanged<int> onSelectIndex;
 
+  /// Whether the Apple Music iOS 26 "Nuevo" tab is currently active.
+  final bool appleNewSelected;
+
+  /// Called when the user taps the Apple Music iOS 26 "Nuevo" tab.
+  final VoidCallback? onSelectAppleNew;
+
   /// Approximate bar height (excluding system bottom inset) used to position
   /// the mini-player cleanly above each skin's navigation chrome.
   static double barHeightFor(AppInterfaceTheme skin) => switch (skin) {
-    // Floating capsule (64) + bottom margin (8) + breathing gap (4).
-    AppInterfaceTheme.appleMusic => 76,
+    // Floating Liquid Glass capsule (62) + bottom margin (10) + gap (8).
+    AppInterfaceTheme.appleMusic => 80,
     AppInterfaceTheme.tidal => 62,
     AppInterfaceTheme.spotify => 60,
     AppInterfaceTheme.youtubeMusic => 58,
     AppInterfaceTheme.original => 68,
   };
+
+  /// Returns the icon matching the active Apple Music tab (used in the
+  /// scroll-collapsed Liquid Glass pill).
+  static IconData appleTabIcon({
+    required int selectedIndex,
+    required int homeIndex,
+    required int localIndex,
+    required int libraryIndex,
+    required int searchIndex,
+    required bool appleNewSelected,
+  }) {
+    if (appleNewSelected && selectedIndex == homeIndex) {
+      return Icons.grid_view_rounded;
+    }
+    if (selectedIndex == localIndex) {
+      return Icons.sensors_rounded;
+    }
+    if (selectedIndex == libraryIndex) {
+      return Icons.library_music_rounded;
+    }
+    if (selectedIndex == searchIndex) {
+      return Icons.search_rounded;
+    }
+    return Icons.home_rounded;
+  }
 
   void _tap(int target) {
     if (target != selectedIndex) {
@@ -60,44 +93,100 @@ class SkinnedBottomNav extends StatelessWidget {
     };
   }
 
-  // Exact match to Coffee-Expert/Apple-Music-New-UI:
-  // Frosted dark translucent 5-tab bar where ONLY the active tab shows its
-  // crimson icon + red label beneath it.
+  // Official Apple Music iOS 26 Liquid Glass floating 5-tab capsule:
+  // Inicio, Nuevo, Radio, Biblioteca, Buscar — with a soft full-height glass
+  // pill behind the active tab and crimson (#FA243C) highlight.
   Widget _buildAppleMusic(BuildContext context) {
-    // Official Apple Music iOS 26 tab bar: exactly four tabs (Inicio, Radio,
-    // Biblioteca, Buscar) with filled glyphs for the active tab and outlined
-    // glyphs otherwise, mirroring the SF Symbol swap of the native app.
-    final items = <(int, IconData, IconData, String)>[
-      (homeIndex, Icons.home_rounded, Icons.home_outlined, 'Inicio'),
-      (localIndex, Icons.radio_rounded, Icons.radio_outlined, 'Radio'),
-      (
-        libraryIndex,
-        Icons.library_books_rounded,
-        Icons.library_books_outlined,
-        'Biblioteca',
-      ),
-      (searchIndex, Icons.search_rounded, Icons.search_outlined, 'Buscar'),
-    ];
+    const activeCrimson = Color(0xFFFA243C);
+    final items =
+        <
+          ({
+            String key,
+            IconData filled,
+            IconData outlined,
+            String label,
+            bool selected,
+            VoidCallback onTap,
+          })
+        >[
+          (
+            key: 'home',
+            filled: Icons.home_rounded,
+            outlined: Icons.home_outlined,
+            label: 'Inicio',
+            selected: selectedIndex == homeIndex && !appleNewSelected,
+            onTap: () => _tap(homeIndex),
+          ),
+          (
+            key: 'new',
+            filled: Icons.grid_view_rounded,
+            outlined: Icons.grid_view_outlined,
+            label: 'Nuevo',
+            selected: selectedIndex == homeIndex && appleNewSelected,
+            onTap: () {
+              HapticFeedback.selectionClick();
+              if (onSelectAppleNew != null) {
+                onSelectAppleNew!();
+              } else {
+                _tap(homeIndex);
+              }
+            },
+          ),
+          (
+            key: 'radio',
+            filled: Icons.sensors_rounded,
+            outlined: Icons.sensors_outlined,
+            label: 'Radio',
+            selected: selectedIndex == localIndex,
+            onTap: () => _tap(localIndex),
+          ),
+          (
+            key: 'library',
+            filled: Icons.library_music_rounded,
+            outlined: Icons.library_music_outlined,
+            label: 'Biblioteca',
+            selected: selectedIndex == libraryIndex,
+            onTap: () => _tap(libraryIndex),
+          ),
+          (
+            key: 'search',
+            filled: Icons.search_rounded,
+            outlined: Icons.search_rounded,
+            label: 'Buscar',
+            selected: selectedIndex == searchIndex,
+            onTap: () => _tap(searchIndex),
+          ),
+        ];
+
     return Padding(
       key: const ValueKey('skin-nav-apple-music'),
-      padding: EdgeInsets.fromLTRB(12, 0, 12, 8 + systemBottomInset),
-      // iOS 26 Liquid Glass: the tab bar is a FLOATING translucent capsule,
-      // not a full-width bar. The capsule refracts the content behind it.
+      padding: EdgeInsets.fromLTRB(12, 0, 12, 10 + systemBottomInset),
       child: ClipRRect(
         borderRadius: BorderRadius.circular(32),
         child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
           child: Container(
-            height: 64,
+            height: 62,
+            padding: const EdgeInsets.all(4),
             decoration: BoxDecoration(
-              color: const Color(0xD93A3A3C),
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  const Color(0xFF3A3A3E).withValues(alpha: 0.78),
+                  const Color(0xFF242427).withValues(alpha: 0.84),
+                ],
+              ),
               borderRadius: BorderRadius.circular(32),
-              border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.20),
+                width: 0.85,
+              ),
               boxShadow: [
                 BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.45),
+                  color: Colors.black.withValues(alpha: 0.42),
                   blurRadius: 24,
-                  offset: const Offset(0, 8),
+                  offset: const Offset(0, 10),
                 ),
               ],
             ),
@@ -105,59 +194,57 @@ class SkinnedBottomNav extends StatelessWidget {
               children: [
                 for (final item in items)
                   Expanded(
-                    child: InkWell(
-                      onTap: () => _tap(item.$1),
-                      borderRadius: BorderRadius.circular(24),
-                      child: Column(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          // The real Apple Music tab bar bounces the active
-                          // icon and keeps every label visible; animate both
-                          // so tab changes feel native (270 ms easeOutBack).
-                          AnimatedScale(
-                            scale: selectedIndex == item.$1 ? 1.09 : 1.0,
-                            duration: const Duration(milliseconds: 270),
-                            curve: Curves.easeOutBack,
-                            child: Container(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
-                                vertical: 3,
-                              ),
-                              decoration: BoxDecoration(
-                                color: selectedIndex == item.$1
-                                    ? Colors.white.withValues(alpha: 0.12)
-                                    : Colors.transparent,
-                                borderRadius: BorderRadius.circular(16),
-                              ),
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: item.onTap,
+                      child: AnimatedContainer(
+                        duration: const Duration(milliseconds: 240),
+                        curve: Curves.easeOutCubic,
+                        decoration: BoxDecoration(
+                          color: item.selected
+                              ? Colors.white.withValues(alpha: 0.14)
+                              : Colors.transparent,
+                          borderRadius: BorderRadius.circular(28),
+                          border: item.selected
+                              ? Border.all(
+                                  color: Colors.white.withValues(alpha: 0.14),
+                                  width: 0.6,
+                                )
+                              : null,
+                        ),
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            AnimatedScale(
+                              scale: item.selected ? 1.07 : 1.0,
+                              duration: const Duration(milliseconds: 250),
+                              curve: Curves.easeOutBack,
                               child: Icon(
-                                selectedIndex == item.$1 ? item.$2 : item.$3,
+                                item.selected ? item.filled : item.outlined,
                                 size: 22,
-                                color: selectedIndex == item.$1
-                                    ? const Color(0xFFFA243C)
-                                    : Colors.white.withValues(alpha: 0.88),
+                                color: item.selected
+                                    ? activeCrimson
+                                    : Colors.white.withValues(alpha: 0.86),
                               ),
                             ),
-                          ),
-                          const SizedBox(height: 2),
-                          AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 270),
-                            curve: Curves.easeOutCubic,
-                            style: TextStyle(
-                              color: selectedIndex == item.$1
-                                  ? const Color(0xFFFA243C)
-                                  : Colors.white.withValues(alpha: 0.55),
-                              fontSize: 10,
-                              fontWeight: selectedIndex == item.$1
-                                  ? FontWeight.w600
-                                  : FontWeight.w400,
-                            ),
-                            child: Text(
-                              item.$4,
+                            const SizedBox(height: 2),
+                            Text(
+                              item.label,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: item.selected
+                                    ? activeCrimson
+                                    : Colors.white.withValues(alpha: 0.72),
+                                fontSize: 10,
+                                fontWeight: item.selected
+                                    ? FontWeight.w600
+                                    : FontWeight.w500,
+                                letterSpacing: -0.1,
+                              ),
                             ),
-                          ),
-                        ],
+                          ],
+                        ),
                       ),
                     ),
                   ),
@@ -358,6 +445,109 @@ class SkinnedBottomNav extends StatelessWidget {
                 ),
               ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Official Apple Music iOS 26 scroll-collapsed bottom dock: collapses the
+/// 5-tab bar + mini-player into a single floating Liquid Glass row containing:
+/// `[Active Tab Circle]` + `[Compact Mini-Player Capsule]` + `[Search Circle]`.
+class AppleCollapsedLiquidDock extends StatelessWidget {
+  const AppleCollapsedLiquidDock({
+    required this.activeIcon,
+    required this.systemBottomInset,
+    required this.miniPlayer,
+    required this.onExpandTabs,
+    required this.onOpenSearch,
+    super.key,
+  });
+
+  final IconData activeIcon;
+  final double systemBottomInset;
+  final Widget miniPlayer;
+  final VoidCallback onExpandTabs;
+  final VoidCallback onOpenSearch;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      key: const ValueKey('skin-nav-apple-collapsed'),
+      padding: EdgeInsets.fromLTRB(12, 0, 12, 10 + systemBottomInset),
+      child: Row(
+        children: [
+          _AppleLiquidCircleButton(
+            icon: activeIcon,
+            iconColor: const Color(0xFFFA243C),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onExpandTabs();
+            },
+          ),
+          const SizedBox(width: 8),
+          Expanded(child: miniPlayer),
+          const SizedBox(width: 8),
+          _AppleLiquidCircleButton(
+            icon: Icons.search_rounded,
+            iconColor: Colors.white.withValues(alpha: 0.92),
+            onTap: () {
+              HapticFeedback.selectionClick();
+              onOpenSearch();
+            },
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppleLiquidCircleButton extends StatelessWidget {
+  const _AppleLiquidCircleButton({
+    required this.icon,
+    required this.iconColor,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final Color iconColor;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: ClipOval(
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+          child: Container(
+            width: 52,
+            height: 52,
+            decoration: BoxDecoration(
+              shape: BoxShape.circle,
+              gradient: LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  const Color(0xFF3A3A3E).withValues(alpha: 0.78),
+                  const Color(0xFF242427).withValues(alpha: 0.85),
+                ],
+              ),
+              border: Border.all(
+                color: Colors.white.withValues(alpha: 0.20),
+                width: 0.85,
+              ),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.38),
+                  blurRadius: 18,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: Icon(icon, color: iconColor, size: 23),
+          ),
         ),
       ),
     );

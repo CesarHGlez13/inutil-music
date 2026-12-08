@@ -410,23 +410,48 @@ class _SearchViewState extends ConsumerState<SearchView> {
                     Expanded(
                       child: Text(
                         key: const ValueKey('search-tab-title'),
-                        strings.searchTitle,
+                        appleSkin ? 'Buscar' : strings.searchTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
-                        style: Theme.of(context).textTheme.headlineMedium
-                            ?.copyWith(fontWeight: FontWeight.w900),
+                        style: appleSkin
+                            ? const TextStyle(
+                                color: Colors.white,
+                                fontSize: 34,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.8,
+                              )
+                            : Theme.of(context).textTheme.headlineMedium
+                                  ?.copyWith(fontWeight: FontWeight.w900),
                       ),
                     ),
                     if (appleSkin && widget.onOpenSettings != null)
-                      Padding(
-                        padding: const EdgeInsets.only(right: 4),
-                        child: IconButton(
-                          onPressed: () {
-                            FocusManager.instance.primaryFocus?.unfocus();
-                            widget.onOpenSettings!();
-                          },
-                          icon: const Icon(Icons.person_rounded, size: 26),
-                          tooltip: 'Ajustes',
+                      GestureDetector(
+                        onTap: () {
+                          FocusManager.instance.primaryFocus?.unfocus();
+                          widget.onOpenSettings!();
+                        },
+                        child: Container(
+                          width: 34,
+                          height: 34,
+                          margin: const EdgeInsets.only(right: 4),
+                          decoration: BoxDecoration(
+                            shape: BoxShape.circle,
+                            gradient: SweepGradient(
+                              colors: [
+                                ...AppInterfaceTheme.appleMusic.heroGradient,
+                                AppInterfaceTheme.appleMusic.heroGradient.first,
+                              ],
+                            ),
+                          ),
+                          padding: const EdgeInsets.all(2),
+                          child: const CircleAvatar(
+                            backgroundColor: Color(0xFF1C1C1E),
+                            child: Icon(
+                              Icons.person_rounded,
+                              size: 18,
+                              color: Colors.white,
+                            ),
+                          ),
                         ),
                       ),
                   ],
@@ -543,6 +568,9 @@ class _SearchViewState extends ConsumerState<SearchView> {
         else if (appleGrid)
           _AppleBrowseGridSliver(
             categories: browseCategories,
+            loadArtwork:
+                widget.active &&
+                activeBrowseCatalog?.usesLiveYouTubeMusicCategories == true,
             onSelected: _selectBrowseCategory,
           )
         else
@@ -2827,28 +2855,30 @@ class _SearchEmptyState extends StatelessWidget {
   }
 }
 
-/// Official Apple Music search browse grid: two columns of colorful
-/// gradient cards with a bottom scrim and a white label, matching the
-/// iOS 26 "Buscar" tab. Colors are derived deterministically per category
-/// index so the palette stays stable across rebuilds.
+/// Official Apple Music iOS 26 search browse grid: two columns of vibrant
+/// duotone photography cards with bold white bottom-left labels, matching the
+/// official iOS 26 "Buscar" capture. Loads live category artwork when available
+/// and tints it into a crisp duotone wash over the category's brand hue.
 class _AppleBrowseGridSliver extends StatelessWidget {
   const _AppleBrowseGridSliver({
     required this.categories,
+    required this.loadArtwork,
     required this.onSelected,
   });
 
   final List<SearchBrowseCategory> categories;
+  final bool loadArtwork;
   final ValueChanged<SearchBrowseCategory> onSelected;
 
   static const List<Color> _palette = <Color>[
-    Color(0xFFE8112D),
-    Color(0xFFFF6B2C),
-    Color(0xFF7D2AE8),
-    Color(0xFF2D7DFF),
-    Color(0xFFFF2D92),
-    Color(0xFF1F9D55),
-    Color(0xFF8A5A2B),
-    Color(0xFF00A8B5),
+    Color(0xFFE0B400),
+    Color(0xFFE84A7F),
+    Color(0xFF5B84F0),
+    Color(0xFFE07A18),
+    Color(0xFF00B46B),
+    Color(0xFFE05C36),
+    Color(0xFF8B6AE8),
+    Color(0xFF1E1E22),
   ];
 
   @override
@@ -2858,73 +2888,163 @@ class _AppleBrowseGridSliver extends StatelessWidget {
       sliver: SliverGrid(
         gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
           crossAxisCount: 2,
-          mainAxisSpacing: 14,
-          crossAxisSpacing: 14,
-          childAspectRatio: 1.5,
+          mainAxisSpacing: 12,
+          crossAxisSpacing: 12,
+          childAspectRatio: 1.56,
         ),
         delegate: SliverChildBuilderDelegate((context, index) {
           final category = categories[index];
           final base = _palette[index % _palette.length];
-          return Material(
-            color: Colors.transparent,
-            borderRadius: BorderRadius.circular(14),
-            clipBehavior: Clip.antiAlias,
-            child: InkWell(
-              onTap: () => onSelected(category),
-              child: Ink(
-                decoration: BoxDecoration(
-                  borderRadius: BorderRadius.circular(14),
-                  gradient: LinearGradient(
-                    begin: Alignment.topLeft,
-                    end: Alignment.bottomRight,
-                    colors: [base, Color.lerp(base, Colors.black, 0.45)!],
-                  ),
-                ),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    Align(
-                      alignment: Alignment.bottomCenter,
-                      child: Container(
-                        height: 48,
-                        decoration: BoxDecoration(
-                          borderRadius: const BorderRadius.vertical(
-                            bottom: Radius.circular(14),
-                          ),
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.55),
-                            ],
-                          ),
-                        ),
-                      ),
-                    ),
-                    Align(
-                      alignment: Alignment.bottomLeft,
-                      child: Padding(
-                        padding: const EdgeInsets.all(10),
-                        child: Text(
-                          category.title,
-                          maxLines: 2,
-                          overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 13.5,
-                            fontWeight: FontWeight.w700,
-                            height: 1.15,
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-            ),
+          return _AppleBrowseCategoryCard(
+            key: ValueKey('apple-browse-card-${category.id}'),
+            category: category,
+            baseColor: base,
+            loadArtwork: loadArtwork,
+            onTap: () => onSelected(category),
           );
         }, childCount: categories.length),
+      ),
+    );
+  }
+}
+
+class _AppleBrowseCategoryCard extends ConsumerStatefulWidget {
+  const _AppleBrowseCategoryCard({
+    required this.category,
+    required this.baseColor,
+    required this.loadArtwork,
+    required this.onTap,
+    super.key,
+  });
+
+  final SearchBrowseCategory category;
+  final Color baseColor;
+  final bool loadArtwork;
+  final VoidCallback onTap;
+
+  @override
+  ConsumerState<_AppleBrowseCategoryCard> createState() =>
+      _AppleBrowseCategoryCardState();
+}
+
+class _AppleBrowseCategoryCardState
+    extends ConsumerState<_AppleBrowseCategoryCard> {
+  String? _artwork;
+  bool _cacheLookupStarted = false;
+
+  void _restoreCacheOnce() {
+    if (_cacheLookupStarted) return;
+    _cacheLookupStarted = true;
+    final id = widget.category.id;
+    WidgetsBinding.instance.addPostFrameCallback((_) async {
+      if (!mounted) return;
+      final cached = await ref
+          .read(searchBrowseCategoryArtworkCacheProvider)
+          .read(id);
+      if (!mounted || cached == null || _artwork != null) return;
+      setState(() => _artwork = cached);
+    });
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    if (widget.loadArtwork && widget.category.target != null) {
+      _artwork =
+          ref
+              .watch(searchBrowseCategoryArtworkProvider(widget.category))
+              .asData
+              ?.value ??
+          _artwork;
+      if (_artwork == null) {
+        _restoreCacheOnce();
+      }
+    }
+    final base = widget.baseColor;
+    final artwork = _artwork;
+
+    return Material(
+      color: Colors.transparent,
+      borderRadius: BorderRadius.circular(14),
+      clipBehavior: Clip.antiAlias,
+      child: InkWell(
+        onTap: widget.onTap,
+        child: Container(
+          decoration: BoxDecoration(
+            borderRadius: BorderRadius.circular(14),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [
+                Color.lerp(base, Colors.white, 0.08)!,
+                Color.lerp(base, Colors.black, 0.25)!,
+              ],
+            ),
+          ),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Duotone tinted real photography matching official Apple Music
+              // Search genre tiles (Hits, Pop, Hip-Hop, Rock, Latin, etc.).
+              if (artwork != null && artwork.trim().isNotEmpty)
+                ColorFiltered(
+                  colorFilter: ColorFilter.mode(
+                    base.withValues(alpha: 0.72),
+                    BlendMode.color,
+                  ),
+                  child: Opacity(
+                    opacity: 0.88,
+                    child: SourceImage(
+                      source: artwork,
+                      fit: BoxFit.cover,
+                      cacheWidth: 360,
+                      fallback: const SizedBox.shrink(),
+                    ),
+                  ),
+                ),
+              Align(
+                alignment: Alignment.bottomCenter,
+                child: Container(
+                  height: 54,
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.56),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+              Align(
+                alignment: Alignment.bottomLeft,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 8, 12, 10),
+                  child: Text(
+                    widget.category.title,
+                    maxLines: 2,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w700,
+                      letterSpacing: -0.2,
+                      height: 1.12,
+                      shadows: [
+                        Shadow(
+                          color: Color(0x55000000),
+                          blurRadius: 8,
+                          offset: Offset(0, 2),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
       ),
     );
   }

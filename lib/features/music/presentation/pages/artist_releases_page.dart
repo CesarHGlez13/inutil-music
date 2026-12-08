@@ -85,7 +85,14 @@ class ArtistReleasesPage extends ConsumerWidget {
         (miniPlayerMode == MiniPlayerMode.capsule ||
             appearance.background.usesBackdrop);
     final miniPlayerHeight = miniPlayerHeightFor(context, mode: miniPlayerMode);
-    final bottomInset = underlayMiniPlayer
+    final isAppleSkin = interfaceSkin == AppInterfaceTheme.appleMusic;
+    final bottomInset = isAppleSkin
+        ? skinnedDetailBottomPadding(
+            skin: interfaceSkin,
+            hasActivePlayback: hasActivePlayback,
+            systemBottomInset: MediaQuery.viewPaddingOf(context).bottom,
+          )
+        : underlayMiniPlayer
         ? miniPlayerHeight + MediaQuery.viewPaddingOf(context).bottom
         : MediaQuery.viewPaddingOf(context).bottom;
     final fetchedCatalog = catalog?.value;
@@ -115,7 +122,7 @@ class ArtistReleasesPage extends ConsumerWidget {
 
     return Scaffold(
       key: const ValueKey('artist-releases-page'),
-      extendBody: underlayMiniPlayer,
+      extendBody: underlayMiniPlayer || isAppleSkin,
       extendBodyBehindAppBar: true,
       backgroundColor: Theme.of(context).colorScheme.surface,
       appBar: SurfaceDetailAppBar(
