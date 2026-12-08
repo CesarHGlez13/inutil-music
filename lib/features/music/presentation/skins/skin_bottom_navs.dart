@@ -63,12 +63,19 @@ class SkinnedBottomNav extends StatelessWidget {
   // Frosted dark translucent 5-tab bar where ONLY the active tab shows its
   // crimson icon + red label beneath it.
   Widget _buildAppleMusic(BuildContext context) {
-    final items = <(int, IconData, String)>[
-      (homeIndex, Icons.home_rounded, 'Inicio'),
-      (localIndex, Icons.grid_view_rounded, 'Local'),
-      (libraryIndex, Icons.library_music_rounded, 'Biblioteca'),
-      (searchIndex, Icons.search_rounded, 'Buscar'),
-      (settingsIndex, Icons.tune_rounded, 'Ajustes'),
+    // Official Apple Music iOS 26 tab bar: exactly four tabs (Inicio, Radio,
+    // Biblioteca, Buscar) with filled glyphs for the active tab and outlined
+    // glyphs otherwise, mirroring the SF Symbol swap of the native app.
+    final items = <(int, IconData, IconData, String)>[
+      (homeIndex, Icons.home_rounded, Icons.home_outlined, 'Inicio'),
+      (localIndex, Icons.radio_rounded, Icons.radio_outlined, 'Radio'),
+      (
+        libraryIndex,
+        Icons.library_books_rounded,
+        Icons.library_books_outlined,
+        'Biblioteca',
+      ),
+      (searchIndex, Icons.search_rounded, Icons.search_outlined, 'Buscar'),
     ];
     return ClipRect(
       key: const ValueKey('skin-nav-apple-music'),
@@ -103,7 +110,7 @@ class SkinnedBottomNav extends StatelessWidget {
                             duration: const Duration(milliseconds: 270),
                             curve: Curves.easeOutBack,
                             child: Icon(
-                              item.$2,
+                              selectedIndex == item.$1 ? item.$2 : item.$3,
                               size: 24,
                               color: selectedIndex == item.$1
                                   ? const Color(0xFFFA243C)
@@ -124,7 +131,7 @@ class SkinnedBottomNav extends StatelessWidget {
                                   : FontWeight.w400,
                             ),
                             child: Text(
-                              item.$3,
+                              item.$4,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                             ),

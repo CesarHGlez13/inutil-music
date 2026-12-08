@@ -29,6 +29,7 @@ import '../widgets/now_playing_equalizer.dart';
 import '../widgets/source_image.dart';
 import '../widgets/track_result_tile.dart';
 import '../widgets/track_selection_toolbar.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import 'artist_profile_page.dart';
 import 'remote_collection_detail_page.dart';
 import 'search_browse_category_page.dart';
@@ -38,6 +39,7 @@ class SearchView extends ConsumerStatefulWidget {
     required this.onOpenPlayer,
     this.onAddToPlaylist,
     this.onBrowseCategorySelected,
+    this.onOpenSettings,
     this.active = true,
     this.bottomContentPadding = 0,
     super.key,
@@ -50,6 +52,11 @@ class SearchView extends ConsumerStatefulWidget {
 
   /// Overrides the default category-detail navigation when supplied.
   final ValueChanged<SearchBrowseCategory>? onBrowseCategorySelected;
+
+  /// Opens the settings tab; wired by the skinned shell so the Apple-style
+  /// avatar on the search heading keeps Ajustes reachable (the clone's tab
+  /// bar has no settings tab).
+  final VoidCallback? onOpenSettings;
   final bool active;
   final double bottomContentPadding;
 
@@ -358,6 +365,23 @@ class _SearchViewState extends ConsumerState<SearchView> {
     final headingTransitionDuration = MediaQuery.disableAnimationsOf(context)
         ? Duration.zero
         : SearchView._headingTransitionDuration;
+    // Apple Music clone: with an empty query the native browse list is
+    // replaced by the official colorful category grid, and the heading gains
+    // the profile avatar that keeps Ajustes reachable. The heading itself
+    // stays mounted under the clone (stable keys) so typing never recreates
+    // the focused TextField.
+    final appleSkin =
+        ref.watch(
+          settingsControllerProvider.select(
+            (settings) => settings.value?.interfaceTheme,
+          ),
+        ) ==
+        AppInterfaceTheme.appleMusic;
+    final appleGrid =
+        appleSkin &&
+        !searchState.hasQuery &&
+        !showSuggestions &&
+        !selection.active;
 
     return ScrolledUnderTabFrame(
       surfaceKey: const ValueKey('search-tab-header-surface'),
@@ -378,17 +402,34 @@ class _SearchViewState extends ConsumerState<SearchView> {
                 tracks: searchState.selectedTracks,
                 keyPrefix: 'search-selection',
               )
-            : showHeading
+            : (showHeading || appleSkin)
             ? Align(
                 alignment: Alignment.centerLeft,
-                child: Text(
-                  key: const ValueKey('search-tab-title'),
-                  strings.searchTitle,
-                  maxLines: 1,
-                  overflow: TextOverflow.ellipsis,
-                  style: Theme.of(context).textTheme.headlineMedium?.copyWith(
-                    fontWeight: FontWeight.w900,
-                  ),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: Text(
+                        key: const ValueKey('search-tab-title'),
+                        strings.searchTitle,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: Theme.of(context).textTheme.headlineMedium
+                            ?.copyWith(fontWeight: FontWeight.w900),
+                      ),
+                    ),
+                    if (appleSkin && widget.onOpenSettings != null)
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: IconButton(
+                          onPressed: () {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            widget.onOpenSettings!();
+                          },
+                          icon: const Icon(Icons.person_rounded, size: 26),
+                          tooltip: 'Ajustes',
+                        ),
+                      ),
+                  ],
                 ),
               )
             : SearchInput(
@@ -425,7 +466,7 @@ class _SearchViewState extends ConsumerState<SearchView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if (showHeading && !selection.active)
+                if ((showHeading || appleSkin) && !selection.active)
                   Padding(
                     key: const ValueKey('search-input-container'),
                     padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -476,7 +517,10 @@ class _SearchViewState extends ConsumerState<SearchView> {
             ),
           ),
         ),
-        if (!showSuggestions && !searchState.hasQuery && !results.hasError)
+        if (!showSuggestions &&
+            !searchState.hasQuery &&
+            !results.hasError &&
+            !appleGrid)
           SliverToBoxAdapter(
             child: Padding(
               key: const ValueKey('search-browse-heading'),
@@ -495,6 +539,11 @@ class _SearchViewState extends ConsumerState<SearchView> {
             visible: visibleSuggestions,
             selectedIndex: _selectedSuggestionIndex,
             onSelected: _submitSearch,
+          )
+        else if (appleGrid)
+          _AppleBrowseGridSliver(
+            categories: browseCategories,
+            onSelected: _selectBrowseCategory,
           )
         else
           _SearchResultsSliver(
@@ -1190,7 +1239,10 @@ class _SearchBrowseCategoriesSliver extends StatelessWidget {
   final bool loadArtwork;
   final ValueChanged<SearchBrowseCategory> onSelected;
 
-  static bool _isOffSeasonCategory(SearchBrowseCategory category, DateTime now) {
+  static bool _isOffSeasonCategory(
+    SearchBrowseCategory category,
+    DateTime now,
+  ) {
     final lower = '${category.id} ${category.title}'.toLowerCase();
     if ((lower.contains('hanukkah') ||
             lower.contains('navidad') ||
@@ -1439,9 +1491,15 @@ class _SearchBrowseCategoryCardState
                             begin: AlignmentDirectional.centerStart,
                             end: AlignmentDirectional.centerEnd,
                             colors: [
-                              baseSurface.withValues(alpha: isDark ? 0.96 : 0.94),
-                              baseSurface.withValues(alpha: isDark ? 0.76 : 0.72),
-                              baseSurface.withValues(alpha: isDark ? 0.36 : 0.28),
+                              baseSurface.withValues(
+                                alpha: isDark ? 0.96 : 0.94,
+                              ),
+                              baseSurface.withValues(
+                                alpha: isDark ? 0.76 : 0.72,
+                              ),
+                              baseSurface.withValues(
+                                alpha: isDark ? 0.36 : 0.28,
+                              ),
                             ],
                             stops: const [0.0, 0.58, 1.0],
                           ),
@@ -2070,7 +2128,9 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
                     shape: const CircleBorder(),
                     clipBehavior: Clip.antiAlias,
                     child: InkWell(
-                      key: const ValueKey('search-top-result-room-queue-button'),
+                      key: const ValueKey(
+                        'search-top-result-room-queue-button',
+                      ),
                       onTap: () => unawaited(_addToRoomQueue(context, ref)),
                       child: SizedBox.square(
                         dimension: 40,
@@ -2762,6 +2822,109 @@ class _SearchEmptyState extends StatelessWidget {
             ],
           ),
         ),
+      ),
+    );
+  }
+}
+
+/// Official Apple Music search browse grid: two columns of colorful
+/// gradient cards with a bottom scrim and a white label, matching the
+/// iOS 26 "Buscar" tab. Colors are derived deterministically per category
+/// index so the palette stays stable across rebuilds.
+class _AppleBrowseGridSliver extends StatelessWidget {
+  const _AppleBrowseGridSliver({
+    required this.categories,
+    required this.onSelected,
+  });
+
+  final List<SearchBrowseCategory> categories;
+  final ValueChanged<SearchBrowseCategory> onSelected;
+
+  static const List<Color> _palette = <Color>[
+    Color(0xFFE8112D),
+    Color(0xFFFF6B2C),
+    Color(0xFF7D2AE8),
+    Color(0xFF2D7DFF),
+    Color(0xFFFF2D92),
+    Color(0xFF1F9D55),
+    Color(0xFF8A5A2B),
+    Color(0xFF00A8B5),
+  ];
+
+  @override
+  Widget build(BuildContext context) {
+    return SliverPadding(
+      padding: const EdgeInsets.symmetric(horizontal: 16),
+      sliver: SliverGrid(
+        gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+          crossAxisCount: 2,
+          mainAxisSpacing: 14,
+          crossAxisSpacing: 14,
+          childAspectRatio: 1.5,
+        ),
+        delegate: SliverChildBuilderDelegate((context, index) {
+          final category = categories[index];
+          final base = _palette[index % _palette.length];
+          return Material(
+            color: Colors.transparent,
+            borderRadius: BorderRadius.circular(14),
+            clipBehavior: Clip.antiAlias,
+            child: InkWell(
+              onTap: () => onSelected(category),
+              child: Ink(
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(14),
+                  gradient: LinearGradient(
+                    begin: Alignment.topLeft,
+                    end: Alignment.bottomRight,
+                    colors: [base, Color.lerp(base, Colors.black, 0.45)!],
+                  ),
+                ),
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    Align(
+                      alignment: Alignment.bottomCenter,
+                      child: Container(
+                        height: 48,
+                        decoration: BoxDecoration(
+                          borderRadius: const BorderRadius.vertical(
+                            bottom: Radius.circular(14),
+                          ),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.transparent,
+                              Colors.black.withValues(alpha: 0.55),
+                            ],
+                          ),
+                        ),
+                      ),
+                    ),
+                    Align(
+                      alignment: Alignment.bottomLeft,
+                      child: Padding(
+                        padding: const EdgeInsets.all(10),
+                        child: Text(
+                          category.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          );
+        }, childCount: categories.length),
       ),
     );
   }

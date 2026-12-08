@@ -1,6 +1,7 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -82,6 +83,10 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
   Rect? _playerRect;
   bool _lastMorphAnimating = false;
 
+  /// Apple Music scroll collapse: the mini player hides while the user
+  /// scrolls down and returns when scrolling up.
+  bool _miniHidden = false;
+
   @override
   void initState() {
     super.initState();
@@ -149,6 +154,8 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
     super.didUpdateWidget(oldWidget);
     if (oldWidget.selectedIndex != widget.selectedIndex) {
       _visited.add(widget.selectedIndex);
+      // A fresh tab always starts at its scroll origin with the mini shown.
+      _miniHidden = false;
     }
     if (oldWidget.skin != widget.skin) {
       _morphController.stop();
@@ -156,6 +163,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
       _cachedMiniRect = null;
       _playerRect = null;
       _lastMorphAnimating = false;
+      _miniHidden = false;
       return;
     }
     final isApple = widget.skin == AppInterfaceTheme.appleMusic;
@@ -208,84 +216,120 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
       style: TextStyle(fontFamily: skin.brandFontFamily),
       child: ColoredBox(
         color: skin.canvasColor,
-        child: Stack(
-          key: _stackKey,
-          fit: StackFit.expand,
-          children: [
-            // Retained tab content: each visited panel stays alive so search
-            // focus, scroll positions, and settings routes survive tab changes.
-            for (final index in _visited)
-              if (index != widget.playerIndex)
+        child: NotificationListener<UserScrollNotification>(
+          // Apple Music scroll collapse: vertical scrolling down hides the
+          // mini player (it slides behind the frosted nav), scrolling up
+          // brings it back. Horizontal carousels are ignored.
+          onNotification: (notification) {
+            if (skin != AppInterfaceTheme.appleMusic) {
+              return false;
+            }
+            if (notification.metrics.axis != Axis.vertical) {
+              return false;
+            }
+            if (notification.direction == ScrollDirection.reverse &&
+                !_miniHidden) {
+              setState(() => _miniHidden = true);
+            } else if (notification.direction == ScrollDirection.forward &&
+                _miniHidden) {
+              setState(() => _miniHidden = false);
+            }
+            return false;
+          },
+          child: Stack(
+            key: _stackKey,
+            fit: StackFit.expand,
+            children: [
+              // Retained tab content: each visited panel stays alive so search
+              // focus, scroll positions, and settings routes survive tab changes.
+              for (final index in _visited)
+                if (index != widget.playerIndex)
+                  _SkinViewSlot(
+                    key: ValueKey('skin-tab-$index'),
+                    visible: widget.selectedIndex == index,
+                    child: _buildPanel(index),
+                  ),
+              if (_visited.contains(widget.playerIndex) || playerVisible)
                 _SkinViewSlot(
-                  key: ValueKey('skin-tab-$index'),
-                  visible: widget.selectedIndex == index,
-                  child: _buildPanel(index),
-                ),
-            if (_visited.contains(widget.playerIndex) || playerVisible)
-              _SkinViewSlot(
-                key: const ValueKey('skin-tab-player'),
-                // Stay mounted through the closing morph so the proxy cover
-                // and staggered controls can fly back to the mini-player.
-                visible: playerVisible || morphAnimating,
-                child: SkinnedNowPlaying(
-                  skin: skin,
-                  onCollapse: widget.onCollapsePlayer,
+                  key: const ValueKey('skin-tab-player'),
+                  // Stay mounted through the closing morph so the proxy cover
+                  // and staggered controls can fly back to the mini-player.
                   visible: playerVisible || morphAnimating,
-                  artworkKey: _playerArtKey,
-                  morphAnimation: isApple ? _morphController : null,
-                  hideArtwork: morphAnimating,
-                ),
-              ),
-            // Mini-player docked above the navigation chrome.
-            if (!playerVisible)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: navHeight + widget.systemBottomInset,
-                child: Opacity(
-                  // Hide the real mini/nav while the morph proxy covers the
-                  // same area; they fade back in when the morph settles.
-                  opacity: morphAnimating ? 0 : 1,
-                  child: SkinnedMiniPlayer(
+                  child: SkinnedNowPlaying(
                     skin: skin,
-                    onTapOpenPlayer: widget.onOpenPlayer,
-                    artworkKey: _miniArtKey,
+                    onCollapse: widget.onCollapsePlayer,
+                    visible: playerVisible || morphAnimating,
+                    artworkKey: _playerArtKey,
+                    morphAnimation: isApple ? _morphController : null,
+                    hideArtwork: morphAnimating,
                   ),
                 ),
-              ),
-            // Faithful per-app bottom navigation (hidden while the full-screen
-            // skinned player is open, mirroring the native shell).
-            if (!playerVisible)
-              Positioned(
-                left: 0,
-                right: 0,
-                bottom: 0,
-                child: Opacity(
-                  opacity: morphAnimating ? 0 : 1,
-                  child: SkinnedBottomNav(
-                    skin: skin,
-                    selectedIndex: widget.selectedIndex,
-                    homeIndex: widget.homeIndex,
-                    searchIndex: widget.searchIndex,
-                    localIndex: widget.localIndex,
-                    libraryIndex: widget.libraryIndex,
-                    settingsIndex: widget.settingsIndex,
-                    systemBottomInset: widget.systemBottomInset,
-                    onSelectIndex: widget.onSelectIndex,
+              // Mini-player docked above the navigation chrome.
+              if (!playerVisible)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: navHeight + widget.systemBottomInset,
+                  child: IgnorePointer(
+                    ignoring: _miniHidden,
+                    child: AnimatedSlide(
+                      // Slides behind the frosted nav (painted later in the
+                      // Stack) instead of leaving a dead gap, mirroring the
+                      // native scroll collapse.
+                      offset: _miniHidden ? const Offset(0, 1.4) : Offset.zero,
+                      duration: const Duration(milliseconds: 240),
+                      curve: Curves.easeInOutCubic,
+                      child: AnimatedOpacity(
+                        opacity: _miniHidden ? 0 : 1,
+                        duration: const Duration(milliseconds: 160),
+                        child: Opacity(
+                          // Hide the real mini/nav while the morph proxy covers
+                          // the same area; fade back when the morph settles.
+                          opacity: morphAnimating ? 0 : 1,
+                          child: SkinnedMiniPlayer(
+                            skin: skin,
+                            onTapOpenPlayer: widget.onOpenPlayer,
+                            artworkKey: _miniArtKey,
+                          ),
+                        ),
+                      ),
+                    ),
                   ),
                 ),
-              ),
-            // LAST child: the morph proxy must paint above the mini/nav
-            // (closing case). IgnorePointer lives INSIDE Positioned.fromRect
-            // because IgnorePointer creates a RenderObject that would break
-            // the StackParentData chain between Stack and Positioned.
-            if (morphOverlayVisible)
-              _AppleMorphOverlay(
-                controller: _morphController,
-                miniRect: _cachedMiniRect!,
-                playerRect: _playerRect ?? _fallbackPlayerRect(),
-              ),
-          ],
+              // Faithful per-app bottom navigation (hidden while the full-screen
+              // skinned player is open, mirroring the native shell).
+              if (!playerVisible)
+                Positioned(
+                  left: 0,
+                  right: 0,
+                  bottom: 0,
+                  child: Opacity(
+                    opacity: morphAnimating ? 0 : 1,
+                    child: SkinnedBottomNav(
+                      skin: skin,
+                      selectedIndex: widget.selectedIndex,
+                      homeIndex: widget.homeIndex,
+                      searchIndex: widget.searchIndex,
+                      localIndex: widget.localIndex,
+                      libraryIndex: widget.libraryIndex,
+                      settingsIndex: widget.settingsIndex,
+                      systemBottomInset: widget.systemBottomInset,
+                      onSelectIndex: widget.onSelectIndex,
+                    ),
+                  ),
+                ),
+              // LAST child: the morph proxy must paint above the mini/nav
+              // (closing case). IgnorePointer lives INSIDE Positioned.fromRect
+              // because IgnorePointer creates a RenderObject that would break
+              // the StackParentData chain between Stack and Positioned.
+              if (morphOverlayVisible)
+                _AppleMorphOverlay(
+                  controller: _morphController,
+                  miniRect: _cachedMiniRect!,
+                  playerRect: _playerRect ?? _fallbackPlayerRect(),
+                ),
+            ],
+          ),
         ),
       ),
     );
@@ -305,6 +349,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
         bottomContentPadding: bottomPadding,
         onOpenPlayer: widget.onOpenPlayer,
         onAddToPlaylist: widget.onAddRemoteTracksToPlaylist,
+        onOpenSettings: () => widget.onSelectIndex(widget.settingsIndex),
       );
     }
     if (index == widget.localIndex) {

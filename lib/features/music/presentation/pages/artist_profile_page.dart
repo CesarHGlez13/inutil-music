@@ -399,8 +399,53 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
         (profile.playPlaylistId?.trim().isNotEmpty == true ||
             tracks.isNotEmpty);
 
+    // Apple Music clone: the native header is replaced by the official
+    // hero (photo + overlapping avatar + glass action buttons).
+    final appleHero =
+        ref.watch(
+          settingsControllerProvider.select(
+            (settings) => settings.value?.interfaceTheme,
+          ),
+        ) ==
+        AppInterfaceTheme.appleMusic;
+
+    void handleSubscription() {
+      if (account == null || subscriptionChannelId == null) {
+        _showMessage(strings.artistSubscriptionUnavailable);
+        return;
+      }
+      _toggleSubscription(account, subscriptionChannelId, subscribed, profile);
+    }
+
+    final canStartRadio =
+        !_popularPlaybackBusy &&
+        ((profile.radioPlaylistId?.trim().isNotEmpty == true &&
+                (profile.radioSeedVideoId?.trim().isNotEmpty == true ||
+                    tracks.isNotEmpty ||
+                    widget.seedVideoId?.trim().isNotEmpty == true)) ||
+            tracks.isNotEmpty ||
+            widget.seedVideoId?.trim().isNotEmpty == true);
+
     return Stack(
       children: [
+        if (appleHero)
+          Positioned(
+            top: MediaQuery.viewPaddingOf(context).top + 8,
+            left: 12,
+            child: Material(
+              color: Colors.black.withValues(alpha: 0.38),
+              shape: const CircleBorder(),
+              clipBehavior: Clip.antiAlias,
+              child: IconButton(
+                onPressed: () => Navigator.of(context).maybePop(),
+                icon: const Icon(
+                  Icons.arrow_back_rounded,
+                  color: Colors.white,
+                  size: 22,
+                ),
+              ),
+            ),
+          ),
         CustomScrollView(
           controller: _scrollController,
           key: const ValueKey('artist-profile-scroll'),
@@ -409,61 +454,72 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
             SliverToBoxAdapter(
               child: RepaintBoundary(
                 key: const ValueKey('artist-profile-header'),
-                child: _ArtistHeader(
-                  profile: profile,
-                  headerVideoUrl: videoClips.isNotEmpty
-                      ? videoClips.first.videoUrl
-                      : null,
-                  onOpenVideoPreview: videoClips.isNotEmpty
-                      ? () => openVideoReel(0)
-                      : null,
-                  radioLabel: strings.artistMix,
-                  subscribeLabel: subscribed
-                      ? strings.unsubscribe
-                      : strings.subscribe,
-                  playLabel: strings.play,
-                  showSubscription: account != null,
-                  subscriptionTooltip:
-                      profileLoaded && subscriptionChannelId == null
-                      ? strings.artistSubscriptionUnavailable
-                      : null,
-                  subscriptionBusy:
-                      _subscriptionBusy ||
-                      profileLoading ||
-                      (account != null && subscription.isLoading),
-                  radioBusy: _radioBusy,
-                  canStartRadio:
-                      !_popularPlaybackBusy &&
-                      ((profile.radioPlaylistId?.trim().isNotEmpty == true &&
-                              (profile.radioSeedVideoId?.trim().isNotEmpty ==
-                                      true ||
-                                  tracks.isNotEmpty ||
-                                  widget.seedVideoId?.trim().isNotEmpty ==
-                                      true)) ||
-                          tracks.isNotEmpty ||
-                          widget.seedVideoId?.trim().isNotEmpty == true),
-                  canPlayAll:
-                      profileLoaded &&
-                      !_radioBusy &&
-                      (profile.playPlaylistId?.trim().isNotEmpty == true ||
-                          tracks.isNotEmpty),
-                  subscribed: subscribed,
-                  playAllBusy: _popularPlaybackBusy,
-                  onRadio: () => _startRadio(profile, tracks),
-                  onPlayAll: () => _playArtistQueue(profile, tracks),
-                  onSubscription: () {
-                    if (account == null || subscriptionChannelId == null) {
-                      _showMessage(strings.artistSubscriptionUnavailable);
-                      return;
-                    }
-                    _toggleSubscription(
-                      account,
-                      subscriptionChannelId,
-                      subscribed,
-                      profile,
-                    );
-                  },
-                ),
+                child: appleHero
+                    ? _AppleArtistHero(
+                        name: profile.artist.name,
+                        avatarUrl: profile.artist.thumbnailUrl,
+                        listenersLabel:
+                            profile.monthlyListenerCount ??
+                            profile.subscriberCount,
+                        canPlay: canPlaySticky,
+                        canRadio: canStartRadio,
+                        subscribed: subscribed,
+                        busy: _popularPlaybackBusy || _radioBusy,
+                        onRadio: () => _startRadio(profile, tracks),
+                        onPlayAll: () => _playArtistQueue(profile, tracks),
+                        onSubscription: handleSubscription,
+                        onMore: videoClips.isNotEmpty
+                            ? () => openVideoReel(0)
+                            : null,
+                      )
+                    : _ArtistHeader(
+                        profile: profile,
+                        headerVideoUrl: videoClips.isNotEmpty
+                            ? videoClips.first.videoUrl
+                            : null,
+                        onOpenVideoPreview: videoClips.isNotEmpty
+                            ? () => openVideoReel(0)
+                            : null,
+                        radioLabel: strings.artistMix,
+                        subscribeLabel: subscribed
+                            ? strings.unsubscribe
+                            : strings.subscribe,
+                        playLabel: strings.play,
+                        showSubscription: account != null,
+                        subscriptionTooltip:
+                            profileLoaded && subscriptionChannelId == null
+                            ? strings.artistSubscriptionUnavailable
+                            : null,
+                        subscriptionBusy:
+                            _subscriptionBusy ||
+                            profileLoading ||
+                            (account != null && subscription.isLoading),
+                        radioBusy: _radioBusy,
+                        canStartRadio: canStartRadio,
+                        canPlayAll:
+                            profileLoaded &&
+                            !_radioBusy &&
+                            (profile.playPlaylistId?.trim().isNotEmpty ==
+                                    true ||
+                                tracks.isNotEmpty),
+                        subscribed: subscribed,
+                        playAllBusy: _popularPlaybackBusy,
+                        onRadio: () => _startRadio(profile, tracks),
+                        onPlayAll: () => _playArtistQueue(profile, tracks),
+                        onSubscription: () {
+                          if (account == null ||
+                              subscriptionChannelId == null) {
+                            _showMessage(strings.artistSubscriptionUnavailable);
+                            return;
+                          }
+                          _toggleSubscription(
+                            account,
+                            subscriptionChannelId,
+                            subscribed,
+                            profile,
+                          );
+                        },
+                      ),
               ),
             ),
             if (profileLoading && !profileLoaded)
@@ -1567,4 +1623,234 @@ String? _firstYouTubeChannelId(Iterable<String?> candidates) {
     }
   }
   return null;
+}
+
+/// Official Apple Music artist hero: full-bleed photo that fades into the
+/// page background, overlapping avatar, name, real listener count and a row
+/// of glass action buttons, matching the iOS 26 "Para ti" page.
+class _AppleArtistHero extends StatelessWidget {
+  const _AppleArtistHero({
+    required this.name,
+    required this.avatarUrl,
+    required this.listenersLabel,
+    required this.canPlay,
+    required this.canRadio,
+    required this.subscribed,
+    required this.busy,
+    required this.onRadio,
+    required this.onPlayAll,
+    required this.onSubscription,
+    this.onMore,
+  });
+
+  final String name;
+  final String? avatarUrl;
+  final String? listenersLabel;
+  final bool canPlay;
+  final bool canRadio;
+  final bool subscribed;
+  final bool busy;
+  final VoidCallback onRadio;
+  final VoidCallback onPlayAll;
+  final VoidCallback onSubscription;
+  final VoidCallback? onMore;
+
+  @override
+  Widget build(BuildContext context) {
+    const heroHeight = 280.0;
+    final hasArtwork = avatarUrl != null && avatarUrl!.trim().isNotEmpty;
+    final listeners = listenersLabel?.trim();
+    final showListeners =
+        listeners != null &&
+        listeners.isNotEmpty &&
+        !listeners.startsWith('0 ');
+    return Stack(
+      children: [
+        // Background photo with a top scrim (floating back legibility) and a
+        // bottom fade into the page background. Absolutely positioned so the
+        // content column below defines the stack size without gaps.
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: heroHeight,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              if (hasArtwork)
+                Image.network(
+                  avatarUrl!,
+                  fit: BoxFit.cover,
+                  cacheWidth: 720,
+                  errorBuilder: (_, _, _) =>
+                      const ColoredBox(color: Color(0xFF1F1F22)),
+                )
+              else
+                const ColoredBox(color: Color(0xFF1F1F22)),
+              IgnorePointer(
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.35),
+                        Colors.transparent,
+                        Theme.of(context).scaffoldBackgroundColor,
+                      ],
+                      stops: const [0.0, 0.35, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.only(top: heroHeight - 44),
+          child: Column(
+            children: [
+              CircleAvatar(
+                radius: 44,
+                backgroundColor: const Color(0xFF2A2A2E),
+                foregroundImage: hasArtwork ? NetworkImage(avatarUrl!) : null,
+                child: const Icon(
+                  Icons.person_rounded,
+                  size: 40,
+                  color: Colors.white54,
+                ),
+              ),
+              Padding(
+                padding: const EdgeInsets.only(top: 6),
+                child: Text(
+                  name,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 22,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              if (showListeners)
+                Padding(
+                  padding: const EdgeInsets.only(top: 2),
+                  child: Text(
+                    listeners,
+                    style: const TextStyle(
+                      color: Color(0xFFA7A7A7),
+                      fontSize: 12.5,
+                    ),
+                  ),
+                ),
+              const SizedBox(height: 14),
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 24),
+                child: Row(
+                  children: [
+                    Expanded(
+                      child: _AppleHeroAction(
+                        icon: Icons.shuffle_rounded,
+                        label: 'Aleatorio',
+                        enabled: canRadio && !busy,
+                        onTap: onRadio,
+                      ),
+                    ),
+                    Expanded(
+                      child: _AppleHeroAction(
+                        icon: Icons.play_arrow_rounded,
+                        label: 'Reproducir',
+                        enabled: canPlay && !busy,
+                        onTap: onPlayAll,
+                      ),
+                    ),
+                    Expanded(
+                      child: _AppleHeroAction(
+                        icon: subscribed
+                            ? Icons.favorite_rounded
+                            : Icons.favorite_border_rounded,
+                        label: 'Me gusta',
+                        active: subscribed,
+                        enabled: true,
+                        onTap: onSubscription,
+                      ),
+                    ),
+                    Expanded(
+                      child: _AppleHeroAction(
+                        icon: Icons.more_horiz_rounded,
+                        label: 'Más',
+                        enabled: onMore != null,
+                        onTap: onMore ?? () {},
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+              const SizedBox(height: 16),
+            ],
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Circular glass action button with a caption, matching the Apple Music
+/// artist page action row.
+class _AppleHeroAction extends StatelessWidget {
+  const _AppleHeroAction({
+    required this.icon,
+    required this.label,
+    required this.enabled,
+    required this.onTap,
+    this.active = false,
+  });
+
+  final IconData icon;
+  final String label;
+  final bool enabled;
+  final VoidCallback onTap;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: enabled ? 1 : 0.4,
+      child: InkWell(
+        onTap: enabled ? onTap : null,
+        borderRadius: BorderRadius.circular(12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                shape: BoxShape.circle,
+                color: Colors.white.withValues(alpha: 0.10),
+                border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+              ),
+              child: Icon(
+                icon,
+                size: 24,
+                color: active ? const Color(0xFFFA243C) : Colors.white,
+              ),
+            ),
+            const SizedBox(height: 6),
+            Text(
+              label,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: TextStyle(
+                color: active ? const Color(0xFFFA243C) : Colors.white70,
+                fontSize: 10.5,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
 }

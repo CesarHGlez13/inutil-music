@@ -1,3 +1,4 @@
+import 'dart:math';
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
@@ -6,7 +7,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../services/player/player_service.dart';
 import '../providers/music_providers.dart';
 import '../widgets/inutil_logo.dart';
-import 'skin_data_bridge.dart';
 import 'skin_now_playing.dart';
 
 /// Apple Music full-screen player: blurred dynamic artwork backdrop, large
@@ -57,278 +57,209 @@ class AppleMusicNowPlaying extends StatelessWidget {
     final position = snap?.position ?? Duration.zero;
     final isPlaying = snap?.wantsToPlay ?? false;
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // Blurred dynamic mesh backdrop derived from the artwork itself.
-        Positioned.fill(
-          child: SkinArtwork(
-            source: artworkSource,
-            fallbackSource: artworkFallback,
-            borderRadius: 0,
-            cacheWidth: 320,
-          ),
-        ),
-        Positioned.fill(
-          child: BackdropFilter(
-            filter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
-            child: DecoratedBox(
-              decoration: const BoxDecoration(
-                // Official Apple Music legibility scrim: a light wash on top
-                // that deepens to `player_motion_legibility_base` (#B3171717,
-                // 70% black) behind the title/controls zone.
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    Color(0x6B171717),
-                    Color(0x6B171717),
-                    Color(0xB3171717),
-                  ],
-                  stops: [0.0, 0.45, 1.0],
+    return ColoredBox(
+      color: const Color(0xFF1B1B1D),
+      child: SafeArea(
+        child: Column(
+          children: [
+            // Drag handle of the native compact player: tapping collapses.
+            // The 32dp hit-box keeps the 5dp pill comfortably tappable.
+            GestureDetector(
+              onTap: onCollapse,
+              behavior: HitTestBehavior.opaque,
+              child: SizedBox(
+                height: 32,
+                child: Center(
+                  child: Container(
+                    width: 38,
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: Colors.white.withValues(alpha: 0.38),
+                      borderRadius: BorderRadius.circular(3),
+                    ),
+                  ),
                 ),
               ),
             ),
-          ),
-        ),
-        SafeArea(
-          child: Column(
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(16, 8, 16, 0),
-                child: Row(
-                  children: [
-                    IconButton(
-                      onPressed: onCollapse,
-                      icon: const Icon(
-                        Icons.keyboard_arrow_down_rounded,
-                        color: Colors.white,
-                        size: 30,
-                      ),
-                    ),
-                    const Expanded(
-                      child: Row(
-                        mainAxisAlignment: MainAxisAlignment.center,
-                        children: [
-                          // Sello discreto de Inutix Music en el header.
-                          Opacity(opacity: 0.85, child: InutilLogo(size: 12)),
-                          SizedBox(width: 6),
-                          Flexible(
-                            child: Text(
-                              'ESTÁS ESCUCHANDO',
-                              textAlign: TextAlign.center,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Color(0xFFAEAEB2),
-                                fontSize: 10.5,
-                                letterSpacing: 1.6,
-                                fontWeight: FontWeight.w600,
-                              ),
+            Expanded(
+              child: LayoutBuilder(
+                builder: (context, constraints) {
+                  // Cap the cover so short screens / large text scales never
+                  // overflow: the narrower of width share and height share.
+                  final side = min(
+                    constraints.maxWidth * 0.68,
+                    constraints.maxHeight * 0.42,
+                  );
+                  return _CollapseDragDetector(
+                    onCollapse: onCollapse,
+                    child: Center(
+                      child: SizedBox(
+                        width: side,
+                        height: side,
+                        child: Opacity(
+                          // Hide the real cover while the shell's morph proxy
+                          // flies in/out; never Offstage so layout stays stable.
+                          opacity: hideArtwork ? 0 : 1,
+                          child: GestureDetector(
+                            onTap: actions.openArtworkStyleSheet,
+                            child: SkinNowPlayingArtwork(
+                              key: artworkKey,
+                              snapshot: snap,
+                              artworkSource: artworkSource,
+                              artworkFallbackSource: artworkFallback,
+                              visible: visible && !hideArtwork,
+                              borderRadius: 8,
                             ),
-                          ),
-                        ],
-                      ),
-                    ),
-                    IconButton(
-                      onPressed: actions.openOverflowMenu,
-                      icon: const Icon(
-                        Icons.more_horiz_rounded,
-                        color: Colors.white,
-                      ),
-                    ),
-                  ],
-                ),
-              ),
-              Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(36, 8, 36, 8),
-                  child: Center(
-                    child: AspectRatio(
-                      aspectRatio: 1,
-                      child: Opacity(
-                        // Hide the real cover while the shell's morph proxy
-                        // flies in/out; never Offstage so layout stays stable.
-                        opacity: hideArtwork ? 0 : 1,
-                        child: GestureDetector(
-                          onTap: actions.openArtworkStyleSheet,
-                          child: SkinNowPlayingArtwork(
-                            key: artworkKey,
-                            snapshot: snap,
-                            artworkSource: artworkSource,
-                            artworkFallbackSource: artworkFallback,
-                            visible: visible && !hideArtwork,
                           ),
                         ),
                       ),
                     ),
-                  ),
-                ),
+                  );
+                },
               ),
-              _morphStaggered(
-                morphAnimation,
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 26),
-                  child: Column(
-                    children: [
-                      Row(
-                        children: [
-                          Expanded(
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
-                                  title,
+            ),
+            _morphStaggered(
+              morphAnimation,
+              Padding(
+                padding: const EdgeInsets.symmetric(horizontal: 26),
+                child: Column(
+                  children: [
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 17,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -0.2,
+                                ),
+                              ),
+                              const SizedBox(height: 2),
+                              GestureDetector(
+                                onTap: actions.openLyrics,
+                                child: Text(
+                                  artist,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 21,
-                                    fontWeight: FontWeight.w700,
-                                    letterSpacing: -0.3,
+                                    color: Color(0xFFA7A7A7),
+                                    fontSize: 15,
                                   ),
-                                ),
-                                const SizedBox(height: 2),
-                                GestureDetector(
-                                  onTap: actions.openLyrics,
-                                  child: Text(
-                                    artist,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Color(0xFFFA243C),
-                                      fontSize: 16,
-                                      fontWeight: FontWeight.w500,
-                                    ),
-                                  ),
-                                ),
-                              ],
-                            ),
-                          ),
-                          IconButton(
-                            onPressed: actions.toggleFavorite,
-                            icon: Icon(
-                              actions.isFavorite
-                                  ? Icons.favorite_rounded
-                                  : Icons.favorite_border_rounded,
-                              color: actions.isFavorite
-                                  ? const Color(0xFFFA243C)
-                                  : Colors.white,
-                              size: 26,
-                            ),
-                          ),
-                        ],
-                      ),
-                      SkinnedSeekBar(
-                        position: position,
-                        duration: snap?.duration,
-                        onSeek: actions.seek,
-                        activeColor: Colors.white,
-                        trackColor: Colors.white24,
-                      ),
-                      const SizedBox(height: 6),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                        children: [
-                          IconButton(
-                            onPressed: actions.toggleShuffle,
-                            iconSize: 22,
-                            icon: Icon(
-                              Icons.shuffle_rounded,
-                              color: snap?.shuffleEnabled == true
-                                  ? const Color(0xFFFA243C)
-                                  : Colors.white70,
-                            ),
-                          ),
-                          Row(
-                            children: [
-                              IconButton(
-                                onPressed: actions.playPrevious,
-                                iconSize: 40,
-                                icon: const Icon(
-                                  Icons.skip_previous_rounded,
-                                  color: Colors.white,
-                                ),
-                              ),
-                              const SizedBox(width: 18),
-                              Material(
-                                color: Colors.white,
-                                shape: const CircleBorder(),
-                                child: InkWell(
-                                  customBorder: const CircleBorder(),
-                                  onTap: actions.togglePlayPause,
-                                  child: SizedBox(
-                                    width: 72,
-                                    height: 72,
-                                    child: Icon(
-                                      isPlaying
-                                          ? Icons.pause_rounded
-                                          : Icons.play_arrow_rounded,
-                                      color: Colors.black,
-                                      size: 42,
-                                    ),
-                                  ),
-                                ),
-                              ),
-                              const SizedBox(width: 18),
-                              IconButton(
-                                onPressed: actions.playNext,
-                                iconSize: 40,
-                                icon: const Icon(
-                                  Icons.skip_next_rounded,
-                                  color: Colors.white,
                                 ),
                               ),
                             ],
                           ),
-                          IconButton(
-                            onPressed: actions.cycleRepeat,
-                            iconSize: 22,
-                            icon: Icon(
-                              snap?.repeatMode == PlaybackRepeatMode.off
-                                  ? Icons.repeat_rounded
-                                  : Icons.repeat_on_rounded,
-                              color: snap?.repeatMode != PlaybackRepeatMode.off
-                                  ? const Color(0xFFFA243C)
-                                  : Colors.white70,
-                            ),
+                        ),
+                        IconButton(
+                          onPressed: actions.toggleFavorite,
+                          icon: Icon(
+                            actions.isFavorite
+                                ? Icons.star_rounded
+                                : Icons.star_border_rounded,
+                            color: actions.isFavorite
+                                ? const Color(0xFFFA243C)
+                                : Colors.white,
+                            size: 24,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 10),
-                      Row(
-                        mainAxisAlignment: MainAxisAlignment.spaceEvenly,
-                        children: [
-                          _AppleAction(
-                            icon: Icons.lyrics_rounded,
-                            label: 'Letras',
-                            onTap: actions.openLyrics,
+                        ),
+                        IconButton(
+                          onPressed: actions.openOverflowMenu,
+                          icon: const Icon(
+                            Icons.more_horiz_rounded,
+                            color: Colors.white,
                           ),
-                          _AppleAction(
-                            icon: Icons.timelapse_rounded,
-                            label: 'Descanso',
-                            onTap: actions.openSleepTimer,
+                        ),
+                      ],
+                    ),
+                    SkinnedSeekBar(
+                      position: position,
+                      duration: snap?.duration,
+                      onSeek: actions.seek,
+                      activeColor: Colors.white,
+                      trackColor: Colors.white24,
+                      showTimestamps: false,
+                    ),
+                    const SizedBox(height: 2),
+                    // Flat transport of the official compact player: plain
+                    // white glyphs, no filled circle behind play/pause.
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        IconButton(
+                          onPressed: actions.playPrevious,
+                          iconSize: 32,
+                          icon: const Icon(
+                            Icons.skip_previous_rounded,
+                            color: Colors.white,
                           ),
-                          _AppleAction(
-                            icon: Icons.equalizer_rounded,
-                            label: 'Efectos',
-                            onTap: actions.openEffects,
+                        ),
+                        IconButton(
+                          onPressed: actions.togglePlayPause,
+                          iconSize: 42,
+                          icon: Icon(
+                            isPlaying
+                                ? Icons.pause_rounded
+                                : Icons.play_arrow_rounded,
+                            color: Colors.white,
                           ),
-                          _AppleAction(
-                            icon: Icons.queue_music_rounded,
-                            label: 'Cola',
-                            onTap: actions.openQueue,
+                        ),
+                        IconButton(
+                          onPressed: actions.playNext,
+                          iconSize: 32,
+                          icon: const Icon(
+                            Icons.skip_next_rounded,
+                            color: Colors.white,
                           ),
-                        ],
-                      ),
-                      const SizedBox(height: 12),
-                    ],
-                  ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 4),
+                    // Three bottom glyphs only, exactly like the official
+                    // compact player; modifiers live in the overflow menu.
+                    Row(
+                      mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                      children: [
+                        IconButton(
+                          onPressed: actions.openLyrics,
+                          icon: const Icon(
+                            Icons.lyrics_rounded,
+                            color: Colors.white54,
+                            size: 22,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: actions.openEffects,
+                          icon: const Icon(
+                            Icons.equalizer_rounded,
+                            color: Colors.white54,
+                            size: 22,
+                          ),
+                        ),
+                        IconButton(
+                          onPressed: actions.openQueue,
+                          icon: const Icon(
+                            Icons.queue_music_rounded,
+                            color: Colors.white54,
+                            size: 22,
+                          ),
+                        ),
+                      ],
+                    ),
+                    const SizedBox(height: 10),
+                  ],
                 ),
               ),
-            ],
-          ),
+            ),
+          ],
         ),
-      ],
+      ),
     );
   }
 }
@@ -353,36 +284,33 @@ Widget _morphStaggered(Animation<double>? animation, Widget child) {
   );
 }
 
-class _AppleAction extends StatelessWidget {
-  const _AppleAction({
-    required this.icon,
-    required this.label,
-    required this.onTap,
-  });
+/// Accumulates vertical drag distance so a slow drag that stops before
+/// release still collapses the compact player (velocity alone is ~0 there).
+class _CollapseDragDetector extends StatefulWidget {
+  const _CollapseDragDetector({required this.child, required this.onCollapse});
 
-  final IconData icon;
-  final String label;
-  final VoidCallback onTap;
+  final Widget child;
+  final VoidCallback onCollapse;
+
+  @override
+  State<_CollapseDragDetector> createState() => _CollapseDragDetectorState();
+}
+
+class _CollapseDragDetectorState extends State<_CollapseDragDetector> {
+  double _dragDy = 0;
 
   @override
   Widget build(BuildContext context) {
-    return InkWell(
-      onTap: onTap,
-      borderRadius: BorderRadius.circular(10),
-      child: Padding(
-        padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Icon(icon, color: Colors.white70, size: 22),
-            const SizedBox(height: 4),
-            Text(
-              label,
-              style: const TextStyle(color: Colors.white54, fontSize: 10.5),
-            ),
-          ],
-        ),
-      ),
+    return GestureDetector(
+      onVerticalDragUpdate: (details) => _dragDy += details.delta.dy,
+      onVerticalDragEnd: (details) {
+        if ((details.primaryVelocity ?? 0) > 180 || _dragDy > 72) {
+          widget.onCollapse();
+        }
+        _dragDy = 0;
+      },
+      onVerticalDragCancel: () => _dragDy = 0,
+      child: widget.child,
     );
   }
 }

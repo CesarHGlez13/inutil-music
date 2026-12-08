@@ -240,6 +240,10 @@ class SkinnedPlayerActions {
       (Icons.queue_music_rounded, 'Cola', openQueue),
       (Icons.equalizer_rounded, 'Efectos y ecualizador', openEffects),
       (Icons.timelapse_rounded, 'Temporizador', openSleepTimer),
+      // The compact Apple player keeps only three bottom glyphs, so the
+      // playback modifiers live here exactly like the native overflow.
+      (Icons.shuffle_rounded, 'Aleatorio', () async => toggleShuffle()),
+      (Icons.repeat_rounded, 'Repetir', () async => cycleRepeat()),
     ];
     await showModalBottomSheet<void>(
       context: context,
