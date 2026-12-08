@@ -88,6 +88,8 @@ class _RemoteCollectionDetailPageState
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<bool> _showStickyHeader = ValueNotifier<bool>(false);
 
+  final _appleDockScroll = AppleDockScrollTracker();
+
   @override
   void initState() {
     super.initState();
@@ -104,6 +106,7 @@ class _RemoteCollectionDetailPageState
 
   @override
   void dispose() {
+    _appleDockScroll.dispose();
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
@@ -306,237 +309,258 @@ class _RemoteCollectionDetailPageState
               keyPrefix: 'remote-collection',
             ),
           ),
-          CustomScrollView(
-            controller: _scrollController,
-            scrollCacheExtent: const ScrollCacheExtent.pixels(800),
-            slivers: [
-              SliverToBoxAdapter(
-                child: isAppleSkin
-                    ? _AppleCollectionHeader(
-                        title: resolvedTitle,
-                        subtitle: resolvedSubtitle,
-                        artworkSource: resolvedArtworkSource,
-                        headerVideoUrl:
-                            albumAnimatedUrl ??
-                            (albumVideoClips.isNotEmpty
-                                ? albumVideoClips.first.videoUrl
-                                : null),
-                        onOpenVideoPreview: albumVideoClips.isNotEmpty
-                            ? () => openVideoReel(0)
-                            : null,
-                        metadata: widget.metadata,
-                        fallbackIcon: widget.fallbackIcon,
-                        trackCount: tracksState is AsyncData<List<TrackInfo>>
-                            ? visibleTracks.length
-                            : null,
-                        playLabel: strings.play,
-                        shuffleLabel: strings.choose('Aleatorio', 'Shuffle'),
-                        addToPlaylistLabel: strings.addToPlaylist,
-                        songsLabel: strings.collectionSongCount,
-                        songCountLabel: widget.songCountLabel,
-                        canPlay: visibleTracks.isNotEmpty,
-                        onPlay: () =>
-                            _play(context, visibleTracks.first, visibleTracks),
-                        onShufflePlay: visibleTracks.length >= 2
-                            ? () => _playShuffled(context, visibleTracks)
-                            : null,
-                        addingToPlaylist: _addingToPlaylist,
-                        onAddToPlaylist: visibleTracks.isEmpty
-                            ? null
-                            : () =>
-                                  _addToPlaylist(visibleTracks, resolvedTitle),
-                      )
-                    : _CollectionHeader(
-                        title: resolvedTitle,
-                        subtitle: resolvedSubtitle,
-                        artworkSource: resolvedArtworkSource,
-                        headerVideoUrl:
-                            albumAnimatedUrl ??
-                            (albumVideoClips.isNotEmpty
-                                ? albumVideoClips.first.videoUrl
-                                : null),
-                        onOpenVideoPreview: albumVideoClips.isNotEmpty
-                            ? () => openVideoReel(0)
-                            : null,
-                        metadata: widget.metadata,
-                        fallbackIcon: widget.fallbackIcon,
-                        trackCount: tracksState is AsyncData<List<TrackInfo>>
-                            ? visibleTracks.length
-                            : null,
-                        playLabel: strings.play,
-                        shuffleLabel: strings.choose('Aleatorio', 'Shuffle'),
-                        addToPlaylistLabel: strings.addToPlaylist,
-                        songsLabel: strings.collectionSongCount,
-                        songCountLabel: widget.songCountLabel,
-                        canPlay: visibleTracks.isNotEmpty,
-                        onPlay: () =>
-                            _play(context, visibleTracks.first, visibleTracks),
-                        onShufflePlay: visibleTracks.length >= 2
-                            ? () => _playShuffled(context, visibleTracks)
-                            : null,
-                        addingToPlaylist: _addingToPlaylist,
-                        onAddToPlaylist: visibleTracks.isEmpty
-                            ? null
-                            : () =>
-                                  _addToPlaylist(visibleTracks, resolvedTitle),
-                      ),
-              ),
-              if (albumVideoClips.isNotEmpty)
+          NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (isAppleSkin) {
+                return _appleDockScroll.handleNotification(notification);
+              }
+              return false;
+            },
+            child: CustomScrollView(
+              controller: _scrollController,
+              scrollCacheExtent: const ScrollCacheExtent.pixels(800),
+              slivers: [
                 SliverToBoxAdapter(
-                  child: Center(
-                    child: ConstrainedBox(
-                      constraints: const BoxConstraints(maxWidth: 1080),
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(6, 4, 6, 12),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Padding(
-                              padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
-                              child: Text(
-                                strings.choose(
-                                  'Avances en video',
-                                  'Video previews',
+                  child: isAppleSkin
+                      ? _AppleCollectionHeader(
+                          title: resolvedTitle,
+                          subtitle: resolvedSubtitle,
+                          artworkSource: resolvedArtworkSource,
+                          headerVideoUrl:
+                              albumAnimatedUrl ??
+                              (albumVideoClips.isNotEmpty
+                                  ? albumVideoClips.first.videoUrl
+                                  : null),
+                          onOpenVideoPreview: albumVideoClips.isNotEmpty
+                              ? () => openVideoReel(0)
+                              : null,
+                          metadata: widget.metadata,
+                          fallbackIcon: widget.fallbackIcon,
+                          trackCount: tracksState is AsyncData<List<TrackInfo>>
+                              ? visibleTracks.length
+                              : null,
+                          playLabel: strings.play,
+                          shuffleLabel: strings.choose('Aleatorio', 'Shuffle'),
+                          addToPlaylistLabel: strings.addToPlaylist,
+                          songsLabel: strings.collectionSongCount,
+                          songCountLabel: widget.songCountLabel,
+                          canPlay: visibleTracks.isNotEmpty,
+                          onPlay: () => _play(
+                            context,
+                            visibleTracks.first,
+                            visibleTracks,
+                          ),
+                          onShufflePlay: visibleTracks.length >= 2
+                              ? () => _playShuffled(context, visibleTracks)
+                              : null,
+                          addingToPlaylist: _addingToPlaylist,
+                          onAddToPlaylist: visibleTracks.isEmpty
+                              ? null
+                              : () => _addToPlaylist(
+                                  visibleTracks,
+                                  resolvedTitle,
                                 ),
-                                style: Theme.of(context).textTheme.titleMedium
-                                    ?.copyWith(
-                                      color: AppColors.contentTitleFor(context),
-                                      fontWeight: FontWeight.w800,
-                                    ),
+                        )
+                      : _CollectionHeader(
+                          title: resolvedTitle,
+                          subtitle: resolvedSubtitle,
+                          artworkSource: resolvedArtworkSource,
+                          headerVideoUrl:
+                              albumAnimatedUrl ??
+                              (albumVideoClips.isNotEmpty
+                                  ? albumVideoClips.first.videoUrl
+                                  : null),
+                          onOpenVideoPreview: albumVideoClips.isNotEmpty
+                              ? () => openVideoReel(0)
+                              : null,
+                          metadata: widget.metadata,
+                          fallbackIcon: widget.fallbackIcon,
+                          trackCount: tracksState is AsyncData<List<TrackInfo>>
+                              ? visibleTracks.length
+                              : null,
+                          playLabel: strings.play,
+                          shuffleLabel: strings.choose('Aleatorio', 'Shuffle'),
+                          addToPlaylistLabel: strings.addToPlaylist,
+                          songsLabel: strings.collectionSongCount,
+                          songCountLabel: widget.songCountLabel,
+                          canPlay: visibleTracks.isNotEmpty,
+                          onPlay: () => _play(
+                            context,
+                            visibleTracks.first,
+                            visibleTracks,
+                          ),
+                          onShufflePlay: visibleTracks.length >= 2
+                              ? () => _playShuffled(context, visibleTracks)
+                              : null,
+                          addingToPlaylist: _addingToPlaylist,
+                          onAddToPlaylist: visibleTracks.isEmpty
+                              ? null
+                              : () => _addToPlaylist(
+                                  visibleTracks,
+                                  resolvedTitle,
+                                ),
+                        ),
+                ),
+                if (albumVideoClips.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(maxWidth: 1080),
+                        child: Padding(
+                          padding: const EdgeInsets.fromLTRB(6, 4, 6, 12),
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Padding(
+                                padding: const EdgeInsets.fromLTRB(8, 0, 8, 8),
+                                child: Text(
+                                  strings.choose(
+                                    'Avances en video',
+                                    'Video previews',
+                                  ),
+                                  style: Theme.of(context).textTheme.titleMedium
+                                      ?.copyWith(
+                                        color: AppColors.contentTitleFor(
+                                          context,
+                                        ),
+                                        fontWeight: FontWeight.w800,
+                                      ),
+                                ),
                               ),
-                            ),
-                            VideoPreviewClipsStrip(
-                              clips: albumVideoClips,
-                              onTapClip: openVideoReel,
-                            ),
-                          ],
+                              VideoPreviewClipsStrip(
+                                clips: albumVideoClips,
+                                onTapClip: openVideoReel,
+                              ),
+                            ],
+                          ),
                         ),
                       ),
                     ),
                   ),
-                ),
-              switch (tracksState) {
-                AsyncData() when visibleTracks.isEmpty => SliverToBoxAdapter(
-                  child: _CollectionStatus(
-                    key: const ValueKey('remote-collection-empty'),
-                    icon: Icons.music_off_rounded,
-                    message: widget.emptyMessage,
+                switch (tracksState) {
+                  AsyncData() when visibleTracks.isEmpty => SliverToBoxAdapter(
+                    child: _CollectionStatus(
+                      key: const ValueKey('remote-collection-empty'),
+                      icon: Icons.music_off_rounded,
+                      message: widget.emptyMessage,
+                    ),
                   ),
-                ),
-                AsyncData() =>
-                  isAppleSkin && !selection.active
-                      ? SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(0, 6, 0, 0),
-                          sliver: SliverList.separated(
-                            itemCount: visibleTracks.length,
-                            separatorBuilder: (_, _) => Divider(
-                              height: 1,
-                              indent: widget.preferCollectionArtworkForTracks
-                                  ? 48
-                                  : 74,
-                              endIndent: 20,
-                              color: Colors.white.withValues(alpha: 0.12),
+                  AsyncData() =>
+                    isAppleSkin && !selection.active
+                        ? SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(0, 6, 0, 0),
+                            sliver: SliverList.separated(
+                              itemCount: visibleTracks.length,
+                              separatorBuilder: (_, _) => Divider(
+                                height: 1,
+                                indent: widget.preferCollectionArtworkForTracks
+                                    ? 48
+                                    : 74,
+                                endIndent: 20,
+                                color: Colors.white.withValues(alpha: 0.12),
+                              ),
+                              itemBuilder: (context, index) {
+                                final track = visibleTracks[index];
+                                final identity = track.id.trim().isEmpty
+                                    ? track.url
+                                    : track.id;
+                                return KeyedSubtree(
+                                  key: ValueKey(
+                                    'remote-collection-track-$identity',
+                                  ),
+                                  child: _AppleCollectionTrackRow(
+                                    index: index + 1,
+                                    track: track,
+                                    showArtwork: !widget
+                                        .preferCollectionArtworkForTracks,
+                                    onTap: () =>
+                                        _play(context, track, visibleTracks),
+                                    onMore: () => _addToPlaylist(<TrackInfo>[
+                                      track,
+                                    ], track.title),
+                                  ),
+                                );
+                              },
                             ),
-                            itemBuilder: (context, index) {
-                              final track = visibleTracks[index];
-                              final identity = track.id.trim().isEmpty
-                                  ? track.url
-                                  : track.id;
-                              return KeyedSubtree(
-                                key: ValueKey(
-                                  'remote-collection-track-$identity',
-                                ),
-                                child: _AppleCollectionTrackRow(
-                                  index: index + 1,
-                                  track: track,
-                                  showArtwork:
-                                      !widget.preferCollectionArtworkForTracks,
-                                  onTap: () =>
-                                      _play(context, track, visibleTracks),
-                                  onMore: () => _addToPlaylist(<TrackInfo>[
-                                    track,
-                                  ], track.title),
-                                ),
-                              );
-                            },
-                          ),
-                        )
-                      : SliverPadding(
-                          padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
-                          sliver: SliverList.separated(
-                            itemCount: visibleTracks.length,
-                            separatorBuilder: (_, _) =>
-                                const SizedBox(height: appTrackRowGap),
-                            itemBuilder: (context, index) {
-                              final track = visibleTracks[index];
-                              final identity = track.id.trim().isEmpty
-                                  ? track.url
-                                  : track.id;
-                              return KeyedSubtree(
-                                key: ValueKey(
-                                  'remote-collection-track-$identity',
-                                ),
-                                child: Center(
-                                  child: ConstrainedBox(
-                                    constraints: const BoxConstraints(
-                                      maxWidth: 1080,
-                                    ),
-                                    child: TrackResultTile(
-                                      track: track,
-                                      selectionScope: _selectionScope,
-                                      queue: visibleTracks,
-                                      queueSourceId: widget.queueSourceId,
-                                      onOpenPlayer: () => _openPlayer(context),
-                                      surfaceOpacity: 0.52,
+                          )
+                        : SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
+                            sliver: SliverList.separated(
+                              itemCount: visibleTracks.length,
+                              separatorBuilder: (_, _) =>
+                                  const SizedBox(height: appTrackRowGap),
+                              itemBuilder: (context, index) {
+                                final track = visibleTracks[index];
+                                final identity = track.id.trim().isEmpty
+                                    ? track.url
+                                    : track.id;
+                                return KeyedSubtree(
+                                  key: ValueKey(
+                                    'remote-collection-track-$identity',
+                                  ),
+                                  child: Center(
+                                    child: ConstrainedBox(
+                                      constraints: const BoxConstraints(
+                                        maxWidth: 1080,
+                                      ),
+                                      child: TrackResultTile(
+                                        track: track,
+                                        selectionScope: _selectionScope,
+                                        queue: visibleTracks,
+                                        queueSourceId: widget.queueSourceId,
+                                        onOpenPlayer: () =>
+                                            _openPlayer(context),
+                                        surfaceOpacity: 0.52,
+                                      ),
                                     ),
                                   ),
-                                ),
-                              );
-                            },
+                                );
+                              },
+                            ),
                           ),
+                  AsyncError() => SliverToBoxAdapter(
+                    child: _CollectionStatus(
+                      key: const ValueKey('remote-collection-error'),
+                      icon: Icons.cloud_off_rounded,
+                      message: widget.errorMessage,
+                      action: FilledButton.tonalIcon(
+                        key: const ValueKey('remote-collection-retry'),
+                        onPressed: () {
+                          if (widget.onRetry case final retry?) {
+                            retry();
+                            return;
+                          }
+                          final provider = widget.detailsProvider;
+                          if (provider != null) {
+                            ref.invalidate(provider);
+                          } else if (widget.tracksProvider
+                              case final ProviderOrFamily provider) {
+                            ref.invalidate(provider);
+                          }
+                        },
+                        style: FilledButton.styleFrom(
+                          minimumSize: const Size(0, 48),
                         ),
-                AsyncError() => SliverToBoxAdapter(
-                  child: _CollectionStatus(
-                    key: const ValueKey('remote-collection-error'),
-                    icon: Icons.cloud_off_rounded,
-                    message: widget.errorMessage,
-                    action: FilledButton.tonalIcon(
-                      key: const ValueKey('remote-collection-retry'),
-                      onPressed: () {
-                        if (widget.onRetry case final retry?) {
-                          retry();
-                          return;
-                        }
-                        final provider = widget.detailsProvider;
-                        if (provider != null) {
-                          ref.invalidate(provider);
-                        } else if (widget.tracksProvider
-                            case final ProviderOrFamily provider) {
-                          ref.invalidate(provider);
-                        }
-                      },
-                      style: FilledButton.styleFrom(
-                        minimumSize: const Size(0, 48),
+                        icon: const Icon(Icons.refresh_rounded),
+                        label: Text(strings.retry),
                       ),
-                      icon: const Icon(Icons.refresh_rounded),
-                      label: Text(strings.retry),
                     ),
                   ),
-                ),
-                _ => const SliverToBoxAdapter(
-                  child: _CollectionStatus(
-                    key: ValueKey('remote-collection-loading'),
-                    child: CircularProgressIndicator(),
+                  _ => const SliverToBoxAdapter(
+                    child: _CollectionStatus(
+                      key: ValueKey('remote-collection-loading'),
+                      child: CircularProgressIndicator(),
+                    ),
+                  ),
+                },
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    key: const ValueKey('remote-collection-bottom-spacer'),
+                    height: bottomContentPadding + 24,
                   ),
                 ),
-              },
-              SliverToBoxAdapter(
-                child: SizedBox(
-                  key: const ValueKey('remote-collection-bottom-spacer'),
-                  height: bottomContentPadding + 24,
-                ),
-              ),
-            ],
+              ],
+            ),
           ),
           if (!selection.active)
             Positioned(
@@ -685,6 +709,10 @@ class _RemoteCollectionDetailPageState
             context: context,
             skin: interfaceSkin,
             hasActivePlayback: hasActivePlayback,
+            collapsedListenable: isAppleSkin
+                ? _appleDockScroll.collapsed
+                : null,
+            onExpandDock: _appleDockScroll.expand,
           ) ??
           (hasActivePlayback
               ? ColoredBox(
@@ -1202,197 +1230,198 @@ class _AppleCollectionHeader extends StatelessWidget {
     ];
     const crimson = Color(0xFFFA243C);
 
-    return Padding(
-      padding: EdgeInsets.fromLTRB(20, topInset + 52, 20, 18),
-      child: Column(
-        children: [
-          // Top-right quick add-to-playlist pill across from the back button.
-          if (onAddToPlaylist != null)
-            Align(
-              alignment: Alignment.centerRight,
-              child: Padding(
-                padding: const EdgeInsets.only(bottom: 10),
-                child: GestureDetector(
-                  onTap: addingToPlaylist ? null : onAddToPlaylist,
-                  child: Container(
-                    padding: const EdgeInsets.symmetric(
-                      horizontal: 12,
-                      vertical: 7,
-                    ),
-                    decoration: BoxDecoration(
-                      color: Colors.white.withValues(alpha: 0.14),
-                      borderRadius: BorderRadius.circular(20),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.18),
-                        width: 0.8,
+    return Stack(
+      children: [
+        // Top-right quick add-to-playlist pill aligned horizontally with the
+        // floating `<` back button from ArtworkDetailScaffold.
+        if (onAddToPlaylist != null)
+          Positioned(
+            top: topInset + 12,
+            right: 14,
+            child: GestureDetector(
+              onTap: addingToPlaylist ? null : onAddToPlaylist,
+              child: Container(
+                height: 38,
+                padding: const EdgeInsets.symmetric(horizontal: 13),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.14),
+                  borderRadius: BorderRadius.circular(20),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.20),
+                    width: 0.8,
+                  ),
+                ),
+                child: Row(
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (addingToPlaylist)
+                      const SizedBox(
+                        width: 14,
+                        height: 14,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    else
+                      const Icon(
+                        Icons.add_rounded,
+                        color: Colors.white,
+                        size: 19,
+                      ),
+                    const SizedBox(width: 4),
+                    Text(
+                      addToPlaylistLabel,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 12.5,
+                        fontWeight: FontWeight.w600,
                       ),
                     ),
-                    child: Row(
-                      mainAxisSize: MainAxisSize.min,
-                      children: [
-                        if (addingToPlaylist)
-                          const SizedBox(
-                            width: 14,
-                            height: 14,
-                            child: CircularProgressIndicator(
-                              strokeWidth: 2,
-                              color: Colors.white,
-                            ),
-                          )
-                        else
-                          const Icon(
-                            Icons.add_rounded,
-                            color: Colors.white,
-                            size: 18,
-                          ),
-                        const SizedBox(width: 4),
-                        Text(
-                          addToPlaylistLabel,
-                          style: const TextStyle(
-                            color: Colors.white,
-                            fontSize: 12.5,
-                            fontWeight: FontWeight.w600,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
+                  ],
                 ),
               ),
             ),
-          // Centered square artwork with deep soft Apple Music elevation shadow.
-          Container(
-            width: 236,
-            height: 236,
-            decoration: BoxDecoration(
-              borderRadius: BorderRadius.circular(12),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.45),
-                  blurRadius: 34,
-                  offset: const Offset(0, 16),
+          ),
+        Padding(
+          padding: EdgeInsets.fromLTRB(20, topInset + 64, 20, 18),
+          child: Column(
+            children: [
+              // Centered square artwork with deep soft Apple Music elevation shadow.
+              Container(
+                width: 236,
+                height: 236,
+                decoration: BoxDecoration(
+                  borderRadius: BorderRadius.circular(12),
+                  boxShadow: [
+                    BoxShadow(
+                      color: Colors.black.withValues(alpha: 0.45),
+                      blurRadius: 34,
+                      offset: const Offset(0, 16),
+                    ),
+                  ],
+                ),
+                child: ClipRRect(
+                  key: const ValueKey('remote-collection-artwork'),
+                  borderRadius: BorderRadius.circular(12),
+                  child: Stack(
+                    fit: StackFit.expand,
+                    children: [
+                      ProportionalArtwork(
+                        source: artworkSource,
+                        cacheWidth: 640,
+                        fallback: ColoredBox(
+                          color: const Color(0xFF242426),
+                          child: Icon(
+                            fallbackIcon,
+                            size: 64,
+                            color: Colors.white38,
+                          ),
+                        ),
+                      ),
+                      if (headerVideoUrl != null)
+                        SpotifyCanvasVideo(
+                          url: headerVideoUrl!,
+                          isPlaying: true,
+                          coverPath: artworkSource,
+                          autoFitInsetArtwork: true,
+                        ),
+                      if (onOpenVideoPreview != null)
+                        Positioned(
+                          right: 10,
+                          bottom: 10,
+                          child: GestureDetector(
+                            onTap: onOpenVideoPreview,
+                            child: Container(
+                              padding: const EdgeInsets.all(6),
+                              decoration: BoxDecoration(
+                                color: Colors.black.withValues(alpha: 0.55),
+                                shape: BoxShape.circle,
+                              ),
+                              child: const Icon(
+                                Icons.play_circle_outline_rounded,
+                                color: Colors.white,
+                                size: 20,
+                              ),
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+              const SizedBox(height: 18),
+              Text(
+                title,
+                textAlign: TextAlign.center,
+                maxLines: 2,
+                overflow: TextOverflow.ellipsis,
+                style: const TextStyle(
+                  color: Colors.white,
+                  fontSize: 22,
+                  fontWeight: FontWeight.w700,
+                  letterSpacing: -0.4,
+                  height: 1.15,
+                ),
+              ),
+              if (subtitle.trim().isNotEmpty) ...[
+                const SizedBox(height: 4),
+                Text(
+                  subtitle,
+                  textAlign: TextAlign.center,
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: const TextStyle(
+                    color: crimson,
+                    fontSize: 17.5,
+                    fontWeight: FontWeight.w500,
+                    letterSpacing: -0.2,
+                  ),
                 ),
               ],
-            ),
-            child: ClipRRect(
-              key: const ValueKey('remote-collection-artwork'),
-              borderRadius: BorderRadius.circular(12),
-              child: Stack(
-                fit: StackFit.expand,
+              if (details.isNotEmpty) ...[
+                const SizedBox(height: 5),
+                Text(
+                  details.join(' · '),
+                  textAlign: TextAlign.center,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.56),
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w500,
+                  ),
+                ),
+              ],
+              const SizedBox(height: 18),
+              // Official Apple Music twin rounded-rectangle translucent buttons.
+              Row(
                 children: [
-                  ProportionalArtwork(
-                    source: artworkSource,
-                    cacheWidth: 640,
-                    fallback: ColoredBox(
-                      color: const Color(0xFF242426),
-                      child: Icon(
-                        fallbackIcon,
-                        size: 64,
-                        color: Colors.white38,
-                      ),
+                  Expanded(
+                    child: _AppleCollectionActionButton(
+                      icon: Icons.play_arrow_rounded,
+                      label: playLabel,
+                      enabled: canPlay,
+                      onTap: onPlay,
                     ),
                   ),
-                  if (headerVideoUrl != null)
-                    SpotifyCanvasVideo(
-                      url: headerVideoUrl!,
-                      isPlaying: true,
-                      coverPath: artworkSource,
-                      autoFitInsetArtwork: true,
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: _AppleCollectionActionButton(
+                      icon: Icons.shuffle_rounded,
+                      label: shuffleLabel,
+                      enabled: onShufflePlay != null,
+                      onTap: onShufflePlay ?? () {},
                     ),
-                  if (onOpenVideoPreview != null)
-                    Positioned(
-                      right: 10,
-                      bottom: 10,
-                      child: GestureDetector(
-                        onTap: onOpenVideoPreview,
-                        child: Container(
-                          padding: const EdgeInsets.all(6),
-                          decoration: BoxDecoration(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            shape: BoxShape.circle,
-                          ),
-                          child: const Icon(
-                            Icons.play_circle_outline_rounded,
-                            color: Colors.white,
-                            size: 20,
-                          ),
-                        ),
-                      ),
-                    ),
+                  ),
                 ],
               ),
-            ),
-          ),
-          const SizedBox(height: 18),
-          Text(
-            title,
-            textAlign: TextAlign.center,
-            maxLines: 2,
-            overflow: TextOverflow.ellipsis,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w700,
-              letterSpacing: -0.4,
-              height: 1.15,
-            ),
-          ),
-          if (subtitle.trim().isNotEmpty) ...[
-            const SizedBox(height: 4),
-            Text(
-              subtitle,
-              textAlign: TextAlign.center,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: crimson,
-                fontSize: 17.5,
-                fontWeight: FontWeight.w500,
-                letterSpacing: -0.2,
-              ),
-            ),
-          ],
-          if (details.isNotEmpty) ...[
-            const SizedBox(height: 5),
-            Text(
-              details.join(' · '),
-              textAlign: TextAlign.center,
-              maxLines: 2,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.56),
-                fontSize: 12.5,
-                fontWeight: FontWeight.w500,
-              ),
-            ),
-          ],
-          const SizedBox(height: 18),
-          // Official Apple Music twin rounded-rectangle translucent buttons.
-          Row(
-            children: [
-              Expanded(
-                child: _AppleCollectionActionButton(
-                  icon: Icons.play_arrow_rounded,
-                  label: playLabel,
-                  enabled: canPlay,
-                  onTap: onPlay,
-                ),
-              ),
-              const SizedBox(width: 12),
-              Expanded(
-                child: _AppleCollectionActionButton(
-                  icon: Icons.shuffle_rounded,
-                  label: shuffleLabel,
-                  enabled: onShufflePlay != null,
-                  onTap: onShufflePlay ?? () {},
-                ),
-              ),
+              const SizedBox(height: 14),
+              Divider(height: 1, color: Colors.white.withValues(alpha: 0.12)),
             ],
           ),
-          const SizedBox(height: 14),
-          Divider(height: 1, color: Colors.white.withValues(alpha: 0.12)),
-        ],
-      ),
+        ),
+      ],
     );
   }
 }

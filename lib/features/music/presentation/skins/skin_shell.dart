@@ -1,7 +1,6 @@
 import 'dart:ui';
 
 import 'package:flutter/material.dart';
-import 'package:flutter/rendering.dart' show ScrollDirection;
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
@@ -86,10 +85,10 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
   Rect? _playerRect;
   bool _lastMorphAnimating = false;
 
-  /// Apple Music iOS 26 scroll collapse: scrolling down collapses the 5-tab
-  /// capsule + mini-player into the single-row `[Tab] [Mini] [Search]` Liquid
-  /// Glass dock; scrolling up expands it back.
-  bool _dockCollapsed = false;
+  /// Continuous scroll tracker for Apple Music iOS 26 dock collapse (collapses
+  /// immediately on the first upward swipe and expands on the first downward
+  /// swipe).
+  final AppleDockScrollTracker _dockScrollTracker = AppleDockScrollTracker();
 
   /// Whether the Apple Music 5th tab ("Nuevo") is currently active inside the
   /// home slot.
@@ -115,6 +114,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
 
   @override
   void dispose() {
+    _dockScrollTracker.dispose();
     _morphController.dispose();
     super.dispose();
   }
@@ -163,7 +163,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
     if (oldWidget.selectedIndex != widget.selectedIndex) {
       _visited.add(widget.selectedIndex);
       // A fresh tab always starts at its scroll origin with the dock expanded.
-      _dockCollapsed = false;
+      _dockScrollTracker.expand();
       if (widget.selectedIndex != widget.homeIndex) {
         _appleNewTab = false;
       }
@@ -174,7 +174,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
       _cachedMiniRect = null;
       _playerRect = null;
       _lastMorphAnimating = false;
-      _dockCollapsed = false;
+      _dockScrollTracker.expand();
       _appleNewTab = false;
       return;
     }
@@ -190,9 +190,10 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
     if (isVisible) {
       // Opening: the mini-player is still mounted in the current tree, so
       // capture its cover rect before this frame removes it.
+      final collapsed = _dockScrollTracker.collapsed.value;
       _cachedMiniRect =
-          _measureRect(_dockCollapsed ? _miniCompactArtKey : _miniArtKey) ??
-          _measureRect(_dockCollapsed ? _miniArtKey : _miniCompactArtKey) ??
+          _measureRect(collapsed ? _miniCompactArtKey : _miniArtKey) ??
+          _measureRect(collapsed ? _miniArtKey : _miniCompactArtKey) ??
           _cachedMiniRect;
       _playerRect = null;
       _morphController.forward();
@@ -231,27 +232,15 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
       style: TextStyle(fontFamily: skin.brandFontFamily),
       child: ColoredBox(
         color: skin.canvasColor,
-        child: NotificationListener<UserScrollNotification>(
-          // Apple Music iOS 26 scroll collapse: vertical scrolling down
-          // collapses the 5-tab bar + mini-player into a single floating
-          // Liquid Glass row ([Tab] [Compact Mini] [Search]); scrolling up
-          // expands both capsules back.
+        child: NotificationListener<ScrollNotification>(
+          // Apple Music iOS 26 scroll collapse: continuous delta tracking
+          // collapses the dock on the VERY FIRST upward swipe and expands on
+          // the VERY FIRST downward swipe.
           onNotification: (notification) {
             if (skin != AppInterfaceTheme.appleMusic) {
               return false;
             }
-            if (notification.metrics.axis != Axis.vertical) {
-              return false;
-            }
-            if (notification.direction == ScrollDirection.reverse &&
-                notification.metrics.pixels > 48 &&
-                !_dockCollapsed) {
-              setState(() => _dockCollapsed = true);
-            } else if (notification.direction == ScrollDirection.forward &&
-                _dockCollapsed) {
-              setState(() => _dockCollapsed = false);
-            }
-            return false;
+            return _dockScrollTracker.handleNotification(notification);
           },
           child: Stack(
             key: _stackKey,
@@ -281,8 +270,8 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
                     hideArtwork: morphAnimating,
                   ),
                 ),
-              // Apple Music iOS 26 Liquid Glass dock (supports live scroll
-              // collapse into `[ActiveTab] [CompactMini] [Search]`).
+              // Apple Music iOS 26 Liquid Glass dock (supports live 1-swipe
+              // scroll collapse into `[ActiveTab] [CompactMini] [Search]`).
               if (!playerVisible && isApple)
                 Positioned(
                   left: 0,
@@ -290,84 +279,92 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
                   bottom: 0,
                   child: Opacity(
                     opacity: morphAnimating ? 0 : 1,
-                    child: AnimatedSwitcher(
-                      duration: const Duration(milliseconds: 280),
-                      switchInCurve: Curves.easeOutCubic,
-                      switchOutCurve: Curves.easeInCubic,
-                      transitionBuilder: (child, animation) => FadeTransition(
-                        opacity: animation,
-                        child: SlideTransition(
-                          position: Tween<Offset>(
-                            begin: const Offset(0, 0.14),
-                            end: Offset.zero,
-                          ).animate(animation),
-                          child: child,
-                        ),
-                      ),
-                      child: _dockCollapsed
-                          ? AppleCollapsedLiquidDock(
-                              key: const ValueKey('apple-dock-collapsed'),
-                              activeIcon: SkinnedBottomNav.appleTabIcon(
-                                selectedIndex: widget.selectedIndex,
-                                homeIndex: widget.homeIndex,
-                                localIndex: widget.localIndex,
-                                libraryIndex: widget.libraryIndex,
-                                searchIndex: widget.searchIndex,
-                                appleNewSelected: _appleNewTab,
-                              ),
-                              systemBottomInset: widget.systemBottomInset,
-                              miniPlayer: SkinnedMiniPlayer(
-                                skin: skin,
-                                compactApple: true,
-                                onTapOpenPlayer: widget.onOpenPlayer,
-                                artworkKey: _miniCompactArtKey,
-                              ),
-                              onExpandTabs: () =>
-                                  setState(() => _dockCollapsed = false),
-                              onOpenSearch: () {
-                                setState(() {
-                                  _dockCollapsed = false;
-                                  _appleNewTab = false;
-                                });
-                                widget.onSelectIndex(widget.searchIndex);
-                              },
-                            )
-                          : Column(
-                              key: const ValueKey('apple-dock-expanded'),
-                              mainAxisSize: MainAxisSize.min,
-                              children: [
-                                SkinnedMiniPlayer(
-                                  skin: skin,
-                                  onTapOpenPlayer: widget.onOpenPlayer,
-                                  artworkKey: _miniArtKey,
-                                ),
-                                SkinnedBottomNav(
-                                  skin: skin,
-                                  selectedIndex: widget.selectedIndex,
-                                  homeIndex: widget.homeIndex,
-                                  searchIndex: widget.searchIndex,
-                                  localIndex: widget.localIndex,
-                                  libraryIndex: widget.libraryIndex,
-                                  settingsIndex: widget.settingsIndex,
-                                  systemBottomInset: widget.systemBottomInset,
-                                  appleNewSelected: _appleNewTab,
-                                  onSelectAppleNew: () {
-                                    setState(() {
-                                      _appleNewTab = true;
-                                      _dockCollapsed = false;
-                                    });
-                                    widget.onSelectIndex(widget.homeIndex);
-                                  },
-                                  onSelectIndex: (target) {
-                                    if (target == widget.homeIndex &&
-                                        _appleNewTab) {
-                                      setState(() => _appleNewTab = false);
-                                    }
-                                    widget.onSelectIndex(target);
-                                  },
-                                ),
+                    child: ValueListenableBuilder<bool>(
+                      valueListenable: _dockScrollTracker.collapsed,
+                      builder: (context, dockCollapsed, _) => AnimatedSwitcher(
+                        duration: const Duration(milliseconds: 220),
+                        switchInCurve: Curves.easeOutCubic,
+                        switchOutCurve: Curves.easeInCubic,
+                        layoutBuilder: (currentChild, previousChildren) =>
+                            Stack(
+                              alignment: Alignment.bottomCenter,
+                              children: <Widget>[
+                                ...previousChildren,
+                                ?currentChild,
                               ],
                             ),
+                        transitionBuilder: (child, animation) => FadeTransition(
+                          opacity: animation,
+                          child: SlideTransition(
+                            position: Tween<Offset>(
+                              begin: const Offset(0, 0.12),
+                              end: Offset.zero,
+                            ).animate(animation),
+                            child: child,
+                          ),
+                        ),
+                        child: dockCollapsed
+                            ? AppleCollapsedLiquidDock(
+                                key: const ValueKey('apple-dock-collapsed'),
+                                activeIcon: SkinnedBottomNav.appleTabIcon(
+                                  selectedIndex: widget.selectedIndex,
+                                  homeIndex: widget.homeIndex,
+                                  localIndex: widget.localIndex,
+                                  libraryIndex: widget.libraryIndex,
+                                  searchIndex: widget.searchIndex,
+                                  appleNewSelected: _appleNewTab,
+                                ),
+                                systemBottomInset: widget.systemBottomInset,
+                                miniPlayer: SkinnedMiniPlayer(
+                                  skin: skin,
+                                  compactApple: true,
+                                  onTapOpenPlayer: widget.onOpenPlayer,
+                                  artworkKey: _miniCompactArtKey,
+                                ),
+                                onExpandTabs: _dockScrollTracker.expand,
+                                onOpenSearch: () {
+                                  _dockScrollTracker.expand();
+                                  if (_appleNewTab) {
+                                    setState(() => _appleNewTab = false);
+                                  }
+                                  widget.onSelectIndex(widget.searchIndex);
+                                },
+                              )
+                            : Column(
+                                key: const ValueKey('apple-dock-expanded'),
+                                mainAxisSize: MainAxisSize.min,
+                                children: [
+                                  SkinnedMiniPlayer(
+                                    skin: skin,
+                                    onTapOpenPlayer: widget.onOpenPlayer,
+                                    artworkKey: _miniArtKey,
+                                  ),
+                                  SkinnedBottomNav(
+                                    skin: skin,
+                                    selectedIndex: widget.selectedIndex,
+                                    homeIndex: widget.homeIndex,
+                                    searchIndex: widget.searchIndex,
+                                    localIndex: widget.localIndex,
+                                    libraryIndex: widget.libraryIndex,
+                                    settingsIndex: widget.settingsIndex,
+                                    systemBottomInset: widget.systemBottomInset,
+                                    appleNewSelected: _appleNewTab,
+                                    onSelectAppleNew: () {
+                                      _dockScrollTracker.expand();
+                                      setState(() => _appleNewTab = true);
+                                      widget.onSelectIndex(widget.homeIndex);
+                                    },
+                                    onSelectIndex: (target) {
+                                      if (target == widget.homeIndex &&
+                                          _appleNewTab) {
+                                        setState(() => _appleNewTab = false);
+                                      }
+                                      widget.onSelectIndex(target);
+                                    },
+                                  ),
+                                ],
+                              ),
+                      ),
                     ),
                   ),
                 ),

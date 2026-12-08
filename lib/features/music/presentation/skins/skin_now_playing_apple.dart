@@ -775,6 +775,7 @@ class _ApplePillTrackSlider extends StatefulWidget {
 
 class _ApplePillTrackSliderState extends State<_ApplePillTrackSlider> {
   bool _dragging = false;
+  double _lastDragValue = 0;
 
   double _fractionFor(double dx, double width) {
     if (width <= 0) return 0;
@@ -792,6 +793,7 @@ class _ApplePillTrackSliderState extends State<_ApplePillTrackSlider> {
           onHorizontalDragStart: widget.enabled
               ? (details) {
                   final v = _fractionFor(details.localPosition.dx, width);
+                  _lastDragValue = v;
                   setState(() => _dragging = true);
                   widget.onChangeStart?.call(v);
                   widget.onChanged(v);
@@ -800,13 +802,20 @@ class _ApplePillTrackSliderState extends State<_ApplePillTrackSlider> {
           onHorizontalDragUpdate: widget.enabled
               ? (details) {
                   final v = _fractionFor(details.localPosition.dx, width);
+                  _lastDragValue = v;
                   widget.onChanged(v);
                 }
               : null,
           onHorizontalDragEnd: widget.enabled
               ? (_) {
                   setState(() => _dragging = false);
-                  widget.onChangeEnd?.call(clamped);
+                  widget.onChangeEnd?.call(_lastDragValue);
+                }
+              : null,
+          onHorizontalDragCancel: widget.enabled
+              ? () {
+                  setState(() => _dragging = false);
+                  widget.onChangeEnd?.call(_lastDragValue);
                 }
               : null,
           onTapDown: widget.enabled
@@ -872,6 +881,7 @@ class _AppleInlineLyricsStageState
     extends ConsumerState<_AppleInlineLyricsStage> {
   final ScrollController _scrollController = ScrollController();
   int _lastActiveIndex = -1;
+  Object? _lastLookupKey;
 
   @override
   void dispose() {
@@ -910,6 +920,13 @@ class _AppleInlineLyricsStageState
   @override
   Widget build(BuildContext context) {
     final lookup = ref.watch(currentLyricsLookupProvider);
+    if (lookup != _lastLookupKey) {
+      _lastLookupKey = lookup;
+      _lastActiveIndex = -1;
+      if (_scrollController.hasClients) {
+        _scrollController.jumpTo(0);
+      }
+    }
     final selected = ref.watch(selectedLyricsControllerProvider);
     final offset = ref.watch(lyricsOffsetControllerProvider);
     if (lookup == null) {

@@ -5,11 +5,13 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../../data/datasources/remote_music_datasource.dart';
 import '../providers/music_providers.dart';
 import '../providers/player/related_radio_queue_extender.dart';
+import '../skins/skin_data_bridge.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/source_image.dart';
 import '../widgets/surface_detail_app_bar.dart';
@@ -41,9 +43,11 @@ class _SearchBrowseCategoryPageState
   bool _loadingMore = false;
   bool _continuationFailed = false;
   final _scrollMotion = GlassScrollMotionNotifier();
+  final _appleDockScroll = AppleDockScrollTracker();
 
   @override
   void dispose() {
+    _appleDockScroll.dispose();
     _scrollMotion.dispose();
     super.dispose();
   }
@@ -54,6 +58,13 @@ class _SearchBrowseCategoryPageState
     final content = ref.watch(
       searchBrowseCategoryPageProvider(widget.category),
     );
+    final interfaceSkin = ref.watch(
+      settingsControllerProvider.select(
+        (settings) =>
+            settings.value?.interfaceTheme ?? AppInterfaceTheme.original,
+      ),
+    );
+    final isAppleSkin = interfaceSkin == AppInterfaceTheme.appleMusic;
     final defaultMode = defaultMiniPlayerModeForPlatform(
       Theme.of(context).platform,
     );
@@ -72,17 +83,49 @@ class _SearchBrowseCategoryPageState
         (player) => hasMiniPlayerPlayback(player.value),
       ),
     );
+    final bottomReserve = isAppleSkin
+        ? skinnedDetailBottomPadding(
+            skin: interfaceSkin,
+            hasActivePlayback: hasActivePlayback,
+            systemBottomInset: MediaQuery.viewPaddingOf(context).bottom,
+          )
+        : 16.0;
+
     return NotificationListener<ScrollNotification>(
-      onNotification: _scrollMotion.handleNotification,
+      onNotification: (notification) {
+        if (isAppleSkin) {
+          _appleDockScroll.handleNotification(notification);
+        }
+        return _scrollMotion.handleNotification(notification);
+      },
       child: Scaffold(
         key: const ValueKey('search-browse-detail'),
+        extendBody: isAppleSkin,
         backgroundColor: Theme.of(context).colorScheme.surface,
         appBar: SurfaceDetailAppBar(
           backdropMotion: _scrollMotion,
+          leading: isAppleSkin
+              ? IconButton(
+                  onPressed: () => Navigator.of(context).maybePop(),
+                  icon: const Icon(
+                    Icons.chevron_left_rounded,
+                    color: Color(0xFFFA243C),
+                    size: 32,
+                  ),
+                )
+              : null,
           title: Text(
             widget.category.title,
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
+            style: isAppleSkin
+                ? const TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                  )
+                : null,
           ),
         ),
         body: content.when(
@@ -149,24 +192,38 @@ class _SearchBrowseCategoryPageState
                       ),
                     ),
                   ),
-                const SliverToBoxAdapter(child: SizedBox(height: 16)),
+                SliverToBoxAdapter(child: SizedBox(height: bottomReserve)),
               ],
             );
           },
         ),
-        bottomNavigationBar: hasActivePlayback
-            ? SafeArea(
-                top: false,
-                child: SizedBox(
-                  height: miniPlayerHeightFor(context, mode: appearance.mode),
-                  child: MiniPlayer(
-                    mode: appearance.mode,
-                    backgroundMode: appearance.background,
-                    onOpenPlayer: _openPlayer,
-                  ),
-                ),
-              )
-            : null,
+        bottomNavigationBar:
+            skinnedDetailBottomChrome(
+              ref: ref,
+              context: context,
+              skin: interfaceSkin,
+              hasActivePlayback: hasActivePlayback,
+              collapsedListenable: isAppleSkin
+                  ? _appleDockScroll.collapsed
+                  : null,
+              onExpandDock: _appleDockScroll.expand,
+            ) ??
+            (hasActivePlayback
+                ? SafeArea(
+                    top: false,
+                    child: SizedBox(
+                      height: miniPlayerHeightFor(
+                        context,
+                        mode: appearance.mode,
+                      ),
+                      child: MiniPlayer(
+                        mode: appearance.mode,
+                        backgroundMode: appearance.background,
+                        onOpenPlayer: _openPlayer,
+                      ),
+                    ),
+                  )
+                : null),
       ),
     );
   }

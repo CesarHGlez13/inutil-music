@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
 import '../../../../core/widgets/painted_glass_button_style.dart';
@@ -69,7 +70,16 @@ class _ArtworkDetailScaffoldState extends State<ArtworkDetailScaffold> {
               shape: const CircleBorder(),
             ),
       icon: Icon(
-        widget.closeButton ? Icons.close_rounded : Icons.arrow_back_rounded,
+        widget.closeButton
+            ? Icons.close_rounded
+            : appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic
+            ? Icons.chevron_left_rounded
+            : Icons.arrow_back_rounded,
+        size:
+            !widget.closeButton &&
+                appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic
+            ? 28
+            : null,
       ),
     );
     return AnnotatedRegion<SystemUiOverlayStyle>(

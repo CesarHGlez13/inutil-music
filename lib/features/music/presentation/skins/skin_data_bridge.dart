@@ -1,6 +1,7 @@
 import 'dart:async';
 import 'dart:math';
 
+import 'package:flutter/foundation.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -106,16 +107,76 @@ final skinnedShellBridgeProvider =
       SkinnedShellBridge.new,
     );
 
+/// Continuous scroll tracker for Apple Music iOS 26 dock collapse:
+/// responds immediately on the FIRST upward swipe (scrolling content down)
+/// and expands immediately on the FIRST downward swipe (scrolling content up),
+/// ignoring horizontal carousels and overscroll bounce.
+class AppleDockScrollTracker {
+  final ValueNotifier<bool> collapsed = ValueNotifier<bool>(false);
+  double _deltaAccum = 0;
+
+  bool handleNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) {
+      return false;
+    }
+    if (notification is ScrollUpdateNotification) {
+      final delta = notification.scrollDelta;
+      if (delta == null || delta == 0) {
+        return false;
+      }
+      final metrics = notification.metrics;
+      if (metrics.outOfRange) {
+        return false;
+      }
+      if (metrics.pixels <= 2) {
+        _deltaAccum = 0;
+        if (collapsed.value) {
+          collapsed.value = false;
+        }
+        return false;
+      }
+      if (delta > 0) {
+        _deltaAccum = _deltaAccum < 0 ? delta : _deltaAccum + delta;
+        if (!collapsed.value && _deltaAccum >= 14 && metrics.pixels > 6) {
+          collapsed.value = true;
+          _deltaAccum = 0;
+        }
+      } else {
+        _deltaAccum = _deltaAccum > 0 ? delta : _deltaAccum + delta;
+        if (collapsed.value && _deltaAccum <= -12) {
+          collapsed.value = false;
+          _deltaAccum = 0;
+        }
+      }
+    }
+    return false;
+  }
+
+  void expand() {
+    _deltaAccum = 0;
+    if (collapsed.value) {
+      collapsed.value = false;
+    }
+  }
+
+  void dispose() {
+    collapsed.dispose();
+  }
+}
+
 /// Faithful skinned bottom chrome for pushed detail routes (album, artist,
-/// releases): stacks the per-app mini player — never the native one carrying
-/// the user's particle effects — above the per-app tab bar, mirroring how the
-/// real apps keep their navigation visible under detail pages. Returns null
-/// for the Original theme so callers keep their native bottomNavigationBar.
+/// releases, browse category): stacks the per-app mini player — never the
+/// native one carrying the user's particle effects — above the per-app tab
+/// bar, mirroring how the real apps keep their navigation visible under detail
+/// pages. Returns null for the Original theme so callers keep their native
+/// bottomNavigationBar.
 Widget? skinnedDetailBottomChrome({
   required WidgetRef ref,
   required BuildContext context,
   required AppInterfaceTheme skin,
   required bool hasActivePlayback,
+  ValueListenable<bool>? collapsedListenable,
+  VoidCallback? onExpandDock,
 }) {
   if (skin == AppInterfaceTheme.original) {
     return null;
@@ -147,48 +208,117 @@ Widget? skinnedDetailBottomChrome({
     Navigator.of(context).popUntil((route) => route.isFirst);
   }
 
-  final isApple = skin == AppInterfaceTheme.appleMusic;
-  final stack = Column(
-    mainAxisSize: MainAxisSize.min,
-    children: [
-      if (hasActivePlayback)
-        SkinnedMiniPlayer(
-          skin: skin,
-          onTapOpenPlayer: () =>
-              selectTab(bridge.player >= 0 ? bridge.player : bridge.selected),
-        ),
-      SkinnedBottomNav(
-        skin: skin,
-        selectedIndex: bridge.selected,
-        homeIndex: bridge.home,
-        searchIndex: bridge.search,
-        localIndex: bridge.local,
-        libraryIndex: bridge.library,
-        settingsIndex: bridge.settings,
-        systemBottomInset: bottomInset,
-        onSelectIndex: selectTab,
-      ),
-    ],
-  );
+  void openPlayer() =>
+      selectTab(bridge.player >= 0 ? bridge.player : bridge.selected);
 
-  // Apple Music iOS 26 Liquid Glass capsules float transparently over scrolled
-  // content; wrapping them in an opaque canvas ColoredBox destroys the glass
-  // refraction. Other skins keep their solid docked footer backdrop.
+  final isApple = skin == AppInterfaceTheme.appleMusic;
   if (isApple) {
-    return Container(
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [Colors.transparent, Colors.black.withValues(alpha: 0.35)],
-          stops: const [0.0, 1.0],
+    Widget buildAppleChrome(bool collapsed) {
+      return Container(
+        decoration: BoxDecoration(
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: [Colors.transparent, Colors.black.withValues(alpha: 0.35)],
+            stops: const [0.0, 1.0],
+          ),
         ),
-      ),
-      child: stack,
-    );
+        child: AnimatedSwitcher(
+          duration: const Duration(milliseconds: 220),
+          switchInCurve: Curves.easeOutCubic,
+          switchOutCurve: Curves.easeInCubic,
+          layoutBuilder: (currentChild, previousChildren) => Stack(
+            alignment: Alignment.bottomCenter,
+            children: <Widget>[...previousChildren, ?currentChild],
+          ),
+          transitionBuilder: (child, animation) => FadeTransition(
+            opacity: animation,
+            child: SlideTransition(
+              position: Tween<Offset>(
+                begin: const Offset(0, 0.12),
+                end: Offset.zero,
+              ).animate(animation),
+              child: child,
+            ),
+          ),
+          child: collapsed
+              ? AppleCollapsedLiquidDock(
+                  key: const ValueKey('detail-apple-dock-collapsed'),
+                  activeIcon: SkinnedBottomNav.appleTabIcon(
+                    selectedIndex: bridge.selected,
+                    homeIndex: bridge.home,
+                    localIndex: bridge.local,
+                    libraryIndex: bridge.library,
+                    searchIndex: bridge.search,
+                    appleNewSelected: false,
+                  ),
+                  systemBottomInset: bottomInset,
+                  miniPlayer: hasActivePlayback
+                      ? SkinnedMiniPlayer(
+                          skin: skin,
+                          compactApple: true,
+                          onTapOpenPlayer: openPlayer,
+                        )
+                      : const SizedBox.shrink(),
+                  onExpandTabs: onExpandDock ?? () {},
+                  onOpenSearch: () => selectTab(bridge.search),
+                )
+              : Column(
+                  key: const ValueKey('detail-apple-dock-expanded'),
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    if (hasActivePlayback)
+                      SkinnedMiniPlayer(
+                        skin: skin,
+                        onTapOpenPlayer: openPlayer,
+                      ),
+                    SkinnedBottomNav(
+                      skin: skin,
+                      selectedIndex: bridge.selected,
+                      homeIndex: bridge.home,
+                      searchIndex: bridge.search,
+                      localIndex: bridge.local,
+                      libraryIndex: bridge.library,
+                      settingsIndex: bridge.settings,
+                      systemBottomInset: bottomInset,
+                      onSelectIndex: selectTab,
+                    ),
+                  ],
+                ),
+        ),
+      );
+    }
+
+    if (collapsedListenable != null) {
+      return ValueListenableBuilder<bool>(
+        valueListenable: collapsedListenable,
+        builder: (context, collapsed, _) => buildAppleChrome(collapsed),
+      );
+    }
+    return buildAppleChrome(false);
   }
 
-  return ColoredBox(color: skin.canvasColor, child: stack);
+  return ColoredBox(
+    color: skin.canvasColor,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (hasActivePlayback)
+          SkinnedMiniPlayer(skin: skin, onTapOpenPlayer: openPlayer),
+        SkinnedBottomNav(
+          skin: skin,
+          selectedIndex: bridge.selected,
+          homeIndex: bridge.home,
+          searchIndex: bridge.search,
+          localIndex: bridge.local,
+          libraryIndex: bridge.library,
+          settingsIndex: bridge.settings,
+          systemBottomInset: bottomInset,
+          onSelectIndex: selectTab,
+        ),
+      ],
+    ),
+  );
 }
 
 /// Extra scroll bottom reserve needed when a detail route uses `extendBody`

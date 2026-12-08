@@ -121,6 +121,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
   bool? _subscriptionOverride;
   final ScrollController _scrollController = ScrollController();
   final ValueNotifier<bool> _showStickyHeader = ValueNotifier<bool>(false);
+  final AppleDockScrollTracker _appleDockScroll = AppleDockScrollTracker();
 
   @override
   void initState() {
@@ -138,6 +139,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
 
   @override
   void dispose() {
+    _appleDockScroll.dispose();
     _scrollController
       ..removeListener(_onScroll)
       ..dispose();
@@ -225,13 +227,21 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
               keyPrefix: 'artist-profile',
             ),
           ),
-          _buildProfile(
-            context,
-            profile,
-            profileLoaded: profileState.hasValue,
-            profileLoading: profileState.isLoading,
-            profileFailed: profileState.hasError && !profileState.hasValue,
-            bottomContentPadding: bottomContentPadding,
+          NotificationListener<ScrollNotification>(
+            onNotification: (notification) {
+              if (isAppleSkin) {
+                return _appleDockScroll.handleNotification(notification);
+              }
+              return false;
+            },
+            child: _buildProfile(
+              context,
+              profile,
+              profileLoaded: profileState.hasValue,
+              profileLoading: profileState.isLoading,
+              profileFailed: profileState.hasError && !profileState.hasValue,
+              bottomContentPadding: bottomContentPadding,
+            ),
           ),
         ],
       ),
@@ -243,6 +253,10 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
             context: context,
             skin: interfaceSkin,
             hasActivePlayback: hasActivePlayback,
+            collapsedListenable: isAppleSkin
+                ? _appleDockScroll.collapsed
+                : null,
+            onExpandDock: _appleDockScroll.expand,
           ) ??
           (hasActivePlayback
               ? ColoredBox(
@@ -558,38 +572,138 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                   title: strings.popularSongs,
                 ),
               ),
-              SliverPadding(
-                padding: const EdgeInsets.fromLTRB(
-                  _artistContentHorizontalInset,
-                  0,
-                  _artistContentHorizontalInset,
-                  10,
-                ),
-                sliver: SliverList.separated(
+              if (appleHero)
+                SliverList.separated(
                   itemCount: tracks.length,
-                  separatorBuilder: (_, _) =>
-                      const SizedBox(height: appTrackRowGap),
+                  separatorBuilder: (_, _) => Divider(
+                    height: 1,
+                    indent: 76,
+                    endIndent: 20,
+                    color: Colors.white.withValues(alpha: 0.12),
+                  ),
                   itemBuilder: (context, index) {
                     final track = tracks[index];
-                    return Center(
-                      child: ConstrainedBox(
-                        constraints: const BoxConstraints(
-                          maxWidth: _artistContentMaxWidth,
-                        ),
-                        child: TrackResultTile(
-                          key: ValueKey('artist-popular-${track.id}'),
-                          track: track,
-                          queue: tracks,
-                          queueSourceId:
-                              'artist:${widget.artistBrowseId}:popular',
-                          onOpenPlayer: _returnToPlayer,
-                          surfaceOpacity: 0.52,
+                    return InkWell(
+                      key: ValueKey('artist-popular-${track.id}'),
+                      onTap: () {
+                        final queue = tracks
+                            .map((t) => RecommendationPlaybackItem(track: t))
+                            .toList(growable: false);
+                        unawaited(
+                          ref
+                              .read(playerControllerProvider.notifier)
+                              .playRecommendation(
+                                queue[index],
+                                queue: queue,
+                                queueSourceId:
+                                    'artist:${widget.artistBrowseId}:popular',
+                              ),
+                        );
+                        _returnToPlayer();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(18, 8, 12, 8),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(7),
+                              child: SizedBox(
+                                width: 46,
+                                height: 46,
+                                child: ProportionalArtwork(
+                                  source: track.thumbnailUrl,
+                                  cacheWidth: 160,
+                                  fallback: const ColoredBox(
+                                    color: Color(0xFF242426),
+                                    child: Icon(
+                                      Icons.music_note_rounded,
+                                      color: Colors.white38,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 12),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    track.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15.5,
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: -0.15,
+                                    ),
+                                  ),
+                                  if (track.album?.trim().isNotEmpty == true ||
+                                      track.artist.trim().isNotEmpty) ...[
+                                    const SizedBox(height: 1),
+                                    Text(
+                                      track.album?.trim().isNotEmpty == true
+                                          ? track.album!
+                                          : track.artist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: TextStyle(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.56,
+                                        ),
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ],
+                                ],
+                              ),
+                            ),
+                            Icon(
+                              Icons.more_horiz_rounded,
+                              color: Colors.white.withValues(alpha: 0.60),
+                              size: 20,
+                            ),
+                          ],
                         ),
                       ),
                     );
                   },
+                )
+              else
+                SliverPadding(
+                  padding: const EdgeInsets.fromLTRB(
+                    _artistContentHorizontalInset,
+                    0,
+                    _artistContentHorizontalInset,
+                    10,
+                  ),
+                  sliver: SliverList.separated(
+                    itemCount: tracks.length,
+                    separatorBuilder: (_, _) =>
+                        const SizedBox(height: appTrackRowGap),
+                    itemBuilder: (context, index) {
+                      final track = tracks[index];
+                      return Center(
+                        child: ConstrainedBox(
+                          constraints: const BoxConstraints(
+                            maxWidth: _artistContentMaxWidth,
+                          ),
+                          child: TrackResultTile(
+                            key: ValueKey('artist-popular-${track.id}'),
+                            track: track,
+                            queue: tracks,
+                            queueSourceId:
+                                'artist:${widget.artistBrowseId}:popular',
+                            onOpenPlayer: _returnToPlayer,
+                            surfaceOpacity: 0.52,
+                          ),
+                        ),
+                      );
+                    },
+                  ),
                 ),
-              ),
               if (profile.songsBrowseTarget != null)
                 SliverToBoxAdapter(
                   child: Center(

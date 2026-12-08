@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/core/theme/app_interface_theme.dart';
 import 'package:inutil_music/features/music/presentation/skins/skin_bottom_navs.dart';
+import 'package:inutil_music/features/music/presentation/skins/skin_data_bridge.dart';
 
 void main() {
   testWidgets('Apple Music iOS 26 bottom nav renders all 5 official tabs', (
@@ -88,4 +89,38 @@ void main() {
     await tester.pump();
     expect(searched, isTrue);
   });
+
+  testWidgets(
+    'AppleDockScrollTracker collapses on first upward swipe and expands on downward swipe',
+    (tester) async {
+      final tracker = AppleDockScrollTracker();
+      addTearDown(tracker.dispose);
+
+      await tester.pumpWidget(
+        MaterialApp(
+          home: Scaffold(
+            body: NotificationListener<ScrollNotification>(
+              onNotification: tracker.handleNotification,
+              child: ListView.builder(
+                itemCount: 40,
+                itemBuilder: (_, i) => ListTile(title: Text('Row $i')),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      expect(tracker.collapsed.value, isFalse);
+
+      // Single swipe up (scroll content down) must collapse on the FIRST drag.
+      await tester.drag(find.byType(ListView), const Offset(0, -140));
+      await tester.pump();
+      expect(tracker.collapsed.value, isTrue);
+
+      // Single swipe down (scroll content up) must expand immediately.
+      await tester.drag(find.byType(ListView), const Offset(0, 120));
+      await tester.pump();
+      expect(tracker.collapsed.value, isFalse);
+    },
+  );
 }

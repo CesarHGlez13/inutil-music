@@ -315,6 +315,127 @@ class AppleLibraryRootView extends ConsumerWidget {
     );
   }
 
+  void _showAlbumsSheet(
+    BuildContext context,
+    WidgetRef ref,
+    List<LocalTrack> localTracks,
+  ) {
+    final grouped = <String, List<LocalTrack>>{};
+    for (final track in localTracks) {
+      final rawAlbum = track.album?.trim() ?? '';
+      final key = rawAlbum.isEmpty ? 'Sencillos' : rawAlbum;
+      grouped.putIfAbsent(key, () => <LocalTrack>[]).add(track);
+    }
+    final albums = grouped.entries.toList(growable: false);
+
+    showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: const Color(0xFF1C1C1E),
+      shape: const RoundedRectangleBorder(
+        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
+      ),
+      builder: (sheetCtx) => SafeArea(
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            const SizedBox(height: 10),
+            Container(
+              width: 38,
+              height: 4,
+              decoration: BoxDecoration(
+                color: Colors.white24,
+                borderRadius: BorderRadius.circular(99),
+              ),
+            ),
+            const Padding(
+              padding: EdgeInsets.fromLTRB(20, 14, 20, 10),
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: Text(
+                  'Álbumes',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 20,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+            ),
+            if (albums.isEmpty)
+              const Padding(
+                padding: EdgeInsets.all(28),
+                child: Text(
+                  'Aún no tienes álbumes guardados',
+                  style: TextStyle(color: Color(0xFF8E8E93), fontSize: 15),
+                ),
+              )
+            else
+              Flexible(
+                child: ListView.separated(
+                  shrinkWrap: true,
+                  itemCount: albums.length,
+                  separatorBuilder: (_, _) => const Divider(
+                    height: 1,
+                    indent: 76,
+                    color: Color(0x1FFFFFFF),
+                  ),
+                  itemBuilder: (ctx, i) {
+                    final entry = albums[i];
+                    final first = entry.value.first;
+                    final cover = first.thumbnailPath?.trim().isNotEmpty == true
+                        ? first.thumbnailPath
+                        : first.thumbnailUrl;
+                    return ListTile(
+                      leading: SkinArtwork(
+                        source: cover,
+                        fallbackSource: first.thumbnailUrl,
+                        width: 48,
+                        height: 48,
+                        borderRadius: 8,
+                        cacheWidth: 160,
+                      ),
+                      title: Text(
+                        entry.key,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 16,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                      subtitle: Text(
+                        '${first.artist} · ${entry.value.length} canciones',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Color(0xFF8E8E93),
+                          fontSize: 13,
+                        ),
+                      ),
+                      trailing: const Icon(
+                        Icons.chevron_right_rounded,
+                        color: Color(0xFF636366),
+                      ),
+                      onTap: () {
+                        Navigator.of(sheetCtx).pop();
+                        unawaited(
+                          ref
+                              .read(playerControllerProvider.notifier)
+                              .playLocal(first, queue: entry.value),
+                        );
+                        onOpenPlayer();
+                      },
+                    );
+                  },
+                ),
+              ),
+          ],
+        ),
+      ),
+    );
+  }
+
   void _showMoreSheet(BuildContext context) {
     showModalBottomSheet<void>(
       context: context,
@@ -602,7 +723,7 @@ class AppleLibraryRootView extends ConsumerWidget {
                 _AppleLibraryRow(
                   icon: Icons.album_outlined,
                   label: 'Álbumes',
-                  onTap: onOpenDownloads,
+                  onTap: () => _showAlbumsSheet(context, ref, localTracks),
                 ),
                 _AppleLibraryRow(
                   icon: Icons.music_note_rounded,
