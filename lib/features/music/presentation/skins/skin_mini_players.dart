@@ -17,11 +17,15 @@ class SkinnedMiniPlayer extends ConsumerWidget {
   const SkinnedMiniPlayer({
     required this.skin,
     required this.onTapOpenPlayer,
+    this.artworkKey,
     super.key,
   });
 
   final AppInterfaceTheme skin;
   final VoidCallback onTapOpenPlayer;
+
+  /// Key attached to the Apple Music mini cover for the morph transition.
+  final Key? artworkKey;
 
   static double heightFor(AppInterfaceTheme skin) => switch (skin) {
     AppInterfaceTheme.appleMusic => 60,
@@ -66,6 +70,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
         fallback: artwork.fallback,
         title: title,
         isPlaying: isPlaying,
+        artworkKey: artworkKey,
         onToggle: () {
           HapticFeedback.lightImpact();
           unawaited(player.togglePlayPause());
@@ -134,6 +139,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     required bool isPlaying,
     required VoidCallback onToggle,
     required VoidCallback onNext,
+    Key? artworkKey,
   }) {
     return Padding(
       key: const ValueKey('skin-mini-apple-music'),
@@ -162,6 +168,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
               child: Row(
                 children: [
                   SkinArtwork(
+                    key: artworkKey,
                     source: coverSource,
                     fallbackSource: fallback,
                     width: 42,
@@ -185,7 +192,9 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                   IconButton(
                     onPressed: onToggle,
                     icon: Icon(
-                      isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                      isPlaying
+                          ? Icons.pause_rounded
+                          : Icons.play_arrow_rounded,
                       color: Colors.white,
                       size: 28,
                     ),

@@ -30,6 +30,9 @@ class SkinnedNowPlaying extends ConsumerWidget {
     required this.skin,
     required this.onCollapse,
     required this.visible,
+    this.artworkKey,
+    this.morphAnimation,
+    this.hideArtwork = false,
     super.key,
   });
 
@@ -40,6 +43,19 @@ class SkinnedNowPlaying extends ConsumerWidget {
   /// video while hidden so an off-stage tab never keeps decoding frames.
   final bool visible;
 
+  /// Optional key attached to the large cover so the shell can measure the
+  /// morph target rect for the Apple Music shared-element transition.
+  final Key? artworkKey;
+
+  /// Drives the Apple Music mini->full shared-element morph. The real cover
+  /// fades out while [hideArtwork] is true; a proxy overlay in the shell
+  /// animates between the two measured rects.
+  final Animation<double>? morphAnimation;
+
+  /// Hides the real large cover (and pauses animated artwork) while the
+  /// shell's morph overlay is in flight.
+  final bool hideArtwork;
+
   @override
   Widget build(BuildContext context, WidgetRef ref) {
     final snapshot = ref.watch(playerControllerProvider).asData?.value;
@@ -48,13 +64,13 @@ class SkinnedNowPlaying extends ConsumerWidget {
     final isFavorite = ref.watch(
       favoriteTrackIdsProvider.select(
         (ids) =>
-            (snapshot?.trackId != null &&
-                ids.contains(snapshot!.trackId)) ||
+            (snapshot?.trackId != null && ids.contains(snapshot!.trackId)) ||
             (savedTrack != null && ids.contains(savedTrack.id)),
       ),
     );
 
     final controller = ref.read(playerControllerProvider.notifier);
+    final artworkColor = ref.watch(playbackArtworkColorProvider);
     final actions = SkinnedPlayerActions(
       controller: controller,
       snapshot: snapshot,
@@ -73,6 +89,9 @@ class SkinnedNowPlaying extends ConsumerWidget {
         artworkFallback: artwork.fallback,
         actions: actions,
         visible: visible,
+        artworkKey: artworkKey,
+        morphAnimation: morphAnimation,
+        hideArtwork: hideArtwork,
       ),
       AppInterfaceTheme.tidal => TidalNowPlaying(
         snapshot: snapshot,
@@ -87,6 +106,7 @@ class SkinnedNowPlaying extends ConsumerWidget {
         artworkFallback: artwork.fallback,
         actions: actions,
         visible: visible,
+        backdropColor: artworkColor,
       ),
       AppInterfaceTheme.youtubeMusic => YouTubeMusicNowPlaying(
         snapshot: snapshot,
@@ -172,11 +192,7 @@ class SkinnedPlayerActions {
     final snap = snapshot;
     if (snap == null) return;
     final mode =
-        ref
-            .read(settingsControllerProvider)
-            .asData
-            ?.value
-            .visualBackdropMode ??
+        ref.read(settingsControllerProvider).asData?.value.visualBackdropMode ??
         PlayerVisualBackdropMode.staticCover;
     final visualStyle = switch (mode) {
       PlayerVisualBackdropMode.videoCanvas => MomentVisualStyle.canvas,
@@ -311,7 +327,9 @@ class SkinnedPlayerActions {
                 selected: !canvasOn && !animatedOn,
                 onTap: () {
                   Navigator.of(sheetContext).pop();
-                  final notifier = ref.read(settingsControllerProvider.notifier);
+                  final notifier = ref.read(
+                    settingsControllerProvider.notifier,
+                  );
                   unawaited(notifier.setSpotifyCanvasEnabled(false));
                   unawaited(notifier.setAppleAnimatedArtworkEnabled(false));
                 },
@@ -559,8 +577,8 @@ class SkinnedSeekBar extends StatelessWidget {
                     unawaited(
                       onSeek(
                         Duration(
-                          milliseconds:
-                              (fraction * total.inMilliseconds).round(),
+                          milliseconds: (fraction * total.inMilliseconds)
+                              .round(),
                         ),
                       ),
                     );
@@ -571,8 +589,8 @@ class SkinnedSeekBar extends StatelessWidget {
                     unawaited(
                       onSeek(
                         Duration(
-                          milliseconds:
-                              (fraction * total.inMilliseconds).round(),
+                          milliseconds: (fraction * total.inMilliseconds)
+                              .round(),
                         ),
                       ),
                     );
