@@ -220,9 +220,19 @@ class _SkinViewSlot extends StatelessWidget {
   Widget build(BuildContext context) {
     return Offstage(
       offstage: !visible,
-      child: ExcludeFocus(
-        excluding: !visible,
-        child: ExcludeSemantics(excluding: !visible, child: child),
+      child: AnimatedOpacity(
+        opacity: visible ? 1 : 0,
+        duration: const Duration(milliseconds: 220),
+        curve: Curves.easeOutCubic,
+        child: AnimatedSlide(
+          offset: visible ? Offset.zero : const Offset(0, 0.015),
+          duration: const Duration(milliseconds: 220),
+          curve: Curves.easeOutCubic,
+          child: ExcludeFocus(
+            excluding: !visible,
+            child: ExcludeSemantics(excluding: !visible, child: child),
+          ),
+        ),
       ),
     );
   }
