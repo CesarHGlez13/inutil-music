@@ -1,4 +1,5 @@
 import 'dart:async';
+import 'dart:math';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -23,6 +24,155 @@ import '../providers/youtube_music_auth_controller.dart';
 import '../widgets/inutil_logo.dart';
 import '../widgets/lyrics_page_route.dart';
 import '../widgets/source_image.dart';
+import 'skin_bottom_navs.dart';
+import 'skin_mini_players.dart';
+
+/// Snapshot the skinned shell publishes so pushed detail routes (album,
+/// artist, releases) can render a faithful bottom chrome: the shell's tab
+/// indices for highlighting and the index a detail route asked the shell to
+/// select after popping back to it.
+typedef SkinnedShellNavSnapshot = ({
+  int home,
+  int search,
+  int local,
+  int library,
+  int settings,
+  int player,
+  int selected,
+  int request,
+  int seq,
+});
+
+/// Bridge between pushed detail routes and the skinned shell's bottom nav.
+/// The shell publishes its live indices; detail routes read them and emit
+/// tab requests (seq increments so repeated taps on the same index still
+/// notify).
+class SkinnedShellBridge extends Notifier<SkinnedShellNavSnapshot> {
+  @override
+  SkinnedShellNavSnapshot build() => (
+    home: 0,
+    search: 1,
+    local: 2,
+    library: 3,
+    settings: 4,
+    player: 5,
+    selected: 0,
+    request: -1,
+    seq: 0,
+  );
+
+  void publish({
+    required int home,
+    required int search,
+    required int local,
+    required int library,
+    required int settings,
+    required int player,
+    required int selected,
+  }) {
+    final next = (
+      home: home,
+      search: search,
+      local: local,
+      library: library,
+      settings: settings,
+      player: player,
+      selected: selected,
+      request: state.request,
+      seq: state.seq,
+    );
+    if (next != state) {
+      state = next;
+    }
+  }
+
+  void requestTab(int index) {
+    state = (
+      home: state.home,
+      search: state.search,
+      local: state.local,
+      library: state.library,
+      settings: state.settings,
+      player: state.player,
+      selected: state.selected,
+      request: index,
+      seq: state.seq + 1,
+    );
+  }
+}
+
+final skinnedShellBridgeProvider =
+    NotifierProvider<SkinnedShellBridge, SkinnedShellNavSnapshot>(
+      SkinnedShellBridge.new,
+    );
+
+/// Faithful skinned bottom chrome for pushed detail routes (album, artist,
+/// releases): stacks the per-app mini player — never the native one carrying
+/// the user's particle effects — above the per-app tab bar, mirroring how the
+/// real apps keep their navigation visible under detail pages. Returns null
+/// for the Original theme so callers keep their native bottomNavigationBar.
+Widget? skinnedDetailBottomChrome({
+  required WidgetRef ref,
+  required BuildContext context,
+  required AppInterfaceTheme skin,
+  required bool hasActivePlayback,
+}) {
+  if (skin == AppInterfaceTheme.original) {
+    return null;
+  }
+  // Exclude request/seq from the watch: they only change on tab requests
+  // emitted by this very route, so watching them would rebuild the detail
+  // one extra frame right before popUntil.
+  final bridge = ref.watch(
+    skinnedShellBridgeProvider.select(
+      (snapshot) => (
+        home: snapshot.home,
+        search: snapshot.search,
+        local: snapshot.local,
+        library: snapshot.library,
+        settings: snapshot.settings,
+        player: snapshot.player,
+        selected: snapshot.selected,
+      ),
+    ),
+  );
+  final bottomInset = max(
+    MediaQuery.viewPaddingOf(context).bottom,
+    MediaQuery.paddingOf(context).bottom,
+  );
+  void selectTab(int index) {
+    if (index >= 0) {
+      ref.read(skinnedShellBridgeProvider.notifier).requestTab(index);
+    }
+    Navigator.of(context).popUntil((route) => route.isFirst);
+  }
+
+  return ColoredBox(
+    color: skin.canvasColor,
+    child: Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        if (hasActivePlayback)
+          SkinnedMiniPlayer(
+            skin: skin,
+            onTapOpenPlayer: () =>
+                selectTab(bridge.player >= 0 ? bridge.player : bridge.selected),
+          ),
+        SkinnedBottomNav(
+          skin: skin,
+          selectedIndex: bridge.selected,
+          homeIndex: bridge.home,
+          searchIndex: bridge.search,
+          localIndex: bridge.local,
+          libraryIndex: bridge.library,
+          settingsIndex: bridge.settings,
+          systemBottomInset: bottomInset,
+          onSelectIndex: selectTab,
+        ),
+      ],
+    ),
+  );
+}
 
 /// Unified playable / navigable item used across all cloned app Home skins.
 class SkinMediaEntry {

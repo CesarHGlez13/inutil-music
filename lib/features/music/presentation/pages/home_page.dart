@@ -50,6 +50,7 @@ import '../providers/smart_cache_provider.dart';
 import '../providers/taste_profile_provider.dart';
 import '../providers/track_selection_controller.dart';
 import '../providers/video_preview_provider.dart';
+import '../skins/skin_data_bridge.dart';
 import '../skins/skin_shell.dart';
 import '../widgets/algorithm_control_settings.dart';
 import '../widgets/animated_voice_search_button.dart';
@@ -1337,7 +1338,8 @@ class _HomePageState extends ConsumerState<HomePage>
       //    the already-populated Home while Lote 2 finishes silently at
       //    concurrency=1. Shown on fresh installs / cleared data AND once for
       //    upgraded users who have not seen the remodeled v2.6.4 Express Tour.
-      final showTour = await InutilOnboardingTour.shouldShow() ||
+      final showTour =
+          await InutilOnboardingTour.shouldShow() ||
           (!AppPlatform.isFlutterTest &&
               await InutilOnboardingTour.shouldShowExpressV264());
       if (!mounted || !_appForeground) return;
@@ -1565,34 +1567,64 @@ class _HomePageState extends ConsumerState<HomePage>
   @override
   Widget build(BuildContext context) {
     ref.watch(listeningRoomPlayerBridgeProvider);
-    ref.listen<ListeningRoomGuestNotice?>(
-      listeningRoomGuestNoticeProvider,
-      (previous, next) {
-        if (next == null || next.seq == previous?.seq || !mounted) return;
-        final messenger = ScaffoldMessenger.maybeOf(context);
-        if (messenger == null) return;
-        messenger
-          ..hideCurrentSnackBar()
-          ..showSnackBar(
-            SnackBar(
-              duration: const Duration(seconds: 2),
-              behavior: SnackBarBehavior.floating,
-              content: Text(next.message),
-            ),
-          );
-      },
-    );
+    ref.listen<ListeningRoomGuestNotice?>(listeningRoomGuestNoticeProvider, (
+      previous,
+      next,
+    ) {
+      if (next == null || next.seq == previous?.seq || !mounted) return;
+      final messenger = ScaffoldMessenger.maybeOf(context);
+      if (messenger == null) return;
+      messenger
+        ..hideCurrentSnackBar()
+        ..showSnackBar(
+          SnackBar(
+            duration: const Duration(seconds: 2),
+            behavior: SnackBarBehavior.floating,
+            content: Text(next.message),
+          ),
+        );
+    });
     _scheduleHomeFeedActivityUpdate();
     // Clones de interfaz completa (Apple Music / TIDAL / Spotify / YouTube
     // Music). El shell nativo de abajo se conserva intacto como tema
     // "Original"; aquí sólo se cambia la presentación visual, nunca la
     // lógica de reproducción, feeds ni seguridad.
+    // Detail routes pushed above the shell request a shell tab through the
+    // bridge before popping back; honour that request here. ref.listen is
+    // only valid inside build (Riverpod), hence its home here.
+    ref.listen<int>(
+      skinnedShellBridgeProvider.select((snapshot) => snapshot.seq),
+      (_, _) {
+        if (!mounted) return;
+        final request = ref.read(skinnedShellBridgeProvider).request;
+        if (request >= 0 && request != _selectedIndex) {
+          _setSelectedIndex(request);
+        }
+      },
+    );
     final interfaceSkin = ref.watch(
       settingsControllerProvider.select(
         (settings) =>
             settings.value?.interfaceTheme ?? AppInterfaceTheme.original,
       ),
     );
+    // Publish the live shell indices so pushed detail routes (album, artist,
+    // releases) can render the faithful skinned bottom chrome instead of the
+    // native mini player with its user-configured particle effects.
+    WidgetsBinding.instance.addPostFrameCallback((_) {
+      if (!mounted) return;
+      ref
+          .read(skinnedShellBridgeProvider.notifier)
+          .publish(
+            home: _homeIndex,
+            search: _searchIndex,
+            local: _localIndex,
+            library: _libraryIndex,
+            settings: _settingsIndex,
+            player: _playerIndex,
+            selected: _selectedIndex,
+          );
+    });
     if (interfaceSkin != AppInterfaceTheme.original) {
       return Focus(
         key: const ValueKey('skin-playback-keyboard-shortcut'),
@@ -2202,8 +2234,8 @@ class _HomePageState extends ConsumerState<HomePage>
                                           _liquidGlassChromeMoving,
                                       liquidGlassBackdropEnvelopeWidth:
                                           stableMiniGlassEnvelope
-                                              ? width
-                                              : null,
+                                          ? width
+                                          : null,
                                       onOpenPlayer: _openPlayer,
                                       onOpenLyrics: _openLyrics,
                                     ),
@@ -2235,4 +2267,3 @@ class _HomePageState extends ConsumerState<HomePage>
     );
   }
 }
-

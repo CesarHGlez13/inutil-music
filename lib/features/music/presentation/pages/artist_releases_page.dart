@@ -5,8 +5,10 @@ import 'package:flutter/rendering.dart' show ScrollCacheExtent;
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import '../providers/music_providers.dart';
+import '../skins/skin_data_bridge.dart';
 import '../widgets/artwork_gradient_header_background.dart';
 import '../widgets/mini_player.dart';
 import '../widgets/source_image.dart';
@@ -69,6 +71,12 @@ class ArtistReleasesPage extends ConsumerWidget {
     final hasActivePlayback = ref.watch(
       playerControllerProvider.select(
         (player) => hasMiniPlayerPlayback(player.value),
+      ),
+    );
+    final interfaceSkin = ref.watch(
+      settingsControllerProvider.select(
+        (settings) =>
+            settings.value?.interfaceTheme ?? AppInterfaceTheme.original,
       ),
     );
     final miniPlayerMode = appearance.mode;
@@ -321,19 +329,28 @@ class ArtistReleasesPage extends ConsumerWidget {
           ),
         ],
       ),
-      bottomNavigationBar: hasActivePlayback
-          ? SafeArea(
-              top: false,
-              child: SizedBox(
-                height: miniPlayerHeight,
-                child: MiniPlayer(
-                  mode: miniPlayerMode,
-                  backgroundMode: appearance.background,
-                  onOpenPlayer: onOpenPlayer,
-                ),
-              ),
-            )
-          : null,
+      bottomNavigationBar:
+          // Under a cloned interface this route keeps the faithful per-app
+          // mini player + tab bar instead of the native MiniPlayer.
+          skinnedDetailBottomChrome(
+            ref: ref,
+            context: context,
+            skin: interfaceSkin,
+            hasActivePlayback: hasActivePlayback,
+          ) ??
+          (hasActivePlayback
+              ? SafeArea(
+                  top: false,
+                  child: SizedBox(
+                    height: miniPlayerHeight,
+                    child: MiniPlayer(
+                      mode: miniPlayerMode,
+                      backgroundMode: appearance.background,
+                      onOpenPlayer: onOpenPlayer,
+                    ),
+                  ),
+                )
+              : null),
     );
   }
 

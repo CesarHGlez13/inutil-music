@@ -95,26 +95,40 @@ class SkinnedBottomNav extends StatelessWidget {
                       child: Column(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
-                          Icon(
-                            item.$2,
-                            size: 24,
-                            color: selectedIndex == item.$1
-                                ? const Color(0xFFFA243C)
-                                : Colors.white.withValues(alpha: 0.88),
+                          // The real Apple Music tab bar bounces the active
+                          // icon and keeps every label visible; animate both
+                          // so tab changes feel native (270 ms easeOutBack).
+                          AnimatedScale(
+                            scale: selectedIndex == item.$1 ? 1.09 : 1.0,
+                            duration: const Duration(milliseconds: 270),
+                            curve: Curves.easeOutBack,
+                            child: Icon(
+                              item.$2,
+                              size: 24,
+                              color: selectedIndex == item.$1
+                                  ? const Color(0xFFFA243C)
+                                  : Colors.white.withValues(alpha: 0.88),
+                            ),
                           ),
-                          if (selectedIndex == item.$1) ...[
-                            const SizedBox(height: 3),
-                            Text(
+                          const SizedBox(height: 3),
+                          AnimatedDefaultTextStyle(
+                            duration: const Duration(milliseconds: 270),
+                            curve: Curves.easeOutCubic,
+                            style: TextStyle(
+                              color: selectedIndex == item.$1
+                                  ? const Color(0xFFFA243C)
+                                  : Colors.white.withValues(alpha: 0.55),
+                              fontSize: 10.5,
+                              fontWeight: selectedIndex == item.$1
+                                  ? FontWeight.w600
+                                  : FontWeight.w400,
+                            ),
+                            child: Text(
                               item.$3,
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xFFFA243C),
-                                fontSize: 10.5,
-                                fontWeight: FontWeight.w600,
-                              ),
                             ),
-                          ],
+                          ),
                         ],
                       ),
                     ),

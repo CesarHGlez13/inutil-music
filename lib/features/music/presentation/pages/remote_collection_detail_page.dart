@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/misc.dart';
 
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/widgets/painted_glass_button_style.dart';
 import '../../../../services/video_preview/video_preview_resolver.dart';
@@ -18,6 +19,7 @@ import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/music_providers.dart';
 import '../providers/track_selection_controller.dart';
 import '../providers/video_preview_provider.dart';
+import '../skins/skin_data_bridge.dart';
 import '../widgets/artwork_detail_scaffold.dart';
 import '../widgets/artwork_gradient_header_background.dart';
 import '../widgets/mini_player.dart';
@@ -153,6 +155,12 @@ class _RemoteCollectionDetailPageState
     final hasActivePlayback = ref.watch(
       playerControllerProvider.select(
         (player) => hasMiniPlayerPlayback(player.value),
+      ),
+    );
+    final interfaceSkin = ref.watch(
+      settingsControllerProvider.select(
+        (settings) =>
+            settings.value?.interfaceTheme ?? AppInterfaceTheme.original,
       ),
     );
     final miniPlayerMode = miniPlayerAppearance.mode;
@@ -583,25 +591,35 @@ class _RemoteCollectionDetailPageState
       // This route has its own Scaffold, outside HomePage's shell. Reserve
       // the gesture/three-button navigation area here without duplicating it
       // while the keyboard is visible.
-      bottomNavigationBar: hasActivePlayback
-          ? ColoredBox(
-              key: const ValueKey('remote-collection-mini-player'),
-              color: underlayMiniPlayer
-                  ? Colors.transparent
-                  : Theme.of(context).colorScheme.surface,
-              child: SafeArea(
-                top: false,
-                child: SizedBox(
-                  height: miniPlayerHeight,
-                  child: MiniPlayer(
-                    mode: miniPlayerMode,
-                    backgroundMode: miniPlayerAppearance.backgroundMode,
-                    onOpenPlayer: () => _openPlayer(context),
+      bottomNavigationBar:
+          // Under a cloned interface this route keeps the faithful per-app
+          // mini player + tab bar instead of the native MiniPlayer (whose
+          // user-configured particle effects leak into the clone).
+          skinnedDetailBottomChrome(
+            ref: ref,
+            context: context,
+            skin: interfaceSkin,
+            hasActivePlayback: hasActivePlayback,
+          ) ??
+          (hasActivePlayback
+              ? ColoredBox(
+                  key: const ValueKey('remote-collection-mini-player'),
+                  color: underlayMiniPlayer
+                      ? Colors.transparent
+                      : Theme.of(context).colorScheme.surface,
+                  child: SafeArea(
+                    top: false,
+                    child: SizedBox(
+                      height: miniPlayerHeight,
+                      child: MiniPlayer(
+                        mode: miniPlayerMode,
+                        backgroundMode: miniPlayerAppearance.backgroundMode,
+                        onOpenPlayer: () => _openPlayer(context),
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            )
-          : null,
+                )
+              : null),
     );
     return PopScope(
       canPop: !selection.active,
@@ -694,10 +712,7 @@ class _RemoteCollectionDetailPageState
     final playbackError = ref.read(appStringsProvider).playbackError;
     final playback = ref
         .read(playerControllerProvider.notifier)
-        .playRemoteShuffled(
-          tracks,
-          queueSourceId: widget.queueSourceId,
-        );
+        .playRemoteShuffled(tracks, queueSourceId: widget.queueSourceId);
     widget.onOpenPlayer();
     unawaited(
       playback.catchError((Object error, StackTrace stackTrace) {

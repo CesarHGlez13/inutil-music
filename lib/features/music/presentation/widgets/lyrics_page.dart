@@ -9,6 +9,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/utils/duration_formatter.dart';
 import '../../../../core/widgets/marquee_text.dart';
@@ -28,6 +29,7 @@ import '../providers/music_providers.dart';
 import '../providers/playback_visual_cache_provider.dart';
 import '../providers/spotify_canvas_provider.dart';
 import '../providers/video_preview_provider.dart';
+import '../skins/skin_mini_players.dart';
 import 'lyrics_animation_transition.dart';
 import 'lyrics_line_layout.dart';
 import 'lyrics_share_preview.dart';
@@ -438,8 +440,9 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
       mobileLayout: mobileLayout,
     );
 
-    final backdropOpacity =
-        (settings?.lyricsBackdropOpacity ?? 0.3).clamp(0.15, 0.95).toDouble();
+    final backdropOpacity = (settings?.lyricsBackdropOpacity ?? 0.3)
+        .clamp(0.15, 0.95)
+        .toDouble();
     final headerWidget = _LyricsHeader(
       lookup: lookup,
       onClose: widget.onRequestClose,
@@ -510,9 +513,7 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
                             children: [
                               if (showSideCompanion)
                                 SizedBox(
-                                  key: const ValueKey(
-                                    'lyrics-companion-width',
-                                  ),
+                                  key: const ValueKey('lyrics-companion-width'),
                                   width: companionWidth,
                                   child: const _LyricsPlaybackCompanion(
                                     mobileLayout: false,
@@ -526,9 +527,7 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
                                   width: sideCompanionGap,
                                 ),
                               Expanded(
-                                key: const ValueKey(
-                                  'lyrics-content-region',
-                                ),
+                                key: const ValueKey('lyrics-content-region'),
                                 child: lyricsContentLayer,
                               ),
                             ],
@@ -552,15 +551,26 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
             left: systemLeftInset,
             right: systemRightInset,
             bottom: systemBottomInset,
-            child: SizedBox(
-              key: const ValueKey('lyrics-player-dock'),
-              height: bottomChromeHeight,
-              child: MiniPlayer(
-                mode: miniPlayerMode,
-                backgroundMode: miniPlayerBackgroundMode,
-                onOpenPlayer: () => Navigator.of(context).pop(),
-              ),
-            ),
+            child:
+                // Under a cloned interface the lyrics dock keeps the
+                // faithful per-app mini bar instead of the native one with
+                // its user-configured particle effects.
+                (settings?.interfaceTheme ?? AppInterfaceTheme.original) ==
+                    AppInterfaceTheme.original
+                ? SizedBox(
+                    key: const ValueKey('lyrics-player-dock'),
+                    height: bottomChromeHeight,
+                    child: MiniPlayer(
+                      mode: miniPlayerMode,
+                      backgroundMode: miniPlayerBackgroundMode,
+                      onOpenPlayer: () => Navigator.of(context).pop(),
+                    ),
+                  )
+                : SkinnedMiniPlayer(
+                    skin:
+                        settings?.interfaceTheme ?? AppInterfaceTheme.original,
+                    onTapOpenPlayer: () => Navigator.of(context).pop(),
+                  ),
           ),
         if (_selectingLines)
           Positioned(
@@ -579,10 +589,7 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
     );
 
     if (widget.embeddedInSheet) {
-      return Scaffold(
-        backgroundColor: Colors.transparent,
-        body: bodyStack,
-      );
+      return Scaffold(backgroundColor: Colors.transparent, body: bodyStack);
     }
 
     return PopScope(
@@ -828,7 +835,9 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
 
   Future<void> _shareSelectedLinesAsMoment() async {
     final lyrics = _shareSelectionDocument;
-    if (lyrics == null || _shareSelectedLines.isEmpty || !lyrics.hasSyncedLyrics) {
+    if (lyrics == null ||
+        _shareSelectedLines.isEmpty ||
+        !lyrics.hasSyncedLyrics) {
       return;
     }
     final indices = _shareSelectedLines.toList()..sort();
@@ -903,8 +912,9 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
         snapshot.artist ?? '',
         snapshot.duration ?? Duration.zero,
       );
-      final spotifyCanvasUrl =
-          ref.read(spotifyCanvasUrlProvider(canvasTrack)).value;
+      final spotifyCanvasUrl = ref
+          .read(spotifyCanvasUrlProvider(canvasTrack))
+          .value;
       final fallbackVideoUrl = spotifyCanvasUrl == null
           ? ref
                 .read(
@@ -2107,13 +2117,15 @@ class _LyricsHeader extends ConsumerWidget {
 
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
-      onVerticalDragUpdate: onHeaderVerticalDragUpdate ??
+      onVerticalDragUpdate:
+          onHeaderVerticalDragUpdate ??
           (details) {
             if (details.primaryDelta != null && details.primaryDelta! > 14) {
               closeAction();
             }
           },
-      onVerticalDragEnd: onHeaderVerticalDragEnd ??
+      onVerticalDragEnd:
+          onHeaderVerticalDragEnd ??
           (details) {
             if (details.primaryVelocity != null &&
                 details.primaryVelocity! > 180) {
@@ -2138,93 +2150,96 @@ class _LyricsHeader extends ConsumerWidget {
           ),
           Padding(
             padding: const EdgeInsets.fromLTRB(8, 4, 12, 6),
-          child: Row(
-            children: [
-              if (!mobileLayout) ...[
-                IconButton(
-                  key: const ValueKey('lyrics-back-button'),
-                  tooltip: strings.back,
-                  icon: const Icon(Icons.arrow_back_rounded),
-                  color: AppColors.downloadAccentFor(context),
-                  onPressed: closeAction,
-                ),
-                const SizedBox(width: 4),
-              ],
-              if (mobileLayout) ...[
-                _LyricsHeaderArtwork(
-                  source: playback.thumbnailUrl,
-                  onTap: closeAction,
-                  semanticsLabel: currentLookup == null
-                      ? strings.choose('Portada de la canción', 'Track artwork')
-                      : strings.choose(
-                          'Portada de ${currentLookup.title}',
-                          'Artwork for ${currentLookup.title}',
+            child: Row(
+              children: [
+                if (!mobileLayout) ...[
+                  IconButton(
+                    key: const ValueKey('lyrics-back-button'),
+                    tooltip: strings.back,
+                    icon: const Icon(Icons.arrow_back_rounded),
+                    color: AppColors.downloadAccentFor(context),
+                    onPressed: closeAction,
+                  ),
+                  const SizedBox(width: 4),
+                ],
+                if (mobileLayout) ...[
+                  _LyricsHeaderArtwork(
+                    source: playback.thumbnailUrl,
+                    onTap: closeAction,
+                    semanticsLabel: currentLookup == null
+                        ? strings.choose(
+                            'Portada de la canción',
+                            'Track artwork',
+                          )
+                        : strings.choose(
+                            'Portada de ${currentLookup.title}',
+                            'Artwork for ${currentLookup.title}',
+                          ),
+                  ),
+                  const SizedBox(width: 10),
+                ],
+                Expanded(
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      MarqueeText(
+                        strings.lyrics,
+                        key: const ValueKey('lyrics-header-title'),
+                        style: Theme.of(context).textTheme.titleLarge?.copyWith(
+                          color: Colors.white,
+                          fontWeight: FontWeight.w900,
                         ),
-                ),
-                const SizedBox(width: 10),
-              ],
-              Expanded(
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    MarqueeText(
-                      strings.lyrics,
-                      key: const ValueKey('lyrics-header-title'),
-                      style: Theme.of(context).textTheme.titleLarge?.copyWith(
-                        color: Colors.white,
-                        fontWeight: FontWeight.w900,
                       ),
-                    ),
-                    MarqueeText(
-                      currentLookup == null
-                          ? strings.noPlayback
-                          : '${currentLookup.title} - ${currentLookup.artist}',
-                      key: const ValueKey('lyrics-header-track-title'),
-                      pause: const Duration(milliseconds: 1700),
-                      travel: const Duration(milliseconds: 6200),
-                      style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.68),
-                        fontSize: 12,
-                        fontWeight: FontWeight.w700,
+                      MarqueeText(
+                        currentLookup == null
+                            ? strings.noPlayback
+                            : '${currentLookup.title} - ${currentLookup.artist}',
+                        key: const ValueKey('lyrics-header-track-title'),
+                        pause: const Duration(milliseconds: 1700),
+                        travel: const Duration(milliseconds: 6200),
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.68),
+                          fontSize: 12,
+                          fontWeight: FontWeight.w700,
+                        ),
                       ),
-                    ),
-                  ],
-                ),
-              ),
-              if (mobileLayout)
-                SizedBox.square(
-                  dimension: 48,
-                  child: IconButton(
-                    key: const ValueKey('lyrics-playback-control'),
-                    tooltip: isPlaying ? strings.pause : strings.play,
-                    padding: EdgeInsets.zero,
-                    constraints: const BoxConstraints.tightFor(
-                      width: 48,
-                      height: 48,
-                    ),
-                    color: Colors.white,
-                    disabledColor: Colors.white.withValues(alpha: 0.36),
-                    iconSize: isPlaying ? 36 : 40,
-                    onPressed: playback.hasTrack
-                        ? () => ref
-                              .read(playerControllerProvider.notifier)
-                              .togglePlayPause()
-                        : null,
-                    icon: Icon(
-                      isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
-                    ),
+                    ],
                   ),
                 ),
-            ],
+                if (mobileLayout)
+                  SizedBox.square(
+                    dimension: 48,
+                    child: IconButton(
+                      key: const ValueKey('lyrics-playback-control'),
+                      tooltip: isPlaying ? strings.pause : strings.play,
+                      padding: EdgeInsets.zero,
+                      constraints: const BoxConstraints.tightFor(
+                        width: 48,
+                        height: 48,
+                      ),
+                      color: Colors.white,
+                      disabledColor: Colors.white.withValues(alpha: 0.36),
+                      iconSize: isPlaying ? 36 : 40,
+                      onPressed: playback.hasTrack
+                          ? () => ref
+                                .read(playerControllerProvider.notifier)
+                                .togglePlayPause()
+                          : null,
+                      icon: Icon(
+                        isPlaying
+                            ? Icons.pause_rounded
+                            : Icons.play_arrow_rounded,
+                      ),
+                    ),
+                  ),
+              ],
+            ),
           ),
-        ),
-        const _LyricsHeaderProgress(),
-      ],
-    ),
-  );
-}
+          const _LyricsHeaderProgress(),
+        ],
+      ),
+    );
+  }
 }
 
 class _LyricsHeaderArtwork extends StatelessWidget {
@@ -2805,7 +2820,8 @@ class _SyncedLyricsTimelineState extends ConsumerState<_SyncedLyricsTimeline>
       if (distance < 0.5) {
         return;
       }
-      if (AppPlatform.isFlutterTest && MediaQuery.disableAnimationsOf(context)) {
+      if (AppPlatform.isFlutterTest &&
+          MediaQuery.disableAnimationsOf(context)) {
         _scrollController.jumpTo(target);
         return;
       }

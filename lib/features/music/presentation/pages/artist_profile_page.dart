@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/widgets/horizontal_shelf_scroll_behavior.dart';
 import '../../../../core/widgets/painted_glass_button_style.dart';
@@ -21,6 +22,7 @@ import '../providers/music_providers.dart';
 import '../providers/subscribed_artists_controller.dart';
 import '../providers/video_preview_provider.dart';
 import '../providers/youtube_music_auth_controller.dart';
+import '../skins/skin_data_bridge.dart';
 import '../widgets/artwork_detail_scaffold.dart';
 import '../widgets/artwork_gradient_header_background.dart';
 import '../widgets/expanded_artwork_header_background.dart';
@@ -170,6 +172,12 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
         (player) => hasMiniPlayerPlayback(player.value),
       ),
     );
+    final interfaceSkin = ref.watch(
+      settingsControllerProvider.select(
+        (settings) =>
+            settings.value?.interfaceTheme ?? AppInterfaceTheme.original,
+      ),
+    );
     final miniPlayerMode = miniPlayerAppearance.mode;
     final underlayMiniPlayer =
         hasActivePlayback &&
@@ -220,24 +228,33 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
           ),
         ],
       ),
-      bottomNavigationBar: hasActivePlayback
-          ? ColoredBox(
-              color: underlayMiniPlayer
-                  ? Colors.transparent
-                  : Theme.of(context).colorScheme.surface,
-              child: SafeArea(
-                top: false,
-                child: SizedBox(
-                  height: miniPlayerHeight,
-                  child: MiniPlayer(
-                    mode: miniPlayerMode,
-                    backgroundMode: miniPlayerAppearance.backgroundMode,
-                    onOpenPlayer: _returnToPlayer,
+      bottomNavigationBar:
+          // Under a cloned interface this route keeps the faithful per-app
+          // mini player + tab bar instead of the native MiniPlayer.
+          skinnedDetailBottomChrome(
+            ref: ref,
+            context: context,
+            skin: interfaceSkin,
+            hasActivePlayback: hasActivePlayback,
+          ) ??
+          (hasActivePlayback
+              ? ColoredBox(
+                  color: underlayMiniPlayer
+                      ? Colors.transparent
+                      : Theme.of(context).colorScheme.surface,
+                  child: SafeArea(
+                    top: false,
+                    child: SizedBox(
+                      height: miniPlayerHeight,
+                      child: MiniPlayer(
+                        mode: miniPlayerMode,
+                        backgroundMode: miniPlayerAppearance.backgroundMode,
+                        onOpenPlayer: _returnToPlayer,
+                      ),
+                    ),
                   ),
-                ),
-              ),
-            )
-          : null,
+                )
+              : null),
     );
   }
 
@@ -388,195 +405,197 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
           controller: _scrollController,
           key: const ValueKey('artist-profile-scroll'),
           scrollCacheExtent: const ScrollCacheExtent.pixels(800),
-      slivers: [
-        SliverToBoxAdapter(
-          child: RepaintBoundary(
-            key: const ValueKey('artist-profile-header'),
-            child: _ArtistHeader(
-              profile: profile,
-              headerVideoUrl: videoClips.isNotEmpty
-                  ? videoClips.first.videoUrl
-                  : null,
-              onOpenVideoPreview: videoClips.isNotEmpty
-                  ? () => openVideoReel(0)
-                  : null,
-              radioLabel: strings.artistMix,
-              subscribeLabel: subscribed
-                  ? strings.unsubscribe
-                  : strings.subscribe,
-              playLabel: strings.play,
-              showSubscription: account != null,
-              subscriptionTooltip:
-                  profileLoaded && subscriptionChannelId == null
-                  ? strings.artistSubscriptionUnavailable
-                  : null,
-              subscriptionBusy:
-                  _subscriptionBusy ||
-                  profileLoading ||
-                  (account != null && subscription.isLoading),
-              radioBusy: _radioBusy,
-              canStartRadio:
-                  !_popularPlaybackBusy &&
-                  ((profile.radioPlaylistId?.trim().isNotEmpty == true &&
-                          (profile.radioSeedVideoId?.trim().isNotEmpty ==
-                                  true ||
-                              tracks.isNotEmpty ||
-                              widget.seedVideoId?.trim().isNotEmpty == true)) ||
-                      tracks.isNotEmpty ||
-                      widget.seedVideoId?.trim().isNotEmpty == true),
-              canPlayAll:
-                  profileLoaded &&
-                  !_radioBusy &&
-                  (profile.playPlaylistId?.trim().isNotEmpty == true ||
-                      tracks.isNotEmpty),
-              subscribed: subscribed,
-              playAllBusy: _popularPlaybackBusy,
-              onRadio: () => _startRadio(profile, tracks),
-              onPlayAll: () => _playArtistQueue(profile, tracks),
-              onSubscription: () {
-                if (account == null || subscriptionChannelId == null) {
-                  _showMessage(strings.artistSubscriptionUnavailable);
-                  return;
-                }
-                _toggleSubscription(
-                  account,
-                  subscriptionChannelId,
-                  subscribed,
-                  profile,
-                );
-              },
-            ),
-          ),
-        ),
-        if (profileLoading && !profileLoaded)
-          const SliverToBoxAdapter(
-            child: _ArtistStatus(
-              key: ValueKey('artist-profile-loading'),
-              child: CircularProgressIndicator(),
-            ),
-          )
-        else if (profileFailed)
-          SliverToBoxAdapter(
-            child: _ArtistStatus(
-              key: const ValueKey('artist-profile-error'),
-              icon: Icons.cloud_off_rounded,
-              message: strings.artistProfileLoadError,
-              action: FilledButton.tonalIcon(
-                onPressed: () =>
-                    ref.invalidate(artistProfileProvider(_request)),
-                icon: const Icon(Icons.refresh_rounded),
-                label: Text(strings.retry),
+          slivers: [
+            SliverToBoxAdapter(
+              child: RepaintBoundary(
+                key: const ValueKey('artist-profile-header'),
+                child: _ArtistHeader(
+                  profile: profile,
+                  headerVideoUrl: videoClips.isNotEmpty
+                      ? videoClips.first.videoUrl
+                      : null,
+                  onOpenVideoPreview: videoClips.isNotEmpty
+                      ? () => openVideoReel(0)
+                      : null,
+                  radioLabel: strings.artistMix,
+                  subscribeLabel: subscribed
+                      ? strings.unsubscribe
+                      : strings.subscribe,
+                  playLabel: strings.play,
+                  showSubscription: account != null,
+                  subscriptionTooltip:
+                      profileLoaded && subscriptionChannelId == null
+                      ? strings.artistSubscriptionUnavailable
+                      : null,
+                  subscriptionBusy:
+                      _subscriptionBusy ||
+                      profileLoading ||
+                      (account != null && subscription.isLoading),
+                  radioBusy: _radioBusy,
+                  canStartRadio:
+                      !_popularPlaybackBusy &&
+                      ((profile.radioPlaylistId?.trim().isNotEmpty == true &&
+                              (profile.radioSeedVideoId?.trim().isNotEmpty ==
+                                      true ||
+                                  tracks.isNotEmpty ||
+                                  widget.seedVideoId?.trim().isNotEmpty ==
+                                      true)) ||
+                          tracks.isNotEmpty ||
+                          widget.seedVideoId?.trim().isNotEmpty == true),
+                  canPlayAll:
+                      profileLoaded &&
+                      !_radioBusy &&
+                      (profile.playPlaylistId?.trim().isNotEmpty == true ||
+                          tracks.isNotEmpty),
+                  subscribed: subscribed,
+                  playAllBusy: _popularPlaybackBusy,
+                  onRadio: () => _startRadio(profile, tracks),
+                  onPlayAll: () => _playArtistQueue(profile, tracks),
+                  onSubscription: () {
+                    if (account == null || subscriptionChannelId == null) {
+                      _showMessage(strings.artistSubscriptionUnavailable);
+                      return;
+                    }
+                    _toggleSubscription(
+                      account,
+                      subscriptionChannelId,
+                      subscribed,
+                      profile,
+                    );
+                  },
+                ),
               ),
             ),
-          )
-        else if (tracks.isNotEmpty) ...[
-          if (videoClips.isNotEmpty) ...[
-            SliverToBoxAdapter(
-              child: _SectionTitle(
-                key: const ValueKey('artist-video-previews-title'),
-                title: strings.choose('Avances en video', 'Video previews'),
-              ),
-            ),
-            SliverToBoxAdapter(
-              child: _ArtistContent(
-                child: Padding(
-                  padding: const EdgeInsets.only(bottom: 12),
-                  child: VideoPreviewClipsStrip(
-                    clips: videoClips,
-                    onTapClip: openVideoReel,
+            if (profileLoading && !profileLoaded)
+              const SliverToBoxAdapter(
+                child: _ArtistStatus(
+                  key: ValueKey('artist-profile-loading'),
+                  child: CircularProgressIndicator(),
+                ),
+              )
+            else if (profileFailed)
+              SliverToBoxAdapter(
+                child: _ArtistStatus(
+                  key: const ValueKey('artist-profile-error'),
+                  icon: Icons.cloud_off_rounded,
+                  message: strings.artistProfileLoadError,
+                  action: FilledButton.tonalIcon(
+                    onPressed: () =>
+                        ref.invalidate(artistProfileProvider(_request)),
+                    icon: const Icon(Icons.refresh_rounded),
+                    label: Text(strings.retry),
                   ),
                 ),
+              )
+            else if (tracks.isNotEmpty) ...[
+              if (videoClips.isNotEmpty) ...[
+                SliverToBoxAdapter(
+                  child: _SectionTitle(
+                    key: const ValueKey('artist-video-previews-title'),
+                    title: strings.choose('Avances en video', 'Video previews'),
+                  ),
+                ),
+                SliverToBoxAdapter(
+                  child: _ArtistContent(
+                    child: Padding(
+                      padding: const EdgeInsets.only(bottom: 12),
+                      child: VideoPreviewClipsStrip(
+                        clips: videoClips,
+                        onTapClip: openVideoReel,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+              SliverToBoxAdapter(
+                child: _SectionTitle(
+                  key: const ValueKey('artist-popular-title'),
+                  title: strings.popularSongs,
+                ),
+              ),
+              SliverPadding(
+                padding: const EdgeInsets.fromLTRB(
+                  _artistContentHorizontalInset,
+                  0,
+                  _artistContentHorizontalInset,
+                  10,
+                ),
+                sliver: SliverList.separated(
+                  itemCount: tracks.length,
+                  separatorBuilder: (_, _) =>
+                      const SizedBox(height: appTrackRowGap),
+                  itemBuilder: (context, index) {
+                    final track = tracks[index];
+                    return Center(
+                      child: ConstrainedBox(
+                        constraints: const BoxConstraints(
+                          maxWidth: _artistContentMaxWidth,
+                        ),
+                        child: TrackResultTile(
+                          key: ValueKey('artist-popular-${track.id}'),
+                          track: track,
+                          queue: tracks,
+                          queueSourceId:
+                              'artist:${widget.artistBrowseId}:popular',
+                          onOpenPlayer: _returnToPlayer,
+                          surfaceOpacity: 0.52,
+                        ),
+                      ),
+                    );
+                  },
+                ),
+              ),
+              if (profile.songsBrowseTarget != null)
+                SliverToBoxAdapter(
+                  child: Center(
+                    child: TextButton(
+                      key: const ValueKey('artist-view-all-songs'),
+                      onPressed: () => _openAllSongs(profile),
+                      child: Text(strings.viewAll),
+                    ),
+                  ),
+                ),
+            ],
+            if (profile.albums.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _ReleaseShelf(
+                  key: const ValueKey('artist-albums-shelf'),
+                  title: strings.albums,
+                  releases: profile.albums,
+                  onOpen: _openRelease,
+                  viewAllLabel: strings.viewAll,
+                  onViewAll: () => _openAllReleases(
+                    profile,
+                    profile.albumsBrowseTarget,
+                    strings.albums,
+                    profile.albums,
+                  ),
+                ),
+              ),
+            if (profile.singles.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _ReleaseShelf(
+                  key: const ValueKey('artist-singles-shelf'),
+                  title: strings.singles,
+                  releases: profile.singles,
+                  onOpen: _openRelease,
+                  viewAllLabel: strings.viewAll,
+                  onViewAll: () => _openAllReleases(
+                    profile,
+                    profile.singlesBrowseTarget,
+                    strings.singles,
+                    profile.singles,
+                  ),
+                ),
+              ),
+            SliverToBoxAdapter(
+              child: SizedBox(
+                key: const ValueKey('artist-profile-bottom-spacer'),
+                height: bottomContentPadding + 24,
               ),
             ),
           ],
-          SliverToBoxAdapter(
-            child: _SectionTitle(
-              key: const ValueKey('artist-popular-title'),
-              title: strings.popularSongs,
-            ),
-          ),
-          SliverPadding(
-            padding: const EdgeInsets.fromLTRB(
-              _artistContentHorizontalInset,
-              0,
-              _artistContentHorizontalInset,
-              10,
-            ),
-            sliver: SliverList.separated(
-              itemCount: tracks.length,
-              separatorBuilder: (_, _) =>
-                  const SizedBox(height: appTrackRowGap),
-              itemBuilder: (context, index) {
-                final track = tracks[index];
-                return Center(
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(
-                      maxWidth: _artistContentMaxWidth,
-                    ),
-                    child: TrackResultTile(
-                      key: ValueKey('artist-popular-${track.id}'),
-                      track: track,
-                      queue: tracks,
-                      queueSourceId: 'artist:${widget.artistBrowseId}:popular',
-                      onOpenPlayer: _returnToPlayer,
-                      surfaceOpacity: 0.52,
-                    ),
-                  ),
-                );
-              },
-            ),
-          ),
-          if (profile.songsBrowseTarget != null)
-            SliverToBoxAdapter(
-              child: Center(
-                child: TextButton(
-                  key: const ValueKey('artist-view-all-songs'),
-                  onPressed: () => _openAllSongs(profile),
-                  child: Text(strings.viewAll),
-                ),
-              ),
-            ),
-        ],
-        if (profile.albums.isNotEmpty)
-          SliverToBoxAdapter(
-            child: _ReleaseShelf(
-              key: const ValueKey('artist-albums-shelf'),
-              title: strings.albums,
-              releases: profile.albums,
-              onOpen: _openRelease,
-              viewAllLabel: strings.viewAll,
-              onViewAll: () => _openAllReleases(
-                profile,
-                profile.albumsBrowseTarget,
-                strings.albums,
-                profile.albums,
-              ),
-            ),
-          ),
-        if (profile.singles.isNotEmpty)
-          SliverToBoxAdapter(
-            child: _ReleaseShelf(
-              key: const ValueKey('artist-singles-shelf'),
-              title: strings.singles,
-              releases: profile.singles,
-              onOpen: _openRelease,
-              viewAllLabel: strings.viewAll,
-              onViewAll: () => _openAllReleases(
-                profile,
-                profile.singlesBrowseTarget,
-                strings.singles,
-                profile.singles,
-              ),
-            ),
-          ),
-        SliverToBoxAdapter(
-          child: SizedBox(
-            key: const ValueKey('artist-profile-bottom-spacer'),
-            height: bottomContentPadding + 24,
-          ),
         ),
-      ],
-    ),
         Positioned(
           top: MediaQuery.paddingOf(context).top + 8,
           left: 60,
@@ -614,10 +633,14 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                             decoration: BoxDecoration(
                               color: isDark
                                   ? colors.surface.withValues(
-                                      alpha: AppPlatform.isAndroid ? 0.92 : 0.72,
+                                      alpha: AppPlatform.isAndroid
+                                          ? 0.92
+                                          : 0.72,
                                     )
                                   : colors.surface.withValues(
-                                      alpha: AppPlatform.isAndroid ? 0.95 : 0.84,
+                                      alpha: AppPlatform.isAndroid
+                                          ? 0.95
+                                          : 0.84,
                                     ),
                               borderRadius: BorderRadius.circular(999),
                               border: Border.all(
