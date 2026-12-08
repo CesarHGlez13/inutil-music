@@ -12,7 +12,6 @@ import 'core/platform/app_platform.dart';
 import 'core/startup/app_startup_coordinator.dart';
 import 'core/theme/app_colors.dart';
 import 'core/theme/app_theme.dart';
-import 'core/theme/theme_builder.dart';
 import 'core/widgets/liquid_glass_surface.dart';
 import 'core/widgets/desktop_window_shortcuts.dart';
 import 'features/music/presentation/pages/home_page.dart';
@@ -416,7 +415,6 @@ class InutilMusicApp extends ConsumerWidget {
               value?.surfaceBackgroundMode ?? SurfaceBackgroundMode.accent,
           playerFont: value?.playerFont ?? defaultPlayerFont,
           themeMode: value?.themeMode.materialMode ?? ThemeMode.system,
-          themePreset: value?.themePreset,
         );
       }),
     );
@@ -427,7 +425,6 @@ class InutilMusicApp extends ConsumerWidget {
     final surfaceBackgroundMode = appearance.surfaceBackgroundMode;
     final playerFont = appearance.playerFont;
     final themeMode = appearance.themeMode;
-    final themePreset = appearance.themePreset;
     final isDesktop = AppPlatform.isDesktop;
     final iconButtonSize = isDesktop ? 52.0 : 48.0;
     final textButtonHeight = isDesktop ? 52.0 : 48.0;
@@ -452,66 +449,29 @@ class InutilMusicApp extends ConsumerWidget {
         GlobalCupertinoLocalizations.delegate,
       ],
       themeMode: themeMode,
-      // Smooth, flicker-free re-skin when the user picks another whole-app
-      // theme preset: MaterialApp cross-fades between ThemeData instances.
-      themeAnimationDuration: const Duration(milliseconds: 280),
-      themeAnimationCurve: Curves.easeOutCubic,
-      theme: themePreset == null
-          ? _buildLightTheme(
-              accent: accent,
-              appVisualTheme: appVisualTheme,
-              appShapeStyle: appShapeStyle,
-              surfaceBackgroundMode: surfaceBackgroundMode,
-              playerFont: playerFont,
-              isDesktop: isDesktop,
-              iconButtonSize: iconButtonSize,
-              textButtonHeight: textButtonHeight,
-            )
-          : applyThemePreset(
-              _buildLightTheme(
-                accent: accent,
-                appVisualTheme: appVisualTheme,
-                appShapeStyle: appShapeStyle,
-                surfaceBackgroundMode: surfaceBackgroundMode,
-                playerFont: playerFont,
-                isDesktop: isDesktop,
-                iconButtonSize: iconButtonSize,
-                textButtonHeight: textButtonHeight,
-              ),
-              themePreset,
-            ),
-      darkTheme: themePreset == null
-          ? _buildDarkTheme(
-              accent: accent,
-              appVisualTheme: appVisualTheme,
-              appShapeStyle: appShapeStyle,
-              surfaceBackgroundMode: surfaceBackgroundMode,
-              playerFont: playerFont,
-              isDesktop: isDesktop,
-              iconButtonSize: iconButtonSize,
-              textButtonHeight: textButtonHeight,
-            )
-          : applyThemePreset(
-              _buildDarkTheme(
-                accent: accent,
-                appVisualTheme: appVisualTheme,
-                appShapeStyle: appShapeStyle,
-                surfaceBackgroundMode: surfaceBackgroundMode,
-                playerFont: playerFont,
-                isDesktop: isDesktop,
-                iconButtonSize: iconButtonSize,
-                textButtonHeight: textButtonHeight,
-              ),
-              themePreset,
-            ),
+      theme: _buildLightTheme(
+        accent: accent,
+        appVisualTheme: appVisualTheme,
+        appShapeStyle: appShapeStyle,
+        surfaceBackgroundMode: surfaceBackgroundMode,
+        playerFont: playerFont,
+        isDesktop: isDesktop,
+        iconButtonSize: iconButtonSize,
+        textButtonHeight: textButtonHeight,
+      ),
+      darkTheme: _buildDarkTheme(
+        accent: accent,
+        appVisualTheme: appVisualTheme,
+        appShapeStyle: appShapeStyle,
+        surfaceBackgroundMode: surfaceBackgroundMode,
+        playerFont: playerFont,
+        isDesktop: isDesktop,
+        iconButtonSize: iconButtonSize,
+        textButtonHeight: textButtonHeight,
+      ),
       builder: (context, child) => DesktopWindowShortcuts(
         child: ScrollNotificationObserver(
-          child: themePreset == null
-              ? (child ?? const SizedBox.shrink())
-              : PresetAtmosphereOverlay(
-                  preset: themePreset,
-                  child: child ?? const SizedBox.shrink(),
-                ),
+          child: child ?? const SizedBox.shrink(),
         ),
       ),
       // El kill switch de OTA envuelve la barrera de autenticación: una

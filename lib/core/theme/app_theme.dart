@@ -197,9 +197,7 @@ enum AppVisualTheme {
   carbonNeutral,
   inutixOriginal,
   pureBlackNeutral,
-  spotifyOled,
-  calm2026,
-  appleObsidian;
+  spotifyOled;
 
   String get code => name;
 
@@ -209,17 +207,11 @@ enum AppVisualTheme {
 
   bool get isNeutral => this != AppVisualTheme.spotifyOled;
 
-  /// iX CALM 2026 soft-minimalism preset: warm carbon instead of clinical
-  /// black, one calm lavender accent, and generous rounded geometry.
-  bool get isCalm2026 => this == AppVisualTheme.calm2026;
-
   String get displayName => switch (this) {
     AppVisualTheme.carbonNeutral => 'Carbón',
     AppVisualTheme.inutixOriginal => 'Original',
     AppVisualTheme.pureBlackNeutral => 'Negro Puro',
     AppVisualTheme.spotifyOled => 'Spotify',
-    AppVisualTheme.calm2026 => 'Calm 2026',
-    AppVisualTheme.appleObsidian => 'Apple',
   };
 
   String get subtitle => switch (this) {
@@ -227,8 +219,6 @@ enum AppVisualTheme {
     AppVisualTheme.inutixOriginal => 'Inutix clásico',
     AppVisualTheme.pureBlackNeutral => 'OLED neutro',
     AppVisualTheme.spotifyOled => 'Negro + verde',
-    AppVisualTheme.calm2026 => 'Minimalismo inmersivo',
-    AppVisualTheme.appleObsidian => 'Obsidiana + rojo',
   };
 
   Color get scaffoldDark => switch (this) {
@@ -236,8 +226,6 @@ enum AppVisualTheme {
     AppVisualTheme.inutixOriginal => const Color(0xFF070709),
     AppVisualTheme.pureBlackNeutral => const Color(0xFF000000),
     AppVisualTheme.spotifyOled => const Color(0xFF000000),
-    AppVisualTheme.calm2026 => const Color(0xFF101014),
-    AppVisualTheme.appleObsidian => const Color(0xFF1C1C1E),
   };
 
   Color get surfaceDark => switch (this) {
@@ -245,8 +233,6 @@ enum AppVisualTheme {
     AppVisualTheme.inutixOriginal => const Color(0xFF0C0C0F),
     AppVisualTheme.pureBlackNeutral => const Color(0xFF0B0B0B),
     AppVisualTheme.spotifyOled => const Color(0xFF0A0A0A),
-    AppVisualTheme.calm2026 => const Color(0xFF1A1A20),
-    AppVisualTheme.appleObsidian => const Color(0xFF2C2C2E),
   };
 
   Color get surfaceElevatedDark => switch (this) {
@@ -254,8 +240,6 @@ enum AppVisualTheme {
     AppVisualTheme.inutixOriginal => const Color(0xFF15151C),
     AppVisualTheme.pureBlackNeutral => const Color(0xFF161616),
     AppVisualTheme.spotifyOled => const Color(0xFF161616),
-    AppVisualTheme.calm2026 => const Color(0xFF22222A),
-    AppVisualTheme.appleObsidian => const Color(0xFF3A3A3C),
   };
 
   /// Fully opaque solid surface color for the floating navigation dock and
@@ -265,8 +249,6 @@ enum AppVisualTheme {
     AppVisualTheme.inutixOriginal => const Color(0xFF181820),
     AppVisualTheme.pureBlackNeutral => const Color(0xFF171717),
     AppVisualTheme.spotifyOled => const Color(0xFF171717),
-    AppVisualTheme.calm2026 => const Color(0xFF1E1E26),
-    AppVisualTheme.appleObsidian => const Color(0xFF2C2C2E),
   };
 
   Color get chipDark => switch (this) {
@@ -274,8 +256,6 @@ enum AppVisualTheme {
     AppVisualTheme.inutixOriginal => const Color(0xFF1C1C22),
     AppVisualTheme.pureBlackNeutral => const Color(0xFF1E1E1E),
     AppVisualTheme.spotifyOled => const Color(0xFF1E1E1E),
-    AppVisualTheme.calm2026 => const Color(0xFF26262E),
-    AppVisualTheme.appleObsidian => const Color(0xFF3A3A3C),
   };
 
   Color get primaryAccent => switch (this) {
@@ -283,8 +263,6 @@ enum AppVisualTheme {
     AppVisualTheme.inutixOriginal => const Color(0xFFF5F7F5),
     AppVisualTheme.pureBlackNeutral => const Color(0xFFFFFFFF),
     AppVisualTheme.spotifyOled => const Color(0xFF1ED760),
-    AppVisualTheme.calm2026 => const Color(0xFFA78BFA),
-    AppVisualTheme.appleObsidian => const Color(0xFFFA243C),
   };
 
   Color get avatarFill => switch (this) {
@@ -292,8 +270,6 @@ enum AppVisualTheme {
     AppVisualTheme.inutixOriginal => const Color(0xFF24242B),
     AppVisualTheme.pureBlackNeutral => const Color(0xFF222222),
     AppVisualTheme.spotifyOled => const Color(0xFF242424),
-    AppVisualTheme.calm2026 => const Color(0xFF26262E),
-    AppVisualTheme.appleObsidian => const Color(0xFF3A3A3C),
   };
 
   AppAccent get matchingAccent => switch (this) {
@@ -301,8 +277,6 @@ enum AppVisualTheme {
     AppVisualTheme.inutixOriginal => AppAccent.white,
     AppVisualTheme.pureBlackNeutral => AppAccent.white,
     AppVisualTheme.spotifyOled => AppAccent.green,
-    AppVisualTheme.calm2026 => AppAccent.lavender,
-    AppVisualTheme.appleObsidian => AppAccent.red,
   };
 
   static AppVisualTheme fromCode(String? code) => switch (code) {
@@ -312,8 +286,6 @@ enum AppVisualTheme {
     'pureBlackNeutral' => AppVisualTheme.pureBlackNeutral,
     'appleNoir' => AppVisualTheme.pureBlackNeutral,
     'spotifyOled' => AppVisualTheme.spotifyOled,
-    'calm2026' => AppVisualTheme.calm2026,
-    'appleObsidian' => AppVisualTheme.appleObsidian,
     _ => AppVisualTheme.carbonNeutral,
   };
 }
@@ -323,8 +295,7 @@ enum AppVisualTheme {
 enum AppShapeStyle {
   editorial,
   organic,
-  studio,
-  calm;
+  studio;
 
   String get code => name;
 
@@ -332,49 +303,42 @@ enum AppShapeStyle {
     AppShapeStyle.editorial => 'Editorial',
     AppShapeStyle.organic => 'Orgánico',
     AppShapeStyle.studio => 'Estudio',
-    AppShapeStyle.calm => 'Calm',
   };
 
   String get subtitle => switch (this) {
     AppShapeStyle.editorial => 'Bordes limpios estilo Spotify',
     AppShapeStyle.organic => 'Curvas amplias estilo Inutix',
     AppShapeStyle.studio => 'Recto y preciso estilo Hi-Fi',
-    AppShapeStyle.calm => 'Curvas suaves estilo 2026',
   };
 
   double get cardRadius => switch (this) {
     AppShapeStyle.editorial => 12.0,
     AppShapeStyle.organic => 18.0,
     AppShapeStyle.studio => 6.0,
-    AppShapeStyle.calm => 24.0,
   };
 
   double get artworkRadius => switch (this) {
     AppShapeStyle.editorial => 8.0,
     AppShapeStyle.organic => 13.0,
     AppShapeStyle.studio => 4.0,
-    AppShapeStyle.calm => 20.0,
   };
 
   double get chipRadius => switch (this) {
     AppShapeStyle.editorial => 999.0,
     AppShapeStyle.organic => 999.0,
     AppShapeStyle.studio => 8.0,
-    AppShapeStyle.calm => 999.0,
   };
 
   double get heroRadius => switch (this) {
     AppShapeStyle.editorial => 14.0,
     AppShapeStyle.organic => 22.0,
     AppShapeStyle.studio => 8.0,
-    AppShapeStyle.calm => 28.0,
   };
 
   static AppShapeStyle fromCode(String? code) => switch (code) {
     'editorial' => AppShapeStyle.editorial,
     'organic' => AppShapeStyle.organic,
     'studio' => AppShapeStyle.studio,
-    'calm' => AppShapeStyle.calm,
     _ => AppShapeStyle.organic,
   };
 }
@@ -405,44 +369,18 @@ class AppVisualThemeData extends ThemeExtension<AppVisualThemeData> {
 
 @immutable
 class AppShapeTheme extends ThemeExtension<AppShapeTheme> {
-  const AppShapeTheme({
-    required this.style,
-    this.cardRadiusOverride,
-    this.artworkRadiusOverride,
-    this.heroRadiusOverride,
-  });
+  const AppShapeTheme({required this.style});
 
   final AppShapeStyle style;
 
-  /// Per-preset geometry overrides (e.g. Apple Music's 24px cards vs Tidal's
-  /// 4px razor edges) so the whole app clones each brand's real shape system.
-  final double? cardRadiusOverride;
-  final double? artworkRadiusOverride;
-  final double? heroRadiusOverride;
-
-  double get cardRadius => cardRadiusOverride ?? style.cardRadius;
-  double get artworkRadius => artworkRadiusOverride ?? style.artworkRadius;
+  double get cardRadius => style.cardRadius;
+  double get artworkRadius => style.artworkRadius;
   double get chipRadius => style.chipRadius;
-  double get heroRadius => heroRadiusOverride ?? style.heroRadius;
+  double get heroRadius => style.heroRadius;
 
   @override
-  AppShapeTheme copyWith({
-    AppShapeStyle? style,
-    Object? cardRadiusOverride = _unchangedShapeOverride,
-    Object? artworkRadiusOverride = _unchangedShapeOverride,
-    Object? heroRadiusOverride = _unchangedShapeOverride,
-  }) => AppShapeTheme(
-    style: style ?? this.style,
-    cardRadiusOverride: identical(cardRadiusOverride, _unchangedShapeOverride)
-        ? this.cardRadiusOverride
-        : cardRadiusOverride as double?,
-    artworkRadiusOverride: identical(artworkRadiusOverride, _unchangedShapeOverride)
-        ? this.artworkRadiusOverride
-        : artworkRadiusOverride as double?,
-    heroRadiusOverride: identical(heroRadiusOverride, _unchangedShapeOverride)
-        ? this.heroRadiusOverride
-        : heroRadiusOverride as double?,
-  );
+  AppShapeTheme copyWith({AppShapeStyle? style}) =>
+      AppShapeTheme(style: style ?? this.style);
 
   @override
   AppShapeTheme lerp(ThemeExtension<AppShapeTheme>? other, double t) {
@@ -450,5 +388,3 @@ class AppShapeTheme extends ThemeExtension<AppShapeTheme> {
     return t < 0.5 ? this : other;
   }
 }
-
-const Object _unchangedShapeOverride = Object();

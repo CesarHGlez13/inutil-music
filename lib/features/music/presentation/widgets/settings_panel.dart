@@ -14,7 +14,6 @@ import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dialog.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/theme/app_theme_presets.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/theme/inutil_icons.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
@@ -496,8 +495,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         playerSaveButtonAction: state.playerSaveButtonAction,
         miniPlayerMode: state.miniPlayerMode,
         miniPlayerBackgroundMode: state.miniPlayerBackgroundMode,
-        minimalistMode: state.minimalistMode,
-        themePreset: state.themePreset,
         strings: strings,
         onThemeModeChanged: (mode) =>
             ref.read(settingsControllerProvider.notifier).setThemeMode(mode),
@@ -552,12 +549,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         onMiniPlayerBackgroundModeChanged: (mode) => ref
             .read(settingsControllerProvider.notifier)
             .setMiniPlayerBackgroundMode(mode),
-        onMinimalistModeChanged: (enabled) => ref
-            .read(settingsControllerProvider.notifier)
-            .setMinimalistMode(enabled),
-        onThemePresetChanged: (preset) => ref
-            .read(settingsControllerProvider.notifier)
-            .applyThemePreset(preset),
       ),
       _SettingsRoute.playerStyles => PlayerStyleGalleryPage(
         style: state.playerStyle,

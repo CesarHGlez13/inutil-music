@@ -2200,7 +2200,6 @@ class _RecordingPlayerController extends PlayerController {
     List<TrackInfo>? queue,
     String? queueSourceId,
     int? initialQueueIndex,
-    Duration? initialPosition,
   }) async {
     remotePlayCalls++;
     lastRemoteTrack = track;
@@ -2329,7 +2328,6 @@ class _TrackingLivePlayerController extends PlayerController {
     List<TrackInfo>? queue,
     String? queueSourceId,
     int? initialQueueIndex,
-    Duration? initialPosition,
   }) {
     publicRemoteStarts.add(track.id);
     return super.playRemote(
