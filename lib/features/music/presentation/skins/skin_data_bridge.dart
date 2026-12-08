@@ -107,7 +107,9 @@ class SkinHomeFeedData {
             ? snap.artist!.trim()
             : 'Inutix Music',
         artworkUrl: activeArtworkUrl ?? snap.thumbnailUrl,
-        eyebrow: snap.album?.trim().isNotEmpty == true ? snap.album!.trim() : null,
+        eyebrow: snap.album?.trim().isNotEmpty == true
+            ? snap.album!.trim()
+            : null,
       );
     }
     if (recentTracks.isNotEmpty) return recentTracks.first;
@@ -123,10 +125,7 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
   final firebaseProfile = ref.watch(
     inutilAuthProvider.select((auth) {
       final user = auth.currentUser ?? InutilAuthService.instance.currentUser;
-      return (
-        displayName: user?.displayName.trim(),
-        email: user?.email.trim(),
-      );
+      return (displayName: user?.displayName.trim(), email: user?.email.trim());
     }),
   );
   final ytName = ref.watch(
@@ -151,7 +150,8 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
       ? userName.trim().characters.first.toUpperCase()
       : 'M';
 
-  final history = ref.watch(historyProvider).asData?.value ?? const <LocalTrack>[];
+  final history =
+      ref.watch(historyProvider).asData?.value ?? const <LocalTrack>[];
   final library =
       ref.watch(libraryTracksProvider).asData?.value ?? const <LocalTrack>[];
   final recsAsync = ref.watch(homeRecommendationsProvider);
@@ -200,7 +200,8 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
                 eyebrow: section.title,
                 remoteTrack: track,
                 remoteQueue: sectionTracks,
-                queueSourceId: section.queueSourceId ?? 'skin-home:${section.title}',
+                queueSourceId:
+                    section.queueSourceId ?? 'skin-home:${section.title}',
               ),
             );
           }
@@ -301,7 +302,8 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
     releases: releases,
     libraryTracks: library,
     sections: sections,
-    isLoading: recsAsync.isLoading && quickPickTracks.isEmpty && recentTracks.isEmpty,
+    isLoading:
+        recsAsync.isLoading && quickPickTracks.isEmpty && recentTracks.isEmpty,
     snapshot: snapshot,
     activeArtworkUrl: activeCover,
     activeCoverAccent: activeCoverAccent,
@@ -329,10 +331,9 @@ Future<void> activateSkinMediaEntry({
       artistThumbnailUrl: artist.thumbnailUrl,
     );
     unawaited(
-      ref.read(artistProfileProvider(request).future).then<void>(
-            (_) {},
-            onError: (Object _, StackTrace _) {},
-          ),
+      ref
+          .read(artistProfileProvider(request).future)
+          .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
     );
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
@@ -379,7 +380,8 @@ Future<void> activateSkinMediaEntry({
 
   if (entry.release != null) {
     final release = entry.release!;
-    final spanish = ref.read(settingsControllerProvider).asData?.value.language ==
+    final spanish =
+        ref.read(settingsControllerProvider).asData?.value.language ==
         AppLanguage.spanish;
     await Navigator.of(context).push<void>(
       MaterialPageRoute<void>(
@@ -411,7 +413,8 @@ Future<void> activateSkinMediaEntry({
     final playFuture = player.playRemote(
       entry.remoteTrack!,
       queue: queue,
-      queueSourceId: entry.queueSourceId ?? 'skin-home:${entry.remoteTrack!.id}',
+      queueSourceId:
+          entry.queueSourceId ?? 'skin-home:${entry.remoteTrack!.id}',
     );
     if (!ref.read(listeningRoomServiceProvider).isGuest) {
       onOpenPlayer();

@@ -267,7 +267,12 @@ class SkinnedBottomNav extends StatelessWidget {
         Icons.library_music_rounded,
         'Biblioteca',
       ),
-      (settingsIndex, Icons.settings_outlined, Icons.settings_rounded, 'Ajustes'),
+      (
+        settingsIndex,
+        Icons.settings_outlined,
+        Icons.settings_rounded,
+        'Ajustes',
+      ),
     ];
     return Container(
       key: const ValueKey('skin-nav-youtube-music'),

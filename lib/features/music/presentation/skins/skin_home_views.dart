@@ -237,7 +237,8 @@ class _AppleMusicHomeView extends StatelessWidget {
                     separatorBuilder: (_, _) => const SizedBox(width: 14),
                     itemBuilder: (context, index) {
                       final entry = topPicks[index];
-                      final eyebrow = entry.eyebrow ??
+                      final eyebrow =
+                          entry.eyebrow ??
                           (index == 0 ? 'Éxitos del momento' : 'Para ti');
                       return _AppleEditorialTallCard(
                         entry: entry,
@@ -872,9 +873,7 @@ class _TidalShelf extends StatelessWidget {
                         Container(
                           decoration: BoxDecoration(
                             borderRadius: BorderRadius.circular(12),
-                            border: Border.all(
-                              color: const Color(0xFF24242A),
-                            ),
+                            border: Border.all(color: const Color(0xFF24242A)),
                           ),
                           child: SkinArtwork(
                             source: entry.artworkUrl,
@@ -1409,8 +1408,7 @@ class _YouTubeMusicHomeViewState extends State<_YouTubeMusicHomeView> {
   @override
   Widget build(BuildContext context) {
     final data = widget.data;
-    final glowColor =
-        data.activeCoverAccent ?? const Color(0xFF4A192C);
+    final glowColor = data.activeCoverAccent ?? const Color(0xFF4A192C);
 
     final quickPicks = data.quickPickTracks.isNotEmpty
         ? data.quickPickTracks
