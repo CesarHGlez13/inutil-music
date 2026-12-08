@@ -5,11 +5,19 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../services/player/player_service.dart';
+import '../../../../services/sharing/moment_clip_models.dart';
+import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_artwork_provider.dart';
+import '../providers/spotify_canvas_provider.dart';
 import '../widgets/inutil_audio_effects_sheet.dart';
+import '../widgets/inutil_logo.dart';
 import '../widgets/inutil_sleep_timer_sheet.dart';
+import '../widgets/moment_share_sheet.dart';
 import '../widgets/player_dismiss_region.dart';
+import '../widgets/spotify_canvas_video.dart';
+import '../widgets/track_library_quick_sheet.dart';
 import 'skin_data_bridge.dart';
 import 'skin_now_playing_apple.dart';
 import 'skin_now_playing_spotify.dart';
@@ -21,11 +29,16 @@ class SkinnedNowPlaying extends ConsumerWidget {
   const SkinnedNowPlaying({
     required this.skin,
     required this.onCollapse,
+    required this.visible,
     super.key,
   });
 
   final AppInterfaceTheme skin;
   final VoidCallback onCollapse;
+
+  /// Whether the player tab is on screen. Canvas/animated artwork pauses its
+  /// video while hidden so an off-stage tab never keeps decoding frames.
+  final bool visible;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -48,6 +61,9 @@ class SkinnedNowPlaying extends ConsumerWidget {
       isFavorite: isFavorite,
       context: context,
       ref: ref,
+      skin: skin,
+      artworkSource: artwork.source,
+      artworkFallbackSource: artwork.fallback,
     );
 
     final body = switch (skin) {
@@ -56,24 +72,28 @@ class SkinnedNowPlaying extends ConsumerWidget {
         artworkSource: artwork.source,
         artworkFallback: artwork.fallback,
         actions: actions,
+        visible: visible,
       ),
       AppInterfaceTheme.tidal => TidalNowPlaying(
         snapshot: snapshot,
         artworkSource: artwork.source,
         artworkFallback: artwork.fallback,
         actions: actions,
+        visible: visible,
       ),
       AppInterfaceTheme.spotify => SpotifyNowPlaying(
         snapshot: snapshot,
         artworkSource: artwork.source,
         artworkFallback: artwork.fallback,
         actions: actions,
+        visible: visible,
       ),
       AppInterfaceTheme.youtubeMusic => YouTubeMusicNowPlaying(
         snapshot: snapshot,
         artworkSource: artwork.source,
         artworkFallback: artwork.fallback,
         actions: actions,
+        visible: visible,
       ),
       AppInterfaceTheme.original => const SizedBox.shrink(),
     };
@@ -94,6 +114,9 @@ class SkinnedPlayerActions {
     required this.ref,
     required this.snapshot,
     required this.isFavorite,
+    required this.skin,
+    required this.artworkSource,
+    required this.artworkFallbackSource,
   });
 
   final PlayerController controller;
@@ -101,6 +124,29 @@ class SkinnedPlayerActions {
   final WidgetRef ref;
   final PlayerSnapshot? snapshot;
   final bool isFavorite;
+  final AppInterfaceTheme skin;
+  final String? artworkSource;
+  final String? artworkFallbackSource;
+
+  /// Per-skin accent used by the native share/save sheets so the "nuestro"
+  /// moment clip always carries the cloned app's identity.
+  Color get accentColor => switch (skin) {
+    AppInterfaceTheme.appleMusic => const Color(0xFFFA2D48),
+    AppInterfaceTheme.tidal => const Color(0xFFE2BE74),
+    AppInterfaceTheme.spotify => const Color(0xFF1ED760),
+    AppInterfaceTheme.youtubeMusic => const Color(0xFFFF0033),
+    AppInterfaceTheme.original => const Color(0xFFFFFFFF),
+  };
+
+  /// Fallback visual style for the moment clip when the user has not picked
+  /// Canvas/animated artwork in settings.
+  MomentVisualStyle get _fallbackVisualStyle => switch (skin) {
+    AppInterfaceTheme.appleMusic => MomentVisualStyle.hdCover,
+    AppInterfaceTheme.tidal => MomentVisualStyle.hdCover,
+    AppInterfaceTheme.spotify => MomentVisualStyle.canvas,
+    AppInterfaceTheme.youtubeMusic => MomentVisualStyle.hdCover,
+    AppInterfaceTheme.original => MomentVisualStyle.hdCover,
+  };
 
   Future<void> togglePlayPause() => controller.togglePlayPause();
   Future<void> playNext() => controller.playNext();
@@ -119,6 +165,354 @@ class SkinnedPlayerActions {
   Future<void> openEffects() => InutilAudioEffectsSheet.show(context);
 
   Future<void> openSleepTimer() => InutilSleepTimerSheet.show(context);
+
+  /// Opens the native "Compartir momento" clip studio with the skin's accent
+  /// and a visual style that respects the user's cover/canvas/animated choice.
+  Future<void> openShare() async {
+    final snap = snapshot;
+    if (snap == null) return;
+    final mode =
+        ref
+            .read(settingsControllerProvider)
+            .asData
+            ?.value
+            .visualBackdropMode ??
+        PlayerVisualBackdropMode.staticCover;
+    final visualStyle = switch (mode) {
+      PlayerVisualBackdropMode.videoCanvas => MomentVisualStyle.canvas,
+      PlayerVisualBackdropMode.appleAnimatedArtwork ||
+      PlayerVisualBackdropMode.subtleMotion => MomentVisualStyle.animatedCover,
+      PlayerVisualBackdropMode.staticCover => _fallbackVisualStyle,
+    };
+    await showMomentShareSheet(
+      context: context,
+      initialMode: MomentClipMode.player,
+      visualStyle: visualStyle,
+      artworkSource: artworkSource,
+      artworkFallbackSource: artworkFallbackSource,
+      accentColor: accentColor,
+    );
+  }
+
+  /// Opens the native library quick sheet (the real "Guardar" picker) so the
+  /// cloned players never duplicate a placebo button.
+  Future<void> openSave() async {
+    final snap = snapshot;
+    if (snap == null) return;
+    await showTrackLibraryQuickSheet(
+      context: context,
+      ref: ref,
+      snapshot: snap,
+      savedTrackId: snap.trackId,
+      artworkSource: artworkSource,
+      artworkFallbackSource: artworkFallbackSource,
+      accentColor: accentColor,
+    );
+  }
+
+  /// Subtle per-skin overflow menu ("..." button) replacing the old direct
+  /// jump to the equalizer.
+  Future<void> openOverflowMenu() async {
+    final entries = <(IconData, String, Future<void> Function())>[
+      (Icons.ios_share_rounded, 'Compartir momento', openShare),
+      (Icons.wallpaper_rounded, 'Estilo de portada', openArtworkStyleSheet),
+      (Icons.lyrics_rounded, 'Letras', openLyrics),
+      (Icons.queue_music_rounded, 'Cola', openQueue),
+      (Icons.equalizer_rounded, 'Efectos y ecualizador', openEffects),
+      (Icons.timelapse_rounded, 'Temporizador', openSleepTimer),
+    ];
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => SafeArea(
+        child: Container(
+          margin: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: skin.surfaceColor,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: skin.borderColor),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              for (final (icon, label, run) in entries)
+                ListTile(
+                  leading: Icon(icon, color: accentColor, size: 22),
+                  title: Text(
+                    label,
+                    style: TextStyle(
+                      color: skin.onSurfaceColor,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(run());
+                  },
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+
+  /// Bottom sheet with the three cover styles (Portada / Spotify Canvas /
+  /// Apple animada) wired to the real settings setters.
+  Future<void> openArtworkStyleSheet() async {
+    final settings = ref.read(settingsControllerProvider).asData?.value;
+    final canvasOn = settings?.spotifyCanvasEnabled ?? false;
+    final animatedOn = settings?.appleAnimatedArtworkEnabled ?? false;
+    await showModalBottomSheet<void>(
+      context: context,
+      backgroundColor: Colors.transparent,
+      builder: (sheetContext) => SafeArea(
+        child: Container(
+          margin: const EdgeInsets.all(12),
+          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+          decoration: BoxDecoration(
+            color: skin.surfaceColor,
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(color: skin.borderColor),
+          ),
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            crossAxisAlignment: CrossAxisAlignment.start,
+            children: [
+              Row(
+                children: [
+                  const InutilLogo(size: 16),
+                  const SizedBox(width: 8),
+                  Text(
+                    'Portada del reproductor',
+                    style: TextStyle(
+                      color: skin.onSurfaceColor,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ],
+              ),
+              const SizedBox(height: 4),
+              Text(
+                'Elige cómo aparece el arte: portada fija, Spotify Canvas o portada animada de Apple Music.',
+                style: TextStyle(
+                  color: skin.mutedTextColor,
+                  fontSize: 12,
+                  height: 1.3,
+                ),
+              ),
+              const SizedBox(height: 12),
+              _ArtworkStyleOption(
+                icon: Icons.hd_rounded,
+                label: 'Portada',
+                description: 'Imagen fija del álbum',
+                selected: !canvasOn && !animatedOn,
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  final notifier = ref.read(settingsControllerProvider.notifier);
+                  unawaited(notifier.setSpotifyCanvasEnabled(false));
+                  unawaited(notifier.setAppleAnimatedArtworkEnabled(false));
+                },
+              ),
+              _ArtworkStyleOption(
+                icon: Icons.auto_awesome_motion_rounded,
+                label: 'Spotify Canvas',
+                description: 'Vídeo corto en bucle del tema',
+                selected: canvasOn,
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(
+                    ref
+                        .read(settingsControllerProvider.notifier)
+                        .setSpotifyCanvasEnabled(true),
+                  );
+                },
+              ),
+              _ArtworkStyleOption(
+                icon: Icons.auto_awesome_rounded,
+                label: 'Apple Music animada',
+                description: 'Portada animada de Apple Music',
+                selected: animatedOn,
+                onTap: () {
+                  Navigator.of(sheetContext).pop();
+                  unawaited(
+                    ref
+                        .read(settingsControllerProvider.notifier)
+                        .setAppleAnimatedArtworkEnabled(true),
+                  );
+                },
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _ArtworkStyleOption extends StatelessWidget {
+  const _ArtworkStyleOption({
+    required this.icon,
+    required this.label,
+    required this.description,
+    required this.selected,
+    required this.onTap,
+  });
+
+  final IconData icon;
+  final String label;
+  final String description;
+  final bool selected;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    final scheme = Theme.of(context).colorScheme;
+    final accent = selected ? scheme.primary : scheme.onSurfaceVariant;
+    return InkWell(
+      onTap: onTap,
+      borderRadius: BorderRadius.circular(12),
+      child: Container(
+        margin: const EdgeInsets.only(bottom: 8),
+        padding: const EdgeInsets.all(12),
+        decoration: BoxDecoration(
+          color: selected
+              ? scheme.primary.withValues(alpha: 0.12)
+              : Colors.transparent,
+          borderRadius: BorderRadius.circular(12),
+          border: Border.all(
+            color: selected ? scheme.primary : scheme.outlineVariant,
+          ),
+        ),
+        child: Row(
+          children: [
+            Icon(icon, color: accent, size: 22),
+            const SizedBox(width: 12),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    label,
+                    style: TextStyle(
+                      color: scheme.onSurface,
+                      fontSize: 14,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                  Text(
+                    description,
+                    style: TextStyle(
+                      color: scheme.onSurfaceVariant,
+                      fontSize: 11.5,
+                    ),
+                  ),
+                ],
+              ),
+            ),
+            Icon(
+              selected
+                  ? Icons.radio_button_checked_rounded
+                  : Icons.radio_button_off_rounded,
+              color: accent,
+              size: 20,
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Renders the Now Playing artwork honoring the user's cover choice:
+/// Spotify Canvas video, Apple animated artwork, or the static cover. Falls
+/// back to the static cover whenever the dynamic asset has not resolved yet.
+class SkinNowPlayingArtwork extends ConsumerWidget {
+  const SkinNowPlayingArtwork({
+    required this.snapshot,
+    required this.artworkSource,
+    required this.artworkFallbackSource,
+    required this.visible,
+    this.borderRadius = 14,
+    super.key,
+  });
+
+  final PlayerSnapshot? snapshot;
+  final String? artworkSource;
+  final String? artworkFallbackSource;
+  final bool visible;
+  final double borderRadius;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snap = snapshot;
+    final settings = ref.watch(settingsControllerProvider).asData?.value;
+    final mode =
+        settings?.visualBackdropMode ?? PlayerVisualBackdropMode.staticCover;
+    final title = snap?.title?.trim() ?? '';
+    final artist = snap?.artist?.trim() ?? '';
+    final hasTrack = title.isNotEmpty || artist.isNotEmpty;
+    final isPlaying = visible && (snap?.wantsToPlay ?? false);
+
+    // Only resolve the dynamic asset while the player tab is on screen so an
+    // Offstage shell never fires canvas/animated network lookups.
+    Widget? dynamicMedia;
+    if (visible &&
+        hasTrack &&
+        (mode == PlayerVisualBackdropMode.videoCanvas ||
+            mode == PlayerVisualBackdropMode.appleAnimatedArtwork)) {
+      final Uri? url = mode == PlayerVisualBackdropMode.videoCanvas
+          ? ref
+                .watch(
+                  spotifyCanvasUrlProvider(
+                    SpotifyCanvasTrack(
+                      title,
+                      artist,
+                      snap?.duration ?? Duration.zero,
+                    ),
+                  ),
+                )
+                .value
+          : ref
+                .watch(
+                  appleAnimatedArtworkUrlProvider((
+                    title: title,
+                    artist: artist,
+                    album: snap?.album ?? '',
+                    preferVertical: false,
+                  )),
+                )
+                .value;
+      if (url != null) {
+        dynamicMedia = SpotifyCanvasVideo(
+          url: url,
+          isPlaying: isPlaying,
+          coverPath: artworkSource,
+          autoFitInsetArtwork: true,
+        );
+      }
+    }
+
+    // The static cover stays mounted underneath so the artwork never flashes
+    // empty while the video bufferizes or falls back on error.
+    return ClipRRect(
+      borderRadius: BorderRadius.circular(borderRadius),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          SkinArtwork(
+            source: artworkSource,
+            fallbackSource: artworkFallbackSource,
+            borderRadius: 0,
+            cacheWidth: 900,
+          ),
+          ?dynamicMedia,
+        ],
+      ),
+    );
+  }
 }
 
 /// Reusable seek bar with monospace-capable timestamps.
@@ -160,7 +554,6 @@ class SkinnedSeekBar extends StatelessWidget {
           ),
           child: Slider(
             value: value.clamp(0.0, 1.0),
-            onChangeStart: (_) {},
             onChanged: total.inMilliseconds > 0
                 ? (fraction) {
                     unawaited(

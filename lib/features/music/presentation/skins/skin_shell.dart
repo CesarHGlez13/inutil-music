@@ -106,6 +106,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell> {
               child: SkinnedNowPlaying(
                 skin: skin,
                 onCollapse: widget.onCollapsePlayer,
+                visible: playerVisible,
               ),
             ),
           // Mini-player docked above the navigation chrome.

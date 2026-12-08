@@ -5,6 +5,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../services/player/player_service.dart';
 import '../providers/music_providers.dart';
+import '../widgets/inutil_logo.dart';
 import 'skin_data_bridge.dart';
 import 'skin_now_playing.dart';
 
@@ -17,6 +18,7 @@ class AppleMusicNowPlaying extends StatelessWidget {
     required this.artworkSource,
     required this.artworkFallback,
     required this.actions,
+    required this.visible,
     super.key,
   });
 
@@ -24,6 +26,7 @@ class AppleMusicNowPlaying extends StatelessWidget {
   final String? artworkSource;
   final String? artworkFallback;
   final SkinnedPlayerActions actions;
+  final bool visible;
 
   @override
   Widget build(BuildContext context) {
@@ -71,19 +74,33 @@ class AppleMusicNowPlaying extends StatelessWidget {
                       ),
                     ),
                     const Expanded(
-                      child: Text(
-                        'ESTÁS ESCUCHANDO',
-                        textAlign: TextAlign.center,
-                        style: TextStyle(
-                          color: Color(0xFFB8B8BE),
-                          fontSize: 10.5,
-                          letterSpacing: 1.6,
-                          fontWeight: FontWeight.w600,
-                        ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          // Sello discreto de Inutix Music en el header.
+                          Opacity(
+                            opacity: 0.85,
+                            child: InutilLogo(size: 12),
+                          ),
+                          SizedBox(width: 6),
+                          Flexible(
+                            child: Text(
+                              'ESTÁS ESCUCHANDO',
+                              textAlign: TextAlign.center,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Color(0xFFB8B8BE),
+                                fontSize: 10.5,
+                                letterSpacing: 1.6,
+                                fontWeight: FontWeight.w600,
+                              ),
+                            ),
+                          ),
+                        ],
                       ),
                     ),
                     IconButton(
-                      onPressed: actions.openEffects,
+                      onPressed: actions.openOverflowMenu,
                       icon: const Icon(
                         Icons.more_horiz_rounded,
                         color: Colors.white,
@@ -98,11 +115,14 @@ class AppleMusicNowPlaying extends StatelessWidget {
                   child: Center(
                     child: AspectRatio(
                       aspectRatio: 1,
-                      child: SkinArtwork(
-                        source: artworkSource,
-                        fallbackSource: artworkFallback,
-                        borderRadius: 18,
-                        cacheWidth: 900,
+                      child: GestureDetector(
+                        onTap: actions.openArtworkStyleSheet,
+                        child: SkinNowPlayingArtwork(
+                          snapshot: snap,
+                          artworkSource: artworkSource,
+                          artworkFallbackSource: artworkFallback,
+                          visible: visible,
+                        ),
                       ),
                     ),
                   ),
@@ -318,6 +338,7 @@ class TidalNowPlaying extends ConsumerWidget {
     required this.artworkSource,
     required this.artworkFallback,
     required this.actions,
+    required this.visible,
     super.key,
   });
 
@@ -325,6 +346,7 @@ class TidalNowPlaying extends ConsumerWidget {
   final String? artworkSource;
   final String? artworkFallback;
   final SkinnedPlayerActions actions;
+  final bool visible;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -361,13 +383,24 @@ class TidalNowPlaying extends ConsumerWidget {
                 Expanded(
                   child: Column(
                     children: [
-                      const Text(
-                        'REPRODUCIENDO DESDE',
-                        style: TextStyle(
-                          color: Color(0xFF8C8D96),
-                          fontSize: 9.5,
-                          letterSpacing: 1.4,
-                        ),
+                      const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          // Sello discreto de Inutix Music en el header.
+                          Opacity(
+                            opacity: 0.85,
+                            child: InutilLogo(size: 11),
+                          ),
+                          SizedBox(width: 5),
+                          Text(
+                            'REPRODUCIENDO DESDE',
+                            style: TextStyle(
+                              color: Color(0xFF8C8D96),
+                              fontSize: 9.5,
+                              letterSpacing: 1.4,
+                            ),
+                          ),
+                        ],
                       ),
                       const SizedBox(height: 2),
                       Text(
@@ -394,6 +427,13 @@ class TidalNowPlaying extends ConsumerWidget {
                         ? const Color(0xFFE2BE74)
                         : const Color(0xFFD8D8DF),
                     size: 24,
+                  ),
+                ),
+                IconButton(
+                  onPressed: actions.openOverflowMenu,
+                  icon: const Icon(
+                    Icons.more_horiz_rounded,
+                    color: Color(0xFFD8D8DF),
                   ),
                 ),
               ],
@@ -435,11 +475,14 @@ class TidalNowPlaying extends ConsumerWidget {
                     child: Stack(
                       children: [
                         Positioned.fill(
-                          child: SkinArtwork(
-                            source: artworkSource,
-                            fallbackSource: artworkFallback,
-                            borderRadius: 12,
-                            cacheWidth: 900,
+                          child: GestureDetector(
+                            onTap: actions.openArtworkStyleSheet,
+                            child: SkinNowPlayingArtwork(
+                              snapshot: snap,
+                              artworkSource: artworkSource,
+                              artworkFallbackSource: artworkFallback,
+                              visible: visible,
+                            ),
                           ),
                         ),
                         Positioned(

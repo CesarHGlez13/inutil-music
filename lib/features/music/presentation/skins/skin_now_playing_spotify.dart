@@ -1,7 +1,7 @@
 import 'package:flutter/material.dart';
 
 import '../../../../services/player/player_service.dart';
-import 'skin_data_bridge.dart';
+import '../widgets/inutil_logo.dart';
 import 'skin_now_playing.dart';
 
 /// Spotify full-screen player: tinted dynamic canvas backdrop, large square
@@ -13,6 +13,7 @@ class SpotifyNowPlaying extends StatelessWidget {
     required this.artworkSource,
     required this.artworkFallback,
     required this.actions,
+    required this.visible,
     super.key,
   });
 
@@ -20,6 +21,7 @@ class SpotifyNowPlaying extends StatelessWidget {
   final String? artworkSource;
   final String? artworkFallback;
   final SkinnedPlayerActions actions;
+  final bool visible;
 
   @override
   Widget build(BuildContext context) {
@@ -57,19 +59,33 @@ class SpotifyNowPlaying extends StatelessWidget {
                     ),
                   ),
                   const Expanded(
-                    child: Text(
-                      'TOCANDO DESDE TU BIBLIOTECA',
-                      textAlign: TextAlign.center,
-                      style: TextStyle(
-                        color: Colors.white70,
-                        fontSize: 10.5,
-                        letterSpacing: 1.5,
-                        fontWeight: FontWeight.w700,
-                      ),
+                    child: Row(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        // Sello discreto de Inutix Music en el header.
+                        Opacity(
+                          opacity: 0.85,
+                          child: InutilLogo(size: 12),
+                        ),
+                        SizedBox(width: 6),
+                        Flexible(
+                          child: Text(
+                            'TOCANDO DESDE TU BIBLIOTECA',
+                            textAlign: TextAlign.center,
+                            overflow: TextOverflow.ellipsis,
+                            style: TextStyle(
+                              color: Colors.white70,
+                              fontSize: 10.5,
+                              letterSpacing: 1.5,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ),
+                      ],
                     ),
                   ),
                   IconButton(
-                    onPressed: actions.openEffects,
+                    onPressed: actions.openOverflowMenu,
                     icon: const Icon(
                       Icons.more_horiz_rounded,
                       color: Colors.white,
@@ -95,11 +111,14 @@ class SpotifyNowPlaying extends StatelessWidget {
                           ),
                         ],
                       ),
-                      child: SkinArtwork(
-                        source: artworkSource,
-                        fallbackSource: artworkFallback,
-                        borderRadius: 10,
-                        cacheWidth: 900,
+                      child: GestureDetector(
+                        onTap: actions.openArtworkStyleSheet,
+                        child: SkinNowPlayingArtwork(
+                          snapshot: snap,
+                          artworkSource: artworkSource,
+                          artworkFallbackSource: artworkFallback,
+                          visible: visible,
+                        ),
                       ),
                     ),
                   ),
@@ -287,6 +306,7 @@ class YouTubeMusicNowPlaying extends StatefulWidget {
     required this.artworkSource,
     required this.artworkFallback,
     required this.actions,
+    required this.visible,
     super.key,
   });
 
@@ -294,6 +314,7 @@ class YouTubeMusicNowPlaying extends StatefulWidget {
   final String? artworkSource;
   final String? artworkFallback;
   final SkinnedPlayerActions actions;
+  final bool visible;
 
   @override
   State<YouTubeMusicNowPlaying> createState() =>
@@ -335,6 +356,12 @@ class _YouTubeMusicNowPlayingState extends State<YouTubeMusicNowPlaying> {
                     ),
                   ),
                   const Spacer(),
+                  // Sello discreto de Inutix Music en el header.
+                  const Opacity(
+                    opacity: 0.85,
+                    child: InutilLogo(size: 12),
+                  ),
+                  const SizedBox(width: 8),
                   SegmentedButton<bool>(
                     showSelectedIcon: false,
                     style: SegmentedButton.styleFrom(
@@ -367,11 +394,14 @@ class _YouTubeMusicNowPlayingState extends State<YouTubeMusicNowPlaying> {
                     scale: _coverStage ? 1.0 : 0.82,
                     child: AspectRatio(
                       aspectRatio: 1,
-                      child: SkinArtwork(
-                        source: widget.artworkSource,
-                        fallbackSource: widget.artworkFallback,
-                        borderRadius: 12,
-                        cacheWidth: 900,
+                      child: GestureDetector(
+                        onTap: widget.actions.openArtworkStyleSheet,
+                        child: SkinNowPlayingArtwork(
+                          snapshot: snap,
+                          artworkSource: widget.artworkSource,
+                          artworkFallbackSource: widget.artworkFallback,
+                          visible: widget.visible,
+                        ),
                       ),
                     ),
                   ),
@@ -404,7 +434,7 @@ class _YouTubeMusicNowPlayingState extends State<YouTubeMusicNowPlaying> {
                     ),
                   ),
                   const SizedBox(height: 12),
-                  // Like / Dislike / Save pill row (YTM).
+                  // Like / Save / Share pill row (YTM real, sin placebos).
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                     children: [
@@ -415,19 +445,14 @@ class _YouTubeMusicNowPlayingState extends State<YouTubeMusicNowPlaying> {
                         active: widget.actions.isFavorite,
                       ),
                       _YtmPill(
-                        icon: Icons.thumb_down_off_alt_rounded,
-                        label: 'No me gusta',
-                        onTap: widget.actions.openQueue,
-                      ),
-                      _YtmPill(
                         icon: Icons.playlist_add_rounded,
                         label: 'Guardar',
-                        onTap: widget.actions.openQueue,
+                        onTap: widget.actions.openSave,
                       ),
                       _YtmPill(
                         icon: Icons.ios_share_rounded,
                         label: 'Compartir',
-                        onTap: widget.actions.openEffects,
+                        onTap: widget.actions.openShare,
                       ),
                     ],
                   ),

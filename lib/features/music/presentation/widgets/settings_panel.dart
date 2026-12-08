@@ -823,6 +823,23 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     final appearanceItems = <Widget>[
       if (_matchesSettingsQuery(
         query,
+        'interfaz skins apple music tidal spotify youtube music apariencia theme skins interface',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-interface-theme'),
+          glyph: InutilGlyph.palette,
+          title: strings.choose(
+            'Interfaz de la app',
+            'App interface',
+          ),
+          subtitle: strings.choose(
+            'Clona Apple Music, TIDAL, Spotify o YouTube Music — o vuelve a la interfaz original',
+            'Clone Apple Music, TIDAL, Spotify or YouTube Music — or return to the original interface',
+          ),
+          onTap: () => _openRoute(_SettingsRoute.appearance),
+        ),
+      if (_matchesSettingsQuery(
+        query,
         '${strings.appearance} tema oscuro claro acento color mini reproductor canvas portada animada apariencia theme accent mini player',
       ))
         _SettingsEntryCard(
@@ -1174,24 +1191,27 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                   ],
                 ),
               ),
-            if (servicesItems.isNotEmpty)
+            if (appearanceItems.isNotEmpty)
               _buildFilteredGroup(
                 titleKey: const ValueKey('settings-first-section-title'),
                 title: strings.choose(
-                  'Servicios y bibliotecas',
-                  'Services & libraries',
+                  'Interfaz y apariencia',
+                  'Interface & appearance',
                 ),
-                items: servicesItems,
-              ),
-            if (appearanceItems.isNotEmpty)
-              _buildFilteredGroup(
-                title: strings.appearance,
                 items: appearanceItems,
               ),
             if (playbackItems.isNotEmpty)
               _buildFilteredGroup(
                 title: strings.playback,
                 items: playbackItems,
+              ),
+            if (servicesItems.isNotEmpty)
+              _buildFilteredGroup(
+                title: strings.choose(
+                  'Servicios y bibliotecas',
+                  'Services & libraries',
+                ),
+                items: servicesItems,
               ),
             if (generalItems.isNotEmpty)
               _buildFilteredGroup(title: strings.general, items: generalItems),

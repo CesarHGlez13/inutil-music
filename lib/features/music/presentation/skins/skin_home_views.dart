@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_interface_theme.dart';
 import '../pages/remote_collection_detail_page.dart';
 import '../providers/music_providers.dart';
+import '../widgets/inutil_logo.dart';
 import 'skin_data_bridge.dart';
 
 /// Renders the active cloned music-app Home screen connected to Inutix Music's
@@ -142,14 +143,27 @@ class _AppleMusicHomeView extends StatelessWidget {
                   child: Row(
                     children: [
                       const Expanded(
-                        child: Text(
-                          'Inicio',
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: 34,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.8,
-                          ),
+                        child: Row(
+                          children: [
+                            // Marca sutil de Inutix Music en el tema clonado.
+                            Opacity(
+                              opacity: 0.9,
+                              child: InutilLogo(size: 18),
+                            ),
+                            SizedBox(width: 8),
+                            Flexible(
+                              child: Text(
+                                'Inicio',
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 34,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.8,
+                                ),
+                              ),
+                            ),
+                          ],
                         ),
                       ),
                       GestureDetector(
@@ -543,23 +557,8 @@ class _TidalHomeView extends ConsumerWidget {
                       // Minimal OpenTune / TIDAL brand row + settings gear
                       Row(
                         children: [
-                          Container(
-                            width: 24,
-                            height: 24,
-                            decoration: BoxDecoration(
-                              shape: BoxShape.circle,
-                              border: Border.all(
-                                color: const Color(0xFF6DA6FF),
-                                width: 1.5,
-                              ),
-                            ),
-                            alignment: Alignment.center,
-                            child: const Icon(
-                              Icons.graphic_eq_rounded,
-                              size: 13,
-                              color: Color(0xFF6DA6FF),
-                            ),
-                          ),
+                          // Marca sutil de Inutix Music en el tema clonado.
+                          const InutilLogo(size: 20),
                           const SizedBox(width: 10),
                           const Text(
                             'OpenTune',
@@ -1019,6 +1018,12 @@ class _SpotifyHomeViewState extends State<_SpotifyHomeView> {
                           ),
                         ),
                         const SizedBox(width: 10),
+                        // Marca sutil de Inutix Music en el tema clonado.
+                        const Opacity(
+                          opacity: 0.9,
+                          child: InutilLogo(size: 16),
+                        ),
+                        const SizedBox(width: 10),
                         for (final item in const [
                           (_SpotifyHomeFilter.all, 'Todo'),
                           (_SpotifyHomeFilter.music, 'Música'),
@@ -1458,32 +1463,8 @@ class _YouTubeMusicHomeViewState extends State<_YouTubeMusicHomeView> {
                       padding: const EdgeInsets.fromLTRB(16, 12, 12, 12),
                       child: Row(
                         children: [
-                          Container(
-                            width: 28,
-                            height: 28,
-                            decoration: const BoxDecoration(
-                              color: Color(0xFFFF0033),
-                              shape: BoxShape.circle,
-                            ),
-                            alignment: Alignment.center,
-                            child: Container(
-                              width: 18,
-                              height: 18,
-                              decoration: BoxDecoration(
-                                shape: BoxShape.circle,
-                                border: Border.all(
-                                  color: Colors.white,
-                                  width: 1.4,
-                                ),
-                              ),
-                              alignment: Alignment.center,
-                              child: const Icon(
-                                Icons.play_arrow_rounded,
-                                size: 12,
-                                color: Colors.white,
-                              ),
-                            ),
-                          ),
+                          // Marca sutil de Inutix Music en el tema clonado.
+                          const InutilLogo(size: 22),
                           const SizedBox(width: 8),
                           const Text(
                             'Music',
