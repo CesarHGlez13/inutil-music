@@ -405,18 +405,44 @@ class AppVisualThemeData extends ThemeExtension<AppVisualThemeData> {
 
 @immutable
 class AppShapeTheme extends ThemeExtension<AppShapeTheme> {
-  const AppShapeTheme({required this.style});
+  const AppShapeTheme({
+    required this.style,
+    this.cardRadiusOverride,
+    this.artworkRadiusOverride,
+    this.heroRadiusOverride,
+  });
 
   final AppShapeStyle style;
 
-  double get cardRadius => style.cardRadius;
-  double get artworkRadius => style.artworkRadius;
+  /// Per-preset geometry overrides (e.g. Apple Music's 24px cards vs Tidal's
+  /// 4px razor edges) so the whole app clones each brand's real shape system.
+  final double? cardRadiusOverride;
+  final double? artworkRadiusOverride;
+  final double? heroRadiusOverride;
+
+  double get cardRadius => cardRadiusOverride ?? style.cardRadius;
+  double get artworkRadius => artworkRadiusOverride ?? style.artworkRadius;
   double get chipRadius => style.chipRadius;
-  double get heroRadius => style.heroRadius;
+  double get heroRadius => heroRadiusOverride ?? style.heroRadius;
 
   @override
-  AppShapeTheme copyWith({AppShapeStyle? style}) =>
-      AppShapeTheme(style: style ?? this.style);
+  AppShapeTheme copyWith({
+    AppShapeStyle? style,
+    Object? cardRadiusOverride = _unchangedShapeOverride,
+    Object? artworkRadiusOverride = _unchangedShapeOverride,
+    Object? heroRadiusOverride = _unchangedShapeOverride,
+  }) => AppShapeTheme(
+    style: style ?? this.style,
+    cardRadiusOverride: identical(cardRadiusOverride, _unchangedShapeOverride)
+        ? this.cardRadiusOverride
+        : cardRadiusOverride as double?,
+    artworkRadiusOverride: identical(artworkRadiusOverride, _unchangedShapeOverride)
+        ? this.artworkRadiusOverride
+        : artworkRadiusOverride as double?,
+    heroRadiusOverride: identical(heroRadiusOverride, _unchangedShapeOverride)
+        ? this.heroRadiusOverride
+        : heroRadiusOverride as double?,
+  );
 
   @override
   AppShapeTheme lerp(ThemeExtension<AppShapeTheme>? other, double t) {
@@ -424,3 +450,5 @@ class AppShapeTheme extends ThemeExtension<AppShapeTheme> {
     return t < 0.5 ? this : other;
   }
 }
+
+const Object _unchangedShapeOverride = Object();

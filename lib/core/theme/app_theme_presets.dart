@@ -83,7 +83,7 @@ enum AppThemePreset {
   AppShapeStyle get shapeStyle => switch (this) {
     AppThemePreset.appleMusic => AppShapeStyle.organic,
     AppThemePreset.spotify => AppShapeStyle.editorial,
-    AppThemePreset.tidal => AppShapeStyle.editorial,
+    AppThemePreset.tidal => AppShapeStyle.studio,
     AppThemePreset.youtubeMusic => AppShapeStyle.editorial,
     AppThemePreset.soundCloud => AppShapeStyle.organic,
     AppThemePreset.ixCalm => AppShapeStyle.calm,
