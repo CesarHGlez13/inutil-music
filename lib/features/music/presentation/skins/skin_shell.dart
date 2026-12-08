@@ -84,7 +84,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell> {
     final playerVisible = widget.selectedIndex == widget.playerIndex;
     final navHeight = SkinnedBottomNav.barHeightFor(skin);
 
-    return DefaultTextStyle(
+    return DefaultTextStyle.merge(
       style: TextStyle(fontFamily: skin.brandFontFamily),
       child: ColoredBox(
         color: skin.canvasColor,

@@ -293,6 +293,15 @@ ThemeData applyInterfaceThemeOverride(
         borderSide: BorderSide.none,
       ),
     ),
+    // Propagate the brand typeface through the ThemeData so Material/Scaffold/
+    // Card/Dialog and pushed routes inherit it (DefaultTextStyle alone is
+    // reset by Material widgets).
+    textTheme: skin.brandFontFamily == null
+        ? base.textTheme
+        : base.textTheme.apply(fontFamily: skin.brandFontFamily),
+    primaryTextTheme: skin.brandFontFamily == null
+        ? base.primaryTextTheme
+        : base.primaryTextTheme.apply(fontFamily: skin.brandFontFamily),
     extensions: existingExtensions.values,
   );
 }
