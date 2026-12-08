@@ -19,6 +19,7 @@ class AppleMusicNowPlaying extends StatelessWidget {
     required this.artworkFallback,
     required this.actions,
     required this.visible,
+    required this.onCollapse,
     this.artworkKey,
     this.morphAnimation,
     this.hideArtwork = false,
@@ -30,6 +31,9 @@ class AppleMusicNowPlaying extends StatelessWidget {
   final String? artworkFallback;
   final SkinnedPlayerActions actions;
   final bool visible;
+
+  /// Collapses the full-screen player back to the mini-player.
+  final VoidCallback onCollapse;
 
   /// Key attached to the large cover for the Apple Music morph transition.
   final Key? artworkKey;
@@ -95,7 +99,7 @@ class AppleMusicNowPlaying extends StatelessWidget {
                 child: Row(
                   children: [
                     IconButton(
-                      onPressed: () => Navigator.of(context).maybePop(),
+                      onPressed: onCollapse,
                       icon: const Icon(
                         Icons.keyboard_arrow_down_rounded,
                         color: Colors.white,
@@ -394,6 +398,7 @@ class TidalNowPlaying extends ConsumerWidget {
     required this.artworkFallback,
     required this.actions,
     required this.visible,
+    required this.onCollapse,
     super.key,
   });
 
@@ -402,6 +407,9 @@ class TidalNowPlaying extends ConsumerWidget {
   final String? artworkFallback;
   final SkinnedPlayerActions actions;
   final bool visible;
+
+  /// Collapses the full-screen player back to the mini-player.
+  final VoidCallback onCollapse;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -427,7 +435,7 @@ class TidalNowPlaying extends ConsumerWidget {
             child: Row(
               children: [
                 IconButton(
-                  onPressed: () => Navigator.of(context).maybePop(),
+                  onPressed: onCollapse,
                   icon: const Icon(
                     Icons.keyboard_arrow_down_rounded,
                     color: Color(0xFFD8D8DF),

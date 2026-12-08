@@ -5,7 +5,7 @@ import '../widgets/inutil_logo.dart';
 import 'skin_now_playing.dart';
 
 /// Spotify full-screen player: tinted dynamic canvas backdrop, large square
-/// cover with soft shadow, green circular play button, and the classic
+/// cover with soft shadow, white circular play button, and the classic
 /// shuffle / heart / devices / queue action row.
 class SpotifyNowPlaying extends StatelessWidget {
   const SpotifyNowPlaying({
@@ -14,6 +14,7 @@ class SpotifyNowPlaying extends StatelessWidget {
     required this.artworkFallback,
     required this.actions,
     required this.visible,
+    required this.onCollapse,
     this.backdropColor,
     super.key,
   });
@@ -23,6 +24,9 @@ class SpotifyNowPlaying extends StatelessWidget {
   final String? artworkFallback;
   final SkinnedPlayerActions actions;
   final bool visible;
+
+  /// Collapses the full-screen player back to the mini-player.
+  final VoidCallback onCollapse;
 
   /// Dominant artwork color used to tint the top of the dynamic backdrop,
   /// exactly like the real Spotify gradient extracted from the cover.
@@ -62,7 +66,7 @@ class SpotifyNowPlaying extends StatelessWidget {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => Navigator.of(context).maybePop(),
+                    onPressed: onCollapse,
                     icon: const Icon(
                       Icons.keyboard_arrow_down_rounded,
                       color: Colors.white,
@@ -341,7 +345,9 @@ Color _spotifyBackdropTint(Color? artworkColor) {
     return const Color(0xFF282828);
   }
   if (artworkColor.computeLuminance() > 0.18) {
-    return Color.lerp(artworkColor, const Color(0xFF121212), 0.35)!;
+    // 0.62 keeps the header and lyrics-card text legible even on white or
+    // yellow covers (a 0.35 lerp would leave a ~#ACACAC wash).
+    return Color.lerp(artworkColor, const Color(0xFF121212), 0.62)!;
   }
   return artworkColor;
 }
@@ -435,6 +441,7 @@ class YouTubeMusicNowPlaying extends StatefulWidget {
     required this.artworkFallback,
     required this.actions,
     required this.visible,
+    required this.onCollapse,
     super.key,
   });
 
@@ -443,6 +450,9 @@ class YouTubeMusicNowPlaying extends StatefulWidget {
   final String? artworkFallback;
   final SkinnedPlayerActions actions;
   final bool visible;
+
+  /// Collapses the full-screen player back to the mini-player.
+  final VoidCallback onCollapse;
 
   @override
   State<YouTubeMusicNowPlaying> createState() => _YouTubeMusicNowPlayingState();
@@ -475,7 +485,7 @@ class _YouTubeMusicNowPlayingState extends State<YouTubeMusicNowPlaying> {
               child: Row(
                 children: [
                   IconButton(
-                    onPressed: () => Navigator.of(context).maybePop(),
+                    onPressed: widget.onCollapse,
                     icon: const Icon(
                       Icons.keyboard_arrow_down_rounded,
                       color: Colors.white,

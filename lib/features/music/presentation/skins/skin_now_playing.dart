@@ -89,6 +89,7 @@ class SkinnedNowPlaying extends ConsumerWidget {
         artworkFallback: artwork.fallback,
         actions: actions,
         visible: visible,
+        onCollapse: onCollapse,
         artworkKey: artworkKey,
         morphAnimation: morphAnimation,
         hideArtwork: hideArtwork,
@@ -99,6 +100,7 @@ class SkinnedNowPlaying extends ConsumerWidget {
         artworkFallback: artwork.fallback,
         actions: actions,
         visible: visible,
+        onCollapse: onCollapse,
       ),
       AppInterfaceTheme.spotify => SpotifyNowPlaying(
         snapshot: snapshot,
@@ -106,6 +108,7 @@ class SkinnedNowPlaying extends ConsumerWidget {
         artworkFallback: artwork.fallback,
         actions: actions,
         visible: visible,
+        onCollapse: onCollapse,
         backdropColor: artworkColor,
       ),
       AppInterfaceTheme.youtubeMusic => YouTubeMusicNowPlaying(
@@ -114,6 +117,7 @@ class SkinnedNowPlaying extends ConsumerWidget {
         artworkFallback: artwork.fallback,
         actions: actions,
         visible: visible,
+        onCollapse: onCollapse,
       ),
       AppInterfaceTheme.original => const SizedBox.shrink(),
     };
