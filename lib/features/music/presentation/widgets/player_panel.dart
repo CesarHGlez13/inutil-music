@@ -44,7 +44,6 @@ import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/artwork_progress_color_provider.dart';
 import '../providers/echo_memory_providers.dart';
 import '../providers/listening_room_providers.dart';
-import 'now_playing/themed_now_playing_host.dart';
 import '../providers/moment_clip_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/audio_source_providers.dart';
@@ -873,30 +872,6 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     );
     final artwork = ref.watch(playbackArtworkProvider);
     final rawArtworkSource = artwork.source;
-    // Structural theme dispatch: the host renders the active variant while
-    // every variant consumes this identical data + callbacks. The
-    // PlaybackArtworkCacheScope stays OUTSIDE the host (root of build) so
-    // cover caching survives variant switches.
-    final liveSnapshot =
-        ref.watch(playerControllerProvider).value ?? snapshot;
-    final nowPlayingData = NowPlayingViewData(
-      snapshot: liveSnapshot,
-      artworkUrl: artwork.source ?? artwork.fallback,
-      strings: strings,
-      onTogglePlayPause: () => unawaited(
-        ref.read(playerControllerProvider.notifier).togglePlayPause(),
-      ),
-      onNext: () => unawaited(
-        ref.read(playerControllerProvider.notifier).playNext(),
-      ),
-      onPrevious: () => unawaited(
-        ref.read(playerControllerProvider.notifier).playPrevious(),
-      ),
-      onSeek: (position) => unawaited(
-        ref.read(playerControllerProvider.notifier).seek(position),
-      ),
-      onCollapse: widget.onCollapse,
-    );
     final artworkFallbackSource = artwork.fallback;
     final needsHighResCoverUpgrade =
         !AppPlatform.isFlutterTest &&
@@ -1734,10 +1709,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
       child: PlayerDismissRegion(
         active: widget.active,
         onDismiss: _handleCollapseRequest,
-        child: ThemedNowPlayingHost(
-          data: nowPlayingData,
-          classicBuilder: (context) => panel,
-        ),
+        child: panel,
       ),
     );
   }

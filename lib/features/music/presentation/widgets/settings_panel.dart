@@ -14,8 +14,6 @@ import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dialog.dart';
 import '../../../../core/theme/app_theme.dart';
-import '../../../../core/theme/theme_variant.dart';
-import '../providers/theme_variant_provider.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/theme/inutil_icons.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
@@ -498,9 +496,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         miniPlayerMode: state.miniPlayerMode,
         miniPlayerBackgroundMode: state.miniPlayerBackgroundMode,
         minimalistMode: state.minimalistMode,
-        themeVariant:
-            ref.watch(themeVariantProvider.select((v) => v.value)) ??
-            AppThemeVariant.classic,
         strings: strings,
         onThemeModeChanged: (mode) =>
             ref.read(settingsControllerProvider.notifier).setThemeMode(mode),
@@ -558,18 +553,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         onMinimalistModeChanged: (enabled) => ref
             .read(settingsControllerProvider.notifier)
             .setMinimalistMode(enabled),
-        onThemeVariantChanged: (variant) async {
-          final settingsNotifier = ref.read(settingsControllerProvider.notifier);
-          final current = ref.read(settingsControllerProvider).value;
-          if (variant == AppThemeVariant.ixCalm) {
-            await settingsNotifier.setMinimalistMode(true);
-          } else {
-            if (current?.minimalistMode ?? false) {
-              await settingsNotifier.setMinimalistMode(false);
-            }
-            await ref.read(themeVariantProvider.notifier).setVariant(variant);
-          }
-        },
       ),
       _SettingsRoute.playerStyles => PlayerStyleGalleryPage(
         style: state.playerStyle,

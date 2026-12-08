@@ -1187,9 +1187,6 @@ class SettingsController extends AsyncNotifier<SettingsState> {
         'appShapeStyle': current.appShapeStyle.code,
         'surfaceBackgroundMode': current.surfaceBackgroundMode.code,
         'miniPlayerEffectStyle': current.miniPlayerEffectStyle.code,
-        'themeVariant':
-            (ref.read(themeVariantProvider).value ?? AppThemeVariant.classic)
-                .code,
       };
       await prefs.setString(_minimalistSnapshotKey, jsonEncode(snapshot));
       state = AsyncData(
@@ -1211,11 +1208,6 @@ class SettingsController extends AsyncNotifier<SettingsState> {
         _miniPlayerEffectStyleKey,
         MiniPlayerEffectStyle.minimal.code,
       );
-      // The structural variant follows the immersion flag: iX CALM is the
-      // player appearance that matches the deep-immersion app theme.
-      await ref
-          .read(themeVariantProvider.notifier)
-          .setVariant(AppThemeVariant.ixCalm);
       return;
     }
     final snapshot = <String, dynamic>{};
@@ -1267,10 +1259,6 @@ class SettingsController extends AsyncNotifier<SettingsState> {
       restoredMiniEffect.code,
     );
     await prefs.remove(_minimalistSnapshotKey);
-    // Restore the structural variant the user had before enabling calm.
-    await ref
-        .read(themeVariantProvider.notifier)
-        .setVariant(AppThemeVariant.fromCode(snapshot['themeVariant']));
   }
 
   Future<void> setSurfaceBackgroundMode(SurfaceBackgroundMode mode) async {
