@@ -14,6 +14,7 @@ class SpotifyNowPlaying extends StatelessWidget {
     required this.artworkFallback,
     required this.actions,
     required this.visible,
+    this.backdropColor,
     super.key,
   });
 
@@ -22,6 +23,10 @@ class SpotifyNowPlaying extends StatelessWidget {
   final String? artworkFallback;
   final SkinnedPlayerActions actions;
   final bool visible;
+
+  /// Dominant artwork color used to tint the top of the dynamic backdrop,
+  /// exactly like the real Spotify gradient extracted from the cover.
+  final Color? backdropColor;
 
   @override
   Widget build(BuildContext context) {
@@ -34,13 +39,19 @@ class SpotifyNowPlaying extends StatelessWidget {
         : 'Inutix Music';
     final position = snap?.position ?? Duration.zero;
     final isPlaying = snap?.wantsToPlay ?? false;
+    final backdropTint = _spotifyBackdropTint(backdropColor);
 
     return Container(
-      decoration: const BoxDecoration(
+      decoration: BoxDecoration(
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [Color(0xFF2B4A3B), Color(0xFF121212)],
+          colors: [
+            backdropTint,
+            const Color(0xFF121212),
+            const Color(0xFF121212),
+          ],
+          stops: const [0.0, 0.52, 1.0],
         ),
       ),
       child: SafeArea(
@@ -63,22 +74,36 @@ class SpotifyNowPlaying extends StatelessWidget {
                       mainAxisAlignment: MainAxisAlignment.center,
                       children: [
                         // Sello discreto de Inutix Music en el header.
-                        Opacity(
-                          opacity: 0.85,
-                          child: InutilLogo(size: 12),
-                        ),
+                        Opacity(opacity: 0.85, child: InutilLogo(size: 12)),
                         SizedBox(width: 6),
                         Flexible(
-                          child: Text(
-                            'TOCANDO DESDE TU BIBLIOTECA',
-                            textAlign: TextAlign.center,
-                            overflow: TextOverflow.ellipsis,
-                            style: TextStyle(
-                              color: Colors.white70,
-                              fontSize: 10.5,
-                              letterSpacing: 1.5,
-                              fontWeight: FontWeight.w700,
-                            ),
+                          child: Column(
+                            mainAxisSize: MainAxisSize.min,
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'TOCANDO DESDE',
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Color(0xFFB3B3B3),
+                                  fontSize: 10.5,
+                                  letterSpacing: 1.5,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                              Text(
+                                'TU BIBLIOTECA',
+                                textAlign: TextAlign.center,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12.5,
+                                  letterSpacing: 0.6,
+                                  fontWeight: FontWeight.w700,
+                                ),
+                              ),
+                            ],
                           ),
                         ),
                       ],
@@ -87,7 +112,7 @@ class SpotifyNowPlaying extends StatelessWidget {
                   IconButton(
                     onPressed: actions.openOverflowMenu,
                     icon: const Icon(
-                      Icons.more_horiz_rounded,
+                      Icons.more_vert_rounded,
                       color: Colors.white,
                     ),
                   ),
@@ -102,12 +127,12 @@ class SpotifyNowPlaying extends StatelessWidget {
                     aspectRatio: 1,
                     child: Container(
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(10),
+                        borderRadius: BorderRadius.circular(8),
                         boxShadow: [
                           BoxShadow(
-                            color: Colors.black.withValues(alpha: 0.55),
-                            blurRadius: 34,
-                            offset: const Offset(0, 16),
+                            color: Colors.black.withValues(alpha: 0.28),
+                            blurRadius: 28,
+                            offset: const Offset(0, 12),
                           ),
                         ],
                       ),
@@ -118,6 +143,7 @@ class SpotifyNowPlaying extends StatelessWidget {
                           artworkSource: artworkSource,
                           artworkFallbackSource: artworkFallback,
                           visible: visible,
+                          borderRadius: 8,
                         ),
                       ),
                     ),
@@ -142,7 +168,7 @@ class SpotifyNowPlaying extends StatelessWidget {
                               style: const TextStyle(
                                 color: Colors.white,
                                 fontSize: 22,
-                                fontWeight: FontWeight.w800,
+                                fontWeight: FontWeight.w700,
                                 letterSpacing: -0.4,
                               ),
                             ),
@@ -153,7 +179,7 @@ class SpotifyNowPlaying extends StatelessWidget {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Color(0xFFB3B3B3),
-                                fontSize: 14.5,
+                                fontSize: 15,
                               ),
                             ),
                           ],
@@ -179,19 +205,15 @@ class SpotifyNowPlaying extends StatelessWidget {
                     onSeek: actions.seek,
                     activeColor: Colors.white,
                     trackColor: Colors.white24,
-                    showTimestamps: false,
                   ),
                   Row(
                     mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
                       IconButton(
                         onPressed: actions.toggleShuffle,
-                        icon: Icon(
-                          Icons.shuffle_rounded,
-                          size: 22,
-                          color: snap?.shuffleEnabled == true
-                              ? const Color(0xFF1ED760)
-                              : const Color(0xFFB3B3B3),
+                        icon: _SpotifyToggleIcon(
+                          icon: Icons.shuffle_rounded,
+                          active: snap?.shuffleEnabled == true,
                         ),
                       ),
                       Row(
@@ -206,14 +228,14 @@ class SpotifyNowPlaying extends StatelessWidget {
                           ),
                           const SizedBox(width: 12),
                           Material(
-                            color: const Color(0xFF1ED760),
+                            color: Colors.white,
                             shape: const CircleBorder(),
                             child: InkWell(
                               customBorder: const CircleBorder(),
                               onTap: actions.togglePlayPause,
                               child: SizedBox(
-                                width: 62,
-                                height: 62,
+                                width: 64,
+                                height: 64,
                                 child: Icon(
                                   isPlaying
                                       ? Icons.pause_rounded
@@ -237,61 +259,167 @@ class SpotifyNowPlaying extends StatelessWidget {
                       ),
                       IconButton(
                         onPressed: actions.cycleRepeat,
-                        icon: Icon(
-                          snap?.repeatMode == PlaybackRepeatMode.off
+                        icon: _SpotifyToggleIcon(
+                          icon: snap?.repeatMode == PlaybackRepeatMode.off
                               ? Icons.repeat_rounded
                               : Icons.repeat_on_rounded,
-                          size: 22,
-                          color: snap?.repeatMode != PlaybackRepeatMode.off
-                              ? const Color(0xFF1ED760)
-                              : const Color(0xFFB3B3B3),
+                          active: snap?.repeatMode != PlaybackRepeatMode.off,
                         ),
                       ),
                     ],
                   ),
                   const SizedBox(height: 4),
+                  // Official Spotify bottom action row: effects + sleep on the
+                  // left, share + queue on the right.
                   Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceEvenly,
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
                     children: [
-                      IconButton(
-                        onPressed: actions.openLyrics,
-                        icon: const Icon(
-                          Icons.lyrics_rounded,
-                          color: Color(0xFFB3B3B3),
-                          size: 22,
-                        ),
+                      Row(
+                        children: [
+                          IconButton(
+                            onPressed: actions.openEffects,
+                            icon: const Icon(
+                              Icons.graphic_eq_rounded,
+                              color: Color(0xFFB3B3B3),
+                              size: 22,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: actions.openSleepTimer,
+                            icon: const Icon(
+                              Icons.timelapse_rounded,
+                              color: Color(0xFFB3B3B3),
+                              size: 22,
+                            ),
+                          ),
+                        ],
                       ),
-                      IconButton(
-                        onPressed: actions.openSleepTimer,
-                        icon: const Icon(
-                          Icons.timelapse_rounded,
-                          color: Color(0xFFB3B3B3),
-                          size: 22,
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: actions.openQueue,
-                        icon: const Icon(
-                          Icons.queue_music_rounded,
-                          color: Color(0xFFB3B3B3),
-                          size: 22,
-                        ),
-                      ),
-                      IconButton(
-                        onPressed: actions.openEffects,
-                        icon: const Icon(
-                          Icons.equalizer_rounded,
-                          color: Color(0xFFB3B3B3),
-                          size: 22,
-                        ),
+                      Row(
+                        children: [
+                          IconButton(
+                            onPressed: actions.openShare,
+                            icon: const Icon(
+                              Icons.ios_share_rounded,
+                              color: Color(0xFFB3B3B3),
+                              size: 22,
+                            ),
+                          ),
+                          IconButton(
+                            onPressed: actions.openQueue,
+                            icon: const Icon(
+                              Icons.queue_music_rounded,
+                              color: Color(0xFFB3B3B3),
+                              size: 22,
+                            ),
+                          ),
+                        ],
                       ),
                     ],
+                  ),
+                  const SizedBox(height: 10),
+                  // Spotify signature: tinted lyrics card under the controls.
+                  _SpotifyLyricsCard(
+                    tint: backdropTint,
+                    onTap: () => actions.openLyrics(),
                   ),
                   const SizedBox(height: 10),
                 ],
               ),
             ),
           ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Darkens the dominant artwork color into Spotify's tinted-backdrop top
+/// stop; dark covers keep their own hue, missing artwork falls back to the
+/// official neutral #282828.
+Color _spotifyBackdropTint(Color? artworkColor) {
+  if (artworkColor == null) {
+    return const Color(0xFF282828);
+  }
+  if (artworkColor.computeLuminance() > 0.18) {
+    return Color.lerp(artworkColor, const Color(0xFF121212), 0.35)!;
+  }
+  return artworkColor;
+}
+
+/// Shuffle/repeat toggle icon with the small green activity dot the real
+/// Spotify draws under active modifiers.
+class _SpotifyToggleIcon extends StatelessWidget {
+  const _SpotifyToggleIcon({required this.icon, required this.active});
+
+  final IconData icon;
+  final bool active;
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        Icon(
+          icon,
+          size: 22,
+          color: active ? const Color(0xFF1ED760) : const Color(0xFFB3B3B3),
+        ),
+        const SizedBox(height: 2),
+        Container(
+          width: 3,
+          height: 3,
+          decoration: BoxDecoration(
+            shape: BoxShape.circle,
+            color: active ? const Color(0xFF1ED760) : Colors.transparent,
+          ),
+        ),
+      ],
+    );
+  }
+}
+
+/// Tinted "Letras" card under the control deck, the Spotify signature entry
+/// point to the lyrics view.
+class _SpotifyLyricsCard extends StatelessWidget {
+  const _SpotifyLyricsCard({required this.tint, required this.onTap});
+
+  final Color tint;
+  final VoidCallback onTap;
+
+  @override
+  Widget build(BuildContext context) {
+    return Padding(
+      padding: const EdgeInsets.only(bottom: 2),
+      child: Material(
+        color: Color.lerp(tint, const Color(0xFF1F1F1F), 0.55),
+        borderRadius: BorderRadius.circular(8),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(8),
+          onTap: onTap,
+          child: const Padding(
+            padding: EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            child: Row(
+              children: [
+                Icon(Icons.lyrics_rounded, color: Colors.white, size: 20),
+                SizedBox(width: 10),
+                Expanded(
+                  child: Text(
+                    'Letras',
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 14.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: Color(0xFFB3B3B3),
+                  size: 22,
+                ),
+              ],
+            ),
+          ),
         ),
       ),
     );
@@ -317,8 +445,7 @@ class YouTubeMusicNowPlaying extends StatefulWidget {
   final bool visible;
 
   @override
-  State<YouTubeMusicNowPlaying> createState() =>
-      _YouTubeMusicNowPlayingState();
+  State<YouTubeMusicNowPlaying> createState() => _YouTubeMusicNowPlayingState();
 }
 
 class _YouTubeMusicNowPlayingState extends State<YouTubeMusicNowPlaying> {
@@ -357,10 +484,7 @@ class _YouTubeMusicNowPlayingState extends State<YouTubeMusicNowPlaying> {
                   ),
                   const Spacer(),
                   // Sello discreto de Inutix Music en el header.
-                  const Opacity(
-                    opacity: 0.85,
-                    child: InutilLogo(size: 12),
-                  ),
+                  const Opacity(opacity: 0.85, child: InutilLogo(size: 12)),
                   const SizedBox(width: 8),
                   SegmentedButton<bool>(
                     showSelectedIcon: false,
@@ -372,10 +496,7 @@ class _YouTubeMusicNowPlayingState extends State<YouTubeMusicNowPlaying> {
                       textStyle: const TextStyle(fontSize: 12),
                     ),
                     segments: const [
-                      ButtonSegment<bool>(
-                        value: false,
-                        label: Text('Canción'),
-                      ),
+                      ButtonSegment<bool>(value: false, label: Text('Canción')),
                       ButtonSegment<bool>(value: true, label: Text('Portada')),
                     ],
                     selected: {_coverStage},
