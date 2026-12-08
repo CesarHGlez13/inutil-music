@@ -105,7 +105,7 @@ class AppleMusicNowPlaying extends StatelessWidget {
                               textAlign: TextAlign.center,
                               overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: Color(0xFFB8B8BE),
+                                color: Color(0xFFAEAEB2),
                                 fontSize: 10.5,
                                 letterSpacing: 1.6,
                                 fontWeight: FontWeight.w600,

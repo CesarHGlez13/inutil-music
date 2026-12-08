@@ -314,7 +314,7 @@ class _AppleEditorialTallCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: const TextStyle(
-                color: Color(0xFF98989F),
+                color: Color(0xFF8E8E93),
                 fontSize: 13.5,
                 fontWeight: FontWeight.w500,
               ),
@@ -430,7 +430,7 @@ class _AppleSquareShelf extends StatelessWidget {
                 const SizedBox(width: 4),
                 const Icon(
                   Icons.chevron_right_rounded,
-                  color: Color(0xFF98989F),
+                  color: Color(0xFF8E8E93),
                   size: 22,
                 ),
               ],
@@ -478,7 +478,7 @@ class _AppleSquareShelf extends StatelessWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: const TextStyle(
-                            color: Color(0xFF98989F),
+                            color: Color(0xFF8E8E93),
                             fontSize: 12.5,
                           ),
                         ),
