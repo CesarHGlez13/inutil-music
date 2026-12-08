@@ -115,6 +115,18 @@ enum AppInterfaceTheme {
   /// Primary text color on dark skin surfaces.
   Color get onSurfaceColor => const Color(0xFFF6F6F7);
 
+  /// Brand typeface used across the cloned interface so each skin reads with
+  /// the same typographic personality as the real app (Apple: SF-Pro-like
+  /// Inter; Spotify: Circular-like Montserrat; YTM: Roboto/Google Sans;
+  /// TIDAL keeps its editorial serif for titles and system body).
+  String? get brandFontFamily => switch (this) {
+    AppInterfaceTheme.original => null,
+    AppInterfaceTheme.appleMusic => 'Inter',
+    AppInterfaceTheme.tidal => null,
+    AppInterfaceTheme.spotify => 'Montserrat',
+    AppInterfaceTheme.youtubeMusic => 'Roboto',
+  };
+
   /// Muted secondary text color.
   Color get mutedTextColor => switch (this) {
     AppInterfaceTheme.original => const Color(0xFFA0ABA4),

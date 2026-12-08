@@ -1314,7 +1314,7 @@ class _AppBackgroundSelectorDialog extends StatelessWidget {
   }
 }
 
-class _AppearanceSettings extends StatelessWidget {
+class _AppearanceSettings extends ConsumerWidget {
   const _AppearanceSettings({
     required this.themeMode,
     required this.accent,
@@ -1460,7 +1460,13 @@ class _AppearanceSettings extends StatelessWidget {
   }
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Bajo una skin clonada, las opciones de tema/acentos/formas/superficies
+    // quedan inservibles (la skin las controla), así que se ocultan.
+    final showOriginalAppearance =
+        (ref.watch(settingsControllerProvider).asData?.value.interfaceTheme ??
+                AppInterfaceTheme.original) ==
+        AppInterfaceTheme.original;
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: _settingsContentMaxWidth(context, 520),
@@ -1468,6 +1474,7 @@ class _AppearanceSettings extends StatelessWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          if (showOriginalAppearance)
           _SettingsSectionPanel(
             title: strings.theme,
             children: [
@@ -1510,7 +1517,8 @@ class _AppearanceSettings extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: appSectionGap),
+          if (showOriginalAppearance) const SizedBox(height: appSectionGap),
+          if (showOriginalAppearance)
           _SettingsSectionPanel(
             title: strings.accentColor,
             children: [
@@ -1555,7 +1563,8 @@ class _AppearanceSettings extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: appSectionGap),
+          if (showOriginalAppearance) const SizedBox(height: appSectionGap),
+          if (showOriginalAppearance)
           _SettingsSectionPanel(
             title: strings.choose(
               'Apariencia y superficies',
@@ -1597,7 +1606,7 @@ class _AppearanceSettings extends StatelessWidget {
               ),
             ],
           ),
-          const SizedBox(height: appSectionGap),
+          if (showOriginalAppearance) const SizedBox(height: appSectionGap),
           _SettingsSectionPanel(
             title: strings.player,
             children: [
@@ -1691,7 +1700,7 @@ class _AppearanceSettings extends StatelessWidget {
   }
 }
 
-class _LyricsAppearanceSettings extends StatelessWidget {
+class _LyricsAppearanceSettings extends ConsumerWidget {
   const _LyricsAppearanceSettings({
     required this.enabledProviders,
     required this.onOpenProviders,
@@ -1720,7 +1729,9 @@ class _LyricsAppearanceSettings extends StatelessWidget {
   onRomanizationLanguagesChanged;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Bajo una skin clonada, las opciones de tema/acentos/formas/superficies
+    // quedan inservibles (la skin las controla), así que se ocultan.
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: _settingsContentMaxWidth(context, 520),
@@ -1910,7 +1921,7 @@ class _LyricsAppearanceSettings extends StatelessWidget {
   }
 }
 
-class _LyricsProvidersSettings extends StatelessWidget {
+class _LyricsProvidersSettings extends ConsumerWidget {
   const _LyricsProvidersSettings({
     required this.enabledProviders,
     required this.strings,
@@ -1922,7 +1933,9 @@ class _LyricsProvidersSettings extends StatelessWidget {
   final void Function(LyricsProvider provider, bool enabled) onChanged;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
+    // Bajo una skin clonada, las opciones de tema/acentos/formas/superficies
+    // quedan inservibles (la skin las controla), así que se ocultan.
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: _settingsContentMaxWidth(context, 520),

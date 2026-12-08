@@ -84,8 +84,10 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell> {
     final playerVisible = widget.selectedIndex == widget.playerIndex;
     final navHeight = SkinnedBottomNav.barHeightFor(skin);
 
-    return ColoredBox(
-      color: skin.canvasColor,
+    return DefaultTextStyle(
+      style: TextStyle(fontFamily: skin.brandFontFamily),
+      child: ColoredBox(
+        color: skin.canvasColor,
       child: Stack(
         key: ValueKey('skin-shell-${skin.code}'),
         fit: StackFit.expand,
@@ -140,6 +142,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell> {
               ),
             ),
         ],
+      ),
       ),
     );
   }

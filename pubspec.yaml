@@ -164,6 +164,12 @@ flutter:
     - family: Fredoka
       fonts:
         - asset: assets/fonts/Fredoka-Variable.ttf
+    - family: Inter
+      fonts:
+        - asset: assets/fonts/Inter.ttf
+    - family: Montserrat
+      fonts:
+        - asset: assets/fonts/Montserrat.ttf
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
