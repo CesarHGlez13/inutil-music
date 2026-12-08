@@ -8,7 +8,6 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_interface_theme.dart';
 import '../pages/remote_collection_detail_page.dart';
 import '../providers/music_providers.dart';
-import '../widgets/inutil_logo.dart';
 import 'skin_data_bridge.dart';
 
 /// Renders the active cloned music-app Home screen connected to Inutix Music's
@@ -143,24 +142,26 @@ class _AppleMusicHomeView extends StatelessWidget {
                   child: Row(
                     children: [
                       const Expanded(
-                        child: Row(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            // Marca sutil de Inutix Music en el tema clonado.
-                            Opacity(
+                            // Marca Inutix Music arriba del título (como el
+                            // tema original), sin sacrificar ancho de 'Inicio'.
+                            InutixBrandMark(
+                              logoSize: 16,
+                              textColor: Colors.white,
                               opacity: 0.9,
-                              child: InutilLogo(size: 18),
                             ),
-                            SizedBox(width: 8),
-                            Flexible(
-                              child: Text(
-                                'Inicio',
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 34,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.8,
-                                ),
+                            SizedBox(height: 6),
+                            Text(
+                              'Inicio',
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 34,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: -0.8,
                               ),
                             ),
                           ],
@@ -557,17 +558,11 @@ class _TidalHomeView extends ConsumerWidget {
                       // Minimal OpenTune / TIDAL brand row + settings gear
                       Row(
                         children: [
-                          // Marca sutil de Inutix Music en el tema clonado.
-                          const InutilLogo(size: 20),
-                          const SizedBox(width: 10),
-                          const Text(
-                            'OpenTune',
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: 13.5,
-                              fontWeight: FontWeight.w500,
-                              letterSpacing: 1.4,
-                            ),
+                          // Marca Inutix Music (como el tema original).
+                          const InutixBrandMark(
+                            logoSize: 20,
+                            textColor: Colors.white,
+                            wordmark: 'Inutix Music',
                           ),
                           const Spacer(),
                           IconButton(
@@ -1019,9 +1014,10 @@ class _SpotifyHomeViewState extends State<_SpotifyHomeView> {
                         ),
                         const SizedBox(width: 10),
                         // Marca sutil de Inutix Music en el tema clonado.
-                        const Opacity(
+                        const InutixBrandMark(
+                          logoSize: 16,
+                          textColor: Colors.white,
                           opacity: 0.9,
-                          child: InutilLogo(size: 16),
                         ),
                         const SizedBox(width: 10),
                         for (final item in const [
@@ -1464,7 +1460,10 @@ class _YouTubeMusicHomeViewState extends State<_YouTubeMusicHomeView> {
                       child: Row(
                         children: [
                           // Marca sutil de Inutix Music en el tema clonado.
-                          const InutilLogo(size: 22),
+                          const InutixBrandMark(
+                            logoSize: 22,
+                            textColor: Colors.white,
+                          ),
                           const SizedBox(width: 8),
                           const Text(
                             'Music',

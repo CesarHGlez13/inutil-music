@@ -20,6 +20,7 @@ import '../providers/personalized_releases_provider.dart';
 import '../providers/playback_artwork_provider.dart';
 import '../providers/taste_profile_provider.dart';
 import '../providers/youtube_music_auth_controller.dart';
+import '../widgets/inutil_logo.dart';
 import '../widgets/lyrics_page_route.dart';
 import '../widgets/source_image.dart';
 
@@ -643,4 +644,54 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
 Future<void> openSkinLyrics(BuildContext context) async {
   FocusManager.instance.primaryFocus?.unfocus();
   await Navigator.of(context).push<void>(buildLyricsPageRoute(context));
+}
+
+/// Inutix Music brand mark (logo + wordmark) styled per cloned theme,
+/// mirroring the original app's side-navigation brand (logo + "Inutix
+/// Music"). Kept subtle so each clone keeps its own identity while the
+/// Inutix signature is always visible.
+class InutixBrandMark extends StatelessWidget {
+  const InutixBrandMark({
+    required this.logoSize,
+    required this.textColor,
+    this.fontSize = 13,
+    this.fontWeight = FontWeight.w800,
+    this.letterSpacing = 0.2,
+    this.opacity = 1.0,
+    this.wordmark = 'Inutix',
+    super.key,
+  });
+
+  final double logoSize;
+  final Color textColor;
+  final double fontSize;
+  final FontWeight fontWeight;
+  final double letterSpacing;
+  final double opacity;
+  final String wordmark;
+
+  @override
+  Widget build(BuildContext context) {
+    return Opacity(
+      opacity: opacity,
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          InutilLogo(size: logoSize),
+          const SizedBox(width: 6),
+          Text(
+            wordmark,
+            maxLines: 1,
+            overflow: TextOverflow.ellipsis,
+            style: TextStyle(
+              color: textColor,
+              fontSize: fontSize,
+              fontWeight: fontWeight,
+              letterSpacing: letterSpacing,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
 }
