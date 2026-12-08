@@ -108,7 +108,8 @@ enum AppInterfaceTheme {
   /// Elevated surface for nav bar / chips / inputs.
   Color get chromeColor => switch (this) {
     AppInterfaceTheme.original => const Color(0xFF181D1A),
-    AppInterfaceTheme.appleMusic => const Color(0xFF1E1E20),
+    // Official Apple Music 7.0.3 `apple_material_background_dark` token.
+    AppInterfaceTheme.appleMusic => const Color(0xFF262628),
     AppInterfaceTheme.tidal => const Color(0xFF0E0E12),
     AppInterfaceTheme.spotify => const Color(0xFF282828),
     AppInterfaceTheme.youtubeMusic => const Color(0xFF212121),
@@ -132,7 +133,8 @@ enum AppInterfaceTheme {
   /// TIDAL: neutral grotesque Inter per the official redesign).
   String? get brandFontFamily => switch (this) {
     AppInterfaceTheme.original => null,
-    AppInterfaceTheme.appleMusic => 'Inter',
+    // Genuine SF Pro extracted from the real Apple Music 7.0.3 APK.
+    AppInterfaceTheme.appleMusic => 'SF Pro',
     AppInterfaceTheme.tidal => 'Inter',
     AppInterfaceTheme.spotify => 'Montserrat',
     AppInterfaceTheme.youtubeMusic => 'Roboto',
@@ -288,11 +290,15 @@ ThemeData applyInterfaceThemeOverride(
       ),
     ),
     dialogTheme: base.dialogTheme.copyWith(
-      backgroundColor: skin.surfaceColor,
+      backgroundColor: skin == AppInterfaceTheme.appleMusic
+          ? skin.chromeColor
+          : skin.surfaceColor,
       surfaceTintColor: Colors.transparent,
     ),
     bottomSheetTheme: base.bottomSheetTheme.copyWith(
-      backgroundColor: skin.surfaceColor,
+      backgroundColor: skin == AppInterfaceTheme.appleMusic
+          ? skin.chromeColor
+          : skin.surfaceColor,
       surfaceTintColor: Colors.transparent,
     ),
     inputDecorationTheme: base.inputDecorationTheme.copyWith(

@@ -55,7 +55,23 @@ class AppleMusicNowPlaying extends StatelessWidget {
         Positioned.fill(
           child: BackdropFilter(
             filter: ImageFilter.blur(sigmaX: 52, sigmaY: 52),
-            child: ColoredBox(color: Colors.black.withValues(alpha: 0.48)),
+            child: DecoratedBox(
+              decoration: const BoxDecoration(
+                // Official Apple Music legibility scrim: a light wash on top
+                // that deepens to `player_motion_legibility_base` (#B3171717,
+                // 70% black) behind the title/controls zone.
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Color(0x6B171717),
+                    Color(0x6B171717),
+                    Color(0xB3171717),
+                  ],
+                  stops: [0.0, 0.45, 1.0],
+                ),
+              ),
+            ),
           ),
         ),
         SafeArea(

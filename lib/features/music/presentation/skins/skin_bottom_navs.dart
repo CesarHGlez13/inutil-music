@@ -77,7 +77,9 @@ class SkinnedBottomNav extends StatelessWidget {
         child: Container(
           padding: EdgeInsets.only(bottom: systemBottomInset),
           decoration: BoxDecoration(
-            color: const Color(0xCC161618),
+            // Official Apple Music 7.0.3 `apple_material_background_thick_dark`
+            // (#BF262628, 75% alpha) for the frosted tab bar.
+            color: const Color(0xBF262628),
             border: Border(
               top: BorderSide(color: Colors.white.withValues(alpha: 0.10)),
             ),

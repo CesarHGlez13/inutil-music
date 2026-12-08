@@ -148,7 +148,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
               height: heightFor(AppInterfaceTheme.appleMusic),
               padding: const EdgeInsets.symmetric(horizontal: 10),
               decoration: BoxDecoration(
-                color: const Color(0xD9242426),
+                color: const Color(0xCC262628),
                 borderRadius: BorderRadius.circular(14),
                 border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
                 boxShadow: [

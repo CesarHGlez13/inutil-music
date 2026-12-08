@@ -222,11 +222,11 @@ class _SkinViewSlot extends StatelessWidget {
       offstage: !visible,
       child: AnimatedOpacity(
         opacity: visible ? 1 : 0,
-        duration: const Duration(milliseconds: 220),
+        duration: const Duration(milliseconds: 180),
         curve: Curves.easeOutCubic,
         child: AnimatedSlide(
           offset: visible ? Offset.zero : const Offset(0, 0.015),
-          duration: const Duration(milliseconds: 220),
+          duration: const Duration(milliseconds: 180),
           curve: Curves.easeOutCubic,
           child: ExcludeFocus(
             excluding: !visible,

@@ -188,6 +188,31 @@ flutter:
           weight: 700
         - asset: assets/fonts/Montserrat-ExtraBold.ttf
           weight: 800
+    # Per-app icon typefaces for the cloned-interface skins. Apple and YouTube
+    # Music reuse Flutter's native Material Icons style variants (rounded /
+    # sharp / outlined, already bundled with tree-shaking). Spotify and TIDAL
+    # share ONE Material Design Icons family: Spotify uses the solid glyphs,
+    # TIDAL the thin *-outline variants. A single family avoids duplicating
+    # the 1.3 MB asset in FontManifest.json.
+    - family: SkinIconMdi
+      fonts:
+        - asset: assets/icons/fonts/materialdesignicons.ttf
+    # SF Pro typefaces instantiated from the genuine "SF Pro Android UI"
+    # variable font extracted from the real Apple Music 7.0.3 APK (© Apple).
+    # Static weights 400-800 generated with fontTools varLib.instancer. Local
+    # personal use only; public redistribution would need Inter/Nunito (OFL).
+    - family: SF Pro
+      fonts:
+        - asset: assets/fonts/SFPro-Regular.ttf
+          weight: 400
+        - asset: assets/fonts/SFPro-Medium.ttf
+          weight: 500
+        - asset: assets/fonts/SFPro-SemiBold.ttf
+          weight: 600
+        - asset: assets/fonts/SFPro-Bold.ttf
+          weight: 700
+        - asset: assets/fonts/SFPro-ExtraBold.ttf
+          weight: 800
 
   # An image asset can refer to one or more resolution-specific "variants", see
   # https://flutter.dev/to/resolution-aware-images
