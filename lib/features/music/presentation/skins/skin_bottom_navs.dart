@@ -159,7 +159,7 @@ class SkinnedBottomNav extends StatelessWidget {
                         item.$2,
                         size: 22,
                         color: selectedIndex == item.$1
-                            ? const Color(0xFF6DA6FF)
+                            ? Colors.white
                             : const Color(0xFF8C8D96),
                       ),
                       const SizedBox(height: 4),
@@ -169,7 +169,7 @@ class SkinnedBottomNav extends StatelessWidget {
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
                           color: selectedIndex == item.$1
-                              ? const Color(0xFF6DA6FF)
+                              ? Colors.white
                               : const Color(0xFF8C8D96),
                           fontSize: 10.5,
                           fontWeight: selectedIndex == item.$1

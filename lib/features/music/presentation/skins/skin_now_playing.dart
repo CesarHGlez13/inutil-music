@@ -156,7 +156,7 @@ class SkinnedPlayerActions {
   /// moment clip always carries the cloned app's identity.
   Color get accentColor => switch (skin) {
     AppInterfaceTheme.appleMusic => const Color(0xFFFA243C),
-    AppInterfaceTheme.tidal => const Color(0xFFE2BE74),
+    AppInterfaceTheme.tidal => Colors.white,
     AppInterfaceTheme.spotify => const Color(0xFF1ED760),
     AppInterfaceTheme.youtubeMusic => const Color(0xFFFF0000),
     AppInterfaceTheme.original => const Color(0xFFFFFFFF),

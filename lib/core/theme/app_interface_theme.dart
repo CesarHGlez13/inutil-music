@@ -46,7 +46,8 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.appleMusic => 'Editorial · Barra translúcida · Crimson',
     AppInterfaceTheme.tidal => 'Hi-Fi · Negro puro · Insignias HiRes FLAC',
     AppInterfaceTheme.spotify => 'Grid rápido 2×3 · Chips · Verde vibrante',
-    AppInterfaceTheme.youtubeMusic => 'Selecciones 4 filas · Marcado 3×3 · Rojo',
+    AppInterfaceTheme.youtubeMusic =>
+      'Selecciones 4 filas · Marcado 3×3 · Rojo',
   };
 
   /// Short badge tag for the selector cards.
@@ -62,7 +63,7 @@ enum AppInterfaceTheme {
   Color get primaryAccent => switch (this) {
     AppInterfaceTheme.original => const Color(0xFFF5F7F5),
     AppInterfaceTheme.appleMusic => const Color(0xFFFA243C),
-    AppInterfaceTheme.tidal => const Color(0xFF6DA6FF),
+    AppInterfaceTheme.tidal => const Color(0xFFFFFFFF),
     AppInterfaceTheme.spotify => const Color(0xFF1ED760),
     AppInterfaceTheme.youtubeMusic => const Color(0xFFFF0000),
   };
@@ -71,7 +72,7 @@ enum AppInterfaceTheme {
   Color get secondaryAccent => switch (this) {
     AppInterfaceTheme.original => const Color(0xFF3D8BFF),
     AppInterfaceTheme.appleMusic => const Color(0xFFFF4DC3),
-    AppInterfaceTheme.tidal => const Color(0xFFE2BE74),
+    AppInterfaceTheme.tidal => const Color(0xFFFFFFFF),
     AppInterfaceTheme.spotify => const Color(0xFF1DB954),
     AppInterfaceTheme.youtubeMusic => const Color(0xFFFFFFFF),
   };
@@ -198,10 +199,7 @@ AppInterfaceTheme appInterfaceThemeFor(BuildContext context) {
 ///
 /// When [skin] is [AppInterfaceTheme.original], [base] is returned untouched
 /// with only the [AppInterfaceThemeData] extension attached.
-ThemeData applyInterfaceThemeOverride(
-  ThemeData base,
-  AppInterfaceTheme skin,
-) {
+ThemeData applyInterfaceThemeOverride(ThemeData base, AppInterfaceTheme skin) {
   final existingExtensions = Map<Object, ThemeExtension<dynamic>>.from(
     base.extensions,
   );
@@ -305,7 +303,9 @@ ThemeData applyInterfaceThemeOverride(
       filled: true,
       fillColor: skin.chromeColor,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(skin == AppInterfaceTheme.spotify ? 8 : 12),
+        borderRadius: BorderRadius.circular(
+          skin == AppInterfaceTheme.spotify ? 8 : 12,
+        ),
         borderSide: BorderSide.none,
       ),
     ),

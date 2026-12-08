@@ -483,7 +483,7 @@ class TidalNowPlaying extends ConsumerWidget {
                         ? Icons.favorite_rounded
                         : Icons.favorite_border_rounded,
                     color: actions.isFavorite
-                        ? const Color(0xFFE2BE74)
+                        ? Colors.white
                         : const Color(0xFFD8D8DF),
                     size: 24,
                   ),
@@ -555,14 +555,14 @@ class TidalNowPlaying extends ConsumerWidget {
                               color: Colors.black.withValues(alpha: 0.66),
                               borderRadius: BorderRadius.circular(5),
                               border: Border.all(
-                                color: const Color(0x66E2BE74),
+                                color: const Color(0x66FFFFFF),
                               ),
                             ),
                             child: const Text(
                               'FLAC / 24 bit · 192 kHz',
                               style: TextStyle(
                                 fontFamily: 'Space Mono',
-                                color: Color(0xFFE2BE74),
+                                color: Colors.white,
                                 fontSize: 10.5,
                                 fontWeight: FontWeight.w500,
                               ),
@@ -577,7 +577,7 @@ class TidalNowPlaying extends ConsumerWidget {
                     position: position,
                     duration: snap?.duration,
                     onSeek: actions.seek,
-                    activeColor: const Color(0xFFE2BE74),
+                    activeColor: Colors.white,
                     trackColor: const Color(0x29FFFFFF),
                   ),
                   const SizedBox(height: 10),
@@ -590,7 +590,7 @@ class TidalNowPlaying extends ConsumerWidget {
                           Icons.shuffle_rounded,
                           size: 20,
                           color: snap?.shuffleEnabled == true
-                              ? const Color(0xFFE2BE74)
+                              ? Colors.white
                               : const Color(0xFF8C8D96),
                         ),
                       ),
@@ -643,7 +643,7 @@ class TidalNowPlaying extends ConsumerWidget {
                               : Icons.repeat_on_rounded,
                           size: 20,
                           color: snap?.repeatMode != PlaybackRepeatMode.off
-                              ? const Color(0xFFE2BE74)
+                              ? Colors.white
                               : const Color(0xFF8C8D96),
                         ),
                       ),
@@ -685,7 +685,7 @@ class TidalNowPlaying extends ConsumerWidget {
                             upcoming > 0 ? '$upcoming' : '—',
                             style: const TextStyle(
                               fontFamily: 'Space Mono',
-                              color: Color(0xFF6DA6FF),
+                              color: Colors.white,
                               fontSize: 13,
                             ),
                           ),

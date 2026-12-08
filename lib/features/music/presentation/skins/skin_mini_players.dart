@@ -312,7 +312,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                   value: progress,
                   minHeight: 2,
                   backgroundColor: Colors.white12,
-                  valueColor: const AlwaysStoppedAnimation(Color(0xFF6DA6FF)),
+                  valueColor: const AlwaysStoppedAnimation(Colors.white),
                 ),
               ],
             ),

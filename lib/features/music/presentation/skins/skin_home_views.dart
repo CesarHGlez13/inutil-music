@@ -656,7 +656,7 @@ class _TidalHomeView extends ConsumerWidget {
                                       ),
                                       borderRadius: BorderRadius.circular(5),
                                       border: Border.all(
-                                        color: const Color(0x40E2BE74),
+                                        color: const Color(0x40FFFFFF),
                                       ),
                                     ),
                                     child: const Text(
@@ -843,7 +843,7 @@ class _TidalShelf extends StatelessWidget {
                     child: Text(
                       actionLabel!,
                       style: const TextStyle(
-                        color: Color(0xFF6DA6FF),
+                        color: Colors.white,
                         fontSize: 13.5,
                         fontWeight: FontWeight.w500,
                       ),

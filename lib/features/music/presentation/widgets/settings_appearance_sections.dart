@@ -585,16 +585,18 @@ class _SettingsDialogOption extends StatelessWidget {
                                 fontWeight: FontWeight.w700,
                               ),
                         ),
-                        if (subtitle != null && subtitle!.trim().isNotEmpty) ...[
+                        if (subtitle != null &&
+                            subtitle!.trim().isNotEmpty) ...[
                           const SizedBox(height: 2),
                           Text(
                             subtitle!,
                             style: Theme.of(context).textTheme.bodySmall
                                 ?.copyWith(
-                                  color: (selected
-                                          ? colors.onPrimaryContainer
-                                          : colors.onSurfaceVariant)
-                                      .withValues(alpha: 0.8),
+                                  color:
+                                      (selected
+                                              ? colors.onPrimaryContainer
+                                              : colors.onSurfaceVariant)
+                                          .withValues(alpha: 0.8),
                                 ),
                           ),
                         ],
@@ -907,9 +909,8 @@ class _PlayerVisualModeCard extends StatelessWidget {
                 label: strings.choose('Automático', 'Automatic'),
                 selected: isCanvas,
                 enabled: supportsVideo,
-                onTap: () => unawaited(
-                  onChanged(PlayerVisualBackdropMode.videoCanvas),
-                ),
+                onTap: () =>
+                    unawaited(onChanged(PlayerVisualBackdropMode.videoCanvas)),
               ),
               const SizedBox(width: 8),
               option(
@@ -929,9 +930,8 @@ class _PlayerVisualModeCard extends StatelessWidget {
                 label: strings.playerMenuModeHdCover,
                 selected: isHd,
                 enabled: true,
-                onTap: () => unawaited(
-                  onChanged(PlayerVisualBackdropMode.staticCover),
-                ),
+                onTap: () =>
+                    unawaited(onChanged(PlayerVisualBackdropMode.staticCover)),
               ),
             ],
           ),
@@ -974,18 +974,22 @@ class _PlayerVisualTransitionCard extends StatelessWidget {
         strings.playerVisualTransitionBlurMorphDescription,
       PlayerVisualTransitionStyle.directionalSlide =>
         strings.playerVisualTransitionSlideDescription,
-      PlayerVisualTransitionStyle.spatialFlip => spanish
-          ? 'Giro 3D espacial en perspectiva estilo Cover Flow al cambiar de pista.'
-          : 'Spatial 3D perspective flip (Cover Flow style) when switching tracks.',
-      PlayerVisualTransitionStyle.cinematicZoom => spanish
-          ? 'Zoom cinemático con profundidad atmosférica tipo IMAX al entrar la nueva portada.'
-          : 'Cinematic depth zoom as the outgoing track recedes and the next blooms in.',
-      PlayerVisualTransitionStyle.deckLift => spanish
-          ? 'Elevación editorial de tarjeta: la canción anterior cede espacio y la nueva sube con suavidad.'
-          : 'Editorial card deck lift: outgoing cover settles back while the next rises smoothly.',
-      PlayerVisualTransitionStyle.prismSweep => spanish
-          ? 'Destello prismático de luz que barre la pantalla revelando la nueva canción.'
-          : 'Luminous optical prism sweep gliding across the frame to reveal the next track.',
+      PlayerVisualTransitionStyle.spatialFlip =>
+        spanish
+            ? 'Giro 3D espacial en perspectiva estilo Cover Flow al cambiar de pista.'
+            : 'Spatial 3D perspective flip (Cover Flow style) when switching tracks.',
+      PlayerVisualTransitionStyle.cinematicZoom =>
+        spanish
+            ? 'Zoom cinemático con profundidad atmosférica tipo IMAX al entrar la nueva portada.'
+            : 'Cinematic depth zoom as the outgoing track recedes and the next blooms in.',
+      PlayerVisualTransitionStyle.deckLift =>
+        spanish
+            ? 'Elevación editorial de tarjeta: la canción anterior cede espacio y la nueva sube con suavidad.'
+            : 'Editorial card deck lift: outgoing cover settles back while the next rises smoothly.',
+      PlayerVisualTransitionStyle.prismSweep =>
+        spanish
+            ? 'Destello prismático de luz que barre la pantalla revelando la nueva canción.'
+            : 'Luminous optical prism sweep gliding across the frame to reveal the next track.',
     };
 
     final activeLabel = switch (style) {
@@ -1004,64 +1008,67 @@ class _PlayerVisualTransitionCard extends StatelessWidget {
     };
 
     Future<void> openPicker() async {
-      final options = <({
-        PlayerVisualTransitionStyle value,
-        Key key,
-        IconData icon,
-        String label,
-        String subtitle,
-      })>[
-        (
-          value: PlayerVisualTransitionStyle.blurMorph,
-          key: const ValueKey('player-visual-transition-blur-morph'),
-          icon: Icons.blur_on_rounded,
-          label: strings.playerVisualTransitionBlurMorph,
-          subtitle: strings.playerVisualTransitionBlurMorphDescription,
-        ),
-        (
-          value: PlayerVisualTransitionStyle.directionalSlide,
-          key: const ValueKey('player-visual-transition-slide'),
-          icon: Icons.swipe_rounded,
-          label: strings.playerVisualTransitionSlide,
-          subtitle: strings.playerVisualTransitionSlideDescription,
-        ),
-        (
-          value: PlayerVisualTransitionStyle.spatialFlip,
-          key: const ValueKey('player-visual-transition-spatial-flip'),
-          icon: Icons.threed_rotation_rounded,
-          label: spanish ? 'Giro 3D' : '3D Flip',
-          subtitle: spanish
-              ? 'Perspectiva espacial estilo Cover Flow al cambiar de pista.'
-              : 'Spatial 3D Cover Flow perspective flip.',
-        ),
-        (
-          value: PlayerVisualTransitionStyle.cinematicZoom,
-          key: const ValueKey('player-visual-transition-cinematic-zoom'),
-          icon: Icons.zoom_in_map_rounded,
-          label: spanish ? 'Zoom Cine' : 'Cine Zoom',
-          subtitle: spanish
-              ? 'Zoom con profundidad atmosférica tipo IMAX.'
-              : 'Atmospheric IMAX-style depth zoom.',
-        ),
-        (
-          value: PlayerVisualTransitionStyle.deckLift,
-          key: const ValueKey('player-visual-transition-deck-lift'),
-          icon: Icons.layers_rounded,
-          label: spanish ? 'Elevación' : 'Deck Lift',
-          subtitle: spanish
-              ? 'La nueva canción sube en tarjeta editorial con suavidad.'
-              : 'Editorial card deck lift when advancing tracks.',
-        ),
-        (
-          value: PlayerVisualTransitionStyle.prismSweep,
-          key: const ValueKey('player-visual-transition-prism-sweep'),
-          icon: Icons.flare_rounded,
-          label: spanish ? 'Destello' : 'Prism Sweep',
-          subtitle: spanish
-              ? 'Haz luminoso prismático que barre la pantalla.'
-              : 'Luminous optical prism sweep across the frame.',
-        ),
-      ];
+      final options =
+          <
+            ({
+              PlayerVisualTransitionStyle value,
+              Key key,
+              IconData icon,
+              String label,
+              String subtitle,
+            })
+          >[
+            (
+              value: PlayerVisualTransitionStyle.blurMorph,
+              key: const ValueKey('player-visual-transition-blur-morph'),
+              icon: Icons.blur_on_rounded,
+              label: strings.playerVisualTransitionBlurMorph,
+              subtitle: strings.playerVisualTransitionBlurMorphDescription,
+            ),
+            (
+              value: PlayerVisualTransitionStyle.directionalSlide,
+              key: const ValueKey('player-visual-transition-slide'),
+              icon: Icons.swipe_rounded,
+              label: strings.playerVisualTransitionSlide,
+              subtitle: strings.playerVisualTransitionSlideDescription,
+            ),
+            (
+              value: PlayerVisualTransitionStyle.spatialFlip,
+              key: const ValueKey('player-visual-transition-spatial-flip'),
+              icon: Icons.threed_rotation_rounded,
+              label: spanish ? 'Giro 3D' : '3D Flip',
+              subtitle: spanish
+                  ? 'Perspectiva espacial estilo Cover Flow al cambiar de pista.'
+                  : 'Spatial 3D Cover Flow perspective flip.',
+            ),
+            (
+              value: PlayerVisualTransitionStyle.cinematicZoom,
+              key: const ValueKey('player-visual-transition-cinematic-zoom'),
+              icon: Icons.zoom_in_map_rounded,
+              label: spanish ? 'Zoom Cine' : 'Cine Zoom',
+              subtitle: spanish
+                  ? 'Zoom con profundidad atmosférica tipo IMAX.'
+                  : 'Atmospheric IMAX-style depth zoom.',
+            ),
+            (
+              value: PlayerVisualTransitionStyle.deckLift,
+              key: const ValueKey('player-visual-transition-deck-lift'),
+              icon: Icons.layers_rounded,
+              label: spanish ? 'Elevación' : 'Deck Lift',
+              subtitle: spanish
+                  ? 'La nueva canción sube en tarjeta editorial con suavidad.'
+                  : 'Editorial card deck lift when advancing tracks.',
+            ),
+            (
+              value: PlayerVisualTransitionStyle.prismSweep,
+              key: const ValueKey('player-visual-transition-prism-sweep'),
+              icon: Icons.flare_rounded,
+              label: spanish ? 'Destello' : 'Prism Sweep',
+              subtitle: spanish
+                  ? 'Haz luminoso prismático que barre la pantalla.'
+                  : 'Luminous optical prism sweep across the frame.',
+            ),
+          ];
 
       final picked = await showModalBottomSheet<PlayerVisualTransitionStyle>(
         context: context,
@@ -1105,7 +1112,10 @@ class _PlayerVisualTransitionCard extends StatelessWidget {
                       overflow: TextOverflow.ellipsis,
                     ),
                     trailing: style == item.value
-                        ? Icon(Icons.check_circle_rounded, color: scheme.primary)
+                        ? Icon(
+                            Icons.check_circle_rounded,
+                            color: scheme.primary,
+                          )
                         : null,
                     onTap: () => Navigator.of(ctx).pop(item.value),
                   ),
@@ -1465,7 +1475,7 @@ class _AppearanceSettings extends ConsumerWidget {
     // quedan inservibles (la skin las controla), así que se ocultan.
     final showOriginalAppearance =
         (ref.watch(settingsControllerProvider).asData?.value.interfaceTheme ??
-                AppInterfaceTheme.original) ==
+            AppInterfaceTheme.original) ==
         AppInterfaceTheme.original;
     return ConstrainedBox(
       constraints: BoxConstraints(
@@ -1475,137 +1485,140 @@ class _AppearanceSettings extends ConsumerWidget {
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
           if (showOriginalAppearance)
-          _SettingsSectionPanel(
-            title: strings.theme,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-                child: SegmentedButton<AppThemeMode>(
-                  selected: {themeMode},
-                  style: ButtonStyle(
-                    minimumSize: WidgetStateProperty.all(const Size(0, 50)),
-                    padding: WidgetStateProperty.all(
-                      const EdgeInsets.symmetric(horizontal: 14, vertical: 12),
+            _SettingsSectionPanel(
+              title: strings.theme,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                  child: SegmentedButton<AppThemeMode>(
+                    selected: {themeMode},
+                    style: ButtonStyle(
+                      minimumSize: WidgetStateProperty.all(const Size(0, 50)),
+                      padding: WidgetStateProperty.all(
+                        const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                      ),
+                      textStyle: WidgetStateProperty.all(
+                        Theme.of(context).textTheme.labelLarge?.copyWith(
+                          fontWeight: FontWeight.w800,
+                        ),
+                      ),
+                      iconSize: WidgetStateProperty.all(22),
                     ),
-                    textStyle: WidgetStateProperty.all(
-                      Theme.of(context).textTheme.labelLarge?.copyWith(
-                        fontWeight: FontWeight.w800,
+                    segments: [
+                      ButtonSegment(
+                        value: AppThemeMode.system,
+                        icon: const Icon(Icons.settings_suggest_rounded),
+                        label: Text(strings.themeSystem),
+                      ),
+                      ButtonSegment(
+                        value: AppThemeMode.light,
+                        icon: const Icon(Icons.light_mode_rounded),
+                        label: Text(strings.themeLight),
+                      ),
+                      ButtonSegment(
+                        value: AppThemeMode.dark,
+                        icon: const Icon(Icons.dark_mode_rounded),
+                        label: Text(strings.themeDark),
+                      ),
+                    ],
+                    onSelectionChanged: (selection) =>
+                        onThemeModeChanged(selection.first),
+                  ),
+                ),
+              ],
+            ),
+          if (showOriginalAppearance) const SizedBox(height: appSectionGap),
+          if (showOriginalAppearance)
+            _SettingsSectionPanel(
+              title: strings.accentColor,
+              children: [
+                Padding(
+                  padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
+                  child: Align(
+                    alignment: Alignment.centerLeft,
+                    child: ConstrainedBox(
+                      constraints: const BoxConstraints(maxWidth: 328),
+                      child: LayoutBuilder(
+                        builder: (context, constraints) {
+                          final columnCount = ((constraints.maxWidth + 8) / 56)
+                              .floor()
+                              .clamp(1, 6);
+                          return GridView.builder(
+                            key: const ValueKey('accent-palette-grid'),
+                            shrinkWrap: true,
+                            primary: false,
+                            physics: const NeverScrollableScrollPhysics(),
+                            padding: EdgeInsets.zero,
+                            gridDelegate:
+                                SliverGridDelegateWithFixedCrossAxisCount(
+                                  crossAxisCount: columnCount,
+                                  crossAxisSpacing: 8,
+                                  mainAxisSpacing: 8,
+                                ),
+                            itemCount: AppAccent.values.length,
+                            itemBuilder: (context, index) {
+                              final option = AppAccent.values[index];
+                              return _AccentSwatch(
+                                accent: option,
+                                selected: option == accent,
+                                label: strings.accentLabel(option),
+                                onTap: () => onAccentChanged(option),
+                              );
+                            },
+                          );
+                        },
                       ),
                     ),
-                    iconSize: WidgetStateProperty.all(22),
-                  ),
-                  segments: [
-                    ButtonSegment(
-                      value: AppThemeMode.system,
-                      icon: const Icon(Icons.settings_suggest_rounded),
-                      label: Text(strings.themeSystem),
-                    ),
-                    ButtonSegment(
-                      value: AppThemeMode.light,
-                      icon: const Icon(Icons.light_mode_rounded),
-                      label: Text(strings.themeLight),
-                    ),
-                    ButtonSegment(
-                      value: AppThemeMode.dark,
-                      icon: const Icon(Icons.dark_mode_rounded),
-                      label: Text(strings.themeDark),
-                    ),
-                  ],
-                  onSelectionChanged: (selection) =>
-                      onThemeModeChanged(selection.first),
-                ),
-              ),
-            ],
-          ),
-          if (showOriginalAppearance) const SizedBox(height: appSectionGap),
-          if (showOriginalAppearance)
-          _SettingsSectionPanel(
-            title: strings.accentColor,
-            children: [
-              Padding(
-                padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-                child: Align(
-                  alignment: Alignment.centerLeft,
-                  child: ConstrainedBox(
-                    constraints: const BoxConstraints(maxWidth: 328),
-                    child: LayoutBuilder(
-                      builder: (context, constraints) {
-                        final columnCount = ((constraints.maxWidth + 8) / 56)
-                            .floor()
-                            .clamp(1, 6);
-                        return GridView.builder(
-                          key: const ValueKey('accent-palette-grid'),
-                          shrinkWrap: true,
-                          primary: false,
-                          physics: const NeverScrollableScrollPhysics(),
-                          padding: EdgeInsets.zero,
-                          gridDelegate:
-                              SliverGridDelegateWithFixedCrossAxisCount(
-                                crossAxisCount: columnCount,
-                                crossAxisSpacing: 8,
-                                mainAxisSpacing: 8,
-                              ),
-                          itemCount: AppAccent.values.length,
-                          itemBuilder: (context, index) {
-                            final option = AppAccent.values[index];
-                            return _AccentSwatch(
-                              accent: option,
-                              selected: option == accent,
-                              label: strings.accentLabel(option),
-                              onTap: () => onAccentChanged(option),
-                            );
-                          },
-                        );
-                      },
-                    ),
                   ),
                 ),
-              ),
-            ],
-          ),
-          if (showOriginalAppearance) const SizedBox(height: appSectionGap),
-          if (showOriginalAppearance)
-          _SettingsSectionPanel(
-            title: strings.choose(
-              'Apariencia y superficies',
-              'Appearance & surfaces',
+              ],
             ),
-            children: [
-              _SettingsEntryCard(
-                key: const ValueKey('appearance-themes-studio-selector'),
-                icon: Icons.palette_outlined,
-                title: strings.choose(
-                  'Temas, superficies y mini reproductor',
-                  'Themes, surfaces & mini player',
+          if (showOriginalAppearance) const SizedBox(height: appSectionGap),
+          if (showOriginalAppearance)
+            _SettingsSectionPanel(
+              title: strings.choose(
+                'Apariencia y superficies',
+                'Appearance & surfaces',
+              ),
+              children: [
+                _SettingsEntryCard(
+                  key: const ValueKey('appearance-themes-studio-selector'),
+                  icon: Icons.palette_outlined,
+                  title: strings.choose(
+                    'Temas, superficies y mini reproductor',
+                    'Themes, surfaces & mini player',
+                  ),
+                  subtitle:
+                      '${appVisualThemeFor(context).displayName} · ${switch (surfaceBackgroundMode) {
+                        SurfaceBackgroundMode.accent => strings.choose('Sólido', 'Solid'),
+                        SurfaceBackgroundMode.transparent => strings.choose('Traslúcido', 'Translucent'),
+                        SurfaceBackgroundMode.liquidGlass => 'Liquid Glass',
+                      }} · ${Theme.of(context).extension<AppShapeTheme>()?.style.displayName ?? 'Editorial'}',
+                  onTap: () => showInutixMiniPlayerStudioSheet(context),
                 ),
-                subtitle:
-                    '${appVisualThemeFor(context).displayName} · ${switch (surfaceBackgroundMode) {
-                      SurfaceBackgroundMode.accent => strings.choose('Sólido', 'Solid'),
-                      SurfaceBackgroundMode.transparent => strings.choose('Traslúcido', 'Translucent'),
-                      SurfaceBackgroundMode.liquidGlass => 'Liquid Glass',
-                    }} · ${Theme.of(context).extension<AppShapeTheme>()?.style.displayName ?? 'Editorial'}',
-                onTap: () => showInutixMiniPlayerStudioSheet(context),
-              ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('app-background-selector'),
-                icon: Icons.wallpaper_rounded,
-                title: strings.appBackground,
-                subtitle: appBackgroundPath == null
-                    ? strings.appBackgroundNone
-                    : strings.appBackgroundCustom,
-                onTap: () => _chooseAppBackground(context),
-              ),
-              const SizedBox(height: appCardGap),
-              _SettingsEntryCard(
-                key: const ValueKey('player-font-selector'),
-                icon: Icons.text_fields_rounded,
-                title: strings.playerFont,
-                subtitle: strings.playerFontLabel(playerFont),
-                onTap: () => _choosePlayerFont(context),
-              ),
-            ],
-          ),
+                const SizedBox(height: appCardGap),
+                _SettingsEntryCard(
+                  key: const ValueKey('app-background-selector'),
+                  icon: Icons.wallpaper_rounded,
+                  title: strings.appBackground,
+                  subtitle: appBackgroundPath == null
+                      ? strings.appBackgroundNone
+                      : strings.appBackgroundCustom,
+                  onTap: () => _chooseAppBackground(context),
+                ),
+                const SizedBox(height: appCardGap),
+                _SettingsEntryCard(
+                  key: const ValueKey('player-font-selector'),
+                  icon: Icons.text_fields_rounded,
+                  title: strings.playerFont,
+                  subtitle: strings.playerFontLabel(playerFont),
+                  onTap: () => _choosePlayerFont(context),
+                ),
+              ],
+            ),
           if (showOriginalAppearance) const SizedBox(height: appSectionGap),
           _SettingsSectionPanel(
             title: strings.player,
@@ -2348,7 +2361,6 @@ class _AccentSwatch extends StatelessWidget {
   }
 }
 
-
 /// Selector de "Temas de interfaz" completo: clona la apariencia de las
 /// grandes apps de música (Apple Music, TIDAL, Spotify y YouTube Music) o
 /// restaura la interfaz original de Inutix Music con todos los ajustes
@@ -2452,15 +2464,22 @@ class _InterfaceThemeOptionCard extends StatelessWidget {
                             vertical: 2,
                           ),
                           decoration: BoxDecoration(
-                            color: option.primaryAccent.withValues(
-                              alpha: 0.18,
-                            ),
+                            color: option.primaryAccent.withValues(alpha: 0.18),
                             borderRadius: BorderRadius.circular(6),
                           ),
                           child: Text(
                             option.badgeLabel,
                             style: TextStyle(
-                              color: option.primaryAccent,
+                              // TIDAL's monochrome accent is white; on a light
+                              // card it would vanish, so fall back to the
+                              // surface ink color in that case.
+                              color:
+                                  Theme.of(context).brightness ==
+                                          Brightness.light &&
+                                      option.primaryAccent.computeLuminance() >
+                                          0.7
+                                  ? Theme.of(context).colorScheme.onSurface
+                                  : option.primaryAccent,
                               fontSize: 10,
                               fontWeight: FontWeight.w700,
                             ),
