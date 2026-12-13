@@ -1,14 +1,15 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
-/// Authentic iOS 26 Liquid Glass surface container:
-/// - Deep optical backdrop blur (`sigma 34`)
-/// - Translucent tinted dark glass base so artwork refracts cleanly behind it
-/// - Subtle top internal light sheen
-/// - Specular gradient rim stroke (bright top-left light catch tapering softly
-///   towards the bottom edge).
+import '../../../../core/widgets/liquid_glass_surface.dart';
+
+/// Authentic iOS 26 Liquid Glass surface powered directly by the app's native
+/// GLSL optical refraction shader (`shaders/liquid_glass_refraction.frag` via
+/// [LiquidGlassSurface]):
+/// - Real perimeter lens refraction & chromatic dispersion
+/// - Hue-preserving Fresnel bevel (no synthetic flat grey box)
+/// - Automatic Light/Dark material adaptation.
 class AppleLiquidGlassSurface extends StatelessWidget {
   const AppleLiquidGlassSurface({
     required this.child,
@@ -17,6 +18,7 @@ class AppleLiquidGlassSurface extends StatelessWidget {
     this.borderRadius = 32,
     this.isCircle = false,
     this.padding,
+    this.allowContentOverflow = false,
     super.key,
   });
 
@@ -26,87 +28,29 @@ class AppleLiquidGlassSurface extends StatelessWidget {
   final double borderRadius;
   final bool isCircle;
   final EdgeInsetsGeometry? padding;
+  final bool allowContentOverflow;
 
   @override
   Widget build(BuildContext context) {
     final effectiveRadius = isCircle
         ? ((width ?? height ?? 52) / 2)
         : borderRadius;
-    return DecoratedBox(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(effectiveRadius),
-        boxShadow: [
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.44),
-            blurRadius: 26,
-            offset: const Offset(0, 10),
-          ),
-        ],
-      ),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(effectiveRadius),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 34, sigmaY: 34),
-          child: CustomPaint(
-            foregroundPainter: _LiquidGlassRimPainter(radius: effectiveRadius),
-            child: Container(
-              width: width,
-              height: height,
-              padding: padding,
-              decoration: BoxDecoration(
-                borderRadius: BorderRadius.circular(effectiveRadius),
-                gradient: LinearGradient(
-                  begin: Alignment.topCenter,
-                  end: Alignment.bottomCenter,
-                  colors: [
-                    const Color(0xFF52525A).withValues(alpha: 0.42),
-                    const Color(0xFF242428).withValues(alpha: 0.50),
-                    const Color(0xFF16161A).withValues(alpha: 0.58),
-                  ],
-                  stops: const [0.0, 0.42, 1.0],
-                ),
-              ),
-              child: child,
-            ),
-          ),
-        ),
-      ),
+    final content = padding != null
+        ? Padding(padding: padding!, child: child)
+        : child;
+    final glass = LiquidGlassSurface(
+      borderRadius: BorderRadius.circular(effectiveRadius),
+      blurSigma: 8,
+      intensity: LiquidGlassSurface.chromeIntensity,
+      materialOpacity: LiquidGlassSurface.chromeOpacity,
+      allowContentOverflow: allowContentOverflow,
+      child: content,
     );
+    if (width != null || height != null) {
+      return SizedBox(width: width, height: height, child: glass);
+    }
+    return glass;
   }
-}
-
-class _LiquidGlassRimPainter extends CustomPainter {
-  const _LiquidGlassRimPainter({required this.radius});
-
-  final double radius;
-
-  @override
-  void paint(Canvas canvas, Size size) {
-    final rect = Offset.zero & size;
-    final rrect = RRect.fromRectAndRadius(
-      rect.deflate(0.55),
-      Radius.circular(math.max(0, radius - 0.55)),
-    );
-    final paint = Paint()
-      ..style = PaintingStyle.stroke
-      ..strokeWidth = 1.05
-      ..shader = LinearGradient(
-        begin: Alignment.topLeft,
-        end: Alignment.bottomRight,
-        colors: [
-          Colors.white.withValues(alpha: 0.48),
-          Colors.white.withValues(alpha: 0.18),
-          Colors.white.withValues(alpha: 0.08),
-          Colors.white.withValues(alpha: 0.24),
-        ],
-        stops: const [0.0, 0.35, 0.72, 1.0],
-      ).createShader(rect);
-    canvas.drawRRect(rrect, paint);
-  }
-
-  @override
-  bool shouldRepaint(covariant _LiquidGlassRimPainter oldDelegate) =>
-      oldDelegate.radius != radius;
 }
 
 /// Official Apple Music SF Symbol `quote.bubble` (lyrics button).
@@ -614,12 +558,39 @@ class AppleProfileAvatarButton extends StatelessWidget {
 /// Official Apple Music `Lossless` subtle twin-wave badge pill shown under the
 /// seekbar on Now Playing and in Album metadata.
 class AppleLosslessBadge extends StatelessWidget {
-  const AppleLosslessBadge({this.label = 'Lossless', super.key});
+  const AppleLosslessBadge({
+    this.label = 'Lossless',
+    this.frameless = false,
+    super.key,
+  });
 
   final String label;
+  final bool frameless;
 
   @override
   Widget build(BuildContext context) {
+    final row = Row(
+      mainAxisSize: MainAxisSize.min,
+      children: [
+        CustomPaint(
+          size: const Size(13, 9),
+          painter: _LosslessWavesPainter(
+            color: Colors.white.withValues(alpha: frameless ? 0.56 : 0.78),
+          ),
+        ),
+        const SizedBox(width: 4),
+        Text(
+          label,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: frameless ? 0.56 : 0.78),
+            fontSize: frameless ? 11 : 10,
+            fontWeight: FontWeight.w600,
+            letterSpacing: -0.1,
+          ),
+        ),
+      ],
+    );
+    if (frameless) return row;
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
@@ -630,29 +601,96 @@ class AppleLosslessBadge extends StatelessWidget {
           width: 0.5,
         ),
       ),
-      child: Row(
-        mainAxisSize: MainAxisSize.min,
-        children: [
-          CustomPaint(
-            size: const Size(13, 9),
-            painter: _LosslessWavesPainter(
-              color: Colors.white.withValues(alpha: 0.78),
-            ),
-          ),
-          const SizedBox(width: 4),
-          Text(
-            label,
-            style: TextStyle(
-              color: Colors.white.withValues(alpha: 0.78),
-              fontSize: 10,
-              fontWeight: FontWeight.w600,
-              letterSpacing: -0.1,
-            ),
-          ),
-        ],
-      ),
+      child: row,
     );
   }
+}
+
+/// Official Apple Music iOS 26 solid filled Tab Bar `Library` SF Symbol:
+/// stacked top album ridges + solid rounded square with crisp cutout eighth note.
+class AppleTabLibraryIcon extends StatelessWidget {
+  const AppleTabLibraryIcon({required this.color, this.size = 22, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _AppleTabLibraryPainter(color: color),
+    );
+  }
+}
+
+class _AppleTabLibraryPainter extends CustomPainter {
+  const _AppleTabLibraryPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.085
+      ..strokeCap = StrokeCap.round;
+
+    // Two subtle top stacked sleeve lines.
+    canvas.drawLine(
+      Offset(w * 0.30, h * 0.11),
+      Offset(w * 0.70, h * 0.11),
+      stroke,
+    );
+    canvas.drawLine(
+      Offset(w * 0.22, h * 0.21),
+      Offset(w * 0.78, h * 0.21),
+      stroke,
+    );
+
+    // Solid rounded front sleeve with cutout music note via saveLayer.
+    final bounds = Offset.zero & size;
+    canvas.saveLayer(bounds, Paint());
+    final sleeve = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.15, h * 0.31, w * 0.70, h * 0.58),
+      Radius.circular(w * 0.14),
+    );
+    canvas.drawRRect(sleeve, Paint()..color = color);
+
+    final clearStroke = Paint()
+      ..blendMode = BlendMode.clear
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.08
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final clearFill = Paint()..blendMode = BlendMode.clear;
+
+    // Cutout beamed eighth note inside the solid sleeve.
+    canvas.drawLine(
+      Offset(w * 0.52, h * 0.45),
+      Offset(w * 0.52, h * 0.73),
+      clearStroke,
+    );
+    final flag = Path()
+      ..moveTo(w * 0.52, h * 0.45)
+      ..quadraticBezierTo(w * 0.67, h * 0.47, w * 0.67, h * 0.56);
+    canvas.drawPath(flag, clearStroke);
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w * 0.44, h * 0.74),
+        width: w * 0.19,
+        height: h * 0.13,
+      ),
+      clearFill,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleTabLibraryPainter oldDelegate) =>
+      oldDelegate.color != color;
 }
 
 class _LosslessWavesPainter extends CustomPainter {

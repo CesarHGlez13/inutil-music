@@ -161,8 +161,8 @@ class _AppleMusicHomeView extends StatelessWidget {
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 34,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.8,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.6,
                           ),
                         ),
                       ),
@@ -559,8 +559,8 @@ class _AppleMusicNewView extends StatelessWidget {
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 34,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: -0.8,
+                            fontWeight: FontWeight.w700,
+                            letterSpacing: -0.6,
                           ),
                         ),
                       ),
@@ -622,10 +622,10 @@ class _AppleMusicNewView extends StatelessWidget {
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 19.5,
-                                  fontWeight: FontWeight.w500,
-                                  letterSpacing: -0.35,
-                                  height: 1.15,
+                                  fontSize: 20.5,
+                                  fontWeight: FontWeight.w400,
+                                  letterSpacing: -0.3,
+                                  height: 1.16,
                                 ),
                               ),
                               if (entry.subtitle.isNotEmpty) ...[

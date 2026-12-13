@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_interface_theme.dart';
+import '../../../../core/widgets/liquid_glass_surface.dart';
 import 'apple_sf_icons.dart';
 
 /// Renders the active cloned music-app bottom navigation bar mapped cleanly
@@ -110,7 +111,7 @@ class SkinnedBottomNav extends StatelessWidget {
           (
             key: 'home',
             filled: Icons.home_rounded,
-            outlined: Icons.home_outlined,
+            outlined: Icons.home_rounded,
             label: 'Inicio',
             selected: selectedIndex == homeIndex && !appleNewSelected,
             onTap: () => _tap(homeIndex),
@@ -118,7 +119,7 @@ class SkinnedBottomNav extends StatelessWidget {
           (
             key: 'new',
             filled: Icons.grid_view_rounded,
-            outlined: Icons.grid_view_outlined,
+            outlined: Icons.grid_view_rounded,
             label: 'Nuevo',
             selected: selectedIndex == homeIndex && appleNewSelected,
             onTap: () {
@@ -133,7 +134,7 @@ class SkinnedBottomNav extends StatelessWidget {
           (
             key: 'radio',
             filled: Icons.sensors_rounded,
-            outlined: Icons.sensors_outlined,
+            outlined: Icons.sensors_rounded,
             label: 'Radio',
             selected: selectedIndex == localIndex,
             onTap: () => _tap(localIndex),
@@ -141,7 +142,7 @@ class SkinnedBottomNav extends StatelessWidget {
           (
             key: 'library',
             filled: Icons.library_music_rounded,
-            outlined: Icons.library_music_outlined,
+            outlined: Icons.library_music_rounded,
             label: 'Biblioteca',
             selected: selectedIndex == libraryIndex,
             onTap: () => _tap(libraryIndex),
@@ -522,13 +523,24 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
       key: const ValueKey('skin-nav-apple-music'),
       padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + widget.systemBottomInset),
       child: AppleLiquidGlassSurface(
-        height: 60,
-        borderRadius: 30,
+        height: 58,
+        borderRadius: 29,
         padding: const EdgeInsets.all(4),
+        allowContentOverflow: true,
         child: LayoutBuilder(
           builder: (context, constraints) {
             final trackWidth = constraints.maxWidth;
             final slotWidth = count > 0 ? trackWidth / count : trackWidth;
+            final slotHeight = constraints.maxHeight;
+            final isDark = Theme.brightnessOf(context) == Brightness.dark;
+            final inactiveColor = isDark
+                ? Colors.white.withValues(alpha: 0.92)
+                : const Color(0xFF1C1C1E);
+            final lensColor = isDark
+                ? Colors.white.withValues(alpha: dragging ? 0.16 : 0.12)
+                : Colors.black.withValues(alpha: dragging ? 0.11 : 0.08);
+            const activeScale = 1.18;
+
             return GestureDetector(
               behavior: HitTestBehavior.translucent,
               onHorizontalDragStart: (d) =>
@@ -542,45 +554,25 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
               }),
               child: Stack(
                 fit: StackFit.expand,
+                clipBehavior: Clip.none,
                 children: [
-                  // Luminous gliding Liquid Glass lens behind active/scrubbed tab.
+                  // Soft borderless optical lens behind active tab.
                   AnimatedAlign(
                     alignment: Alignment(alignmentX, 0),
                     duration: dragging
-                        ? const Duration(milliseconds: 40)
+                        ? const Duration(milliseconds: 35)
                         : const Duration(milliseconds: 260),
                     curve: Curves.easeOutCubic,
-                    child: AnimatedScale(
-                      scale: dragging ? 1.05 : 1.0,
-                      duration: const Duration(milliseconds: 160),
-                      curve: Curves.easeOutBack,
-                      child: Container(
-                        width: slotWidth,
-                        height: double.infinity,
-                        decoration: BoxDecoration(
-                          borderRadius: BorderRadius.circular(26),
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.white.withValues(
-                                alpha: dragging ? 0.28 : 0.20,
-                              ),
-                              Colors.white.withValues(
-                                alpha: dragging ? 0.14 : 0.10,
-                              ),
-                            ],
-                          ),
-                          border: Border.all(
-                            color: Colors.white.withValues(
-                              alpha: dragging ? 0.36 : 0.16,
-                            ),
-                            width: 0.75,
-                          ),
-                        ),
+                    child: Container(
+                      width: slotWidth,
+                      height: double.infinity,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(25),
+                        color: lensColor,
                       ),
                     ),
                   ),
+                  // Solid filled Apple Music iOS 26 SF Symbols row.
                   Row(
                     children: [
                       for (var i = 0; i < count; i++)
@@ -592,18 +584,23 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 AnimatedScale(
-                                  scale: activeIdx == i ? 1.06 : 1.0,
+                                  scale: activeIdx == i ? 1.05 : 1.0,
                                   duration: const Duration(milliseconds: 220),
                                   curve: Curves.easeOutBack,
-                                  child: Icon(
-                                    activeIdx == i
-                                        ? widget.items[i].filled
-                                        : widget.items[i].outlined,
-                                    size: 21,
-                                    color: activeIdx == i
-                                        ? _activeCrimson
-                                        : Colors.white.withValues(alpha: 0.90),
-                                  ),
+                                  child: widget.items[i].key == 'library'
+                                      ? AppleTabLibraryIcon(
+                                          size: 22,
+                                          color: activeIdx == i
+                                              ? _activeCrimson
+                                              : inactiveColor,
+                                        )
+                                      : Icon(
+                                          widget.items[i].filled,
+                                          size: 22,
+                                          color: activeIdx == i
+                                              ? _activeCrimson
+                                              : inactiveColor,
+                                        ),
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
@@ -613,7 +610,7 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
                                   style: TextStyle(
                                     color: activeIdx == i
                                         ? _activeCrimson
-                                        : Colors.white.withValues(alpha: 0.80),
+                                        : inactiveColor.withValues(alpha: 0.86),
                                     fontSize: 9.5,
                                     fontWeight: activeIdx == i
                                         ? FontWeight.w600
@@ -627,6 +624,24 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
                         ),
                     ],
                   ),
+                  // Real GPU refractive magnifying droplet while scrubbing tabs.
+                  if (dragging && slotWidth > 0 && slotHeight > 0)
+                    AnimatedAlign(
+                      alignment: Alignment(alignmentX, 0),
+                      duration: const Duration(milliseconds: 35),
+                      child: SizedBox(
+                        width: slotWidth * activeScale,
+                        height: slotHeight * activeScale,
+                        child: IgnorePointer(
+                          child: LiquidGlassRefractiveLens(
+                            baseSize: Size(slotWidth, slotHeight),
+                            scale: activeScale,
+                            maxScale: activeScale,
+                            enabled: true,
+                          ),
+                        ),
+                      ),
+                    ),
                 ],
               ),
             );

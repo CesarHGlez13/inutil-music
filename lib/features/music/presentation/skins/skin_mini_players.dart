@@ -34,7 +34,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
   final bool compactApple;
 
   static double heightFor(AppInterfaceTheme skin) => switch (skin) {
-    AppInterfaceTheme.appleMusic => 56,
+    AppInterfaceTheme.appleMusic => 50,
     AppInterfaceTheme.tidal => 64,
     AppInterfaceTheme.spotify => 58,
     AppInterfaceTheme.youtubeMusic => 58,
@@ -153,8 +153,8 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     required VoidCallback onNext,
     Key? artworkKey,
   }) {
-    final height = compact ? 52.0 : heightFor(AppInterfaceTheme.appleMusic);
-    final coverSize = compact ? 36.0 : 40.0;
+    final height = compact ? 50.0 : heightFor(AppInterfaceTheme.appleMusic);
+    final coverSize = compact ? 34.0 : 36.0;
     final capsule = GestureDetector(
       key: ValueKey(
         compact ? 'skin-mini-apple-music-compact' : 'skin-mini-apple-music',
@@ -162,8 +162,8 @@ class SkinnedMiniPlayer extends ConsumerWidget {
       onTap: onTapOpenPlayer,
       child: AppleLiquidGlassSurface(
         height: height,
-        borderRadius: 28,
-        padding: EdgeInsets.fromLTRB(compact ? 8 : 10, 0, compact ? 6 : 8, 0),
+        borderRadius: 25,
+        padding: EdgeInsets.fromLTRB(compact ? 8 : 9, 0, compact ? 6 : 8, 0),
         child: Row(
           children: [
             SkinArtwork(
@@ -172,10 +172,10 @@ class SkinnedMiniPlayer extends ConsumerWidget {
               fallbackSource: fallback,
               width: coverSize,
               height: coverSize,
-              borderRadius: 7,
+              borderRadius: 6,
               cacheWidth: 160,
             ),
-            const SizedBox(width: 10),
+            const SizedBox(width: 9),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -187,7 +187,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
                       color: Colors.white,
-                      fontSize: compact ? 13.5 : 14.5,
+                      fontSize: compact ? 13 : 13.5,
                       fontWeight: FontWeight.w600,
                       height: 1.15,
                       letterSpacing: -0.2,
@@ -199,8 +199,8 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.72),
-                        fontSize: compact ? 11.5 : 12.5,
+                        color: Colors.white.withValues(alpha: 0.70),
+                        fontSize: compact ? 11.5 : 12,
                         fontWeight: FontWeight.w400,
                         height: 1.15,
                         letterSpacing: -0.1,
@@ -214,12 +214,12 @@ class SkinnedMiniPlayer extends ConsumerWidget {
               behavior: HitTestBehavior.opaque,
               onTap: onToggle,
               child: SizedBox(
-                width: 34,
-                height: 34,
+                width: 32,
+                height: 32,
                 child: Icon(
                   isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
                   color: Colors.white,
-                  size: compact ? 23 : 26,
+                  size: compact ? 22 : 24,
                 ),
               ),
             ),
@@ -229,12 +229,12 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                 behavior: HitTestBehavior.opaque,
                 onTap: onNext,
                 child: const SizedBox(
-                  width: 34,
-                  height: 34,
+                  width: 32,
+                  height: 32,
                   child: Icon(
                     Icons.fast_forward_rounded,
                     color: Colors.white,
-                    size: 23,
+                    size: 22,
                   ),
                 ),
               ),

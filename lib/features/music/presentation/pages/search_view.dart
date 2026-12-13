@@ -419,8 +419,8 @@ class _SearchViewState extends ConsumerState<SearchView> {
                             ? const TextStyle(
                                 color: Colors.white,
                                 fontSize: 34,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.8,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.6,
                               )
                             : Theme.of(context).textTheme.headlineMedium
                                   ?.copyWith(fontWeight: FontWeight.w900),

@@ -345,8 +345,8 @@ class AppleLibraryRootView extends ConsumerWidget {
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 34,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.9,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.6,
                         ),
                       ),
                     ),
@@ -853,8 +853,8 @@ class _AppleLibrarySubPageState<T>
                       style: const TextStyle(
                         color: Colors.white,
                         fontSize: 34,
-                        fontWeight: FontWeight.w800,
-                        letterSpacing: -0.9,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.6,
                       ),
                     ),
                     const SizedBox(height: 12),

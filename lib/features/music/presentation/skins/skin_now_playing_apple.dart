@@ -453,14 +453,14 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                         duration: duration,
                         onSeek: widget.actions.seek,
                       ),
-                      const SizedBox(height: 20),
-                      // Authentic Apple Music transport: fast_rewind | play/pause | fast_forward.
+                      const SizedBox(height: 22),
+                      // Authentic Apple Music transport: bigger, wider SF-proportioned controls.
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
                           _AppleTransportButton(
                             icon: Icons.fast_rewind_rounded,
-                            size: 44,
+                            size: 48,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               unawaited(widget.actions.playPrevious());
@@ -470,7 +470,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                             icon: isPlaying
                                 ? Icons.pause_rounded
                                 : Icons.play_arrow_rounded,
-                            size: 54,
+                            size: 58,
                             onTap: () {
                               HapticFeedback.lightImpact();
                               unawaited(widget.actions.togglePlayPause());
@@ -478,7 +478,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                           ),
                           _AppleTransportButton(
                             icon: Icons.fast_forward_rounded,
-                            size: 44,
+                            size: 48,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               unawaited(widget.actions.playNext());
@@ -486,7 +486,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 22),
+                      const SizedBox(height: 24),
                       // Authentic iOS 26 pill volume slider.
                       _AppleVolumeRow(
                         volume: snap?.volume.clamp(0.0, 1.0) ?? 1.0,
@@ -759,7 +759,7 @@ class _AppleSeekBarState extends State<_AppleSeekBar> {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            const AppleLosslessBadge(),
+            const AppleLosslessBadge(frameless: true),
             Text(
               hasDuration ? '−${formatSkinDuration(remaining)}' : '0:00',
               style: TextStyle(
@@ -905,9 +905,9 @@ class _ApplePillTrackSliderState extends State<_ApplePillTrackSlider> {
               child: AnimatedContainer(
                 duration: const Duration(milliseconds: 140),
                 curve: Curves.easeOutCubic,
-                height: _dragging ? 11 : 7,
+                height: _dragging ? 11 : 7.5,
                 decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.24),
+                  color: Colors.white.withValues(alpha: 0.22),
                   borderRadius: BorderRadius.circular(99),
                 ),
                 clipBehavior: Clip.antiAlias,
@@ -918,7 +918,7 @@ class _ApplePillTrackSliderState extends State<_ApplePillTrackSlider> {
                     child: Container(
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(
-                          alpha: _dragging ? 0.96 : 0.84,
+                          alpha: _dragging ? 0.94 : 0.68,
                         ),
                         borderRadius: BorderRadius.circular(99),
                       ),
@@ -954,10 +954,14 @@ class _AppleInlineLyricsStage extends ConsumerStatefulWidget {
 class _AppleInlineLyricsStageState
     extends ConsumerState<_AppleInlineLyricsStage> {
   final ScrollController _scrollController = ScrollController();
+  final Map<int, GlobalKey> _lineKeys = <int, GlobalKey>{};
   int _lastActiveIndex = -1;
   Object? _lastLookupKey;
   double _topPullOverscroll = 0;
   bool _collapseTriggered = false;
+
+  GlobalKey _keyForLine(int index) =>
+      _lineKeys.putIfAbsent(index, GlobalKey.new);
 
   bool _handleLyricsScrollNotification(ScrollNotification notification) {
     if (notification.metrics.axis != Axis.vertical) return false;
@@ -1008,8 +1012,21 @@ class _AppleInlineLyricsStageState
   }
 
   void _scrollToIndex(int index) {
-    if (!_scrollController.hasClients || index < 0) return;
-    final target = (index * 72.0 - 90.0).clamp(
+    if (index < 0) return;
+    final ctx = _lineKeys[index]?.currentContext;
+    if (ctx != null) {
+      unawaited(
+        Scrollable.ensureVisible(
+          ctx,
+          alignment: 0.26,
+          duration: const Duration(milliseconds: 420),
+          curve: Curves.easeOutCubic,
+        ),
+      );
+      return;
+    }
+    if (!_scrollController.hasClients) return;
+    final target = (index * 92.0 - 80.0).clamp(
       0.0,
       _scrollController.position.maxScrollExtent,
     );
@@ -1028,6 +1045,7 @@ class _AppleInlineLyricsStageState
     if (lookup != _lastLookupKey) {
       _lastLookupKey = lookup;
       _lastActiveIndex = -1;
+      _lineKeys.clear();
       if (_scrollController.hasClients) {
         _scrollController.jumpTo(0);
       }
@@ -1088,8 +1106,9 @@ class _AppleInlineLyricsStageState
               }
               if (doc.hasSyncedLyrics) {
                 final lines = doc.lines;
-                final activeIdx = _findActiveIndex(lines, effectivePos);
-                if (activeIdx != _lastActiveIndex && activeIdx >= 0) {
+                final rawActive = _findActiveIndex(lines, effectivePos);
+                final activeIdx = rawActive < 0 ? 0 : rawActive;
+                if (activeIdx != _lastActiveIndex) {
                   _lastActiveIndex = activeIdx;
                   WidgetsBinding.instance.addPostFrameCallback(
                     (_) => _scrollToIndex(activeIdx),
@@ -1105,70 +1124,80 @@ class _AppleInlineLyricsStageState
                       Colors.white,
                       Colors.transparent,
                     ],
-                    stops: [0.0, 0.14, 0.82, 1.0],
+                    stops: [0.0, 0.14, 0.84, 1.0],
                   ).createShader(bounds),
                   blendMode: BlendMode.dstIn,
-                  child: ListView.builder(
+                  child: SingleChildScrollView(
                     controller: _scrollController,
                     physics: const BouncingScrollPhysics(),
-                    padding: const EdgeInsets.fromLTRB(22, 32, 22, 84),
-                    itemCount: lines.length,
-                    itemBuilder: (context, index) {
-                      final line = lines[index];
-                      final isActive = index == activeIdx;
-                      final isPast = activeIdx >= 0 && index < activeIdx;
-                      final distance = activeIdx < 0
-                          ? 1
-                          : (index - activeIdx).abs();
-                      final blurSigma = isActive
-                          ? 0.0
-                          : (distance == 1 ? 0.6 : 1.3);
-                      Widget lyricText = AnimatedOpacity(
-                        duration: const Duration(milliseconds: 260),
-                        opacity: isActive ? 1.0 : (isPast ? 0.28 : 0.42),
-                        child: AnimatedDefaultTextStyle(
-                          duration: const Duration(milliseconds: 260),
-                          curve: Curves.easeOutCubic,
-                          style: TextStyle(
-                            color: Colors.white,
-                            fontSize: isActive ? 29 : 23,
-                            fontWeight: FontWeight.w700,
-                            height: 1.15,
-                            letterSpacing: -0.5,
-                            shadows: isActive
-                                ? const [
-                                    Shadow(
-                                      color: Color(0x44000000),
-                                      blurRadius: 14,
-                                      offset: Offset(0, 4),
-                                    ),
-                                  ]
-                                : null,
+                    padding: const EdgeInsets.fromLTRB(24, 44, 24, 110),
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      children: [
+                        for (var index = 0; index < lines.length; index++)
+                          Builder(
+                            key: _keyForLine(index),
+                            builder: (context) {
+                              final line = lines[index];
+                              final isActive = index == activeIdx;
+                              final isPast = index < activeIdx;
+                              final distance = (index - activeIdx).abs();
+                              final blurSigma = isActive
+                                  ? 0.0
+                                  : (distance == 1 ? 0.9 : 1.7);
+                              Widget lyricText = AnimatedOpacity(
+                                duration: const Duration(milliseconds: 260),
+                                opacity: isActive
+                                    ? 1.0
+                                    : (isPast ? 0.26 : 0.42),
+                                child: AnimatedDefaultTextStyle(
+                                  duration: const Duration(milliseconds: 260),
+                                  curve: Curves.easeOutCubic,
+                                  style: TextStyle(
+                                    color: Colors.white,
+                                    fontSize: isActive ? 31 : 26,
+                                    fontWeight: FontWeight.w700,
+                                    height: 1.16,
+                                    letterSpacing: -0.6,
+                                    shadows: isActive
+                                        ? const [
+                                            Shadow(
+                                              color: Color(0x44000000),
+                                              blurRadius: 16,
+                                              offset: Offset(0, 4),
+                                            ),
+                                          ]
+                                        : null,
+                                  ),
+                                  child: Text(line.text),
+                                ),
+                              );
+                              if (blurSigma > 0) {
+                                lyricText = ImageFiltered(
+                                  imageFilter: ImageFilter.blur(
+                                    sigmaX: blurSigma,
+                                    sigmaY: blurSigma,
+                                  ),
+                                  child: lyricText,
+                                );
+                              }
+                              return GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  unawaited(widget.onSeek(line.timestamp));
+                                },
+                                child: Padding(
+                                  padding: const EdgeInsets.symmetric(
+                                    vertical: 14,
+                                  ),
+                                  child: lyricText,
+                                ),
+                              );
+                            },
                           ),
-                          child: Text(line.text),
-                        ),
-                      );
-                      if (blurSigma > 0) {
-                        lyricText = ImageFiltered(
-                          imageFilter: ImageFilter.blur(
-                            sigmaX: blurSigma,
-                            sigmaY: blurSigma,
-                          ),
-                          child: lyricText,
-                        );
-                      }
-                      return GestureDetector(
-                        behavior: HitTestBehavior.opaque,
-                        onTap: () {
-                          HapticFeedback.selectionClick();
-                          unawaited(widget.onSeek(line.timestamp));
-                        },
-                        child: Padding(
-                          padding: const EdgeInsets.symmetric(vertical: 11),
-                          child: lyricText,
-                        ),
-                      );
-                    },
+                      ],
+                    ),
                   ),
                 );
               }
