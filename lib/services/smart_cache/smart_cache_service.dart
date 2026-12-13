@@ -726,76 +726,83 @@ class InutixSmartCacheService extends ChangeNotifier {
     if (existing != null) return false;
 
     // Already downloading right now? Share in-flight future (zero duplicate requests).
-    if (_inFlight.containsKey(cacheKey)) {
-      await _inFlight[cacheKey];
+    final existingInFlight = _inFlight[cacheKey];
+    if (existingInFlight != null) {
+      await existingInFlight;
       return false;
     }
 
     var saved = false;
-    final future = () async {
-      try {
-        final bytes = await _downloader(uri, maxBytes: maxBytes);
-        if (bytes == null || bytes.isEmpty) {
+    final completer = Completer<File?>();
+    _inFlight[cacheKey] = completer.future;
+    unawaited(
+      () async {
+        File? resultFile;
+        try {
+          final bytes = await _downloader(uri, maxBytes: maxBytes);
+          if (bytes == null || bytes.isEmpty) {
+            await _store.logHistory(
+              trackLabel: trackLabel,
+              kind: kind,
+              status: 'error',
+              bytes: 0,
+              reason: 'Respuesta vacía o excedió el límite',
+            );
+            return;
+          }
+
+          if (device.isMobile) {
+            await _recordMobileBytes(bytes.length);
+          }
+
+          final ext = kind.isVideo ? 'mp4' : _guessImageExtension(uri.path);
+          var bytesToPersist = bytes;
+          if (kind.isVideo && uri.host == 'mvod.itunes.apple.com') {
+            final repaired = repairedFragmentedArtworkMp4(
+              Uint8List.fromList(bytes),
+            );
+            if (repaired != null) {
+              bytesToPersist = repaired;
+            }
+          }
+          final entry = await _store.putBytes(
+            cacheKey: cacheKey,
+            trackKey: trackKey,
+            trackLabel: trackLabel,
+            kind: kind,
+            priority: priority,
+            bytes: bytesToPersist,
+            sourceUrl: sourceUrl,
+            extension: ext,
+            affinityScore: affinityScore,
+          );
+          await _store.logHistory(
+            trackLabel: trackLabel,
+            kind: kind,
+            status: 'cached',
+            bytes: entry.bytes,
+            reason: device.networkKind.labelEs,
+          );
+          saved = true;
+          resultFile = await _store.lookupByCacheKey(entry.cacheKey);
+        } catch (_) {
           await _store.logHistory(
             trackLabel: trackLabel,
             kind: kind,
             status: 'error',
             bytes: 0,
-            reason: 'Respuesta vacía o excedió el límite',
+            reason: 'Error de red durante precarga',
           );
-          return null;
-        }
-
-        if (device.isMobile) {
-          await _recordMobileBytes(bytes.length);
-        }
-
-        final ext = kind.isVideo ? 'mp4' : _guessImageExtension(uri.path);
-        var bytesToPersist = bytes;
-        if (kind.isVideo && uri.host == 'mvod.itunes.apple.com') {
-          final repaired = repairedFragmentedArtworkMp4(
-            Uint8List.fromList(bytes),
-          );
-          if (repaired != null) {
-            bytesToPersist = repaired;
+        } finally {
+          _inFlight.remove(cacheKey);
+          if (!completer.isCompleted) {
+            completer.complete(resultFile);
           }
         }
-        final entry = await _store.putBytes(
-          cacheKey: cacheKey,
-          trackKey: trackKey,
-          trackLabel: trackLabel,
-          kind: kind,
-          priority: priority,
-          bytes: bytesToPersist,
-          sourceUrl: sourceUrl,
-          extension: ext,
-          affinityScore: affinityScore,
-        );
-        await _store.logHistory(
-          trackLabel: trackLabel,
-          kind: kind,
-          status: 'cached',
-          bytes: entry.bytes,
-          reason: device.networkKind.labelEs,
-        );
-        saved = true;
-        return await _store.lookupByCacheKey(entry.cacheKey);
-      } catch (_) {
-        await _store.logHistory(
-          trackLabel: trackLabel,
-          kind: kind,
-          status: 'error',
-          bytes: 0,
-          reason: 'Error de red durante precarga',
-        );
-        return null;
-      } finally {
-        _inFlight.remove(cacheKey);
-      }
-    }();
+      }(),
+    );
 
-    _inFlight[cacheKey] = future;
-    await future;
+    await completer.future;
     return saved;
   }
 
@@ -861,6 +868,14 @@ class InutixSmartCacheService extends ChangeNotifier {
   }
 
   static HttpClient? _sharedDownloadClient;
+
+  /// Closes pooled keep-alive sockets after a live network transport change
+  /// (`Wi-Fi <-> Mobile Data`) so Smart Cache downloads never hang on dead sockets.
+  static void resetSharedHttpClient() {
+    final stale = _sharedDownloadClient;
+    _sharedDownloadClient = null;
+    stale?.close(force: true);
+  }
 
   static HttpClient _downloadClient() {
     return _sharedDownloadClient ??= (HttpClient()

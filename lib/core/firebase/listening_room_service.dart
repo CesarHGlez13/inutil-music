@@ -960,64 +960,69 @@ class ListeningRoomService extends ChangeNotifier {
   }
 
   Future<bool> sendReaction(String emoji) async {
-    final current = _room;
-    if (current == null) return false;
     final cleanEmoji = emoji.trim();
-    if (cleanEmoji.isEmpty) return false;
-    final fresh = await _fetchLatestState(current.code) ?? current;
-    final nowMs = _clock().millisecondsSinceEpoch;
-    final reaction = ListeningRoomReaction(
-      id: '${nowMs}_${_random.nextInt(99999)}',
-      emoji: cleanEmoji,
-      senderName: myDisplayName,
-      createdAtMs: nowMs,
-    );
-    final nextReactions = <ListeningRoomReaction>[
-      ...fresh.reactions,
-      reaction,
-    ];
-    final trimmed = nextReactions.length > _maxReactions
-        ? nextReactions.sublist(nextReactions.length - _maxReactions)
-        : nextReactions;
-    final ok = await _setDocument(_docPath(fresh.code), <String, dynamic>{
-      'code': fresh.code,
-      'hostUid': fresh.hostUid,
-      'reactions': trimmed.map((r) => r.toJson()).toList(growable: false),
-    });
-    if (ok) {
-      _ingestReactions(trimmed);
-      notifyListeners();
-    }
-    return ok;
+    if (_room == null || cleanEmoji.isEmpty) return false;
+    return _serializeQueueMutation<bool>(() async {
+      final current = _room;
+      if (current == null) return false;
+      final fresh = await _fetchLatestState(current.code) ?? current;
+      final nowMs = _clock().millisecondsSinceEpoch;
+      final reaction = ListeningRoomReaction(
+        id: '${nowMs}_${_random.nextInt(99999)}',
+        emoji: cleanEmoji,
+        senderName: myDisplayName,
+        createdAtMs: nowMs,
+      );
+      final nextReactions = <ListeningRoomReaction>[
+        ...fresh.reactions,
+        reaction,
+      ];
+      final trimmed = nextReactions.length > _maxReactions
+          ? nextReactions.sublist(nextReactions.length - _maxReactions)
+          : nextReactions;
+      final ok = await _setDocument(_docPath(fresh.code), <String, dynamic>{
+        'code': fresh.code,
+        'hostUid': fresh.hostUid,
+        'reactions': trimmed.map((r) => r.toJson()).toList(growable: false),
+      });
+      if (ok) {
+        _ingestReactions(trimmed);
+        notifyListeners();
+      }
+      return ok;
+    }, fallback: false);
   }
 
   Future<bool> sendMessage(String rawText) async {
-    final current = _room;
-    final uid = myUid;
     final text = rawText.trim();
-    if (current == null || uid == null || text.isEmpty) return false;
-    final fresh = await _fetchLatestState(current.code) ?? current;
-    final nowMs = _clock().millisecondsSinceEpoch;
-    final message = ListeningRoomMessage(
-      id: '${nowMs}_${_random.nextInt(99999)}',
-      senderUid: uid,
-      senderName: myDisplayName,
-      text: text.length > 240 ? text.substring(0, 240) : text,
-      createdAtMs: nowMs,
-    );
-    final nextMessages = <ListeningRoomMessage>[...fresh.messages, message];
-    final trimmed = nextMessages.length > _maxMessages
-        ? nextMessages.sublist(nextMessages.length - _maxMessages)
-        : nextMessages;
-    final ok = await _setDocument(_docPath(fresh.code), <String, dynamic>{
-      'code': fresh.code,
-      'hostUid': fresh.hostUid,
-      'messages': trimmed.map((m) => m.toJson()).toList(growable: false),
-    });
-    if (ok) {
-      await pollNow();
-    }
-    return ok;
+    if (_room == null || myUid == null || text.isEmpty) return false;
+    return _serializeQueueMutation<bool>(() async {
+      final current = _room;
+      final uid = myUid;
+      if (current == null || uid == null) return false;
+      final fresh = await _fetchLatestState(current.code) ?? current;
+      final nowMs = _clock().millisecondsSinceEpoch;
+      final message = ListeningRoomMessage(
+        id: '${nowMs}_${_random.nextInt(99999)}',
+        senderUid: uid,
+        senderName: myDisplayName,
+        text: text.length > 240 ? text.substring(0, 240) : text,
+        createdAtMs: nowMs,
+      );
+      final nextMessages = <ListeningRoomMessage>[...fresh.messages, message];
+      final trimmed = nextMessages.length > _maxMessages
+          ? nextMessages.sublist(nextMessages.length - _maxMessages)
+          : nextMessages;
+      final ok = await _setDocument(_docPath(fresh.code), <String, dynamic>{
+        'code': fresh.code,
+        'hostUid': fresh.hostUid,
+        'messages': trimmed.map((m) => m.toJson()).toList(growable: false),
+      });
+      if (ok) {
+        await pollNow();
+      }
+      return ok;
+    }, fallback: false);
   }
 
   Future<void> leaveRoom() async {

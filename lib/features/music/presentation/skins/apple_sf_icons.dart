@@ -540,7 +540,7 @@ class _AppleDownloadedPainter extends CustomPainter {
 }
 
 /// Profile avatar button shared across all interface themes (Glass, Studio,
-/// Pulse, Wave). Displays the user's real custom photo, chosen preset avatar,
+/// Wave). Displays the user's real custom photo, chosen preset avatar,
 /// or signed-in account avatar URL, falling back cleanly to a refined monogram.
 class AppleProfileAvatarButton extends ConsumerWidget {
   const AppleProfileAvatarButton({

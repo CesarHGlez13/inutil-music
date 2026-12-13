@@ -433,80 +433,96 @@ private class LoopingVideoSource(
     private var outputEos = false
 
     init {
-        var metaDurationUs = 0L
-        var metaRotation = 0
-        var metaW = 1080
-        var metaH = 1920
-        val mmr = MediaMetadataRetriever()
+        var createdTexture: SurfaceTexture? = null
+        var createdSurface: Surface? = null
+        var createdDecoder: MediaCodec? = null
         try {
-            mmr.setDataSource(videoFile.absolutePath)
-            metaDurationUs = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
-                ?.toLongOrNull() ?: 0L) * 1000L
-            metaRotation = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
-                ?.toIntOrNull() ?: 0
-            metaW = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
-                ?.toIntOrNull() ?: 1080
-            metaH = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
-                ?.toIntOrNull() ?: 1920
-        } finally {
-            try { mmr.release() } catch (_: Throwable) {}
-        }
-
-        extractor.setDataSource(videoFile.absolutePath)
-        var trackIndex = -1
-        var format: MediaFormat? = null
-        for (i in 0 until extractor.trackCount) {
-            val f = extractor.getTrackFormat(i)
-            val mime = f.getString(MediaFormat.KEY_MIME).orEmpty()
-            if (mime.startsWith("video/")) {
-                trackIndex = i
-                format = f
-                break
+            var metaDurationUs = 0L
+            var metaRotation = 0
+            var metaW = 1080
+            var metaH = 1920
+            val mmr = MediaMetadataRetriever()
+            try {
+                mmr.setDataSource(videoFile.absolutePath)
+                metaDurationUs = (mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_DURATION)
+                    ?.toLongOrNull() ?: 0L) * 1000L
+                metaRotation = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_ROTATION)
+                    ?.toIntOrNull() ?: 0
+                metaW = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_WIDTH)
+                    ?.toIntOrNull() ?: 1080
+                metaH = mmr.extractMetadata(MediaMetadataRetriever.METADATA_KEY_VIDEO_HEIGHT)
+                    ?.toIntOrNull() ?: 1920
+            } finally {
+                try { mmr.release() } catch (_: Throwable) {}
             }
-        }
-        require(trackIndex >= 0 && format != null) { "No video track in background file" }
-        extractor.selectTrack(trackIndex)
 
-        val fmtW = format.getInteger(MediaFormat.KEY_WIDTH)
-        val fmtH = format.getInteger(MediaFormat.KEY_HEIGHT)
-        val rawW = if (fmtW > 0) fmtW else metaW
-        val rawH = if (fmtH > 0) fmtH else metaH
-        if (metaRotation == 90 || metaRotation == 270) {
-            displayWidth = rawH
-            displayHeight = rawW
-        } else {
-            displayWidth = rawW
-            displayHeight = rawH
-        }
-
-        val fmtDur = if (format.containsKey(MediaFormat.KEY_DURATION)) {
-            format.getLong(MediaFormat.KEY_DURATION)
-        } else {
-            0L
-        }
-        durationUs = max(metaDurationUs, fmtDur).coerceAtLeast(1_500_000L)
-        val reqOffsetUs = startOffsetMs * 1000L
-        startOffsetUs = if (durationUs > reqOffsetUs + 2_000_000L) reqOffsetUs else 0L
-
-        surfaceTexture = SurfaceTexture(oesTextureId).apply {
-            setOnFrameAvailableListener({
-                synchronized(latchLock) {
-                    frameLatch?.countDown()
+            extractor.setDataSource(videoFile.absolutePath)
+            var trackIndex = -1
+            var format: MediaFormat? = null
+            for (i in 0 until extractor.trackCount) {
+                val f = extractor.getTrackFormat(i)
+                val mime = f.getString(MediaFormat.KEY_MIME).orEmpty()
+                if (mime.startsWith("video/")) {
+                    trackIndex = i
+                    format = f
+                    break
                 }
-            }, callbackHandler)
-        }
-        surface = Surface(surfaceTexture)
+            }
+            require(trackIndex >= 0 && format != null) { "No video track in background file" }
+            extractor.selectTrack(trackIndex)
 
-        val mime = format.getString(MediaFormat.KEY_MIME)!!
-        decoder = MediaCodec.createDecoderByType(mime).apply {
-            configure(format, surface, null, 0)
-            start()
-        }
+            val fmtW = format.getInteger(MediaFormat.KEY_WIDTH)
+            val fmtH = format.getInteger(MediaFormat.KEY_HEIGHT)
+            val rawW = if (fmtW > 0) fmtW else metaW
+            val rawH = if (fmtH > 0) fmtH else metaH
+            if (metaRotation == 90 || metaRotation == 270) {
+                displayWidth = rawH
+                displayHeight = rawW
+            } else {
+                displayWidth = rawW
+                displayHeight = rawH
+            }
 
-        if (startOffsetUs > 0L) {
-            extractor.seekTo(startOffsetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            val fmtDur = if (format.containsKey(MediaFormat.KEY_DURATION)) {
+                format.getLong(MediaFormat.KEY_DURATION)
+            } else {
+                0L
+            }
+            durationUs = max(metaDurationUs, fmtDur).coerceAtLeast(1_500_000L)
+            val reqOffsetUs = startOffsetMs * 1000L
+            startOffsetUs = if (durationUs > reqOffsetUs + 2_000_000L) reqOffsetUs else 0L
+
+            createdTexture = SurfaceTexture(oesTextureId).apply {
+                setOnFrameAvailableListener({
+                    synchronized(latchLock) {
+                        frameLatch?.countDown()
+                    }
+                }, callbackHandler)
+            }
+            surfaceTexture = createdTexture
+            createdSurface = Surface(createdTexture)
+            surface = createdSurface
+
+            val mime = format.getString(MediaFormat.KEY_MIME)!!
+            createdDecoder = MediaCodec.createDecoderByType(mime).apply {
+                configure(format, createdSurface, null, 0)
+                start()
+            }
+            decoder = createdDecoder
+
+            if (startOffsetUs > 0L) {
+                extractor.seekTo(startOffsetUs, MediaExtractor.SEEK_TO_PREVIOUS_SYNC)
+            }
+            Matrix.setIdentityM(transformMatrix, 0)
+        } catch (t: Throwable) {
+            try { createdDecoder?.stop() } catch (_: Throwable) {}
+            try { createdDecoder?.release() } catch (_: Throwable) {}
+            try { createdSurface?.release() } catch (_: Throwable) {}
+            try { createdTexture?.release() } catch (_: Throwable) {}
+            try { extractor.release() } catch (_: Throwable) {}
+            try { callbackThread.quitSafely() } catch (_: Throwable) {}
+            throw t
         }
-        Matrix.setIdentityM(transformMatrix, 0)
     }
 
     /**

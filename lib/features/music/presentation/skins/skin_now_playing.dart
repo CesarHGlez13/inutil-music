@@ -213,7 +213,7 @@ class SkinnedPlayerActions {
   Future<void> openLyrics() => openSkinLyrics(context);
 
   /// Resolves the currently playing track's artist and opens [ArtistProfilePage]
-  /// across every cloned interface (Glass, Studio, Pulse, Wave).
+  /// across every cloned interface (Glass, Studio, Wave).
   Future<void> openArtist() async {
     final snap = snapshot;
     if (snap == null ||

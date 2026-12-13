@@ -47,7 +47,7 @@ class InutilMomentExporterPlugin :
     }
 
     private val activeJobId = AtomicReference<String?>(null)
-    private val activeCancelled = AtomicBoolean(false)
+    private val activeCancelToken = AtomicReference<AtomicBoolean?>(null)
 
     override fun onAttachedToEngine(binding: FlutterPlugin.FlutterPluginBinding) {
         appContext = binding.applicationContext
@@ -61,7 +61,8 @@ class InutilMomentExporterPlugin :
     }
 
     override fun onDetachedFromEngine(binding: FlutterPlugin.FlutterPluginBinding) {
-        activeCancelled.set(true)
+        activeCancelToken.getAndSet(null)?.set(true)
+        worker.shutdownNow()
         methodChannel?.setMethodCallHandler(null)
         methodChannel = null
         eventChannel?.setStreamHandler(null)
@@ -85,7 +86,7 @@ class InutilMomentExporterPlugin :
                 val targetJob = (call.arguments as? Map<*, *>)?.get("jobId") as? String
                 val current = activeJobId.get()
                 if (targetJob == null || targetJob == current) {
-                    activeCancelled.set(true)
+                    activeCancelToken.get()?.set(true)
                     result.success(true)
                 } else {
                     result.success(false)
@@ -123,11 +124,12 @@ class InutilMomentExporterPlugin :
             return
         }
 
-        // Cancel any previous in-flight export cleanly.
-        activeCancelled.set(true)
+        // Cancel any previous in-flight export cleanly using a per-job token
+        // so starting a new export can never un-cancel the previous worker.
+        val jobCancelled = AtomicBoolean(false)
+        activeCancelToken.getAndSet(jobCancelled)?.set(true)
         worker.execute {
             activeJobId.set(request.jobId)
-            activeCancelled.set(false)
 
             val tempDir = File(context.cacheDir, "inutil-moment-work/${request.jobId}").apply {
                 mkdirs()
@@ -152,7 +154,7 @@ class InutilMomentExporterPlugin :
                 if (request.visualStyle == MomentVisualStyle.CUSTOM_PHOTO) {
                     customPhotoBitmap = loadCustomPhotoBitmap(request.customPhotoPath)
                 }
-                checkNotCancelled()
+                checkNotCancelled(jobCancelled)
 
                 // 2. Download optional background Canvas / Video Preview file (fast, typically 1–4 MB).
                 val resolvedVideoFile = if (
@@ -164,10 +166,10 @@ class InutilMomentExporterPlugin :
                     downloadVideoIfNeeded(
                         videoUri = request.videoUri,
                         dest = bgVideo,
-                        isCancelled = { activeCancelled.get() },
+                        isCancelled = { jobCancelled.get() },
                     )
                 }
-                checkNotCancelled()
+                checkNotCancelled(jobCancelled)
                 emitProgress(request.jobId, "audio", 0.12f)
 
                 // 3. Extract & trim exact audio window [startMs, endMs] to AAC via Media3 Transformer.
@@ -178,12 +180,12 @@ class InutilMomentExporterPlugin :
                     startMs = request.startMs,
                     endMs = request.endMs,
                     outputFile = audioM4a,
-                    isCancelled = { activeCancelled.get() },
+                    isCancelled = { jobCancelled.get() },
                     onProgress = { p ->
                         emitProgress(request.jobId, "audio", 0.12f + p * 0.23f)
                     },
                 )
-                checkNotCancelled()
+                checkNotCancelled(jobCancelled)
 
                 // 4. Prepare Skia overlay renderer & fallback/custom-photo background.
                 emitProgress(request.jobId, "video", 0.36f)
@@ -214,12 +216,12 @@ class InutilMomentExporterPlugin :
                     fallbackBackgroundBitmap = fallbackBgBitmap,
                     rawMp4File = rawMp4,
                     finalMp4File = finalMp4,
-                    isCancelled = { activeCancelled.get() },
+                    isCancelled = { jobCancelled.get() },
                     onProgress = { p ->
                         emitProgress(request.jobId, "video", 0.36f + p * 0.60f)
                     },
                 )
-                checkNotCancelled()
+                checkNotCancelled(jobCancelled)
                 emitProgress(request.jobId, "done", 1.0f)
 
                 val payload = mapOf(
@@ -254,13 +256,14 @@ class InutilMomentExporterPlugin :
                 try { tempDir.deleteRecursively() } catch (_: Throwable) {}
                 if (activeJobId.get() == request.jobId) {
                     activeJobId.set(null)
+                    activeCancelToken.compareAndSet(jobCancelled, null)
                 }
             }
         }
     }
 
-    private fun checkNotCancelled() {
-        if (activeCancelled.get()) {
+    private fun checkNotCancelled(token: AtomicBoolean) {
+        if (token.get()) {
             throw InterruptedException("Moment export cancelled")
         }
     }

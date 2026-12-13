@@ -49,40 +49,29 @@ class InutixSmartCacheDevicePlugin(
 
         if (cm != null) {
             isMetered = cm.isActiveNetworkMetered
-            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                val network = cm.activeNetwork
-                val caps = if (network != null) cm.getNetworkCapabilities(network) else null
-                transport = when {
-                    caps == null -> "offline"
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
-                    caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
-                    else -> "unknown"
-                }
-                if (caps != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
-                    // Explicit unmetered capability check complements isActiveNetworkMetered
-                    isMetered = isMetered || !caps.hasCapability(
-                        NetworkCapabilities.NET_CAPABILITY_NOT_METERED,
-                    )
-                }
-            } else {
-                @Suppress("DEPRECATION")
-                val info = cm.activeNetworkInfo
-                @Suppress("DEPRECATION")
-                transport = when {
-                    info == null || !info.isConnected -> "offline"
-                    info.type == ConnectivityManager.TYPE_MOBILE -> "mobile"
-                    info.type == ConnectivityManager.TYPE_WIFI -> "wifi"
-                    info.type == ConnectivityManager.TYPE_ETHERNET -> "ethernet"
-                    else -> "unknown"
-                }
+            val network = cm.activeNetwork
+            val caps = if (network != null) cm.getNetworkCapabilities(network) else null
+            transport = when {
+                caps == null -> "offline"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_CELLULAR) -> "mobile"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_WIFI) -> "wifi"
+                caps.hasTransport(NetworkCapabilities.TRANSPORT_ETHERNET) -> "ethernet"
+                else -> "unknown"
+            }
+            if (caps != null && Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                // Explicit unmetered capability check complements isActiveNetworkMetered
+                isMetered = isMetered || !caps.hasCapability(
+                    NetworkCapabilities.NET_CAPABILITY_NOT_METERED,
+                )
             }
         }
 
-        val batteryIntent = context.registerReceiver(
-            null,
-            IntentFilter(Intent.ACTION_BATTERY_CHANGED),
-        )
+        val batteryFilter = IntentFilter(Intent.ACTION_BATTERY_CHANGED)
+        val batteryIntent = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            context.registerReceiver(null, batteryFilter, Context.RECEIVER_NOT_EXPORTED)
+        } else {
+            context.registerReceiver(null, batteryFilter)
+        }
         val level = batteryIntent?.getIntExtra(BatteryManager.EXTRA_LEVEL, -1) ?: -1
         val scale = batteryIntent?.getIntExtra(BatteryManager.EXTRA_SCALE, 100) ?: 100
         val batteryPct = if (level >= 0 && scale > 0) (level * 100) / scale else 100

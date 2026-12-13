@@ -558,14 +558,17 @@ class DlnaCastClient {
       _closeClient(client);
     }
     _commands = Future<void>.value();
-    if (device != null && !_disposed) {
-      try {
-        await _soap('Stop', {'InstanceID': '0'});
-      } catch (_) {}
-    }
-    _device = null;
-    for (final client in _clients.toList()) {
-      _closeClient(client);
+    try {
+      if (device != null && !_disposed) {
+        try {
+          await _soap('Stop', {'InstanceID': '0'});
+        } catch (_) {}
+      }
+    } finally {
+      _device = null;
+      for (final client in _clients.toList()) {
+        _closeClient(client);
+      }
     }
     _emit(const DlnaPlaybackState());
   }

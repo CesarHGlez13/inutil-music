@@ -1482,7 +1482,9 @@ class _WaveUnifiedVideoSurfaceState extends State<_WaveUnifiedVideoSurface> {
     _ready = false;
     if (prevFallback != null) unawaited(prevFallback.dispose());
     if (prevNative != null) {
-      await prevNative.dispose();
+      try {
+        await prevNative.dispose();
+      } catch (_) {}
       if (!mounted || gen != _generation) return;
     }
 

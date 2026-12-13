@@ -132,6 +132,9 @@ class SoundCloudAudioResolver
         }
       }
     } catch (_) {
+      final stale = _httpClient;
+      _httpClient = null;
+      stale?.close(force: true);
       return null;
     }
     return null;

@@ -604,9 +604,9 @@ class _MomentShareSheetState extends ConsumerState<MomentShareSheet> {
 
   Future<double> _probePhotoAspect(String path) async {
     try {
-      final bytes = await File(path).readAsBytes();
-      if (bytes.isEmpty) return 9 / 16;
-      final buffer = await ui.ImmutableBuffer.fromUint8List(bytes);
+      // Read image dimensions directly from file descriptor without copying
+      // multi-megabyte photo bytes into the Dart heap.
+      final buffer = await ui.ImmutableBuffer.fromFilePath(path);
       ui.ImageDescriptor? descriptor;
       try {
         descriptor = await ui.ImageDescriptor.encoded(buffer);

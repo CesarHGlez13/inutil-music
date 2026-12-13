@@ -269,8 +269,18 @@ class InutilAuthService extends ChangeNotifier {
   /// `testWidgets` el reloj es falso y las peticiones HTTP reales nunca se
   /// completan, así que los tests de UI dejan de preguntar a la red y deciden
   /// con el snapshot local. En producción siempre es `false`.
+  static bool _testSkipOnlineValidation = false;
+
+  /// En builds release (`kDebugMode == false`) siempre devuelve `false` para
+  /// impedir cualquier bypass accidental de la validación de licencia en línea.
   @visibleForTesting
-  static bool testSkipOnlineValidation = false;
+  static bool get testSkipOnlineValidation =>
+      kDebugMode && _testSkipOnlineValidation;
+
+  @visibleForTesting
+  static set testSkipOnlineValidation(bool value) {
+    _testSkipOnlineValidation = kDebugMode && value;
+  }
 
   /// Hook de pruebas de unidad: finge que este dispositivo es un teléfono
   /// Android, el único caso donde aplica la regla de "una cuenta, un teléfono"

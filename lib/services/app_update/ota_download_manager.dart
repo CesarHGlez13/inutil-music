@@ -232,6 +232,18 @@ class OtaDownloadManager {
       throw const OtaDownloadException('El enlace de descarga no es válido.');
     }
     final directory = await updatesDirectory();
+    // Clean orphaned .part / .part.meta files left by older interrupted versions.
+    try {
+      await for (final entity in directory.list()) {
+        if (entity is! File) continue;
+        final name = p.basename(entity.path);
+        if ((name.endsWith('.part') || name.endsWith('.part.meta')) &&
+            name != '$fileName.part' &&
+            name != '$fileName.part.meta') {
+          await _deleteQuietly(entity);
+        }
+      }
+    } catch (_) {}
     final finalPath = p.join(directory.path, fileName);
     final partPath = p.join(directory.path, '$fileName.part');
     final metaPath = p.join(directory.path, '$fileName.part.meta');
