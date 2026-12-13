@@ -2028,15 +2028,20 @@ class _InterfaceLivePreview extends StatelessWidget {
         children: [
           Row(
             children: [
-              const Text(
-                'Wave',
-                style: TextStyle(
-                  color: Colors.white,
-                  fontSize: 13,
-                  fontWeight: FontWeight.w800,
+              const Flexible(
+                child: Text(
+                  'Inutix Music',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 12,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.2,
+                  ),
                 ),
               ),
-              const SizedBox(width: 7),
+              const SizedBox(width: 6),
               Container(
                 padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
                 decoration: BoxDecoration(

@@ -22,7 +22,7 @@ import 'skin_data_bridge.dart';
 // ═════════════════════════════════════════════════════════════════════════════
 
 /// Shared top app bar for Wave Home & Explore:
-/// `[iX] Wave` on the left, Cast/Effects + Search + real Profile Avatar on right.
+/// `[iX] Inutix Music` on the left, Cast/Effects + Search + real Profile Avatar on right.
 class _WaveTopBar extends StatelessWidget {
   const _WaveTopBar({
     required this.title,
@@ -50,18 +50,21 @@ class _WaveTopBar extends StatelessWidget {
               textColor: Colors.white,
               wordmark: '',
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 6),
           ],
-          Text(
-            title,
-            style: const TextStyle(
-              color: Colors.white,
-              fontSize: 22,
-              fontWeight: FontWeight.w800,
-              letterSpacing: -0.5,
+          Expanded(
+            child: Text(
+              title,
+              maxLines: 1,
+              overflow: TextOverflow.ellipsis,
+              style: const TextStyle(
+                color: Colors.white,
+                fontSize: 21,
+                fontWeight: FontWeight.w800,
+                letterSpacing: -0.5,
+              ),
             ),
           ),
-          const Spacer(),
           IconButton(
             onPressed: () {
               HapticFeedback.selectionClick();
@@ -243,7 +246,7 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _WaveTopBar(
-                      title: 'Wave',
+                      title: 'Inutix Music',
                       userInitial: data.userInitial,
                       onOpenSearch: widget.onOpenSearch,
                       onOpenSettings: widget.onOpenSettings,
