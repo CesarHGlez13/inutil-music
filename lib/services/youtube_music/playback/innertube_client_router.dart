@@ -190,6 +190,18 @@ final class InnerTubeClientRouter {
   List<InnerTubeClientHealth> get health =>
       profiles.map((profile) => healthFor(profile.key)).toList(growable: false);
 
+  /// Clears transient failure counts and cooldown timers after a live network
+  /// interface change (`Wi-Fi <-> Mobile Data`) so timeouts from the dying
+  /// interface do not keep healthy profiles penalized on the new link.
+  void resetTransientFailures() {
+    for (final state in _health.values) {
+      state
+        ..consecutiveFailures = 0
+        ..cooldownUntil = null
+        ..lastFailure = null;
+    }
+  }
+
   int _compare(
     InnerTubeClientProfile left,
     InnerTubeClientProfile right, {

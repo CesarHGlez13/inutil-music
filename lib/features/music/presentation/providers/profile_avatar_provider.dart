@@ -1,3 +1,4 @@
+import 'dart:async';
 import 'dart:io';
 import 'dart:typed_data';
 
@@ -6,11 +7,9 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:image_picker/image_picker.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import '../../../../core/firebase/firebase_sync_providers.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../services/storage/profile_avatar_service.dart';
-
-const String _profileAvatarPresetIdKey = 'settings.profileAvatarPresetId';
-const String _profileAvatarFileNameKey = 'settings.profileAvatarFileName';
 
 /// Immutable representation of the user's chosen profile avatar.
 class UserProfileAvatarState {
@@ -48,12 +47,12 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
     final service = ref.read(profileAvatarServiceProvider);
 
     var preset = DefaultProfileAvatar.fromId(
-      prefs.getString(_profileAvatarPresetIdKey),
+      prefs.getString(profileAvatarPresetIdKey),
     );
-    var fileName = prefs.getString(_profileAvatarFileNameKey);
+    var fileName = prefs.getString(profileAvatarFileNameKey);
     var filePath = await service.resolve(fileName);
     if (fileName != null && filePath == null) {
-      await prefs.remove(_profileAvatarFileNameKey);
+      await prefs.remove(profileAvatarFileNameKey);
       fileName = null;
     }
 
@@ -68,13 +67,15 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
           final files = lost.files;
           if (files != null && files.isNotEmpty) {
             final savedName = await service.saveFile(File(files.first.path));
-            if (await prefs.setString(_profileAvatarFileNameKey, savedName)) {
+            if (await prefs.setString(profileAvatarFileNameKey, savedName)) {
               final oldName = fileName;
-              await prefs.remove(_profileAvatarPresetIdKey);
+              await prefs.remove(profileAvatarPresetIdKey);
+              await _stampUpdatedAt(prefs);
               preset = null;
               fileName = savedName;
               filePath = await service.resolve(savedName);
               await _safeDelete(service, oldName);
+              _scheduleCloudAvatarSync();
             } else {
               await _safeDelete(service, savedName);
             }
@@ -97,11 +98,13 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
     final service = ref.read(profileAvatarServiceProvider);
     final oldFileName = state.value?.customFileName;
 
-    await prefs.setString(_profileAvatarPresetIdKey, preset.id);
-    await prefs.remove(_profileAvatarFileNameKey);
+    await prefs.setString(profileAvatarPresetIdKey, preset.id);
+    await prefs.remove(profileAvatarFileNameKey);
+    await _stampUpdatedAt(prefs);
     state = AsyncData(UserProfileAvatarState(preset: preset));
 
     await _safeDelete(service, oldFileName);
+    _scheduleCloudAvatarSync();
   }
 
   Future<void> setCustomPhotoFile(File file) async {
@@ -115,8 +118,9 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
       throw const ProfileAvatarException(ProfileAvatarError.invalidImage);
     }
 
-    await prefs.setString(_profileAvatarFileNameKey, savedName);
-    await prefs.remove(_profileAvatarPresetIdKey);
+    await prefs.setString(profileAvatarFileNameKey, savedName);
+    await prefs.remove(profileAvatarPresetIdKey);
+    await _stampUpdatedAt(prefs);
     state = AsyncData(
       UserProfileAvatarState(
         customFileName: savedName,
@@ -124,6 +128,7 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
       ),
     );
     await _safeDelete(service, oldFileName);
+    _scheduleCloudAvatarSync();
   }
 
   Future<void> setCustomPhotoStream(Stream<Uint8List> stream) async {
@@ -137,8 +142,9 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
       throw const ProfileAvatarException(ProfileAvatarError.invalidImage);
     }
 
-    await prefs.setString(_profileAvatarFileNameKey, savedName);
-    await prefs.remove(_profileAvatarPresetIdKey);
+    await prefs.setString(profileAvatarFileNameKey, savedName);
+    await prefs.remove(profileAvatarPresetIdKey);
+    await _stampUpdatedAt(prefs);
     state = AsyncData(
       UserProfileAvatarState(
         customFileName: savedName,
@@ -146,6 +152,7 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
       ),
     );
     await _safeDelete(service, oldFileName);
+    _scheduleCloudAvatarSync();
   }
 
   Future<void> setCustomPhotoBytes(Uint8List bytes) async {
@@ -159,8 +166,9 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
       throw const ProfileAvatarException(ProfileAvatarError.invalidImage);
     }
 
-    await prefs.setString(_profileAvatarFileNameKey, savedName);
-    await prefs.remove(_profileAvatarPresetIdKey);
+    await prefs.setString(profileAvatarFileNameKey, savedName);
+    await prefs.remove(profileAvatarPresetIdKey);
+    await _stampUpdatedAt(prefs);
     state = AsyncData(
       UserProfileAvatarState(
         customFileName: savedName,
@@ -168,6 +176,7 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
       ),
     );
     await _safeDelete(service, oldFileName);
+    _scheduleCloudAvatarSync();
   }
 
   Future<void> clearAvatar() async {
@@ -175,10 +184,29 @@ class ProfileAvatarController extends AsyncNotifier<UserProfileAvatarState> {
     final service = ref.read(profileAvatarServiceProvider);
     final oldFileName = state.value?.customFileName;
 
-    await prefs.remove(_profileAvatarPresetIdKey);
-    await prefs.remove(_profileAvatarFileNameKey);
+    await prefs.remove(profileAvatarPresetIdKey);
+    await prefs.remove(profileAvatarFileNameKey);
+    await _stampUpdatedAt(prefs);
     state = const AsyncData(UserProfileAvatarState.empty);
     await _safeDelete(service, oldFileName);
+    _scheduleCloudAvatarSync();
+  }
+
+  Future<void> _stampUpdatedAt(SharedPreferences prefs) async {
+    await prefs.setString(
+      profileAvatarUpdatedAtKey,
+      DateTime.now().toUtc().toIso8601String(),
+    );
+  }
+
+  void _scheduleCloudAvatarSync() {
+    if (AppPlatform.isFlutterTest) return;
+    try {
+      final backup = ref.read(inutilCloudBackupProvider);
+      unawaited(backup.pushProfileAvatarNow());
+    } catch (error) {
+      debugPrint('Profile avatar cloud backup deferred: $error');
+    }
   }
 
   Future<void> _safeDelete(

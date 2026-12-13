@@ -12,6 +12,9 @@ import 'package:path_provider/path_provider.dart';
 /// picker for profile avatars so [SettingsController] never misattributes
 /// recovered `ImagePicker.retrieveLostData()` results to the app wallpaper.
 const String profileAvatarPhotoPendingKey = 'settings.profileAvatarPhotoPending';
+const String profileAvatarPresetIdKey = 'settings.profileAvatarPresetId';
+const String profileAvatarFileNameKey = 'settings.profileAvatarFileName';
+const String profileAvatarUpdatedAtKey = 'settings.profileAvatarUpdatedAt';
 
 /// Curated high-resolution default creative avatars bundled with Inutix Music.
 enum DefaultProfileAvatar {
@@ -109,8 +112,11 @@ class ProfileAvatarService {
            supportDirectoryProvider ?? getApplicationSupportDirectory;
 
   static const int avatarSizePixels = 512;
+  static const int cloudBackupSizePixels = 320;
   static const int maxSourcePixels = 36 * 1024 * 1024;
   static const int jpegQuality = 90;
+  static const int cloudBackupJpegQuality = 82;
+  static const int maxCloudBackupBytes = 180 * 1024;
 
   final Future<Directory> Function() _supportDirectoryProvider;
   final int maxSourceBytes;
@@ -171,6 +177,26 @@ class ProfileAvatarService {
     return await file.exists() ? file.path : null;
   }
 
+  /// Reads the stored avatar photo and encodes a compact 320x320 JPEG (~15–35 KB)
+  /// suitable for cloud account backup without EXIF metadata.
+  Future<Uint8List?> readCloudBackupBytes(String? fileName) async {
+    final resolvedPath = await resolve(fileName);
+    if (resolvedPath == null) return null;
+    final file = File(resolvedPath);
+    if (!await file.exists()) return null;
+    try {
+      final raw = await file.readAsBytes();
+      if (raw.isEmpty) return null;
+      final compact = await compute(_encodeAvatarForCloudBackup, raw);
+      if (compact.isEmpty || compact.length > maxCloudBackupBytes) {
+        return null;
+      }
+      return compact;
+    } catch (_) {
+      return null;
+    }
+  }
+
   Future<void> delete(String? fileName) async {
     if (fileName == null || !_validFileName.hasMatch(fileName)) return;
     final directory = await _avatarDirectory();
@@ -227,4 +253,29 @@ Uint8List _optimizeAvatarPhoto(Uint8List bytes) {
   } catch (_) {
     throw const ProfileAvatarException(ProfileAvatarError.invalidImage);
   }
+}
+
+Uint8List _encodeAvatarForCloudBackup(Uint8List bytes) {
+  final decoded = image.decodeImage(bytes);
+  if (decoded == null) {
+    throw const ProfileAvatarException(ProfileAvatarError.invalidImage);
+  }
+  final target = min(
+    ProfileAvatarService.cloudBackupSizePixels,
+    min(decoded.width, decoded.height),
+  );
+  final resized = image.copyResizeCropSquare(
+    decoded,
+    size: max(target, 128),
+    interpolation: image.Interpolation.cubic,
+  );
+  resized.exif = image.ExifData();
+  var quality = ProfileAvatarService.cloudBackupJpegQuality;
+  var encoded = Uint8List.fromList(image.encodeJpg(resized, quality: quality));
+  while (encoded.length > ProfileAvatarService.maxCloudBackupBytes &&
+      quality > 55) {
+    quality -= 10;
+    encoded = Uint8List.fromList(image.encodeJpg(resized, quality: quality));
+  }
+  return encoded;
 }

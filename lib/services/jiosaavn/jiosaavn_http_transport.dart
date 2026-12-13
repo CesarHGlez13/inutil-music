@@ -31,14 +31,26 @@ class IoJioSaavnHttpTransport implements JioSaavnHttpTransport {
   IoJioSaavnHttpTransport({
     HttpClient? client,
     this.requestTimeout = const Duration(seconds: 6),
-  }) : _client = client ?? HttpClient() {
+  }) : _ownsClient = client == null,
+       _client = client ?? HttpClient() {
     _client
       ..connectionTimeout = const Duration(seconds: 4)
       ..autoUncompress = false;
   }
 
-  final HttpClient _client;
+  final bool _ownsClient;
+  HttpClient _client;
   final Duration requestTimeout;
+  bool _closed = false;
+
+  void resetConnections() {
+    if (_closed || !_ownsClient) return;
+    final stale = _client;
+    _client = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 4)
+      ..autoUncompress = false;
+    stale.close(force: true);
+  }
 
   @override
   Future<JioSaavnHttpResponse> get(
@@ -136,5 +148,8 @@ class IoJioSaavnHttpTransport implements JioSaavnHttpTransport {
   }
 
   @override
-  Future<void> close() async => _client.close(force: true);
+  Future<void> close() async {
+    _closed = true;
+    _client.close(force: true);
+  }
 }

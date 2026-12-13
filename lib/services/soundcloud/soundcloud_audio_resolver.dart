@@ -12,7 +12,10 @@ import '../downloader/audio_stream_resolver.dart';
 /// Strictly rejects 30-second snippets and DRM-encrypted HLS transcodings so
 /// ExoPlayer / `just_audio` / `media_kit` always receive a clean playable stream.
 class SoundCloudAudioResolver
-    implements AudioStreamResolver, ContinuationAwareAudioStreamResolver {
+    implements
+        AudioStreamResolver,
+        ContinuationAwareAudioStreamResolver,
+        NetworkResettableAudioStreamResolver {
   SoundCloudAudioResolver({
     required this.preferLowBitrate,
     DateTime Function()? now,
@@ -364,6 +367,13 @@ class SoundCloudAudioResolver
         .join()
         .timeout(_requestTimeout);
     return (statusCode: resp.statusCode, json: jsonDecode(body));
+  }
+
+  @override
+  void resetNetworkState() {
+    if (_disposed) return;
+    _httpClient?.close(force: true);
+    _httpClient = null;
   }
 
   @override

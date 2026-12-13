@@ -123,8 +123,8 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
       eyebrow: 'BIENVENIDO',
       title: 'Hola, esto es\nInutix Music',
       body:
-          'En menos de un minuto te mostramos lo esencial. Toca y desliza las '
-          'demos: funcionan igual que en la app.',
+          'Descubre las 4 interfaces (Inutix, Glass, Studio y Wave), modo Video '
+          '16:9 sincronizado y respaldo en la nube. Toca y desliza las demos.',
       demo: (_) => const _WelcomeDemo(accent: Color(0xFFF2F2F2)),
     ),
     _TourStep(
@@ -141,10 +141,11 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
       accent: const Color(0xFFD4B483),
       background: const Color(0xFF181613),
       eyebrow: 'REPRODUCTOR',
-      title: 'Letras, Canvas y\nOtras versiones',
+      title: 'Video 16:9, Letras,\nPortadas vivas y Playlists',
       body:
-          'Abre el reproductor tocando el mini-reproductor. Encuentra letras '
-          'karaoke, Canvas animado, temporizador y versiones En vivo o Acústica. Prueba ▶.',
+          'Toca el título o artista para ir a su álbum o perfil. En Wave alterna '
+          'Canción | Video 16:9 sin desfase; en Glass usa ≡+ para playlists y '
+          'disfruta letras karaoke. Prueba ▶.',
       demo: (_) => const _PlayerDemo(accent: Color(0xFFD4B483)),
     ),
     _TourStep(
@@ -160,31 +161,31 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
     _TourStep(
       accent: const Color(0xFFD4A0A7),
       background: const Color(0xFF181315),
-      eyebrow: 'TU BIBLIOTECA',
+      eyebrow: 'TU BIBLIOTECA Y PERFIL',
       title: 'Guarda lo que amas,\nnunca lo pierdes',
       body:
-          'Toca el corazón para guardar en Favoritos, guarda recuerdos con Echo '
-          'Memory y crea playlists respaldadas automáticamente en tu cuenta.',
+          'Guarda favoritos, recuerdos con Echo Memory, playlists y tu foto de '
+          'perfil: todo se respalda automáticamente en tu cuenta en la nube.',
       demo: (_) => const _FavoriteDemo(accent: Color(0xFFD4A0A7)),
     ),
     _TourStep(
       accent: const Color(0xFF8FB8A6),
       background: const Color(0xFF121715),
-      eyebrow: 'CACHÉ INTELIGENTE Y PC',
-      title: 'Carga instantánea\ny control en tu PC',
+      eyebrow: 'RED ADAPTATIVA Y PC',
+      title: 'Wi-Fi ↔ Datos sin cortes\ny control en tu PC',
       body:
-          'El Caché Inteligente precarga portadas y Canvas en Wi-Fi sin tocar '
-          'tus descargas permanentes. Además, controla tu PC con Inutix Connect.',
+          'Al cambiar entre Wi-Fi y datos móviles tu música reconecta sola sin '
+          'trabarse, el Caché Inteligente acelera tus portadas y puedes controlar tu PC.',
       demo: (_) => const _OfflineDemo(accent: Color(0xFF8FB8A6)),
     ),
     _TourStep(
       accent: const Color(0xFFE4E4E7),
       background: const Color(0xFF141416),
       eyebrow: 'ESTUDIO VISUAL',
-      title: 'Carbón, Negro Puro OLED\no Spotify a tu gusto',
+      title: '4 interfaces completas:\nInutix, Glass, Studio y Wave',
       body:
-          'Personaliza temas, barra sólida y geometría (Editorial, Orgánico o '
-          'Estudio), importa Spotify/CSV y controla el algoritmo.',
+          'Cambia de diseño al instante: Glass Liquid claro/oscuro, Wave con '
+          'Marcado rápido 3×3 y Vista Dual, Studio Hi-Fi FLAC o Inutix clásico.',
       demo: (_) => const _PersonalizeDemo(accent: Color(0xFFE4E4E7)),
     ),
     _TourStep(
@@ -195,7 +196,7 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
       body:
           'Los cupos gratuitos son limitados: si no abres la app durante '
           '${widget.inactivityDays} días, tu acceso se pausa automáticamente. '
-          'Tus playlists siempre quedan a salvo en la nube.',
+          'Tus playlists y foto de perfil siempre quedan a salvo en la nube.',
       demo: (_) => _ActiveDemo(
         accent: const Color(0xFFF2F2F2),
         days: widget.inactivityDays,
@@ -1398,9 +1399,9 @@ class _PersonalizeDemoState extends State<_PersonalizeDemo> {
             spacing: 8,
             runSpacing: 8,
             children: [
-              _Chip(glyph: InutilGlyph.link, label: 'Importar de Spotify'),
-              _Chip(glyph: InutilGlyph.sources, label: 'YouTube Music'),
-              _Chip(glyph: InutilGlyph.sparkles, label: 'Resumen del Año'),
+              _Chip(glyph: InutilGlyph.sparkles, label: 'Glass Liquid'),
+              _Chip(glyph: InutilGlyph.sources, label: 'Wave · Video 16:9'),
+              _Chip(glyph: InutilGlyph.link, label: 'Studio Hi-Fi'),
             ],
           ),
         ],

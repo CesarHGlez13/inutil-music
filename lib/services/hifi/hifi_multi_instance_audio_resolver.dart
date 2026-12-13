@@ -12,7 +12,10 @@ import '../downloader/audio_stream_resolver.dart';
 /// adaptive quality ladder (`LOW` 96 kbps AAC -> `HIGH` 320 kbps AAC ->
 /// `LOSSLESS` FLAC).
 class HiFiMultiInstanceAudioResolver
-    implements AudioStreamResolver, ContinuationAwareAudioStreamResolver {
+    implements
+        AudioStreamResolver,
+        ContinuationAwareAudioStreamResolver,
+        NetworkResettableAudioStreamResolver {
   HiFiMultiInstanceAudioResolver({
     required this.preferLowBitrate,
     required this.preferHighQuality,
@@ -371,6 +374,19 @@ class HiFiMultiInstanceAudioResolver
     final normalized = _normalizeBaseUrl(baseUrl);
     if (normalized == null) return;
     _instances[normalized]?.recordFailure(_now(), immediateTrip: immediateTrip);
+  }
+
+  @override
+  void resetNetworkState() {
+    if (_disposed) return;
+    _resolutionCache.clear();
+    for (final instance in _instances.values) {
+      instance.consecutiveFailures = 0;
+      instance.tripCount = 0;
+      instance.openUntil = null;
+    }
+    _httpClient?.close(force: true);
+    _httpClient = null;
   }
 
   @override

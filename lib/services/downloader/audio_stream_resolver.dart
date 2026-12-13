@@ -293,3 +293,10 @@ abstract interface class FallbackAwareAudioStreamResolver {
     AudioResolverContinuationCallback? shouldContinue,
   });
 }
+
+/// Optional capability for resolvers holding pooled HTTP clients, IP-bound
+/// URL caches, or transient circuit-breaker state that must be flushed on a
+/// live network transport handoff (`Wi-Fi <-> Mobile Data`).
+abstract interface class NetworkResettableAudioStreamResolver {
+  void resetNetworkState();
+}

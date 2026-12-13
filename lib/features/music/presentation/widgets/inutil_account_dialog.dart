@@ -8,6 +8,7 @@ import '../../../../core/firebase/music_qr_scanner_screen.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../providers/music_providers.dart';
+import '../providers/profile_avatar_provider.dart';
 import 'user_profile_avatar.dart';
 
 /// Menú moderno de cuenta de usuario de Inutix Music, integrado con el tema
@@ -524,7 +525,8 @@ class _InutilAccountDialogState extends ConsumerState<InutilAccountDialog> {
           ..invalidate(catalogPlaylistsProvider)
           ..invalidate(catalogPlaylistProvider)
           ..invalidate(favoriteTrackIdsProvider)
-          ..invalidate(historyProvider);
+          ..invalidate(historyProvider)
+          ..invalidate(profileAvatarControllerProvider);
       }
       if (mounted) {
         setState(() => _cloudMessage = message);

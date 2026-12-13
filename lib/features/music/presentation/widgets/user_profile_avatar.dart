@@ -495,6 +495,29 @@ class _ProfileAvatarPickerSheetState
                         fontWeight: FontWeight.w600,
                       ),
                     ),
+                    const SizedBox(height: 4),
+                    Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.cloud_done_outlined,
+                          size: 13,
+                          color: muted.withValues(alpha: 0.85),
+                        ),
+                        const SizedBox(width: 5),
+                        Text(
+                          strings.choose(
+                            'Respaldo automático en tu cuenta',
+                            'Auto-backed up to your cloud account',
+                          ),
+                          style: TextStyle(
+                            color: muted.withValues(alpha: 0.85),
+                            fontSize: 11.5,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
                   ],
                 ),
               ),

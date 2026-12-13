@@ -348,6 +348,15 @@ class JioSaavnAudioResolver {
     return jsonDecode(utf8.decode(response.body));
   }
 
+  void resetNetworkState() {
+    if (_disposed) return;
+    _cache.clear();
+    final transport = _transport;
+    if (transport is IoJioSaavnHttpTransport) {
+      transport.resetConnections();
+    }
+  }
+
   Future<void> dispose() async {
     if (_disposed) return;
     _disposed = true;
@@ -474,7 +483,10 @@ int? _verifiedAdaptiveProbeLength(
 /// Adapts [JioSaavnAudioResolver] into the primary [FallbackAudioResolver]
 /// chain with adaptive `48 / 96 / 160 / 320 kbps` AAC selection.
 class JioSaavnFallbackAudioResolver
-    implements AudioStreamResolver, ContinuationAwareAudioStreamResolver {
+    implements
+        AudioStreamResolver,
+        ContinuationAwareAudioStreamResolver,
+        NetworkResettableAudioStreamResolver {
   JioSaavnFallbackAudioResolver(
     this._resolver, {
     required this.preferLowBitrate,
@@ -506,6 +518,11 @@ class JioSaavnFallbackAudioResolver
       );
     }
     return resolved;
+  }
+
+  @override
+  void resetNetworkState() {
+    _resolver.resetNetworkState();
   }
 
   @override

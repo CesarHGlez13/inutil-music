@@ -12,6 +12,7 @@ import '../../features/music/domain/entities/playlist_entry.dart';
 import '../../services/memories/echo_memory.dart';
 import '../../services/recommendations/recommendation_storage_models.dart';
 import '../../services/storage/local_database_service.dart';
+import '../../services/storage/profile_avatar_service.dart';
 import '../constants/app_constants.dart';
 import '../security/inutix_security_guard.dart';
 import 'firebase_auth_service.dart';
@@ -67,9 +68,12 @@ class InutilCloudBackupService {
     @visibleForTesting this.hooks,
     this.dailyReport,
     this.onAfterRestore,
-  }) : _db = database;
+    ProfileAvatarService? avatarService,
+  }) : _db = database,
+       _avatarService = avatarService ?? ProfileAvatarService();
 
   final LocalDatabaseService _db;
+  final ProfileAvatarService _avatarService;
   @visibleForTesting
   final InutilCloudBackupHooks? hooks;
 
@@ -123,6 +127,10 @@ class InutilCloudBackupService {
     'inutix_smart_cache_mobile_day_v1',
     'inutix_smart_cache_mobile_bytes_v1',
     'inutix_smart_cache_last_sync_ms_v1',
+    // El nombre local del archivo de avatar es específico de cada dispositivo;
+    // la imagen y el preset se respaldan en `users/{uid}/data/backup_profile_avatar`.
+    profileAvatarFileNameKey,
+    profileAvatarPhotoPendingKey,
   };
 
   String? get _activeUid =>
@@ -335,6 +343,7 @@ class InutilCloudBackupService {
       }
 
       await _syncWrappedToCloud();
+      await _pushProfileAvatar(uid, prefs);
 
       // Reporte diario de telemetría al relay, en el momento de cierre que ya
       // existe (el flush diferido del respaldo). Máximo 1 escritura por día: el
@@ -759,6 +768,9 @@ class InutilCloudBackupService {
         );
       }
 
+      // Restaurar foto/avatar de perfil desde la nube
+      final restoredAvatar = await _pullProfileAvatar(uid, prefs);
+
       _initialPullCompleted = true;
       _lastRestoreHadChanges =
           restoredPlaylists > 0 ||
@@ -766,7 +778,8 @@ class InutilCloudBackupService {
           restoredEntries > 0 ||
           restoredMemories > 0 ||
           restoredRecentEvents > 0 ||
-          restoredFeeds > 0;
+          restoredFeeds > 0 ||
+          restoredAvatar;
       _lastError = '';
       if (!_lastRestoreHadChanges && meta == null) {
         return 'Aún no hay respaldo en la nube para esta cuenta.';
@@ -785,6 +798,159 @@ class InutilCloudBackupService {
       return 'No se pudo restaurar (¿sin conexión?). Reintenta más tarde.';
     } finally {
       _pulling = false;
+    }
+  }
+
+  // ---------------------------------------------------------------------------
+  // PERFIL — respaldo y restauración en la nube de la foto/avatar del usuario
+  // ---------------------------------------------------------------------------
+
+  static const String _profileAvatarDocSuffix = 'data/backup_profile_avatar';
+
+  /// Sube inmediatamente la foto o preset de perfil del usuario a la nube
+  /// (`users/{uid}/data/backup_profile_avatar`). Seguro offline: si no hay
+  /// sesión o falla la red, el siguiente [pushNow] reintentará automáticamente.
+  Future<bool> pushProfileAvatarNow() async {
+    if (!InutixSecurityGuard.instance.verifyCloudSyncAccess()) return false;
+    if (!canSync) {
+      await _refreshAuthIfNeeded();
+      if (!canSync) return false;
+    }
+    final uid = _activeUid;
+    if (uid == null || uid.isEmpty) return false;
+    final prefs = await SharedPreferences.getInstance();
+    return _pushProfileAvatar(uid, prefs);
+  }
+
+  Future<bool> _pushProfileAvatar(String uid, SharedPreferences prefs) async {
+    try {
+      final fileName = prefs.getString(profileAvatarFileNameKey)?.trim();
+      final presetId = prefs.getString(profileAvatarPresetIdKey)?.trim();
+      final updatedAt = prefs.getString(profileAvatarUpdatedAtKey)?.trim();
+
+      if (fileName != null && fileName.isNotEmpty) {
+        final bytes = await _avatarService.readCloudBackupBytes(fileName);
+        if (bytes != null && bytes.isNotEmpty) {
+          final stamp = (updatedAt != null && updatedAt.isNotEmpty)
+              ? updatedAt
+              : DateTime.now().toUtc().toIso8601String();
+          if (updatedAt == null || updatedAt.isEmpty) {
+            await prefs.setString(profileAvatarUpdatedAtKey, stamp);
+          }
+          return await _setDocument('users/$uid/$_profileAvatarDocSuffix', {
+            'kind': 'custom',
+            'imageBase64': base64Encode(bytes),
+            'mimeType': 'image/jpeg',
+            'byteLength': bytes.length,
+            'updatedAt': stamp,
+          });
+        }
+      }
+
+      if (presetId != null &&
+          presetId.isNotEmpty &&
+          DefaultProfileAvatar.fromId(presetId) != null) {
+        final stamp = (updatedAt != null && updatedAt.isNotEmpty)
+            ? updatedAt
+            : DateTime.now().toUtc().toIso8601String();
+        if (updatedAt == null || updatedAt.isEmpty) {
+          await prefs.setString(profileAvatarUpdatedAtKey, stamp);
+        }
+        return await _setDocument('users/$uid/$_profileAvatarDocSuffix', {
+          'kind': 'preset',
+          'presetId': presetId,
+          'updatedAt': stamp,
+        });
+      }
+
+      // Solo escribir 'none' si el usuario borró explícitamente su avatar local
+      // (tiene timestamp), evitando sobrescribir un respaldo existente en un
+      // dispositivo recién instalado sin foto local.
+      if (updatedAt != null && updatedAt.isNotEmpty) {
+        return await _setDocument('users/$uid/$_profileAvatarDocSuffix', {
+          'kind': 'none',
+          'updatedAt': updatedAt,
+        });
+      }
+      return false;
+    } catch (e) {
+      debugPrint('Cloud backup: no se pudo respaldar la foto de perfil: $e');
+      return false;
+    }
+  }
+
+  Future<bool> _pullProfileAvatar(String uid, SharedPreferences prefs) async {
+    try {
+      final doc = await _getDocument('users/$uid/$_profileAvatarDocSuffix');
+      if (doc == null) return false;
+      final kind = (doc['kind'] ?? '').toString().trim();
+      final remoteUpdatedRaw = (doc['updatedAt'] ?? '').toString().trim();
+      final remoteUpdatedAt = DateTime.tryParse(remoteUpdatedRaw)?.toUtc();
+      final localUpdatedRaw =
+          prefs.getString(profileAvatarUpdatedAtKey)?.trim() ?? '';
+      final localUpdatedAt = DateTime.tryParse(localUpdatedRaw)?.toUtc();
+
+      final localFileName = prefs.getString(profileAvatarFileNameKey)?.trim();
+      final localFilePath = await _avatarService.resolve(localFileName);
+      final localPreset = DefaultProfileAvatar.fromId(
+        prefs.getString(profileAvatarPresetIdKey),
+      );
+      final hasLocalAvatar = localFilePath != null || localPreset != null;
+
+      final remoteIsNewer =
+          remoteUpdatedAt != null &&
+          (localUpdatedAt == null || remoteUpdatedAt.isAfter(localUpdatedAt));
+
+      if (kind == 'custom') {
+        if (hasLocalAvatar && !remoteIsNewer) return false;
+        final b64 = (doc['imageBase64'] ?? '').toString().trim();
+        if (b64.isEmpty) return false;
+        final bytes = base64Decode(b64);
+        if (bytes.isEmpty) return false;
+        final savedName = await _avatarService.saveBytes(bytes);
+        final resolved = await _avatarService.resolve(savedName);
+        if (resolved == null) return false;
+        await prefs.setString(profileAvatarFileNameKey, savedName);
+        await prefs.remove(profileAvatarPresetIdKey);
+        if (remoteUpdatedRaw.isNotEmpty) {
+          await prefs.setString(profileAvatarUpdatedAtKey, remoteUpdatedRaw);
+        }
+        if (localFileName != null && localFileName != savedName) {
+          await _avatarService.delete(localFileName);
+        }
+        return true;
+      }
+
+      if (kind == 'preset') {
+        if (hasLocalAvatar && !remoteIsNewer) return false;
+        final presetId = (doc['presetId'] ?? '').toString().trim();
+        if (DefaultProfileAvatar.fromId(presetId) == null) return false;
+        await prefs.setString(profileAvatarPresetIdKey, presetId);
+        await prefs.remove(profileAvatarFileNameKey);
+        if (remoteUpdatedRaw.isNotEmpty) {
+          await prefs.setString(profileAvatarUpdatedAtKey, remoteUpdatedRaw);
+        }
+        if (localFileName != null) {
+          await _avatarService.delete(localFileName);
+        }
+        return true;
+      }
+
+      if (kind == 'none' && hasLocalAvatar && remoteIsNewer) {
+        await prefs.remove(profileAvatarPresetIdKey);
+        await prefs.remove(profileAvatarFileNameKey);
+        if (remoteUpdatedRaw.isNotEmpty) {
+          await prefs.setString(profileAvatarUpdatedAtKey, remoteUpdatedRaw);
+        }
+        if (localFileName != null) {
+          await _avatarService.delete(localFileName);
+        }
+        return true;
+      }
+      return false;
+    } catch (e) {
+      debugPrint('Cloud backup: no se pudo restaurar la foto de perfil: $e');
+      return false;
     }
   }
 

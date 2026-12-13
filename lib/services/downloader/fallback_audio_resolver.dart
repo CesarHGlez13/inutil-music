@@ -18,7 +18,10 @@ import 'audio_stream_resolver.dart';
 /// do NOT trip provider circuits — instead they signal [onSlowNetworkDetected]
 /// so downstream resolvers switch immediately to low-bitrate streams.
 class FallbackAudioResolver
-    implements AudioStreamResolver, FallbackAwareAudioStreamResolver {
+    implements
+        AudioStreamResolver,
+        FallbackAwareAudioStreamResolver,
+        NetworkResettableAudioStreamResolver {
   FallbackAudioResolver(
     this._resolvers, {
     DateTime Function()? now,
@@ -239,6 +242,18 @@ class FallbackAudioResolver
     return index == 0
         ? AudioStreamSource.innerTube
         : AudioStreamSource.innerTubeFallback;
+  }
+
+  @override
+  void resetNetworkState() {
+    for (final health in _tierHealth) {
+      health.recordSuccess();
+    }
+    for (final resolver in _resolvers) {
+      if (resolver is NetworkResettableAudioStreamResolver) {
+        (resolver as NetworkResettableAudioStreamResolver).resetNetworkState();
+      }
+    }
   }
 
   @override

@@ -8,7 +8,8 @@ final class InnerTubeAudioResolver
     implements
         AudioStreamResolver,
         ContinuationAwareAudioStreamResolver,
-        FallbackAwareAudioStreamResolver {
+        FallbackAwareAudioStreamResolver,
+        NetworkResettableAudioStreamResolver {
   InnerTubeAudioResolver(this._playback, {this.disposePlaybackService = false});
 
   final InnerTubePlaybackService _playback;
@@ -92,6 +93,12 @@ final class InnerTubeAudioResolver
         cause: error,
       );
     }
+  }
+
+  @override
+  void resetNetworkState() {
+    if (_disposed) return;
+    _playback.resetNetworkState();
   }
 
   @override

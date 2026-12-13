@@ -7,6 +7,7 @@ import '../../../core/security/inutix_security_guard.dart';
 import '../../../core/utils/background_work.dart';
 import '../../player/playback_network_pressure.dart';
 import '../innertube_search_service.dart';
+import '../innertube_transport.dart';
 import 'ejs_solver.dart';
 import 'innertube_client_profile.dart';
 import 'innertube_client_router.dart';
@@ -1612,6 +1613,18 @@ class InnerTubePlaybackService {
   void _ensureActive() {
     if (_disposed) {
       throw StateError('The InnerTube playback service is disposed.');
+    }
+  }
+
+  /// Drops zombie HTTP sockets, transient client cooldowns, and in-flight
+  /// lookups bound to a previous network interface (`Wi-Fi <-> Mobile Data`).
+  void resetNetworkState() {
+    if (_disposed) return;
+    _inFlight.clear();
+    _router.resetTransientFailures();
+    final transport = _transport;
+    if (transport is IoInnerTubeTransport) {
+      transport.resetConnections();
     }
   }
 

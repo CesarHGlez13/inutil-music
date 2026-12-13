@@ -43,7 +43,9 @@ class IoInnerTubeTransport implements InnerTubeTransport {
     HttpClient? client,
     Duration connectionTimeout = const Duration(seconds: 6),
     this.maxResponseBytes = 4 * 1024 * 1024,
-  }) : _client = client ?? HttpClient() {
+  }) : _ownsClient = client == null,
+       _connectionTimeout = connectionTimeout,
+       _client = client ?? HttpClient() {
     if (connectionTimeout <= Duration.zero) {
       throw ArgumentError.value(
         connectionTimeout,
@@ -61,9 +63,21 @@ class IoInnerTubeTransport implements InnerTubeTransport {
     _client.connectionTimeout = connectionTimeout;
   }
 
-  final HttpClient _client;
+  final bool _ownsClient;
+  final Duration _connectionTimeout;
+  HttpClient _client;
   final int maxResponseBytes;
   bool _closed = false;
+
+  /// Closes idle/zombie keep-alive sockets bound to a previous network
+  /// interface (e.g. `wlan0` after switching to mobile data) and replaces the
+  /// owned [HttpClient] pool cleanly.
+  void resetConnections() {
+    if (_closed || !_ownsClient) return;
+    final stale = _client;
+    _client = HttpClient()..connectionTimeout = _connectionTimeout;
+    stale.close(force: true);
+  }
 
   @override
   Future<InnerTubeHttpResponse> get(

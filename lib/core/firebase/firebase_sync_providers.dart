@@ -6,6 +6,7 @@ import 'package:flutter_riverpod/legacy.dart';
 
 import '../../features/music/domain/entities/track_info.dart';
 import '../../features/music/presentation/providers/music_providers.dart';
+import '../../features/music/presentation/providers/profile_avatar_provider.dart';
 import '../../features/music/presentation/providers/smart_cache_provider.dart';
 import '../../platform_channels/remote_volume_channel.dart';
 import '../../services/player/player_service.dart';
@@ -41,6 +42,7 @@ final inutilCloudBackupProvider = Provider<InutilCloudBackupService>((ref) {
   final service = InutilCloudBackupService(
     database: ref.watch(databaseServiceProvider),
     dailyReport: ref.watch(dailyUsageReportProvider),
+    avatarService: ref.watch(profileAvatarServiceProvider),
     onAfterRestore: () =>
         ref.read(inutixSmartCacheProvider).onCloudBackupRestored(),
   );

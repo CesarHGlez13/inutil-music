@@ -46,6 +46,8 @@ class PlaybackNetworkPressure {
       ValueNotifier<AdaptiveAudioTier>(AdaptiveAudioTier.standard);
 
   AudioNetworkKind _transport = AudioNetworkKind.unknown;
+  AudioNetworkKind _lastConnectedTransport = AudioNetworkKind.unknown;
+  DateTime? _offlineSince;
   DateTime? _lastTransportChangeAt;
   DateTime? _lowBandwidthHoldUntil;
   final List<DateTime> _recentStallTimestamps = <DateTime>[];
@@ -111,20 +113,34 @@ class PlaybackNetworkPressure {
   void recordTransportChange(AudioNetworkKind nextKind) {
     final previous = _transport;
     if (previous == nextKind) return;
+    final now = DateTime.now();
     _transport = nextKind;
-    _lastTransportChangeAt = DateTime.now();
+    _lastTransportChangeAt = now;
     // Reset stale RTT/throughput estimates from the old radio interface.
     _latencyEmaMs = null;
     _throughputKBpsEma = null;
 
     if (nextKind == AudioNetworkKind.offline) {
+      _offlineSince = now;
       return;
     }
 
-    if (previous == AudioNetworkKind.offline) {
-      // Returning from offline: clear expired latches; start in `standard` on
-      // Wi-Fi (promotes to `superior` on the first fast probe) or `low` on
-      // cellular so playback reconnects instantaneously.
+    final previousConnected = _lastConnectedTransport;
+    final switchedRadio =
+        previousConnected != AudioNetworkKind.unknown &&
+        previousConnected != nextKind;
+    final briefOfflineHandoff =
+        previous == AudioNetworkKind.offline &&
+        switchedRadio &&
+        _offlineSince != null &&
+        now.difference(_offlineSince!) < const Duration(seconds: 15);
+    _lastConnectedTransport = nextKind;
+    _offlineSince = null;
+
+    if (previous == AudioNetworkKind.offline && !briefOfflineHandoff) {
+      // Returning from a real offline period: clear expired latches; start in
+      // `standard` on Wi-Fi (promotes to `superior` on the first fast probe)
+      // or `low` on cellular so playback reconnects instantaneously.
       _lowBandwidthHoldUntil = null;
       _recentStallTimestamps.clear();
       if (nextKind == AudioNetworkKind.wifi) {
@@ -138,8 +154,8 @@ class PlaybackNetworkPressure {
     }
 
     if (nextKind == AudioNetworkKind.wifi) {
-      // Mobile -> Wi-Fi: release conservative cellular hold immediately so a
-      // fast Wi-Fi network can jump straight to superior quality once probed.
+      // Mobile -> Wi-Fi (direct or via brief OS handoff): release cellular
+      // holds immediately so fast Wi-Fi jumps straight to superior quality.
       _lowBandwidthHoldUntil = null;
       _recentStallTimestamps.clear();
       _setSlowFlag(false);
@@ -148,11 +164,13 @@ class PlaybackNetworkPressure {
     }
 
     if (nextKind == AudioNetworkKind.mobile) {
-      // Wi-Fi -> Mobile: step down gracefully from superior to standard so
-      // cellular links don't choke downloading heavy 320k/FLAC streams.
-      if (audioTier.value == AdaptiveAudioTier.superior) {
-        _setTier(AdaptiveAudioTier.standard);
-      }
+      // Wi-Fi -> Mobile (direct or via brief OS handoff): clear any false
+      // stall latch triggered by dying Wi-Fi sockets and step smoothly to
+      // `standard` (128-160 kbps) instead of getting trapped in `survival`.
+      _lowBandwidthHoldUntil = null;
+      _recentStallTimestamps.clear();
+      _setSlowFlag(false);
+      _setTier(AdaptiveAudioTier.standard);
     }
   }
 
@@ -326,6 +344,8 @@ class PlaybackNetworkPressure {
   @visibleForTesting
   void resetForTesting() {
     _transport = AudioNetworkKind.unknown;
+    _lastConnectedTransport = AudioNetworkKind.unknown;
+    _offlineSince = null;
     _lastTransportChangeAt = null;
     _lowBandwidthHoldUntil = null;
     _recentStallTimestamps.clear();

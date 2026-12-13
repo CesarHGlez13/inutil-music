@@ -17,6 +17,7 @@ import 'core/widgets/liquid_glass_surface.dart';
 import 'core/widgets/desktop_window_shortcuts.dart';
 import 'features/music/presentation/pages/home_page.dart';
 import 'features/music/presentation/providers/music_providers.dart';
+import 'features/music/presentation/providers/profile_avatar_provider.dart';
 import 'services/player/notification_artwork_service.dart';
 import 'services/player/artwork_video_rendering.dart';
 import 'services/media_session/audio_service_desktop_media_session.dart';
@@ -270,7 +271,8 @@ class _LocalArtworkMaintenanceState
         ..invalidate(catalogPlaylistsProvider)
         ..invalidate(catalogPlaylistProvider)
         ..invalidate(favoriteTrackIdsProvider)
-        ..invalidate(historyProvider);
+        ..invalidate(historyProvider)
+        ..invalidate(profileAvatarControllerProvider);
     }
   }
 

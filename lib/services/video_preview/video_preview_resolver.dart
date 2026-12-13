@@ -108,6 +108,14 @@ class VideoPreviewResolver {
 
   static HttpClient? _sharedHttpClient;
 
+  /// Closes pooled keep-alive sockets after a live network transport change
+  /// (`Wi-Fi <-> Mobile Data`) so video lookups never stall on a dead socket.
+  static void resetSharedHttpClient() {
+    final stale = _sharedHttpClient;
+    _sharedHttpClient = null;
+    stale?.close(force: true);
+  }
+
   static HttpClient _httpClient() {
     return _sharedHttpClient ??= (HttpClient()
       ..connectionTimeout = const Duration(seconds: 4)

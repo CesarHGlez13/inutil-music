@@ -68,6 +68,14 @@ class AppleAnimatedArtworkResolver {
 
   static HttpClient? _sharedHttpClient;
 
+  /// Closes pooled keep-alive sockets after a live network transport change
+  /// (`Wi-Fi <-> Mobile Data`) so animated artwork lookups recover immediately.
+  static void resetSharedHttpClient() {
+    final stale = _sharedHttpClient;
+    _sharedHttpClient = null;
+    stale?.close(force: true);
+  }
+
   static HttpClient _httpClient() {
     final existing = _sharedHttpClient;
     if (existing != null) return existing;

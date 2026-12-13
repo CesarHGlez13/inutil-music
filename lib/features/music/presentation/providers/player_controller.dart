@@ -98,6 +98,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
   ({int requestId, Duration position})? _pendingLiveRestorePosition;
   Timer? _playbackRecoveryTimer;
   Timer? _remoteClockTimer;
+  Timer? _networkHandoffDebounceTimer;
+  AudioNetworkKind _lastSettledConnectedNetwork = AudioNetworkKind.unknown;
+  int _networkHandoffGeneration = 0;
   bool _useNativeLocalQueue = true;
   bool _activePlaybackIsRemote = false;
   // En modo mando a distancia la cola vive aquí, pero el audio lo pone el
@@ -640,31 +643,18 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       final networkMonitor = ref.read(audioNetworkMonitorProvider);
       // Seed the initial transport state so PlaybackNetworkPressure knows
       // immediately whether we started on fast Wi-Fi or cellular data.
-      unawaited(networkMonitor.current());
+      unawaited(
+        networkMonitor.current().then((initialKind) {
+          if (_disposed) return;
+          if (initialKind == AudioNetworkKind.wifi ||
+              initialKind == AudioNetworkKind.mobile) {
+            _lastSettledConnectedNetwork = initialKind;
+          }
+        }),
+      );
       networkSubscription = networkMonitor.changes.listen((nextKind) {
         if (_disposed) return;
-        if (nextKind == AudioNetworkKind.mobile) {
-          // Wi-Fi -> Mobile handoff: pause background disk cache downloads so
-          // the cellular radio gives 100% bandwidth to live audio playback.
-          ref.read(remotePlaybackCacheProvider).cancelPlaybackWarmups();
-        } else if (nextKind == AudioNetworkKind.wifi) {
-          // Mobile -> Wi-Fi: allow superior-quality re-evaluation for active &
-          // upcoming tracks seamlessly.
-          _lastAudioQualityUpgradeKey = null;
-        }
-        // Offline -> Online recovery: if playback failed because signal dropped
-        // and the user never explicitly paused/stopped, resume automatically!
-        final current = state.value;
-        if ((nextKind == AudioNetworkKind.wifi ||
-                nextKind == AudioNetworkKind.mobile) &&
-            current != null &&
-            current.status == PlayerStatus.failed &&
-            !_userPaused &&
-            !_explicitlyStopped &&
-            _queueIndex >= 0 &&
-            _queueIndex < _queue.length) {
-          unawaited(resume());
-        }
+        _onNetworkTransportEvent(nextKind);
       });
     }
     final resumeStore = ref.read(playbackResumeStoreProvider);
@@ -680,6 +670,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       _recommendationExtension.invalidate();
       _remotePrefetch.dispose();
       _cancelPlaybackRecoveryTimer();
+      _networkHandoffDebounceTimer?.cancel();
+      _networkHandoffDebounceTimer = null;
+      _networkHandoffGeneration++;
       _remoteClockTimer?.cancel();
       _remoteClockTimer = null;
       _liveQueueCompletionListeners.clear();
@@ -705,6 +698,233 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       initialSnapshot,
     );
     return restoredSnapshot ?? initialSnapshot;
+  }
+
+  /// Handles live transport changes (`Wi-Fi <-> Mobile <-> Offline`).
+  ///
+  /// On Android, toggling Wi-Fi off frequently emits `wifi -> offline -> mobile`
+  /// within ~200-500 ms. Debouncing briefly coalesces that flicker into one
+  /// clean handoff that:
+  ///  1. Flushes zombie `HttpClient` keep-alive sockets bound to the dead radio
+  ///     and resets transient provider cooldowns.
+  ///  2. Invalidates IP-bound cached stream URLs (`&ip=...`) and queued prefetches.
+  ///  3. Seamlessly hot-swaps the active remote HTTP stream onto the new network
+  ///     via secondary deck promotion (or clean re-resolve if already buffering)
+  ///     without touching local/downloaded files.
+  void _onNetworkTransportEvent(AudioNetworkKind nextKind) {
+    if (_disposed) return;
+    if (nextKind == AudioNetworkKind.mobile) {
+      // Immediately pause background disk cache warmups so cellular gives 100%
+      // bandwidth to live audio.
+      ref.read(remotePlaybackCacheProvider).cancelPlaybackWarmups();
+    } else if (nextKind == AudioNetworkKind.offline) {
+      _networkHandoffDebounceTimer?.cancel();
+      _networkHandoffDebounceTimer = null;
+      return;
+    }
+
+    if (nextKind != AudioNetworkKind.wifi &&
+        nextKind != AudioNetworkKind.mobile) {
+      return;
+    }
+
+    final previousConnected = _lastSettledConnectedNetwork;
+    final switchedRadio =
+        previousConnected != AudioNetworkKind.unknown &&
+        previousConnected != nextKind;
+
+    _networkHandoffDebounceTimer?.cancel();
+    _networkHandoffDebounceTimer = Timer(
+      const Duration(milliseconds: 550),
+      () {
+        if (_disposed) return;
+        _networkHandoffDebounceTimer = null;
+        unawaited(
+          _applySettledNetworkTransport(
+            nextKind,
+            switchedRadio: switchedRadio,
+          ),
+        );
+      },
+    );
+  }
+
+  @visibleForTesting
+  Future<void> handleNetworkTransportChangedForTesting(
+    AudioNetworkKind nextKind, {
+    bool switchedRadio = true,
+  }) => _applySettledNetworkTransport(nextKind, switchedRadio: switchedRadio);
+
+  Future<void> _applySettledNetworkTransport(
+    AudioNetworkKind nextKind, {
+    required bool switchedRadio,
+  }) async {
+    if (_disposed) return;
+    final handoffGen = ++_networkHandoffGeneration;
+    _lastSettledConnectedNetwork = nextKind;
+
+    if (nextKind == AudioNetworkKind.mobile) {
+      ref.read(remotePlaybackCacheProvider).cancelPlaybackWarmups();
+    } else if (nextKind == AudioNetworkKind.wifi) {
+      _lastAudioQualityUpgradeKey = null;
+    }
+
+    if (switchedRadio) {
+      debugPrint(
+        'InutilPlayback: Live network handoff settled -> ${nextKind.name}; '
+        'flushing sockets, IP-bound URL caches, and prefetched remote queue',
+      );
+      // 1. Invalidate all cached IP-bound stream URLs so upcoming tracks and
+      //    re-resolutions never reuse a dead Wi-Fi/mobile IP signature.
+      await ref.read(remoteTrackResolverProvider).invalidateForNetworkChange();
+      if (_disposed || handoffGen != _networkHandoffGeneration) return;
+
+      // 2. Drop zombie keep-alive sockets and transient cooldowns across every
+      //    audio & visual resolver.
+      final resolver = ref.read(audioStreamResolverProvider);
+      if (resolver is NetworkResettableAudioStreamResolver) {
+        (resolver as NetworkResettableAudioStreamResolver).resetNetworkState();
+      }
+      VideoPreviewResolver.resetSharedHttpClient();
+      AppleAnimatedArtworkResolver.resetSharedHttpClient();
+
+      // 3. Clear prefetched ExoPlayer items (resolved on the old IP).
+      _remotePrefetch.invalidate();
+      _lastAudioQualityUpgradeKey = null;
+    }
+
+    // 4. Recover or proactively hot-swap active remote playback.
+    final current = state.value;
+    if (current == null ||
+        _userPaused ||
+        _explicitlyStopped ||
+        _queueIndex < 0 ||
+        _queueIndex >= _queue.length) {
+      return;
+    }
+    if (current.status == PlayerStatus.failed) {
+      unawaited(resume());
+      return;
+    }
+    if (!switchedRadio) return;
+
+    final track = _playingRemoteTrack;
+    final entryId = _currentRemoteQueueEntryId;
+    if (track == null || entryId == null || !_activePlaybackIsRemote) return;
+
+    // Never touch tracks already playing from a complete local cache file.
+    final prepared = _preparedRemoteAudioSources[entryId];
+    if (prepared != null && prepared.uri.scheme == 'file') {
+      unawaited(_warmUpcomingRemoteTracks(_playRequestId));
+      return;
+    }
+
+    if (current.status != PlayerStatus.playing &&
+        current.status != PlayerStatus.loading) {
+      return;
+    }
+
+    final requestId = _playRequestId;
+    if (_isRemoteRecoveryInFlight(requestId, entryId) ||
+        _isRemoteRetryInFlight(track, requestId, entryId)) {
+      return;
+    }
+
+    await _hotSwapActiveRemoteStreamForNetworkHandoff(
+      track,
+      requestId: requestId,
+      entryId: entryId,
+      handoffGen: handoffGen,
+    );
+  }
+
+  Future<void> _hotSwapActiveRemoteStreamForNetworkHandoff(
+    TrackInfo track, {
+    required int requestId,
+    required String entryId,
+    required int handoffGen,
+  }) async {
+    bool stillValid() =>
+        !_disposed &&
+        handoffGen == _networkHandoffGeneration &&
+        _isCurrentRemoteSelection(track, requestId, entryId) &&
+        !_userPaused &&
+        !_explicitlyStopped;
+
+    try {
+      final refreshed = await _resolveRemoteTrack(
+        track,
+        forceRefresh: true,
+        allowStaleStreamFallback: false,
+        mode: AudioResolutionMode.primaryThenFallback,
+        shouldContinue: stillValid,
+      );
+      if (!stillValid()) return;
+
+      final service = ref.read(playerServiceProvider);
+      final liveSnapshot = service.currentSnapshot;
+      final source = _networkRemotePlaybackSource(refreshed);
+
+      // Prefer zero-cut secondary-deck promotion while the current buffer is
+      // still smoothly playing.
+      if (service is AudioSourceUpgradePlayer &&
+          liveSnapshot.status == PlayerStatus.playing) {
+        await _scheduleCrossfadePreparation(null);
+        await _remotePrefetch.waitForServiceMutations();
+        if (!stillValid()) return;
+        final promoted = await (service as AudioSourceUpgradePlayer)
+            .upgradeRemoteSource(source, shouldContinue: stillValid);
+        if (promoted && stillValid()) {
+          _replaceCurrentRemoteTrack(refreshed);
+          _rememberPreparedAudioSource(source);
+          _publishAudioSourceSnapshot(service.currentSnapshot);
+          unawaited(_warmUpcomingRemoteTracks(requestId));
+          debugPrint(
+            'InutilPlayback: Network handoff hot-swap promoted seamlessly for '
+            '${refreshed.title}',
+          );
+          return;
+        }
+      }
+
+      // If ExoPlayer was already stalled/buffering on the dead Wi-Fi socket,
+      // replay cleanly on the new network at the exact live position.
+      if (!stillValid()) return;
+      final resumePos = service.currentSnapshot.position > Duration.zero
+          ? service.currentSnapshot.position
+          : (state.value?.position ?? Duration.zero);
+      _replaceCurrentRemoteTrack(refreshed);
+      _rememberPreparedAudioSource(source);
+      if (service is NativeRemoteQueuePlayer) {
+        await (service as NativeRemoteQueuePlayer).playRemoteSource(source);
+      } else {
+        await service.playRemote(refreshed);
+      }
+      if (!stillValid()) return;
+      if (resumePos > Duration.zero) {
+        final duration = refreshed.duration;
+        final safePos = duration != null && resumePos >= duration
+            ? Duration(
+                microseconds: math.max(
+                  0,
+                  duration.inMicroseconds -
+                      const Duration(seconds: 1).inMicroseconds,
+                ),
+              )
+            : resumePos;
+        await service.seek(safePos);
+      }
+      unawaited(_warmUpcomingRemoteTracks(requestId));
+      debugPrint(
+        'InutilPlayback: Network handoff reconnected cleanly at '
+        '${resumePos.inSeconds}s for ${refreshed.title}',
+      );
+    } catch (error) {
+      debugPrint(
+        'InutilPlayback: Network handoff proactive hot-swap deferred ($error); '
+        'watchdog recovery remains armed',
+      );
+    }
   }
 
   Future<PlayerSnapshot?> _restoreSavedPlaybackSessionIfEmpty(

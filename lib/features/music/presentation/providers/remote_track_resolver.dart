@@ -238,6 +238,21 @@ class RemoteTrackResolver {
     return startFreshResolution();
   }
 
+  /// Drops all cached remote stream URLs (in-memory and persisted) after a
+  /// live network interface change (`Wi-Fi <-> Mobile Data`). Signed YouTube /
+  /// CDN stream URLs are IP-bound (`&ip=...`), so reusing a Wi-Fi-resolved URL
+  /// on mobile data causes HTTP 403 / stalled range requests.
+  Future<void> invalidateForNetworkChange() async {
+    _entries.clear();
+    if (_usesMobileCachePolicy) return;
+    try {
+      final prefs = await SharedPreferences.getInstance();
+      await prefs.remove(_prefsKey);
+    } catch (_) {
+      // Best-effort cleanup; memory entries are already cleared.
+    }
+  }
+
   void dispose() {
     _entries.clear();
   }

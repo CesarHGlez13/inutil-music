@@ -186,9 +186,9 @@ class InutixLiveGuideController extends ChangeNotifier {
       section: InutixGuideSection.library,
       icon: Icons.cloud_done_rounded,
       accent: Color(0xFFC8A97E),
-      title: 'Importa desde Spotify o CSV',
+      title: 'Playlists y foto respaldadas en la nube',
       body:
-          'Trae tus playlists externas en segundos. Tus favoritos y listas se sincronizan automáticamente en tu cuenta Inutix.',
+          'Importa listas por enlace o CSV en segundos. Tus playlists, favoritos y foto de perfil se respaldan automáticamente en tu cuenta Inutix.',
     ),
     InutixContextualTip(
       id: 'player_share_moment',
@@ -558,14 +558,15 @@ class _InutixLiveSpotlightOverlayState
       eyebrow: 'RECORRIDO EN VIVO',
       title: 'Conoce lo nuevo en\nInutix Music',
       body:
-          'Un recorrido directo sobre tu app real para descubrir las herramientas '
-          'más útiles: tarareo, temas OLED, Caché Inteligente y sincronía con tu PC.',
+          'Recorre tu app real y descubre las 4 interfaces (Inutix, Glass, Studio '
+          'y Wave), modo Video 16:9 sincronizado, respaldo en la nube y cambio '
+          'fluido entre Wi-Fi y datos.',
       highlights: <String>[
-        'Voz y Tarareo',
-        'Temas OLED y Carbón',
-        'Caché Inteligente',
+        '4 Interfaces completas',
+        'Video 16:9 sincronizado',
+        'Perfil en la nube',
+        'Wi-Fi ↔ Datos sin cortes',
         'Inutix Connect',
-        'Compartir Momento',
       ],
       isHeroWelcome: true,
     ),
@@ -607,11 +608,16 @@ class _InutixLiveSpotlightOverlayState
       accent: const Color(0xFFD4C5A9),
       icon: Icons.palette_outlined,
       eyebrow: 'ESTUDIO VISUAL',
-      title: 'Carbón, Negro Puro OLED\no Spotify a tu medida',
+      title: '4 interfaces completas:\nInutix, Glass, Studio y Wave',
       body:
-          'Cambia la paleta visual, la barra sólida y la geometría de tarjetas '
-          '(Editorial, Orgánico o Estudio) en vivo sin salir de Inicio.',
-      highlights: <String>['4 temas editoriales', '3 estilos de forma'],
+          'Elige entre Inutix Music (con Carbón/OLED/Claro), Glass (Liquid Glass '
+          'claro y oscuro), Studio Hi-Fi FLAC o Wave con Marcado rápido 3×3 y '
+          'Vista Dual. Tu foto de perfil se muestra en todas y se respalda en la nube.',
+      highlights: <String>[
+        'Glass Liquid Light/Dark',
+        'Wave 3×3 + Vista Dual',
+        'Studio Hi-Fi',
+      ],
       anchorKey: InutixGuideAnchors.accountButton,
       fallbackAnchorKey: InutixGuideAnchors.connectButton,
       padding: const EdgeInsets.all(7),
@@ -687,15 +693,15 @@ class _InutixLiveSpotlightOverlayState
       accent: const Color(0xFFD4B28C),
       icon: Icons.music_note_rounded,
       eyebrow: 'REPRODUCTOR',
-      title: 'Canvas, letras karaoke\ny Otras versiones',
+      title: 'Video 16:9, Letras,\nPortadas vivas y Playlists',
       body:
-          'Toca el mini-reproductor para expandir la vista completa con Canvas '
-          'animado, letras sincronizadas, doble toque ±10 s y versiones En vivo, '
-          'Acústica o Remix.',
+          'Toca el título o el artista para abrir su álbum o perfil al instante. '
+          'En Wave alterna Canción | Video 16:9 sin desfase; en Glass añade a '
+          'playlists con el botón ≡+ junto a tus portadas animadas y letras karaoke.',
       highlights: <String>[
-        'Letras karaoke',
-        'Otras versiones',
-        'Canvas animado',
+        'Canción | Video 16:9',
+        'Toca título/artista',
+        'Botón ≡+ en Glass',
       ],
       anchorKey: InutixGuideAnchors.miniPlayer,
       fallbackAnchorKey: InutixGuideAnchors.bottomNav,
@@ -747,11 +753,15 @@ class _InutixLiveSpotlightOverlayState
       accent: const Color(0xFFD1B88E),
       icon: Icons.library_music_rounded,
       eyebrow: 'BIBLIOTECA Y OFFLINE',
-      title: 'Importa Spotify/CSV\ny escucha sin internet',
+      title: 'Importa listas/CSV\ny escucha sin internet',
       body:
-          'Aquí viven tus playlists, favoritos y descargas permanentes. Todo se '
-          'respalda automáticamente en tu cuenta Inutix.',
-      highlights: <String>['Importador Spotify/CSV', 'Descargas permanentes'],
+          'Aquí viven tus playlists, favoritos y descargas permanentes. Todo —'
+          'incluida tu foto de perfil— se respalda automáticamente en tu cuenta Inutix.',
+      highlights: <String>[
+        'Importador de listas/CSV',
+        'Descargas permanentes',
+        'Foto en la nube',
+      ],
       anchorKey: InutixGuideAnchors.bottomNav,
       fallbackAnchorKey: InutixGuideAnchors.sideNav,
       padding: const EdgeInsets.all(6),
@@ -762,16 +772,16 @@ class _InutixLiveSpotlightOverlayState
       section: InutixGuideSection.settings,
       accent: const Color(0xFFF2F2F2),
       icon: Icons.bolt_rounded,
-      eyebrow: 'CACHÉ INTELIGENTE Y CUENTA',
-      title: 'Carga instantánea en Wi-Fi\ny respaldo en la nube',
+      eyebrow: 'RED ADAPTATIVA Y CUENTA',
+      title: 'Cambio fluido Wi-Fi ↔ Datos\ny respaldo total en la nube',
       body:
-          'En Ajustes → Almacenamiento controla el Caché Inteligente que precarga '
-          'tus portadas y Canvas favoritos sin gastar datos. Recuerda abrir la app '
-          'al menos cada ${widget.inactivityDays} días para mantener tu acceso activo.',
+          'Al cambiar entre Wi-Fi y datos móviles, la app reconecta tu audio '
+          'automáticamente sin cortes y el Caché Inteligente ahorra megas. '
+          'Recuerda abrir la app cada ${widget.inactivityDays} días para mantener tu acceso activo.',
       highlights: <String>[
+        'Wi-Fi ↔ Datos sin cortes',
+        'Respaldo + foto en la nube',
         'Caché Inteligente',
-        'Respaldo en la nube',
-        'Tips contextuales',
       ],
       anchorKey: InutixGuideAnchors.bottomNav,
       fallbackAnchorKey: InutixGuideAnchors.sideNav,
@@ -1966,10 +1976,10 @@ class _InteractiveStepPlaygroundState extends State<_InteractiveStepPlayground> 
   bool _smartCacheOn = true;
 
   static const List<({String name, Color swatch})> _themeOptions = [
-    (name: 'Carbón', swatch: Color(0xFFD4C5A9)),
-    (name: 'OLED', swatch: Color(0xFFE4E4E7)),
-    (name: 'Spotify', swatch: Color(0xFF1DB954)),
-    (name: 'Estudio', swatch: Color(0xFF8FB8A6)),
+    (name: 'Inutix', swatch: Color(0xFFD4C5A9)),
+    (name: 'Glass', swatch: Color(0xFF0A84FF)),
+    (name: 'Studio', swatch: Color(0xFF34D399)),
+    (name: 'Wave', swatch: Color(0xFFFF2D55)),
   ];
 
   static const List<({String title, String artist})> _miniTracks = [
