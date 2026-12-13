@@ -1147,6 +1147,9 @@ Widget _morphStaggered(Animation<double>? animation, Widget child) {
 
 /// Accumulates vertical drag distance so a slow drag that stops before
 /// release still collapses the compact player (velocity alone is ~0 there).
+/// Collapsing fires immediately once the threshold is reached during the
+/// drag itself (not only on release), so the gesture feels responsive and
+/// the user can never get stuck if they stop mid-drag.
 class _CollapseDragDetector extends StatefulWidget {
   const _CollapseDragDetector({required this.child, required this.onCollapse});
 
@@ -1159,18 +1162,35 @@ class _CollapseDragDetector extends StatefulWidget {
 
 class _CollapseDragDetectorState extends State<_CollapseDragDetector> {
   double _dragDy = 0;
+  bool _fired = false;
+
+  void _maybeCollapse() {
+    if (_fired) return;
+    if (_dragDy > 72) {
+      _fired = true;
+      widget.onCollapse();
+    }
+  }
+
+  void _reset() {
+    _dragDy = 0;
+    _fired = false;
+  }
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
-      onVerticalDragUpdate: (details) => _dragDy += details.delta.dy,
-      onVerticalDragEnd: (details) {
-        if ((details.primaryVelocity ?? 0) > 180 || _dragDy > 72) {
-          widget.onCollapse();
-        }
-        _dragDy = 0;
+      onVerticalDragUpdate: (details) {
+        _dragDy += details.delta.dy;
+        _maybeCollapse();
       },
-      onVerticalDragCancel: () => _dragDy = 0,
+      onVerticalDragEnd: (details) {
+        if ((details.primaryVelocity ?? 0) > 180) {
+          if (!_fired) widget.onCollapse();
+        }
+        _reset();
+      },
+      onVerticalDragCancel: _reset,
       child: widget.child,
     );
   }

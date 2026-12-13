@@ -1250,13 +1250,20 @@ class _HomePageState extends ConsumerState<HomePage>
     // The player can be opened directly by a media notification, without a
     // previous in-app tab. Keep Back inside the app in that case.
     if (_selectedIndex == _playerIndex) {
+      // Close an open inline-lyrics drawer first when one exists.
       if (PlayerPanel.closeActiveInlineLyricsDrawer()) {
         _schedulePlayerHistoryEntry();
         return;
       }
+      // The explicit history restore is authoritative, but it can fail when
+      // _viewHistory is empty or only contains the player itself (e.g. the
+      // player was entered directly via notification). Fall back to the
+      // previously selected tab so the player never traps the user.
       if (_restorePreviousView(fallback: _homeIndex)) {
         return;
       }
+      _setSelectedIndex(_homeIndex, recordHistory: false);
+      return;
     }
     if (_restorePreviousView()) {
       return;
