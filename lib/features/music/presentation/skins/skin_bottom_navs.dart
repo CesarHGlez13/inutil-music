@@ -380,6 +380,9 @@ class AppleCollapsedLiquidDock extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.brightnessOf(context) == Brightness.dark;
+    final activeBlue = isDark
+        ? const Color(0xFF0A84FF)
+        : const Color(0xFF0080F4);
     final neutralIcon = isDark
         ? Colors.white.withValues(alpha: 0.92)
         : const Color(0xFF000000);
@@ -387,8 +390,8 @@ class AppleCollapsedLiquidDock extends StatelessWidget {
     // currently browsing inside the Search tab.
     final isSearchActive = activeIcon == Icons.search_rounded;
     final leftIcon = isSearchActive ? Icons.home_rounded : activeIcon;
-    final leftColor = isSearchActive ? neutralIcon : const Color(0xFFFA243C);
-    final rightColor = isSearchActive ? const Color(0xFFFA243C) : neutralIcon;
+    final leftColor = isSearchActive ? neutralIcon : activeBlue;
+    final rightColor = isSearchActive ? activeBlue : neutralIcon;
     return Padding(
       key: const ValueKey('skin-nav-apple-collapsed'),
       padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + systemBottomInset),
@@ -439,7 +442,28 @@ class _AppleLiquidCircleButton extends StatelessWidget {
         width: 52,
         height: 52,
         isCircle: true,
-        child: Icon(icon, color: iconColor, size: 22),
+        child: Center(
+          child: switch (icon) {
+            Icons.home_rounded => AppleTabHomeIcon(color: iconColor, size: 24),
+            Icons.grid_view_rounded => AppleTabNewIcon(
+              color: iconColor,
+              size: 23,
+            ),
+            Icons.sensors_rounded => AppleTabRadioIcon(
+              color: iconColor,
+              size: 24,
+            ),
+            Icons.library_music_rounded => AppleTabLibraryIcon(
+              color: iconColor,
+              size: 24,
+            ),
+            Icons.search_rounded => AppleTabSearchIcon(
+              color: iconColor,
+              size: 24,
+            ),
+            _ => Icon(icon, color: iconColor, size: 22),
+          },
+        ),
       ),
     );
   }
@@ -470,7 +494,8 @@ class _AppleLiquidTabBar extends StatefulWidget {
 }
 
 class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
-  static const _activeCrimson = Color(0xFFFA243C);
+  static const _activeBlueLight = Color(0xFF0080F4);
+  static const _activeBlueDark = Color(0xFF0A84FF);
 
   double? _dragFraction;
   int? _dragHoveredIndex;
@@ -523,8 +548,8 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
       key: const ValueKey('skin-nav-apple-music'),
       padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + widget.systemBottomInset),
       child: AppleLiquidGlassSurface(
-        height: 58,
-        borderRadius: 29,
+        height: 62,
+        borderRadius: 31,
         padding: const EdgeInsets.all(4),
         allowContentOverflow: true,
         child: LayoutBuilder(
@@ -533,12 +558,13 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
             final slotWidth = count > 0 ? trackWidth / count : trackWidth;
             final slotHeight = constraints.maxHeight;
             final isDark = Theme.brightnessOf(context) == Brightness.dark;
+            final activeColor = isDark ? _activeBlueDark : _activeBlueLight;
             final inactiveColor = isDark
                 ? Colors.white.withValues(alpha: 0.92)
-                : const Color(0xFF1C1C1E);
+                : const Color(0xFF000000);
             final lensColor = isDark
                 ? Colors.white.withValues(alpha: dragging ? 0.16 : 0.12)
-                : Colors.black.withValues(alpha: dragging ? 0.11 : 0.08);
+                : Colors.black.withValues(alpha: dragging ? 0.10 : 0.065);
             const activeScale = 1.18;
 
             return GestureDetector(
@@ -567,12 +593,12 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
                       width: slotWidth,
                       height: double.infinity,
                       decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(25),
+                        borderRadius: BorderRadius.circular(27),
                         color: lensColor,
                       ),
                     ),
                   ),
-                  // Solid filled Apple Music iOS 26 SF Symbols row.
+                  // Pixel-exact Apple Music iOS 26 SF Symbols row.
                   Row(
                     children: [
                       for (var i = 0; i < count; i++)
@@ -584,37 +610,28 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
                               mainAxisAlignment: MainAxisAlignment.center,
                               children: [
                                 AnimatedScale(
-                                  scale: activeIdx == i ? 1.05 : 1.0,
+                                  scale: activeIdx == i ? 1.04 : 1.0,
                                   duration: const Duration(milliseconds: 220),
                                   curve: Curves.easeOutBack,
-                                  child: widget.items[i].key == 'library'
-                                      ? AppleTabLibraryIcon(
-                                          size: 22,
-                                          color: activeIdx == i
-                                              ? _activeCrimson
-                                              : inactiveColor,
-                                        )
-                                      : Icon(
-                                          widget.items[i].filled,
-                                          size: 22,
-                                          color: activeIdx == i
-                                              ? _activeCrimson
-                                              : inactiveColor,
-                                        ),
+                                  child: _buildAppleTabGlyph(
+                                    key: widget.items[i].key,
+                                    fallback: widget.items[i].filled,
+                                    color: activeIdx == i
+                                        ? activeColor
+                                        : inactiveColor,
+                                  ),
                                 ),
-                                const SizedBox(height: 2),
+                                const SizedBox(height: 3),
                                 Text(
                                   widget.items[i].label,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: activeIdx == i
-                                        ? _activeCrimson
-                                        : inactiveColor.withValues(alpha: 0.86),
-                                    fontSize: 9.5,
-                                    fontWeight: activeIdx == i
-                                        ? FontWeight.w600
-                                        : FontWeight.w500,
+                                        ? activeColor
+                                        : inactiveColor,
+                                    fontSize: 10,
+                                    fontWeight: FontWeight.w600,
                                     letterSpacing: -0.1,
                                   ),
                                 ),
@@ -649,5 +666,20 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
         ),
       ),
     );
+  }
+
+  Widget _buildAppleTabGlyph({
+    required String key,
+    required IconData fallback,
+    required Color color,
+  }) {
+    return switch (key) {
+      'home' => AppleTabHomeIcon(color: color, size: 25),
+      'new' => AppleTabNewIcon(color: color, size: 24),
+      'radio' => AppleTabRadioIcon(color: color, size: 25),
+      'library' => AppleTabLibraryIcon(color: color, size: 25),
+      'search' => AppleTabSearchIcon(color: color, size: 25),
+      _ => Icon(fallback, size: 24, color: color),
+    };
   }
 }

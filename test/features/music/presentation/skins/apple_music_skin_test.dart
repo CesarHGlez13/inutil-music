@@ -82,11 +82,11 @@ void main() {
     );
     expect(find.text('Cruel World'), findsOneWidget);
 
-    await tester.tap(find.byIcon(Icons.home_rounded));
+    await tester.tap(find.byType(AppleTabHomeIcon));
     await tester.pump();
     expect(expanded, isTrue);
 
-    await tester.tap(find.byIcon(Icons.search_rounded));
+    await tester.tap(find.byType(AppleTabSearchIcon));
     await tester.pump();
     expect(searched, isTrue);
   });

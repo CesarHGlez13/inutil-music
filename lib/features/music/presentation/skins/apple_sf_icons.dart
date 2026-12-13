@@ -661,10 +661,241 @@ class AppleLosslessBadge extends StatelessWidget {
   }
 }
 
+/// Official Apple Music iOS 26 solid filled Tab Bar `Home` SF Symbol:
+/// clean pentagon house (no overhanging eaves) with rounded corners and
+/// centered bottom doorway cutout.
+class AppleTabHomeIcon extends StatelessWidget {
+  const AppleTabHomeIcon({required this.color, this.size = 25, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _AppleTabHomePainter(color: color),
+    );
+  }
+}
+
+class _AppleTabHomePainter extends CustomPainter {
+  const _AppleTabHomePainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+
+    final bounds = Offset.zero & size;
+    canvas.saveLayer(bounds, Paint());
+
+    // Pentagon house silhouette with smooth SF rounded vertices.
+    final pTop = Offset(w * 0.50, h * 0.08);
+    final pRightShoulder = Offset(w * 0.87, h * 0.40);
+    final pRightBottom = Offset(w * 0.87, h * 0.90);
+    final pLeftBottom = Offset(w * 0.13, h * 0.90);
+    final pLeftShoulder = Offset(w * 0.13, h * 0.40);
+
+    final pts = [
+      pTop,
+      pRightShoulder,
+      pRightBottom,
+      pLeftBottom,
+      pLeftShoulder,
+    ];
+    final radii = [w * 0.09, w * 0.08, w * 0.11, w * 0.11, w * 0.08];
+    final path = _roundedPolygonPath(pts, radii);
+    canvas.drawPath(path, Paint()..color = color);
+
+    // Cutout bottom centered door notch.
+    final door = RRect.fromRectAndCorners(
+      Rect.fromLTRB(w * 0.395, h * 0.60, w * 0.605, h * 0.93),
+      topLeft: Radius.circular(w * 0.065),
+      topRight: Radius.circular(w * 0.065),
+    );
+    canvas.drawRRect(door, Paint()..blendMode = BlendMode.clear);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleTabHomePainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Official Apple Music iOS 26 solid filled Tab Bar `New` SF Symbol
+/// (`square.grid.2x2.fill`): 4 crisp large tightly spaced rounded squares.
+class AppleTabNewIcon extends StatelessWidget {
+  const AppleTabNewIcon({required this.color, this.size = 25, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _AppleTabNewPainter(color: color),
+    );
+  }
+}
+
+class _AppleTabNewPainter extends CustomPainter {
+  const _AppleTabNewPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final cell = w * 0.375;
+    final gap = w * 0.085;
+    final margin = (w - (cell * 2 + gap)) / 2;
+    final r = Radius.circular(w * 0.09);
+    final paint = Paint()..color = color;
+
+    for (var row = 0; row < 2; row++) {
+      for (var col = 0; col < 2; col++) {
+        final left = margin + col * (cell + gap);
+        final top = margin + row * (cell + gap) + h * 0.02;
+        canvas.drawRRect(
+          RRect.fromRectAndRadius(Rect.fromLTWH(left, top, cell, cell), r),
+          paint,
+        );
+      }
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleTabNewPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Official Apple Music iOS 26 Tab Bar `Radio` SF Symbol
+/// (`dot.radiowaves.left.and.right`): center solid dot + 3 symmetrical wave
+/// arcs on each side.
+class AppleTabRadioIcon extends StatelessWidget {
+  const AppleTabRadioIcon({required this.color, this.size = 25, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(size * 1.18, size),
+      painter: _AppleTabRadioPainter(color: color),
+    );
+  }
+}
+
+class _AppleTabRadioPainter extends CustomPainter {
+  const _AppleTabRadioPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final center = Offset(w * 0.50, h * 0.52);
+
+    // Center dot.
+    canvas.drawCircle(center, h * 0.088, Paint()..color = color);
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = h * 0.072
+      ..strokeCap = StrokeCap.round;
+
+    // 3 concentric symmetrical wave pairs (inner, mid, outer).
+    const specs = [
+      (radiusFactor: 0.21, halfAngleDeg: 36.0),
+      (radiusFactor: 0.34, halfAngleDeg: 40.0),
+      (radiusFactor: 0.47, halfAngleDeg: 43.0),
+    ];
+    for (final s in specs) {
+      final r = h * s.radiusFactor;
+      final halfRad = s.halfAngleDeg * math.pi / 180;
+      final rect = Rect.fromCircle(center: center, radius: r);
+      // Right arc.
+      canvas.drawArc(rect, -halfRad, halfRad * 2, false, stroke);
+      // Left arc.
+      canvas.drawArc(rect, math.pi - halfRad, halfRad * 2, false, stroke);
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleTabRadioPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Official Apple Music iOS 26 Tab Bar `Search` SF Symbol (`magnifyingglass`):
+/// large refined circular lens + crisp diagonal handle.
+class AppleTabSearchIcon extends StatelessWidget {
+  const AppleTabSearchIcon({required this.color, this.size = 25, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _AppleTabSearchPainter(color: color),
+    );
+  }
+}
+
+class _AppleTabSearchPainter extends CustomPainter {
+  const _AppleTabSearchPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.088
+      ..strokeCap = StrokeCap.round;
+
+    final lensCenter = Offset(w * 0.43, h * 0.44);
+    final lensRadius = w * 0.305;
+    canvas.drawCircle(lensCenter, lensRadius, stroke);
+
+    final handleStart = Offset(
+      lensCenter.dx + lensRadius * math.cos(math.pi / 4),
+      lensCenter.dy + lensRadius * math.sin(math.pi / 4),
+    );
+    final handleEnd = Offset(w * 0.87, h * 0.88);
+    canvas.drawLine(
+      handleStart,
+      handleEnd,
+      Paint()
+        ..color = color
+        ..style = PaintingStyle.stroke
+        ..strokeWidth = w * 0.098
+        ..strokeCap = StrokeCap.round,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleTabSearchPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
 /// Official Apple Music iOS 26 solid filled Tab Bar `Library` SF Symbol:
-/// stacked top album ridges + solid rounded square with crisp cutout eighth note.
+/// 2 stacked top album ridges + solid rounded square with crisp cutout beamed
+/// double eighth note (`♫`).
 class AppleTabLibraryIcon extends StatelessWidget {
-  const AppleTabLibraryIcon({required this.color, this.size = 22, super.key});
+  const AppleTabLibraryIcon({required this.color, this.size = 25, super.key});
 
   final Color color;
   final double size;
@@ -690,53 +921,73 @@ class _AppleTabLibraryPainter extends CustomPainter {
     final stroke = Paint()
       ..color = color
       ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.085
+      ..strokeWidth = w * 0.068
       ..strokeCap = StrokeCap.round;
 
-    // Two subtle top stacked sleeve lines.
+    // Two subtle top stacked sleeve ridges.
     canvas.drawLine(
-      Offset(w * 0.30, h * 0.11),
-      Offset(w * 0.70, h * 0.11),
+      Offset(w * 0.32, h * 0.10),
+      Offset(w * 0.68, h * 0.10),
       stroke,
     );
     canvas.drawLine(
-      Offset(w * 0.22, h * 0.21),
-      Offset(w * 0.78, h * 0.21),
+      Offset(w * 0.23, h * 0.20),
+      Offset(w * 0.77, h * 0.20),
       stroke,
     );
 
-    // Solid rounded front sleeve with cutout music note via saveLayer.
+    // Solid rounded front sleeve with cutout beamed double eighth note.
     final bounds = Offset.zero & size;
     canvas.saveLayer(bounds, Paint());
     final sleeve = RRect.fromRectAndRadius(
-      Rect.fromLTWH(w * 0.15, h * 0.31, w * 0.70, h * 0.58),
-      Radius.circular(w * 0.14),
+      Rect.fromLTWH(w * 0.14, h * 0.30, w * 0.72, h * 0.62),
+      Radius.circular(w * 0.15),
     );
     canvas.drawRRect(sleeve, Paint()..color = color);
 
     final clearStroke = Paint()
       ..blendMode = BlendMode.clear
       ..style = PaintingStyle.stroke
-      ..strokeWidth = w * 0.08
+      ..strokeWidth = w * 0.068
       ..strokeCap = StrokeCap.round
       ..strokeJoin = StrokeJoin.round;
     final clearFill = Paint()..blendMode = BlendMode.clear;
 
-    // Cutout beamed eighth note inside the solid sleeve.
+    // Slanted top beam connecting the two stems.
+    final beam = Path()
+      ..moveTo(w * 0.41, h * 0.47)
+      ..lineTo(w * 0.66, h * 0.42)
+      ..lineTo(w * 0.66, h * 0.50)
+      ..lineTo(w * 0.41, h * 0.55)
+      ..close();
+    canvas.drawPath(beam, clearFill);
+
+    // Left & right vertical stems.
     canvas.drawLine(
-      Offset(w * 0.52, h * 0.45),
-      Offset(w * 0.52, h * 0.73),
+      Offset(w * 0.425, h * 0.51),
+      Offset(w * 0.425, h * 0.75),
       clearStroke,
     );
-    final flag = Path()
-      ..moveTo(w * 0.52, h * 0.45)
-      ..quadraticBezierTo(w * 0.67, h * 0.47, w * 0.67, h * 0.56);
-    canvas.drawPath(flag, clearStroke);
+    canvas.drawLine(
+      Offset(w * 0.645, h * 0.46),
+      Offset(w * 0.645, h * 0.70),
+      clearStroke,
+    );
+
+    // Left & right tilted oval noteheads.
     canvas.drawOval(
       Rect.fromCenter(
-        center: Offset(w * 0.44, h * 0.74),
-        width: w * 0.19,
-        height: h * 0.13,
+        center: Offset(w * 0.365, h * 0.76),
+        width: w * 0.165,
+        height: h * 0.12,
+      ),
+      clearFill,
+    );
+    canvas.drawOval(
+      Rect.fromCenter(
+        center: Offset(w * 0.585, h * 0.71),
+        width: w * 0.165,
+        height: h * 0.12,
       ),
       clearFill,
     );
@@ -746,6 +997,34 @@ class _AppleTabLibraryPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _AppleTabLibraryPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+Path _roundedPolygonPath(List<Offset> points, List<double> radii) {
+  final n = points.length;
+  final path = Path();
+  Offset lerpDist(Offset from, Offset to, double d) {
+    final delta = to - from;
+    final len = delta.distance;
+    if (len <= 0.001) return from;
+    return from + delta * (d / len).clamp(0.0, 0.45);
+  }
+
+  for (var i = 0; i < n; i++) {
+    final prev = points[(i - 1 + n) % n];
+    final curr = points[i];
+    final next = points[(i + 1) % n];
+    final r = radii[i];
+    final start = lerpDist(curr, prev, r);
+    final end = lerpDist(curr, next, r);
+    if (i == 0) {
+      path.moveTo(start.dx, start.dy);
+    } else {
+      path.lineTo(start.dx, start.dy);
+    }
+    path.quadraticBezierTo(curr.dx, curr.dy, end.dx, end.dy);
+  }
+  path.close();
+  return path;
 }
 
 class _LosslessWavesPainter extends CustomPainter {
