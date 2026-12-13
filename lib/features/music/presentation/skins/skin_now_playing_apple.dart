@@ -10,6 +10,7 @@ import '../../domain/entities/lyric_line.dart';
 import '../../domain/entities/lyrics_document.dart';
 import '../providers/music_providers.dart';
 import '../widgets/inutil_logo.dart';
+import 'apple_sf_icons.dart';
 import 'skin_data_bridge.dart';
 import 'skin_now_playing.dart';
 
@@ -203,79 +204,85 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                 ),
               ),
               if (_lyricsMode) ...[
-                // Lyrics mode top mini row (48×48 cover + title/artist + ★ + •••)
-                Padding(
-                  padding: const EdgeInsets.fromLTRB(22, 6, 14, 10),
-                  child: Row(
-                    children: [
-                      GestureDetector(
-                        onTap: () => setState(() => _lyricsMode = false),
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(8),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.32),
-                                blurRadius: 12,
-                                offset: const Offset(0, 4),
+                // Lyrics mode top mini row (48×48 cover + title/artist + ★ + •••).
+                // Wrapped in _CollapseDragDetector so swiping down anywhere on
+                // the top header collapses the player cleanly.
+                _CollapseDragDetector(
+                  onCollapse: widget.onCollapse,
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(22, 6, 16, 10),
+                    child: Row(
+                      children: [
+                        GestureDetector(
+                          onTap: () => setState(() => _lyricsMode = false),
+                          child: Container(
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(8),
+                              boxShadow: [
+                                BoxShadow(
+                                  color: Colors.black.withValues(alpha: 0.32),
+                                  blurRadius: 12,
+                                  offset: const Offset(0, 4),
+                                ),
+                              ],
+                            ),
+                            child: SkinArtwork(
+                              source: widget.artworkSource,
+                              fallbackSource: widget.artworkFallback,
+                              width: 48,
+                              height: 48,
+                              borderRadius: 8,
+                              cacheWidth: 160,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 12),
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.25,
+                                ),
+                              ),
+                              const SizedBox(height: 1),
+                              Text(
+                                artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.68),
+                                  fontSize: 14,
+                                  fontWeight: FontWeight.w400,
+                                ),
                               ),
                             ],
                           ),
-                          child: SkinArtwork(
-                            source: widget.artworkSource,
-                            fallbackSource: widget.artworkFallback,
-                            width: 48,
-                            height: 48,
-                            borderRadius: 8,
-                            cacheWidth: 160,
-                          ),
                         ),
-                      ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 16,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.2,
-                              ),
-                            ),
-                            const SizedBox(height: 1),
-                            Text(
-                              artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.65),
-                                fontSize: 14,
-                                fontWeight: FontWeight.w400,
-                              ),
-                            ),
-                          ],
+                        _ApplePlayerActionGlyph(
+                          icon: widget.actions.isFavorite
+                              ? Icons.star_rounded
+                              : Icons.star_border_rounded,
+                          color: widget.actions.isFavorite
+                              ? const Color(0xFFFA243C)
+                              : Colors.white,
+                          onTap: widget.actions.toggleFavorite,
                         ),
-                      ),
-                      _ApplePlayerActionGlyph(
-                        icon: widget.actions.isFavorite
-                            ? Icons.star_rounded
-                            : Icons.star_border_rounded,
-                        color: widget.actions.isFavorite
-                            ? const Color(0xFFFA243C)
-                            : Colors.white,
-                        onTap: widget.actions.toggleFavorite,
-                      ),
-                      _ApplePlayerActionGlyph(
-                        icon: Icons.more_horiz_rounded,
-                        color: Colors.white,
-                        onTap: widget.actions.openOverflowMenu,
-                      ),
-                    ],
+                        const SizedBox(width: 8),
+                        _ApplePlayerActionGlyph(
+                          icon: Icons.more_horiz_rounded,
+                          color: Colors.white,
+                          onTap: widget.actions.openOverflowMenu,
+                        ),
+                      ],
+                    ),
                   ),
                 ),
                 // Live synced lyrics stage.
@@ -298,11 +305,11 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                         : Center(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 28,
-                                vertical: 14,
+                                horizontal: 22,
+                                vertical: 10,
                               ),
                               child: AnimatedScale(
-                                scale: isPlaying ? 1.0 : 0.86,
+                                scale: isPlaying ? 1.0 : 0.88,
                                 duration: const Duration(milliseconds: 380),
                                 curve: Curves.easeOutBack,
                                 child: AspectRatio(
@@ -316,9 +323,9 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                                         boxShadow: [
                                           BoxShadow(
                                             color: Colors.black.withValues(
-                                              alpha: isPlaying ? 0.45 : 0.28,
+                                              alpha: isPlaying ? 0.48 : 0.30,
                                             ),
-                                            blurRadius: isPlaying ? 38 : 22,
+                                            blurRadius: isPlaying ? 40 : 24,
                                             offset: const Offset(0, 18),
                                           ),
                                         ],
@@ -350,7 +357,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                 _morphStaggered(
                   widget.morphAnimation,
                   Padding(
-                    padding: const EdgeInsets.fromLTRB(26, 4, 18, 12),
+                    padding: const EdgeInsets.fromLTRB(26, 4, 22, 14),
                     child: Row(
                       children: [
                         Expanded(
@@ -365,7 +372,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                                   color: Colors.white,
                                   fontSize: 21,
                                   fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.35,
+                                  letterSpacing: -0.4,
                                   height: 1.15,
                                 ),
                               ),
@@ -375,7 +382,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.68),
+                                  color: Colors.white.withValues(alpha: 0.72),
                                   fontSize: 18,
                                   fontWeight: FontWeight.w400,
                                   letterSpacing: -0.2,
@@ -385,6 +392,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                             ],
                           ),
                         ),
+                        const SizedBox(width: 8),
                         _ApplePlayerActionGlyph(
                           icon: widget.actions.isFavorite
                               ? Icons.star_rounded
@@ -394,6 +402,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                               : Colors.white,
                           onTap: widget.actions.toggleFavorite,
                         ),
+                        const SizedBox(width: 10),
                         _ApplePlayerActionGlyph(
                           icon: Icons.more_horiz_rounded,
                           color: Colors.white,
@@ -416,14 +425,14 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                         duration: duration,
                         onSeek: widget.actions.seek,
                       ),
-                      const SizedBox(height: 16),
+                      const SizedBox(height: 20),
                       // Authentic Apple Music transport: fast_rewind | play/pause | fast_forward.
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
                           _AppleTransportButton(
                             icon: Icons.fast_rewind_rounded,
-                            size: 42,
+                            size: 44,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               unawaited(widget.actions.playPrevious());
@@ -433,7 +442,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                             icon: isPlaying
                                 ? Icons.pause_rounded
                                 : Icons.play_arrow_rounded,
-                            size: 50,
+                            size: 54,
                             onTap: () {
                               HapticFeedback.lightImpact();
                               unawaited(widget.actions.togglePlayPause());
@@ -441,7 +450,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                           ),
                           _AppleTransportButton(
                             icon: Icons.fast_forward_rounded,
-                            size: 42,
+                            size: 44,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               unawaited(widget.actions.playNext());
@@ -449,14 +458,14 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 18),
+                      const SizedBox(height: 22),
                       // Authentic iOS 26 pill volume slider.
                       _AppleVolumeRow(
                         volume: snap?.volume.clamp(0.0, 1.0) ?? 1.0,
                         onChanged: widget.actions.setVolume,
                       ),
-                      const SizedBox(height: 14),
-                      // Authentic 3-glyph bottom row: Lyrics | Audio/AirPlay | Queue.
+                      const SizedBox(height: 16),
+                      // Authentic 3-glyph bottom row: quote.bubble | airplayaudio | list.bullet.
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
@@ -473,26 +482,34 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                               decoration: BoxDecoration(
                                 shape: BoxShape.circle,
                                 color: _lyricsMode
-                                    ? Colors.white.withValues(alpha: 0.85)
+                                    ? Colors.white.withValues(alpha: 0.88)
                                     : Colors.transparent,
                               ),
-                              child: Icon(
-                                _lyricsMode
-                                    ? Icons.chat_bubble_rounded
-                                    : Icons.chat_bubble_outline_rounded,
+                              alignment: Alignment.center,
+                              child: AppleQuoteBubbleIcon(
                                 color: _lyricsMode
-                                    ? Colors.black87
-                                    : Colors.white.withValues(alpha: 0.65),
+                                    ? const Color(0xFF1C1C1E)
+                                    : Colors.white.withValues(alpha: 0.72),
                                 size: 22,
+                                filled: _lyricsMode,
                               ),
                             ),
                           ),
-                          IconButton(
-                            onPressed: widget.actions.openEffects,
-                            icon: Icon(
-                              Icons.airplay_rounded,
-                              color: Colors.white.withValues(alpha: 0.65),
-                              size: 22,
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              unawaited(widget.actions.openEffects());
+                            },
+                            child: SizedBox(
+                              width: 44,
+                              height: 44,
+                              child: Center(
+                                child: AppleAirPlayAudioIcon(
+                                  color: Colors.white.withValues(alpha: 0.72),
+                                  size: 24,
+                                ),
+                              ),
                             ),
                           ),
                           Stack(
@@ -502,8 +519,8 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                                 onPressed: widget.actions.openQueue,
                                 icon: Icon(
                                   Icons.format_list_bulleted_rounded,
-                                  color: Colors.white.withValues(alpha: 0.65),
-                                  size: 24,
+                                  color: Colors.white.withValues(alpha: 0.72),
+                                  size: 25,
                                 ),
                               ),
                               if (hasQueueModifier)
@@ -515,7 +532,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                                     height: 16,
                                     decoration: BoxDecoration(
                                       color: Colors.white.withValues(
-                                        alpha: 0.22,
+                                        alpha: 0.24,
                                       ),
                                       shape: BoxShape.circle,
                                     ),
@@ -564,10 +581,14 @@ class _ApplePlayerActionGlyph extends StatelessWidget {
         HapticFeedback.selectionClick();
         onTap();
       },
-      child: SizedBox(
-        width: 38,
-        height: 38,
-        child: Icon(icon, color: color, size: 24),
+      child: Container(
+        width: 32,
+        height: 32,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          color: Colors.white.withValues(alpha: 0.14),
+        ),
+        child: Icon(icon, color: color, size: 19),
       ),
     );
   }
@@ -1004,12 +1025,52 @@ class _AppleInlineLyricsStageState
                 child: ListView.builder(
                   controller: _scrollController,
                   physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(26, 36, 26, 84),
+                  padding: const EdgeInsets.fromLTRB(22, 32, 22, 84),
                   itemCount: lines.length,
                   itemBuilder: (context, index) {
                     final line = lines[index];
                     final isActive = index == activeIdx;
                     final isPast = activeIdx >= 0 && index < activeIdx;
+                    final distance = activeIdx < 0
+                        ? 1
+                        : (index - activeIdx).abs();
+                    final blurSigma = isActive
+                        ? 0.0
+                        : (distance == 1 ? 0.6 : 1.3);
+                    Widget lyricText = AnimatedOpacity(
+                      duration: const Duration(milliseconds: 260),
+                      opacity: isActive ? 1.0 : (isPast ? 0.28 : 0.42),
+                      child: AnimatedDefaultTextStyle(
+                        duration: const Duration(milliseconds: 260),
+                        curve: Curves.easeOutCubic,
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: isActive ? 29 : 23,
+                          fontWeight: FontWeight.w800,
+                          height: 1.18,
+                          letterSpacing: -0.6,
+                          shadows: isActive
+                              ? const [
+                                  Shadow(
+                                    color: Color(0x44000000),
+                                    blurRadius: 14,
+                                    offset: Offset(0, 4),
+                                  ),
+                                ]
+                              : null,
+                        ),
+                        child: Text(line.text),
+                      ),
+                    );
+                    if (blurSigma > 0) {
+                      lyricText = ImageFiltered(
+                        imageFilter: ImageFilter.blur(
+                          sigmaX: blurSigma,
+                          sigmaY: blurSigma,
+                        ),
+                        child: lyricText,
+                      );
+                    }
                     return GestureDetector(
                       behavior: HitTestBehavior.opaque,
                       onTap: () {
@@ -1018,22 +1079,7 @@ class _AppleInlineLyricsStageState
                       },
                       child: Padding(
                         padding: const EdgeInsets.symmetric(vertical: 11),
-                        child: AnimatedOpacity(
-                          duration: const Duration(milliseconds: 260),
-                          opacity: isActive ? 1.0 : (isPast ? 0.30 : 0.44),
-                          child: AnimatedDefaultTextStyle(
-                            duration: const Duration(milliseconds: 260),
-                            curve: Curves.easeOutCubic,
-                            style: TextStyle(
-                              color: Colors.white,
-                              fontSize: isActive ? 27 : 24,
-                              fontWeight: FontWeight.w800,
-                              height: 1.22,
-                              letterSpacing: -0.45,
-                            ),
-                            child: Text(line.text),
-                          ),
-                        ),
+                        child: lyricText,
                       ),
                     );
                   },
@@ -1071,51 +1117,23 @@ class _AppleInlineLyricsStageState
             );
           },
         ),
-        // Subtle Apple Sing / Full-screen studio pill on the right edge.
+        // Sleek circular Liquid Glass full-screen lyrics studio pill on right.
         Positioned(
           right: 18,
-          bottom: 12,
+          bottom: 10,
           child: GestureDetector(
             onTap: () {
               HapticFeedback.selectionClick();
               unawaited(widget.onOpenFullLyrics());
             },
-            child: ClipRRect(
-              borderRadius: BorderRadius.circular(20),
-              child: BackdropFilter(
-                filter: ImageFilter.blur(sigmaX: 16, sigmaY: 16),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 12,
-                    vertical: 7,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.white.withValues(alpha: 0.16),
-                    borderRadius: BorderRadius.circular(20),
-                    border: Border.all(
-                      color: Colors.white.withValues(alpha: 0.18),
-                    ),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      Icon(
-                        Icons.open_in_full_rounded,
-                        color: Colors.white,
-                        size: 14,
-                      ),
-                      SizedBox(width: 6),
-                      Text(
-                        'Estudio',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
+            child: const AppleLiquidGlassSurface(
+              width: 40,
+              height: 40,
+              isCircle: true,
+              child: Icon(
+                Icons.open_in_full_rounded,
+                color: Colors.white,
+                size: 17,
               ),
             ),
           ),

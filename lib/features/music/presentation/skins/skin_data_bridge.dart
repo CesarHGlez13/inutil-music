@@ -432,6 +432,36 @@ class SkinHomeFeedData {
   }
 }
 
+/// Lightweight watcher returning only the user's uppercase avatar initial
+/// without subscribing to home recommendations.
+String watchSkinUserInitial(WidgetRef ref) {
+  final firebaseProfile = ref.watch(
+    inutilAuthProvider.select((auth) {
+      final user = auth.currentUser ?? InutilAuthService.instance.currentUser;
+      return (displayName: user?.displayName.trim(), email: user?.email.trim());
+    }),
+  );
+  final ytName = ref.watch(
+    youtubeMusicAuthControllerProvider.select(
+      (state) => state.profile?.displayName.trim(),
+    ),
+  );
+  var userName = firebaseProfile.displayName ?? '';
+  if (userName.isEmpty) userName = ytName ?? '';
+  if (userName.isEmpty && (firebaseProfile.email?.contains('@') ?? false)) {
+    final prefix = firebaseProfile.email!
+        .split('@')
+        .first
+        .replaceAll(RegExp(r'[0-9._-]+'), ' ')
+        .trim();
+    if (prefix.isNotEmpty) {
+      userName = prefix[0].toUpperCase() + prefix.substring(1);
+    }
+  }
+  if (userName.isEmpty) return 'M';
+  return userName.trim().characters.first.toUpperCase();
+}
+
 /// Collects live recommendations, taste sections, releases, history, library,
 /// and playback state for any Home skin.
 SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {

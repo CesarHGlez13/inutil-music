@@ -1,0 +1,411 @@
+import 'dart:math' as math;
+import 'dart:ui';
+
+import 'package:flutter/material.dart';
+
+/// Authentic iOS 26 Liquid Glass surface container:
+/// - Deep optical backdrop blur (`sigma 34`)
+/// - Translucent tinted dark glass base so artwork refracts cleanly behind it
+/// - Subtle top internal light sheen
+/// - Specular gradient rim stroke (bright top-left light catch tapering softly
+///   towards the bottom edge).
+class AppleLiquidGlassSurface extends StatelessWidget {
+  const AppleLiquidGlassSurface({
+    required this.child,
+    this.width,
+    this.height,
+    this.borderRadius = 32,
+    this.isCircle = false,
+    this.padding,
+    super.key,
+  });
+
+  final Widget child;
+  final double? width;
+  final double? height;
+  final double borderRadius;
+  final bool isCircle;
+  final EdgeInsetsGeometry? padding;
+
+  @override
+  Widget build(BuildContext context) {
+    final effectiveRadius = isCircle
+        ? ((width ?? height ?? 52) / 2)
+        : borderRadius;
+    return DecoratedBox(
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(effectiveRadius),
+        boxShadow: [
+          BoxShadow(
+            color: Colors.black.withValues(alpha: 0.44),
+            blurRadius: 26,
+            offset: const Offset(0, 10),
+          ),
+        ],
+      ),
+      child: ClipRRect(
+        borderRadius: BorderRadius.circular(effectiveRadius),
+        child: BackdropFilter(
+          filter: ImageFilter.blur(sigmaX: 34, sigmaY: 34),
+          child: CustomPaint(
+            foregroundPainter: _LiquidGlassRimPainter(radius: effectiveRadius),
+            child: Container(
+              width: width,
+              height: height,
+              padding: padding,
+              decoration: BoxDecoration(
+                borderRadius: BorderRadius.circular(effectiveRadius),
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    const Color(0xFF3A3A40).withValues(alpha: 0.58),
+                    const Color(0xFF1E1E22).withValues(alpha: 0.68),
+                    const Color(0xFF141418).withValues(alpha: 0.74),
+                  ],
+                  stops: const [0.0, 0.45, 1.0],
+                ),
+              ),
+              child: child,
+            ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+class _LiquidGlassRimPainter extends CustomPainter {
+  const _LiquidGlassRimPainter({required this.radius});
+
+  final double radius;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final rect = Offset.zero & size;
+    final rrect = RRect.fromRectAndRadius(
+      rect.deflate(0.55),
+      Radius.circular(math.max(0, radius - 0.55)),
+    );
+    final paint = Paint()
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.05
+      ..shader = LinearGradient(
+        begin: Alignment.topLeft,
+        end: Alignment.bottomRight,
+        colors: [
+          Colors.white.withValues(alpha: 0.36),
+          Colors.white.withValues(alpha: 0.14),
+          Colors.white.withValues(alpha: 0.06),
+          Colors.white.withValues(alpha: 0.18),
+        ],
+        stops: const [0.0, 0.35, 0.72, 1.0],
+      ).createShader(rect);
+    canvas.drawRRect(rrect, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LiquidGlassRimPainter oldDelegate) =>
+      oldDelegate.radius != radius;
+}
+
+/// Official Apple Music SF Symbol `quote.bubble` (lyrics button).
+class AppleQuoteBubbleIcon extends StatelessWidget {
+  const AppleQuoteBubbleIcon({
+    required this.color,
+    this.size = 22,
+    this.filled = false,
+    super.key,
+  });
+
+  final Color color;
+  final double size;
+  final bool filled;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _QuoteBubblePainter(color: color, filled: filled),
+    );
+  }
+}
+
+class _QuoteBubblePainter extends CustomPainter {
+  const _QuoteBubblePainter({required this.color, required this.filled});
+
+  final Color color;
+  final bool filled;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final strokeW = w * 0.085;
+    final bubbleRect = Rect.fromLTWH(w * 0.08, h * 0.10, w * 0.84, h * 0.66);
+    final r = w * 0.18;
+
+    final path = Path()
+      ..moveTo(bubbleRect.left + r, bubbleRect.top)
+      ..lineTo(bubbleRect.right - r, bubbleRect.top)
+      ..quadraticBezierTo(
+        bubbleRect.right,
+        bubbleRect.top,
+        bubbleRect.right,
+        bubbleRect.top + r,
+      )
+      ..lineTo(bubbleRect.right, bubbleRect.bottom - r)
+      ..quadraticBezierTo(
+        bubbleRect.right,
+        bubbleRect.bottom,
+        bubbleRect.right - r,
+        bubbleRect.bottom,
+      )
+      ..lineTo(bubbleRect.left + w * 0.34, bubbleRect.bottom)
+      ..lineTo(bubbleRect.left + w * 0.15, h * 0.92)
+      ..lineTo(bubbleRect.left + w * 0.17, bubbleRect.bottom)
+      ..lineTo(bubbleRect.left + r * 0.8, bubbleRect.bottom)
+      ..quadraticBezierTo(
+        bubbleRect.left,
+        bubbleRect.bottom,
+        bubbleRect.left,
+        bubbleRect.bottom - r,
+      )
+      ..lineTo(bubbleRect.left, bubbleRect.top + r)
+      ..quadraticBezierTo(
+        bubbleRect.left,
+        bubbleRect.top,
+        bubbleRect.left + r,
+        bubbleRect.top,
+      )
+      ..close();
+
+    if (filled) {
+      canvas.drawPath(path, Paint()..color = color);
+    } else {
+      canvas.drawPath(
+        path,
+        Paint()
+          ..color = color
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = strokeW
+          ..strokeJoin = StrokeJoin.round,
+      );
+    }
+
+    // Twin quotation marks inside the speech bubble.
+    final quoteColor = filled ? const Color(0xFF1C1C1E) : color;
+    final qPaint = Paint()..color = quoteColor;
+    final dotR = w * 0.068;
+    for (final cx in [w * 0.40, w * 0.60]) {
+      final cy = h * 0.41;
+      canvas.drawCircle(Offset(cx, cy), dotR, qPaint);
+      final tail = Path()
+        ..moveTo(cx + dotR * 0.9, cy)
+        ..quadraticBezierTo(
+          cx + dotR * 0.95,
+          cy + dotR * 1.9,
+          cx - dotR * 0.25,
+          cy + dotR * 2.1,
+        );
+      canvas.drawPath(
+        tail,
+        Paint()
+          ..color = quoteColor
+          ..style = PaintingStyle.stroke
+          ..strokeWidth = w * 0.055
+          ..strokeCap = StrokeCap.round,
+      );
+    }
+  }
+
+  @override
+  bool shouldRepaint(covariant _QuoteBubblePainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.filled != filled;
+}
+
+/// Official Apple Music SF Symbol `airplayaudio` (3 concentric audio arcs +
+/// solid bottom triangle).
+class AppleAirPlayAudioIcon extends StatelessWidget {
+  const AppleAirPlayAudioIcon({required this.color, this.size = 23, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _AirPlayAudioPainter(color: color),
+    );
+  }
+}
+
+class _AirPlayAudioPainter extends CustomPainter {
+  const _AirPlayAudioPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final center = Offset(w * 0.5, h * 0.47);
+    final strokeW = w * 0.075;
+    final arcPaint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = strokeW
+      ..strokeCap = StrokeCap.round;
+
+    // 3 concentric arcs opening downwards (~240 deg sweep from 150° to 390°).
+    const startAngle = 148 * math.pi / 180;
+    const sweepAngle = 244 * math.pi / 180;
+    for (final factor in [0.42, 0.28, 0.14]) {
+      final r = w * factor;
+      canvas.drawArc(
+        Rect.fromCircle(center: center, radius: r),
+        startAngle,
+        sweepAngle,
+        false,
+        arcPaint,
+      );
+    }
+
+    // Solid bottom triangle.
+    final tri = Path()
+      ..moveTo(w * 0.50, h * 0.62)
+      ..lineTo(w * 0.72, h * 0.90)
+      ..lineTo(w * 0.28, h * 0.90)
+      ..close();
+    canvas.drawPath(tri, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AirPlayAudioPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Official Apple Music Library `Artists` angled microphone SF Symbol.
+class AppleMicIcon extends StatelessWidget {
+  const AppleMicIcon({required this.color, this.size = 24, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _AppleMicPainter(color: color),
+    );
+  }
+}
+
+class _AppleMicPainter extends CustomPainter {
+  const _AppleMicPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    canvas.save();
+    canvas.translate(w * 0.5, h * 0.5);
+    canvas.rotate(math.pi / 4);
+
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.078
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Rounded microphone head capsule.
+    final headRect = Rect.fromCenter(
+      center: Offset(0, -h * 0.20),
+      width: w * 0.28,
+      height: h * 0.30,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(headRect, Radius.circular(w * 0.14)),
+      stroke,
+    );
+    // Collar ring across head.
+    canvas.drawLine(
+      Offset(-w * 0.14, -h * 0.18),
+      Offset(w * 0.14, -h * 0.18),
+      stroke,
+    );
+    // Tapered handle.
+    final handle = Path()
+      ..moveTo(-w * 0.09, -h * 0.04)
+      ..lineTo(-w * 0.055, h * 0.34)
+      ..lineTo(w * 0.055, h * 0.34)
+      ..lineTo(w * 0.09, -h * 0.04);
+    canvas.drawPath(handle, stroke);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleMicPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Official Apple Music Library `Albums` stacked square sleeve SF Symbol.
+class AppleAlbumsIcon extends StatelessWidget {
+  const AppleAlbumsIcon({required this.color, this.size = 24, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _AppleAlbumsPainter(color: color),
+    );
+  }
+}
+
+class _AppleAlbumsPainter extends CustomPainter {
+  const _AppleAlbumsPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.078
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    // Back stacked top edge 1 (topmost).
+    canvas.drawLine(
+      Offset(w * 0.28, h * 0.13),
+      Offset(w * 0.72, h * 0.13),
+      stroke,
+    );
+    // Back stacked top edge 2.
+    canvas.drawLine(
+      Offset(w * 0.20, h * 0.23),
+      Offset(w * 0.80, h * 0.23),
+      stroke,
+    );
+    // Main front square sleeve.
+    final front = RRect.fromRectAndRadius(
+      Rect.fromLTWH(w * 0.14, h * 0.33, w * 0.72, h * 0.56),
+      Radius.circular(w * 0.10),
+    );
+    canvas.drawRRect(front, stroke);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleAlbumsPainter oldDelegate) =>
+      oldDelegate.color != color;
+}

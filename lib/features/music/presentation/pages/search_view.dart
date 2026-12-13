@@ -30,6 +30,7 @@ import '../widgets/source_image.dart';
 import '../widgets/track_result_tile.dart';
 import '../widgets/track_selection_toolbar.dart';
 import '../../../../core/theme/app_interface_theme.dart';
+import '../skins/skin_data_bridge.dart';
 import 'artist_profile_page.dart';
 import 'remote_collection_detail_page.dart';
 import 'search_browse_category_page.dart';
@@ -444,12 +445,15 @@ class _SearchViewState extends ConsumerState<SearchView> {
                             ),
                           ),
                           padding: const EdgeInsets.all(2),
-                          child: const CircleAvatar(
-                            backgroundColor: Color(0xFF1C1C1E),
-                            child: Icon(
-                              Icons.person_rounded,
-                              size: 18,
-                              color: Colors.white,
+                          child: CircleAvatar(
+                            backgroundColor: const Color(0xFF1C1C1E),
+                            child: Text(
+                              watchSkinUserInitial(ref),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 13,
+                              ),
                             ),
                           ),
                         ),
@@ -2890,7 +2894,7 @@ class _AppleBrowseGridSliver extends StatelessWidget {
           crossAxisCount: 2,
           mainAxisSpacing: 12,
           crossAxisSpacing: 12,
-          childAspectRatio: 1.56,
+          childAspectRatio: 1.66,
         ),
         delegate: SliverChildBuilderDelegate((context, index) {
           final category = categories[index];

@@ -422,12 +422,15 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
         12;
 
     if (index == widget.searchIndex) {
-      return SearchView(
-        active: widget.selectedIndex == index,
-        bottomContentPadding: bottomPadding,
-        onOpenPlayer: widget.onOpenPlayer,
-        onAddToPlaylist: widget.onAddRemoteTracksToPlaylist,
-        onOpenSettings: () => widget.onSelectIndex(widget.settingsIndex),
+      return SafeArea(
+        bottom: false,
+        child: SearchView(
+          active: widget.selectedIndex == index,
+          bottomContentPadding: bottomPadding,
+          onOpenPlayer: widget.onOpenPlayer,
+          onAddToPlaylist: widget.onAddRemoteTracksToPlaylist,
+          onOpenSettings: () => widget.onSelectIndex(widget.settingsIndex),
+        ),
       );
     }
     if (index == widget.localIndex) {
@@ -437,17 +440,23 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
           onOpenPlayer: widget.onOpenPlayer,
           onOpenSettings: () => widget.onSelectIndex(widget.settingsIndex),
           onAddRemoteTracksToPlaylist: widget.onAddRemoteTracksToPlaylist,
-          localFallbackBuilder: (_) => LocalMusicPanel(
-            bottomContentPadding: bottomPadding,
-            onOpenPlayer: widget.onOpenPlayer,
-            navigationController: widget.localMusicNavigationController,
+          localFallbackBuilder: (_) => SafeArea(
+            bottom: false,
+            child: LocalMusicPanel(
+              bottomContentPadding: bottomPadding,
+              onOpenPlayer: widget.onOpenPlayer,
+              navigationController: widget.localMusicNavigationController,
+            ),
           ),
         );
       }
-      return LocalMusicPanel(
-        bottomContentPadding: bottomPadding,
-        onOpenPlayer: widget.onOpenPlayer,
-        navigationController: widget.localMusicNavigationController,
+      return SafeArea(
+        bottom: false,
+        child: LocalMusicPanel(
+          bottomContentPadding: bottomPadding,
+          onOpenPlayer: widget.onOpenPlayer,
+          navigationController: widget.localMusicNavigationController,
+        ),
       );
     }
     if (index == widget.libraryIndex) {
@@ -459,10 +468,13 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
       );
     }
     if (index == widget.settingsIndex) {
-      return SettingsPanel(
-        bottomContentPadding: bottomPadding,
-        active: widget.selectedIndex == index,
-        navigationController: widget.settingsNavigationController,
+      return SafeArea(
+        bottom: false,
+        child: SettingsPanel(
+          bottomContentPadding: bottomPadding,
+          active: widget.selectedIndex == index,
+          navigationController: widget.settingsNavigationController,
+        ),
       );
     }
     return SkinnedHomeView(

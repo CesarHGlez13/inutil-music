@@ -225,21 +225,21 @@ class _AppleMusicHomeView extends StatelessWidget {
             if (topPicks.isNotEmpty) ...[
               const SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(20, 8, 20, 12),
+                  padding: EdgeInsets.fromLTRB(20, 6, 20, 12),
                   child: Text(
                     'Selección para ti',
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 22,
                       fontWeight: FontWeight.w700,
-                      letterSpacing: -0.4,
+                      letterSpacing: -0.45,
                     ),
                   ),
                 ),
               ),
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height: 362,
+                  height: 368,
                   child: ListView.separated(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     scrollDirection: Axis.horizontal,
@@ -248,12 +248,8 @@ class _AppleMusicHomeView extends StatelessWidget {
                     separatorBuilder: (_, _) => const SizedBox(width: 14),
                     itemBuilder: (context, index) {
                       final entry = topPicks[index];
-                      final eyebrow =
-                          entry.eyebrow ??
-                          (index == 0 ? 'Éxitos del momento' : 'Para ti');
                       return _AppleEditorialTallCard(
                         entry: entry,
-                        eyebrow: eyebrow,
                         onTap: () => unawaited(onActivate(entry)),
                       );
                     },
@@ -261,6 +257,14 @@ class _AppleMusicHomeView extends StatelessWidget {
                 ),
               ),
             ],
+            if (recentItems.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _AppleSquareShelf(
+                  title: 'Escuchado recientemente',
+                  entries: recentItems,
+                  onActivate: onActivate,
+                ),
+              ),
             if (spatialItems.isNotEmpty)
               SliverToBoxAdapter(
                 child: _AppleSquareShelf(
@@ -274,14 +278,6 @@ class _AppleMusicHomeView extends StatelessWidget {
                 child: _AppleSquareShelf(
                   title: 'Te recomendamos',
                   entries: collectionItems,
-                  onActivate: onActivate,
-                ),
-              ),
-            if (recentItems.isNotEmpty)
-              SliverToBoxAdapter(
-                child: _AppleSquareShelf(
-                  title: 'Escuchado recientemente',
-                  entries: recentItems,
                   onActivate: onActivate,
                 ),
               ),
@@ -302,124 +298,129 @@ class _AppleMusicHomeView extends StatelessWidget {
 }
 
 class _AppleEditorialTallCard extends StatelessWidget {
-  const _AppleEditorialTallCard({
-    required this.entry,
-    required this.eyebrow,
-    required this.onTap,
-  });
+  const _AppleEditorialTallCard({required this.entry, required this.onTap});
 
   final SkinMediaEntry entry;
-  final String eyebrow;
   final VoidCallback onTap;
 
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
       onTap: onTap,
-      child: SizedBox(
-        width: 248,
-        child: Column(
-          crossAxisAlignment: CrossAxisAlignment.start,
-          children: [
-            Text(
-              eyebrow,
-              maxLines: 1,
-              overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Color(0xFF8E8E93),
-                fontSize: 13.5,
-                fontWeight: FontWeight.w500,
-              ),
+      child: Container(
+        width: 262,
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(14),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.36),
+              blurRadius: 18,
+              offset: const Offset(0, 8),
             ),
-            const SizedBox(height: 8),
-            Expanded(
-              child: ClipRRect(
-                borderRadius: BorderRadius.circular(14),
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    SkinArtwork(
-                      source: entry.artworkUrl,
-                      fallbackSource: entry.fallbackArtworkUrl,
-                      borderRadius: 0,
-                      cacheWidth: 520,
+          ],
+        ),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              SkinArtwork(
+                source: entry.artworkUrl,
+                fallbackSource: entry.fallbackArtworkUrl,
+                borderRadius: 0,
+                cacheWidth: 560,
+              ),
+              // Subtle top vignette so the discrete Inutix mark stays legible
+              // even over bright covers.
+              Positioned(
+                top: 0,
+                left: 0,
+                right: 0,
+                height: 60,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.black.withValues(alpha: 0.42),
+                        Colors.transparent,
+                      ],
                     ),
-                    // Subtle top-right Inutix watermark mirroring Apple Music's
-                    // editorial card mark.
-                    const Positioned(
-                      top: 12,
-                      right: 12,
-                      child: InutixBrandMark(
-                        logoSize: 13,
-                        textColor: Colors.white,
-                        fontSize: 11.5,
+                  ),
+                ),
+              ),
+              const Positioned(
+                top: 12,
+                right: 12,
+                child: InutixBrandMark(
+                  logoSize: 13,
+                  textColor: Colors.white,
+                  fontSize: 11.5,
+                  fontWeight: FontWeight.w700,
+                  opacity: 0.92,
+                ),
+              ),
+              // Soft seamless editorial fade (no hard dark rectangular box).
+              Positioned(
+                left: 0,
+                right: 0,
+                bottom: 0,
+                height: 164,
+                child: DecoratedBox(
+                  decoration: BoxDecoration(
+                    gradient: LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.black.withValues(alpha: 0.34),
+                        Colors.black.withValues(alpha: 0.86),
+                      ],
+                      stops: const [0.0, 0.42, 1.0],
+                    ),
+                  ),
+                ),
+              ),
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 16,
+                child: Column(
+                  mainAxisSize: MainAxisSize.min,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      entry.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 19,
                         fontWeight: FontWeight.w700,
-                        opacity: 0.88,
+                        letterSpacing: -0.35,
+                        height: 1.15,
                       ),
                     ),
-                    // Soft seamless editorial fade (no hard dark rectangular box).
-                    Positioned(
-                      left: 0,
-                      right: 0,
-                      bottom: 0,
-                      height: 150,
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.transparent,
-                              Colors.black.withValues(alpha: 0.32),
-                              Colors.black.withValues(alpha: 0.84),
-                            ],
-                            stops: const [0.0, 0.42, 1.0],
-                          ),
+                    if (entry.subtitle.isNotEmpty) ...[
+                      const SizedBox(height: 4),
+                      Text(
+                        entry.subtitle,
+                        maxLines: 2,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.78),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w400,
+                          height: 1.25,
                         ),
                       ),
-                    ),
-                    Positioned(
-                      left: 16,
-                      right: 16,
-                      bottom: 16,
-                      child: Column(
-                        mainAxisSize: MainAxisSize.min,
-                        crossAxisAlignment: CrossAxisAlignment.start,
-                        children: [
-                          Text(
-                            entry.title,
-                            maxLines: 2,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontSize: 18,
-                              fontWeight: FontWeight.w700,
-                              letterSpacing: -0.3,
-                              height: 1.15,
-                            ),
-                          ),
-                          if (entry.subtitle.isNotEmpty) ...[
-                            const SizedBox(height: 4),
-                            Text(
-                              entry.subtitle,
-                              maxLines: 2,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.78),
-                                fontSize: 13,
-                                fontWeight: FontWeight.w400,
-                                height: 1.25,
-                              ),
-                            ),
-                          ],
-                        ],
-                      ),
-                    ),
+                    ],
                   ],
                 ),
               ),
-            ),
-          ],
+            ],
+          ),
         ),
       ),
     );

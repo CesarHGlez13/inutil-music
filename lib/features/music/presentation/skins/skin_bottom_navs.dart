@@ -1,9 +1,8 @@
-import 'dart:ui';
-
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 
 import '../../../../core/theme/app_interface_theme.dart';
+import 'apple_sf_icons.dart';
 
 /// Renders the active cloned music-app bottom navigation bar mapped cleanly
 /// onto HomePage's existing tab indices.
@@ -160,97 +159,65 @@ class SkinnedBottomNav extends StatelessWidget {
 
     return Padding(
       key: const ValueKey('skin-nav-apple-music'),
-      padding: EdgeInsets.fromLTRB(12, 0, 12, 10 + systemBottomInset),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(32),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 30, sigmaY: 30),
-          child: Container(
-            height: 62,
-            padding: const EdgeInsets.all(4),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  const Color(0xFF3A3A3E).withValues(alpha: 0.78),
-                  const Color(0xFF242427).withValues(alpha: 0.84),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(32),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.20),
-                width: 0.85,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.42),
-                  blurRadius: 24,
-                  offset: const Offset(0, 10),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                for (final item in items)
-                  Expanded(
-                    child: GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: item.onTap,
-                      child: AnimatedContainer(
-                        duration: const Duration(milliseconds: 240),
-                        curve: Curves.easeOutCubic,
-                        decoration: BoxDecoration(
-                          color: item.selected
-                              ? Colors.white.withValues(alpha: 0.14)
-                              : Colors.transparent,
-                          borderRadius: BorderRadius.circular(28),
-                          border: item.selected
-                              ? Border.all(
-                                  color: Colors.white.withValues(alpha: 0.14),
-                                  width: 0.6,
-                                )
-                              : null,
+      padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + systemBottomInset),
+      child: AppleLiquidGlassSurface(
+        height: 60,
+        borderRadius: 30,
+        padding: const EdgeInsets.all(4),
+        child: Row(
+          children: [
+            for (final item in items)
+              Expanded(
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap: item.onTap,
+                  child: AnimatedContainer(
+                    duration: const Duration(milliseconds: 220),
+                    curve: Curves.easeOutCubic,
+                    decoration: BoxDecoration(
+                      // Soft borderless frosted glass lens behind active tab.
+                      color: item.selected
+                          ? Colors.white.withValues(alpha: 0.16)
+                          : Colors.transparent,
+                      borderRadius: BorderRadius.circular(26),
+                    ),
+                    child: Column(
+                      mainAxisAlignment: MainAxisAlignment.center,
+                      children: [
+                        AnimatedScale(
+                          scale: item.selected ? 1.06 : 1.0,
+                          duration: const Duration(milliseconds: 240),
+                          curve: Curves.easeOutBack,
+                          child: Icon(
+                            item.selected ? item.filled : item.outlined,
+                            size: 21,
+                            color: item.selected
+                                ? activeCrimson
+                                : Colors.white.withValues(alpha: 0.88),
+                          ),
                         ),
-                        child: Column(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: [
-                            AnimatedScale(
-                              scale: item.selected ? 1.07 : 1.0,
-                              duration: const Duration(milliseconds: 250),
-                              curve: Curves.easeOutBack,
-                              child: Icon(
-                                item.selected ? item.filled : item.outlined,
-                                size: 22,
-                                color: item.selected
-                                    ? activeCrimson
-                                    : Colors.white.withValues(alpha: 0.86),
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              item.label,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: item.selected
-                                    ? activeCrimson
-                                    : Colors.white.withValues(alpha: 0.72),
-                                fontSize: 10,
-                                fontWeight: item.selected
-                                    ? FontWeight.w600
-                                    : FontWeight.w500,
-                                letterSpacing: -0.1,
-                              ),
-                            ),
-                          ],
+                        const SizedBox(height: 2),
+                        Text(
+                          item.label,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: item.selected
+                                ? activeCrimson
+                                : Colors.white.withValues(alpha: 0.78),
+                            fontSize: 9.5,
+                            fontWeight: item.selected
+                                ? FontWeight.w600
+                                : FontWeight.w500,
+                            letterSpacing: -0.1,
+                          ),
                         ),
-                      ),
+                      ],
                     ),
                   ),
-              ],
-            ),
-          ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -472,14 +439,24 @@ class AppleCollapsedLiquidDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    // Avoid rendering two identical magnifying-glass buttons when the user is
+    // currently browsing inside the Search tab.
+    final isSearchActive = activeIcon == Icons.search_rounded;
+    final leftIcon = isSearchActive ? Icons.home_rounded : activeIcon;
+    final leftColor = isSearchActive
+        ? Colors.white.withValues(alpha: 0.90)
+        : const Color(0xFFFA243C);
+    final rightColor = isSearchActive
+        ? const Color(0xFFFA243C)
+        : Colors.white.withValues(alpha: 0.92);
     return Padding(
       key: const ValueKey('skin-nav-apple-collapsed'),
-      padding: EdgeInsets.fromLTRB(12, 0, 12, 10 + systemBottomInset),
+      padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + systemBottomInset),
       child: Row(
         children: [
           _AppleLiquidCircleButton(
-            icon: activeIcon,
-            iconColor: const Color(0xFFFA243C),
+            icon: leftIcon,
+            iconColor: leftColor,
             onTap: () {
               HapticFeedback.selectionClick();
               onExpandTabs();
@@ -490,7 +467,7 @@ class AppleCollapsedLiquidDock extends StatelessWidget {
           const SizedBox(width: 8),
           _AppleLiquidCircleButton(
             icon: Icons.search_rounded,
-            iconColor: Colors.white.withValues(alpha: 0.92),
+            iconColor: rightColor,
             onTap: () {
               HapticFeedback.selectionClick();
               onOpenSearch();
@@ -518,37 +495,11 @@ class _AppleLiquidCircleButton extends StatelessWidget {
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
-      child: ClipOval(
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-          child: Container(
-            width: 52,
-            height: 52,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  const Color(0xFF3A3A3E).withValues(alpha: 0.78),
-                  const Color(0xFF242427).withValues(alpha: 0.85),
-                ],
-              ),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.20),
-                width: 0.85,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.38),
-                  blurRadius: 18,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Icon(icon, color: iconColor, size: 23),
-          ),
-        ),
+      child: AppleLiquidGlassSurface(
+        width: 52,
+        height: 52,
+        isCircle: true,
+        child: Icon(icon, color: iconColor, size: 22),
       ),
     );
   }

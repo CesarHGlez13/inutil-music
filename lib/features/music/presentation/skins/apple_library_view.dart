@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -13,6 +12,7 @@ import '../../domain/entities/playlist.dart';
 import '../providers/music_providers.dart';
 import '../widgets/playlist_artwork.dart';
 import '../widgets/playlist_artwork_mosaic.dart';
+import 'apple_sf_icons.dart';
 import 'skin_data_bridge.dart';
 
 /// Official Apple Music iOS 26 Library root screen:
@@ -524,6 +524,7 @@ class AppleLibraryRootView extends ConsumerWidget {
     };
     final pinnedPlaylists = allPlaylists.take(6).toList(growable: false);
     final recentTracks = localTracks.take(10).toList(growable: false);
+    final userInitial = watchSkinUserInitial(ref);
 
     return ColoredBox(
       color: AppInterfaceTheme.appleMusic.canvasColor,
@@ -550,64 +551,51 @@ class AppleLibraryRootView extends ConsumerWidget {
                           color: Colors.white,
                           fontSize: 34,
                           fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
+                          letterSpacing: -0.9,
                         ),
                       ),
                     ),
                     // iOS 26 floating Liquid Glass pill `(playlist_add | •••)`
-                    ClipRRect(
-                      borderRadius: BorderRadius.circular(22),
-                      child: BackdropFilter(
-                        filter: ImageFilter.blur(sigmaX: 20, sigmaY: 20),
-                        child: Container(
-                          height: 36,
-                          padding: const EdgeInsets.symmetric(horizontal: 6),
-                          decoration: BoxDecoration(
-                            color: Colors.white.withValues(alpha: 0.12),
-                            borderRadius: BorderRadius.circular(22),
-                            border: Border.all(
-                              color: Colors.white.withValues(alpha: 0.16),
-                              width: 0.8,
+                    AppleLiquidGlassSurface(
+                      height: 36,
+                      borderRadius: 18,
+                      padding: const EdgeInsets.symmetric(horizontal: 6),
+                      child: Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              onCreatePlaylist();
+                            },
+                            child: const SizedBox(
+                              width: 34,
+                              height: 34,
+                              child: Icon(
+                                Icons.playlist_add_rounded,
+                                color: Colors.white,
+                                size: 21,
+                              ),
                             ),
                           ),
-                          child: Row(
-                            mainAxisSize: MainAxisSize.min,
-                            children: [
-                              GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  onCreatePlaylist();
-                                },
-                                child: const SizedBox(
-                                  width: 34,
-                                  height: 34,
-                                  child: Icon(
-                                    Icons.playlist_add_rounded,
-                                    color: Colors.white,
-                                    size: 21,
-                                  ),
-                                ),
+                          GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: () {
+                              HapticFeedback.selectionClick();
+                              _showMoreSheet(context);
+                            },
+                            child: const SizedBox(
+                              width: 34,
+                              height: 34,
+                              child: Icon(
+                                Icons.more_horiz_rounded,
+                                color: Colors.white,
+                                size: 21,
                               ),
-                              GestureDetector(
-                                behavior: HitTestBehavior.opaque,
-                                onTap: () {
-                                  HapticFeedback.selectionClick();
-                                  _showMoreSheet(context);
-                                },
-                                child: const SizedBox(
-                                  width: 34,
-                                  height: 34,
-                                  child: Icon(
-                                    Icons.more_horiz_rounded,
-                                    color: Colors.white,
-                                    size: 21,
-                                  ),
-                                ),
-                              ),
-                            ],
+                            ),
                           ),
-                        ),
+                        ],
                       ),
                     ),
                     if (onOpenSettings != null) ...[
@@ -627,12 +615,15 @@ class AppleLibraryRootView extends ConsumerWidget {
                             ),
                           ),
                           padding: const EdgeInsets.all(2),
-                          child: const CircleAvatar(
-                            backgroundColor: Color(0xFF1C1C1E),
-                            child: Icon(
-                              Icons.person_rounded,
-                              color: Colors.white,
-                              size: 18,
+                          child: CircleAvatar(
+                            backgroundColor: const Color(0xFF1C1C1E),
+                            child: Text(
+                              userInitial,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontWeight: FontWeight.w700,
+                                fontSize: 14,
+                              ),
                             ),
                           ),
                         ),
@@ -716,12 +707,18 @@ class AppleLibraryRootView extends ConsumerWidget {
                   ),
                 ),
                 _AppleLibraryRow(
-                  icon: Icons.mic_external_on_rounded,
+                  leading: const AppleMicIcon(
+                    color: Color(0xFFFA243C),
+                    size: 24,
+                  ),
                   label: 'Artistas',
                   onTap: () => _showArtistsSheet(context, artists),
                 ),
                 _AppleLibraryRow(
-                  icon: Icons.album_outlined,
+                  leading: const AppleAlbumsIcon(
+                    color: Color(0xFFFA243C),
+                    size: 24,
+                  ),
                   label: 'Álbumes',
                   onTap: () => _showAlbumsSheet(context, ref, localTracks),
                 ),
@@ -883,13 +880,15 @@ class AppleLibraryRootView extends ConsumerWidget {
 
 class _AppleLibraryRow extends StatelessWidget {
   const _AppleLibraryRow({
-    required this.icon,
     required this.label,
     required this.onTap,
+    this.icon,
+    this.leading,
     this.showDivider = true,
   });
 
-  final IconData icon;
+  final IconData? icon;
+  final Widget? leading;
   final String label;
   final VoidCallback onTap;
   final bool showDivider;
@@ -908,7 +907,7 @@ class _AppleLibraryRow extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
             child: Row(
               children: [
-                Icon(icon, color: const Color(0xFFFA243C), size: 24),
+                leading ?? Icon(icon, color: const Color(0xFFFA243C), size: 24),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(

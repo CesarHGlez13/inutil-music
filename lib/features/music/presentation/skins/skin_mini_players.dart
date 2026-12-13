@@ -1,5 +1,4 @@
 import 'dart:async';
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
@@ -10,6 +9,7 @@ import '../providers/artwork_progress_color_provider.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_artwork_provider.dart';
 import '../widgets/inutil_audio_effects_sheet.dart';
+import 'apple_sf_icons.dart';
 import 'skin_data_bridge.dart';
 
 /// Faithful per-app Mini-Player wired directly to [playerControllerProvider].
@@ -160,120 +160,86 @@ class SkinnedMiniPlayer extends ConsumerWidget {
         compact ? 'skin-mini-apple-music-compact' : 'skin-mini-apple-music',
       ),
       onTap: onTapOpenPlayer,
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(30),
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
-          child: Container(
-            height: height,
-            padding: EdgeInsets.fromLTRB(
-              compact ? 8 : 10,
-              0,
-              compact ? 6 : 8,
-              0,
+      child: AppleLiquidGlassSurface(
+        height: height,
+        borderRadius: 28,
+        padding: EdgeInsets.fromLTRB(compact ? 8 : 10, 0, compact ? 6 : 8, 0),
+        child: Row(
+          children: [
+            SkinArtwork(
+              key: artworkKey,
+              source: coverSource,
+              fallbackSource: fallback,
+              width: coverSize,
+              height: coverSize,
+              borderRadius: 7,
+              cacheWidth: 160,
             ),
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  const Color(0xFF3A3A3E).withValues(alpha: 0.78),
-                  const Color(0xFF242427).withValues(alpha: 0.85),
-                ],
-              ),
-              borderRadius: BorderRadius.circular(30),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.20),
-                width: 0.85,
-              ),
-              boxShadow: [
-                BoxShadow(
-                  color: Colors.black.withValues(alpha: 0.38),
-                  blurRadius: 20,
-                  offset: const Offset(0, 6),
-                ),
-              ],
-            ),
-            child: Row(
-              children: [
-                SkinArtwork(
-                  key: artworkKey,
-                  source: coverSource,
-                  fallbackSource: fallback,
-                  width: coverSize,
-                  height: coverSize,
-                  borderRadius: 7,
-                  cacheWidth: 160,
-                ),
-                const SizedBox(width: 10),
-                Expanded(
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    crossAxisAlignment: CrossAxisAlignment.start,
-                    children: [
-                      Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: compact ? 13.5 : 14.5,
-                          fontWeight: FontWeight.w600,
-                          height: 1.15,
-                          letterSpacing: -0.15,
-                        ),
-                      ),
-                      if (artist.isNotEmpty)
-                        Text(
-                          artist,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.68),
-                            fontSize: compact ? 11.5 : 12.5,
-                            fontWeight: FontWeight.w400,
-                            height: 1.15,
-                            letterSpacing: -0.1,
-                          ),
-                        ),
-                    ],
-                  ),
-                ),
-                const SizedBox(width: 4),
-                GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: onToggle,
-                  child: SizedBox(
-                    width: 36,
-                    height: 36,
-                    child: Icon(
-                      isPlaying
-                          ? Icons.pause_rounded
-                          : Icons.play_arrow_rounded,
+            const SizedBox(width: 10),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
                       color: Colors.white,
-                      size: compact ? 24 : 27,
+                      fontSize: compact ? 13.5 : 14.5,
+                      fontWeight: FontWeight.w600,
+                      height: 1.15,
+                      letterSpacing: -0.2,
                     ),
                   ),
-                ),
-                if (!compact) ...[
-                  const SizedBox(width: 2),
-                  GestureDetector(
-                    behavior: HitTestBehavior.opaque,
-                    onTap: onNext,
-                    child: const SizedBox(
-                      width: 36,
-                      height: 36,
-                      child: Icon(
-                        Icons.fast_forward_rounded,
-                        color: Colors.white,
-                        size: 24,
+                  if (artist.isNotEmpty)
+                    Text(
+                      artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.72),
+                        fontSize: compact ? 11.5 : 12.5,
+                        fontWeight: FontWeight.w400,
+                        height: 1.15,
+                        letterSpacing: -0.1,
                       ),
                     ),
-                  ),
                 ],
-              ],
+              ),
             ),
-          ),
+            const SizedBox(width: 4),
+            GestureDetector(
+              behavior: HitTestBehavior.opaque,
+              onTap: onToggle,
+              child: SizedBox(
+                width: 34,
+                height: 34,
+                child: Icon(
+                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                  color: Colors.white,
+                  size: compact ? 23 : 26,
+                ),
+              ),
+            ),
+            if (!compact) ...[
+              const SizedBox(width: 2),
+              GestureDetector(
+                behavior: HitTestBehavior.opaque,
+                onTap: onNext,
+                child: const SizedBox(
+                  width: 34,
+                  height: 34,
+                  child: Icon(
+                    Icons.fast_forward_rounded,
+                    color: Colors.white,
+                    size: 23,
+                  ),
+                ),
+              ),
+            ],
+          ],
         ),
       ),
     );
@@ -282,7 +248,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
       return capsule;
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(12, 0, 12, 8),
+      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
       child: capsule,
     );
   }

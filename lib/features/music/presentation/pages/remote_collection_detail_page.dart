@@ -562,7 +562,59 @@ class _RemoteCollectionDetailPageState
               ],
             ),
           ),
-          if (!selection.active)
+          if (!selection.active && isAppleSkin)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              child: ValueListenableBuilder<bool>(
+                valueListenable: _showStickyHeader,
+                builder: (context, visible, _) {
+                  final topPad = MediaQuery.viewPaddingOf(context).top;
+                  return IgnorePointer(
+                    ignoring: !visible,
+                    child: AnimatedOpacity(
+                      duration: const Duration(milliseconds: 200),
+                      opacity: visible ? 1.0 : 0.0,
+                      child: ClipRect(
+                        child: BackdropFilter(
+                          filter: ImageFilter.blur(sigmaX: 28, sigmaY: 28),
+                          child: Container(
+                            height: topPad + 58,
+                            padding: EdgeInsets.fromLTRB(68, topPad + 8, 68, 8),
+                            decoration: BoxDecoration(
+                              color: const Color(
+                                0xFF141416,
+                              ).withValues(alpha: 0.78),
+                              border: Border(
+                                bottom: BorderSide(
+                                  color: Colors.white.withValues(alpha: 0.12),
+                                  width: 0.5,
+                                ),
+                              ),
+                            ),
+                            alignment: Alignment.center,
+                            child: Text(
+                              resolvedTitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 17,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.3,
+                              ),
+                            ),
+                          ),
+                        ),
+                      ),
+                    ),
+                  );
+                },
+              ),
+            ),
+          if (!selection.active && !isAppleSkin)
             Positioned(
               top: MediaQuery.paddingOf(context).top + 8,
               left: 60,
