@@ -174,7 +174,8 @@ class _RemoteCollectionDetailPageState
             miniPlayerAppearance.backgroundMode.usesBackdrop);
     final miniPlayerHeight = miniPlayerHeightFor(context, mode: miniPlayerMode);
     final isAppleSkin = interfaceSkin == AppInterfaceTheme.appleMusic;
-    final bottomContentPadding = isAppleSkin
+    final isWaveSkin = interfaceSkin == AppInterfaceTheme.youtubeMusic;
+    final bottomContentPadding = (isAppleSkin || isWaveSkin)
         ? skinnedDetailBottomPadding(
             skin: interfaceSkin,
             hasActivePlayback: hasActivePlayback,
@@ -309,6 +310,8 @@ class _RemoteCollectionDetailPageState
                 isAppleSkin &&
                     Theme.brightnessOf(context) == Brightness.light
                 ? const ColoredBox(color: Color(0xFFFFFFFF))
+                : isWaveSkin
+                ? const ColoredBox(color: Color(0xFF030303))
                 : ArtworkColorPageBackground(
                     artworkSource: resolvedArtworkSource,
                     keyPrefix: 'remote-collection',
@@ -366,6 +369,38 @@ class _RemoteCollectionDetailPageState
                                   resolvedTitle,
                                 ),
                         )
+                      : isWaveSkin
+                      ? _WaveCollectionHeader(
+                          title: resolvedTitle,
+                          subtitle: resolvedSubtitle,
+                          artworkSource: resolvedArtworkSource,
+                          metadata: widget.metadata,
+                          fallbackIcon: widget.fallbackIcon,
+                          trackCount: tracksState is AsyncData<List<TrackInfo>>
+                              ? visibleTracks.length
+                              : null,
+                          songsLabel: strings.collectionSongCount,
+                          songCountLabel: widget.songCountLabel,
+                          canPlay: visibleTracks.isNotEmpty,
+                          onPlay: () => _play(
+                            context,
+                            visibleTracks.first,
+                            visibleTracks,
+                          ),
+                          onShufflePlay: visibleTracks.length >= 2
+                              ? () => _playShuffled(context, visibleTracks)
+                              : null,
+                          addingToPlaylist: _addingToPlaylist,
+                          onAddToPlaylist: visibleTracks.isEmpty
+                              ? null
+                              : () => _addToPlaylist(
+                                  visibleTracks,
+                                  resolvedTitle,
+                                ),
+                          onOpenVideoPreview: albumVideoClips.isNotEmpty
+                              ? () => openVideoReel(0)
+                              : null,
+                        )
                       : _CollectionHeader(
                           title: resolvedTitle,
                           subtitle: resolvedSubtitle,
@@ -406,7 +441,7 @@ class _RemoteCollectionDetailPageState
                                 ),
                         ),
                 ),
-                if (!isAppleSkin && albumVideoClips.isNotEmpty)
+                if (!isAppleSkin && !isWaveSkin && albumVideoClips.isNotEmpty)
                   SliverToBoxAdapter(
                     child: Center(
                       child: ConstrainedBox(
@@ -536,6 +571,32 @@ class _RemoteCollectionDetailPageState
                               ),
                             );
                           }()
+                        : isWaveSkin && !selection.active
+                        ? SliverPadding(
+                            padding: const EdgeInsets.fromLTRB(0, 6, 0, 12),
+                            sliver: SliverList.builder(
+                              itemCount: visibleTracks.length,
+                              itemBuilder: (context, index) {
+                                final track = visibleTracks[index];
+                                final identity = track.id.trim().isEmpty
+                                    ? track.url
+                                    : track.id;
+                                return KeyedSubtree(
+                                  key: ValueKey(
+                                    'remote-collection-track-$identity',
+                                  ),
+                                  child: _WaveCollectionTrackRow(
+                                    track: track,
+                                    onTap: () =>
+                                        _play(context, track, visibleTracks),
+                                    onMore: () => _addToPlaylist(<TrackInfo>[
+                                      track,
+                                    ], track.title),
+                                  ),
+                                );
+                              },
+                            ),
+                          )
                         : SliverPadding(
                             padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
                             sliver: SliverList.separated(
@@ -1730,6 +1791,402 @@ class _AppleCollectionTrackRow extends StatelessWidget {
               icon: Icon(
                 Icons.more_horiz_rounded,
                 color: palette.secondaryText,
+                size: 20,
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+/// Official YouTube Music Mobile Album / Playlist header (`playstore_06.png`):
+/// - Subtle artwork-tinted top wash melting smoothly into `#030303`
+/// - Clean centered top metadata (`Álbum · 2026` / subtitle)
+/// - Centered 224×224 rounded artwork with soft drop shadow
+/// - Centered bold 25sp title
+/// - Signature 5-circle action row (`[+] [🔀] [▶ white 64dp] [🎬/↗] [⋮]`)
+class _WaveCollectionHeader extends StatelessWidget {
+  const _WaveCollectionHeader({
+    required this.title,
+    required this.subtitle,
+    required this.artworkSource,
+    required this.metadata,
+    required this.fallbackIcon,
+    required this.trackCount,
+    required this.songsLabel,
+    required this.canPlay,
+    required this.onPlay,
+    required this.addingToPlaylist,
+    this.songCountLabel,
+    this.onShufflePlay,
+    this.onAddToPlaylist,
+    this.onOpenVideoPreview,
+  });
+
+  final String title;
+  final String subtitle;
+  final String? artworkSource;
+  final List<String> metadata;
+  final IconData fallbackIcon;
+  final int? trackCount;
+  final String Function(int count) songsLabel;
+  final bool canPlay;
+  final VoidCallback onPlay;
+  final VoidCallback? onShufflePlay;
+  final VoidCallback? onAddToPlaylist;
+  final VoidCallback? onOpenVideoPreview;
+  final bool addingToPlaylist;
+  final String? songCountLabel;
+
+  @override
+  Widget build(BuildContext context) {
+    final topInset = MediaQuery.viewPaddingOf(context).top;
+    final validMetadata = metadata
+        .map((v) => v.trim())
+        .where((v) => v.isNotEmpty)
+        .toList(growable: false);
+    final topLine = subtitle.trim().isNotEmpty
+        ? subtitle.trim()
+        : (validMetadata.isNotEmpty ? validMetadata.first : 'Colección');
+    final subParts = <String>[
+      ...validMetadata,
+      if (songCountLabel != null)
+        songCountLabel!
+      else if (trackCount != null)
+        songsLabel(trackCount!),
+    ];
+    final secondLine = subParts.join(' · ');
+
+    Widget circleButton({
+      Key? key,
+      required IconData icon,
+      required String tooltip,
+      required VoidCallback? onTap,
+      bool busy = false,
+    }) {
+      return Tooltip(
+        message: tooltip,
+        child: Material(
+          key: key,
+          color: Colors.white.withValues(alpha: 0.11),
+          shape: const CircleBorder(),
+          child: InkWell(
+            customBorder: const CircleBorder(),
+            onTap: onTap == null
+                ? null
+                : () {
+                    HapticFeedback.selectionClick();
+                    onTap();
+                  },
+            child: SizedBox(
+              width: 44,
+              height: 44,
+              child: Center(
+                child: busy
+                    ? const SizedBox(
+                        width: 16,
+                        height: 16,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      )
+                    : Icon(
+                        icon,
+                        color: onTap != null ? Colors.white : Colors.white38,
+                        size: 21,
+                      ),
+              ),
+            ),
+          ),
+        ),
+      );
+    }
+
+    return RepaintBoundary(
+      key: const ValueKey('remote-collection-header'),
+      child: Stack(
+        children: [
+          // Soft artwork-tinted top wash fading cleanly into pure #030303 black
+          Positioned.fill(
+            child: ShaderMask(
+              blendMode: BlendMode.dstIn,
+              shaderCallback: (bounds) => const LinearGradient(
+                begin: Alignment.topCenter,
+                end: Alignment.bottomCenter,
+                colors: [
+                  Color(0xCCFFFFFF),
+                  Color(0x66FFFFFF),
+                  Color(0x00FFFFFF),
+                ],
+                stops: [0.0, 0.56, 1.0],
+              ).createShader(bounds),
+              child: ArtworkGradientHeaderBackground(
+                artworkSource: artworkSource,
+                cacheWidth: 320,
+                keyPrefix: 'remote-collection',
+              ),
+            ),
+          ),
+          Padding(
+            padding: EdgeInsets.fromLTRB(20, topInset + 10, 20, 18),
+            child: Column(
+              children: [
+                // Top metadata bar aligned with ArtworkDetailScaffold's `<` icon
+                SizedBox(
+                  height: 40,
+                  child: Row(
+                    children: [
+                      const SizedBox(width: 40),
+                      Expanded(
+                        child: Column(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            Text(
+                              topLine,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              textAlign: TextAlign.center,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.78),
+                                fontSize: 12.5,
+                                fontWeight: FontWeight.w500,
+                              ),
+                            ),
+                            if (secondLine.isNotEmpty)
+                              Text(
+                                secondLine,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                textAlign: TextAlign.center,
+                                style: TextStyle(
+                                  color: Colors.white.withValues(alpha: 0.54),
+                                  fontSize: 11.5,
+                                ),
+                              ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(width: 40),
+                    ],
+                  ),
+                ),
+                const SizedBox(height: 18),
+                // Centered square artwork (224×224, 8dp radius)
+                Container(
+                  width: 224,
+                  height: 224,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(8),
+                    boxShadow: [
+                      BoxShadow(
+                        color: Colors.black.withValues(alpha: 0.45),
+                        blurRadius: 28,
+                        offset: const Offset(0, 12),
+                      ),
+                    ],
+                  ),
+                  child: ClipRRect(
+                    key: const ValueKey('remote-collection-artwork'),
+                    borderRadius: BorderRadius.circular(8),
+                    child: ProportionalArtwork(
+                      source: artworkSource,
+                      cacheWidth: 640,
+                      fallback: ColoredBox(
+                        color: const Color(0xFF1F1F1F),
+                        child: Icon(
+                          fallbackIcon,
+                          color: Colors.white38,
+                          size: 64,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+                const SizedBox(height: 22),
+                // Bold centered collection title
+                Text(
+                  title,
+                  maxLines: 2,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.center,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 25,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: -0.5,
+                    height: 1.14,
+                  ),
+                ),
+                const SizedBox(height: 20),
+                // Official YTM signature 5-circle action row
+                Row(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  children: [
+                    circleButton(
+                      key: const ValueKey('remote-collection-add-to-playlist'),
+                      icon: Icons.library_add_outlined,
+                      tooltip: 'Guardar en playlist',
+                      busy: addingToPlaylist,
+                      onTap: addingToPlaylist ? null : onAddToPlaylist,
+                    ),
+                    const SizedBox(width: 14),
+                    circleButton(
+                      key: const ValueKey('remote-collection-shuffle'),
+                      icon: Icons.shuffle_rounded,
+                      tooltip: 'Aleatorio',
+                      onTap: canPlay ? (onShufflePlay ?? onPlay) : null,
+                    ),
+                    const SizedBox(width: 16),
+                    // Center pure-white 64dp circular Play button with black icon
+                    Material(
+                      key: const ValueKey('remote-collection-play'),
+                      color: canPlay ? Colors.white : Colors.white24,
+                      shape: const CircleBorder(),
+                      elevation: 4,
+                      child: InkWell(
+                        customBorder: const CircleBorder(),
+                        onTap: canPlay
+                            ? () {
+                                HapticFeedback.lightImpact();
+                                onPlay();
+                              }
+                            : null,
+                        child: const SizedBox(
+                          width: 64,
+                          height: 64,
+                          child: Icon(
+                            Icons.play_arrow_rounded,
+                            color: Colors.black,
+                            size: 36,
+                          ),
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 16),
+                    circleButton(
+                      icon: onOpenVideoPreview != null
+                          ? Icons.smart_display_outlined
+                          : Icons.reply_rounded,
+                      tooltip: onOpenVideoPreview != null
+                          ? 'Avances en video'
+                          : 'Añadir a playlist',
+                      onTap:
+                          onOpenVideoPreview ??
+                          (addingToPlaylist ? null : onAddToPlaylist),
+                    ),
+                    const SizedBox(width: 14),
+                    circleButton(
+                      icon: Icons.more_vert_rounded,
+                      tooltip: 'Más opciones',
+                      onTap: addingToPlaylist ? null : onAddToPlaylist,
+                    ),
+                  ],
+                ),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+/// Official YouTube Music Mobile flat dark track row (`playstore_06.png`):
+/// 48×48 rounded artwork, 15sp w600 white title, `Artista · 3:59` muted subtitle,
+/// and subtle `⋮` trailing button.
+class _WaveCollectionTrackRow extends StatelessWidget {
+  const _WaveCollectionTrackRow({
+    required this.track,
+    required this.onTap,
+    required this.onMore,
+  });
+
+  final TrackInfo track;
+  final VoidCallback onTap;
+  final VoidCallback onMore;
+
+  String _formatDuration(Duration? duration) {
+    if (duration == null || duration.inSeconds <= 0) return '';
+    final mins = duration.inMinutes;
+    final secs = (duration.inSeconds % 60).toString().padLeft(2, '0');
+    return '$mins:$secs';
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final dur = _formatDuration(track.duration);
+    final artist = track.artist.trim();
+    final sub = [
+      if (artist.isNotEmpty) artist,
+      if (dur.isNotEmpty) dur,
+    ].join(' · ');
+
+    return InkWell(
+      onTap: () {
+        HapticFeedback.selectionClick();
+        onTap();
+      },
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(16, 9, 6, 9),
+        child: Row(
+          children: [
+            ClipRRect(
+              borderRadius: BorderRadius.circular(4),
+              child: SizedBox(
+                width: 48,
+                height: 48,
+                child: ProportionalArtwork(
+                  source: track.thumbnailUrl,
+                  cacheWidth: 160,
+                  fallback: const ColoredBox(
+                    color: Color(0xFF1F1F1F),
+                    child: Icon(
+                      Icons.music_note_rounded,
+                      color: Colors.white38,
+                      size: 20,
+                    ),
+                  ),
+                ),
+              ),
+            ),
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    track.title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 15,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (sub.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      sub,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFFAAAAAA),
+                        fontSize: 13,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            IconButton(
+              onPressed: onMore,
+              icon: const Icon(
+                Icons.more_vert_rounded,
+                color: Color(0xFFAAAAAA),
                 size: 20,
               ),
             ),

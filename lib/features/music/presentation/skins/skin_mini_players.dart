@@ -36,7 +36,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
   static double heightFor(AppInterfaceTheme skin) => switch (skin) {
     AppInterfaceTheme.appleMusic => 52,
     AppInterfaceTheme.tidal => 64,
-    AppInterfaceTheme.youtubeMusic => 62,
+    AppInterfaceTheme.youtubeMusic => 58,
     AppInterfaceTheme.original => 68,
   };
 
@@ -370,8 +370,8 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     required VoidCallback onPrevious,
   }) {
     final bgTint = coverAccent != null
-        ? Color.lerp(const Color(0xFF212121), coverAccent, 0.24)!
-        : const Color(0xFF212121);
+        ? Color.lerp(const Color(0xFF1E1E1E), coverAccent, 0.16)!
+        : const Color(0xFF1E1E1E);
     return GestureDetector(
       key: const ValueKey('skin-mini-youtube-music'),
       onTap: onTapOpenPlayer,
@@ -397,9 +397,9 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                     SkinArtwork(
                       source: coverSource,
                       fallbackSource: fallback,
-                      width: 44,
-                      height: 44,
-                      borderRadius: 4,
+                      width: 42,
+                      height: 42,
+                      borderRadius: 3,
                       cacheWidth: 160,
                     ),
                     const SizedBox(width: 12),
@@ -414,7 +414,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                             overflow: TextOverflow.ellipsis,
                             style: const TextStyle(
                               color: Colors.white,
-                              fontSize: 14,
+                              fontSize: 13.5,
                               fontWeight: FontWeight.w600,
                             ),
                           ),
@@ -425,7 +425,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
                                 color: Color(0xFFB3B3B3),
-                                fontSize: 12.5,
+                                fontSize: 12,
                               ),
                             ),
                         ],
@@ -439,7 +439,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                       icon: const Icon(
                         Icons.cast_rounded,
                         color: Colors.white,
-                        size: 22,
+                        size: 21,
                       ),
                     ),
                     IconButton(
@@ -449,7 +449,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                             ? Icons.pause_rounded
                             : Icons.play_arrow_rounded,
                         color: Colors.white,
-                        size: 28,
+                        size: 26,
                       ),
                     ),
                   ],
@@ -458,7 +458,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
             ),
             LinearProgressIndicator(
               value: progress,
-              minHeight: 2,
+              minHeight: 1.8,
               backgroundColor: Colors.white12,
               valueColor: const AlwaysStoppedAnimation(Colors.white),
             ),

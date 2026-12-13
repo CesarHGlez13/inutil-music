@@ -174,8 +174,8 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
     final coverAccent = ref.watch(playbackArtworkColorProvider);
     final rawGlow = _selectedMood != null
         ? _moods[_selectedMood!].$2
-        : (coverAccent ?? const Color(0xFF3A243B));
-    final topGlow = Color.lerp(const Color(0xFF141414), rawGlow, 0.48)!;
+        : (coverAccent ?? const Color(0xFF1D343B));
+    final topGlow = Color.lerp(const Color(0xFF0A0A0A), rawGlow, 0.34)!;
 
     // Speed Dial (Marcado rápido): up to 27 items across 3 pages of 3×3 tiles.
     final speedDialPool = <SkinMediaEntry>[];
@@ -219,11 +219,11 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
           end: Alignment.bottomCenter,
           colors: [
             topGlow,
-            Color.lerp(const Color(0xFF030303), topGlow, 0.24)!,
+            Color.lerp(const Color(0xFF030303), topGlow, 0.22)!,
             const Color(0xFF030303),
             const Color(0xFF030303),
           ],
-          stops: const [0.0, 0.22, 0.44, 1.0],
+          stops: const [0.0, 0.18, 0.34, 1.0],
         ),
       ),
       child: RefreshIndicator(
@@ -250,7 +250,7 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                     ),
                     // 2026 YTM glassy translucent mood filter pills
                     SizedBox(
-                      height: 36,
+                      height: 34,
                       child: ListView.separated(
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         scrollDirection: Axis.horizontal,
@@ -277,25 +277,26 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 180),
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 14,
+                                horizontal: 13,
                               ),
                               alignment: Alignment.center,
                               decoration: BoxDecoration(
                                 color: selected
                                     ? Colors.white
-                                    : Colors.white.withValues(alpha: 0.11),
+                                    : Colors.white.withValues(alpha: 0.10),
                                 borderRadius: BorderRadius.circular(8),
                                 border: Border.all(
+                                  width: 0.8,
                                   color: selected
                                       ? Colors.white
-                                      : Colors.white.withValues(alpha: 0.16),
+                                      : Colors.white.withValues(alpha: 0.14),
                                 ),
                               ),
                               child: Text(
                                 _moods[index].$1,
                                 style: TextStyle(
                                   color: selected ? Colors.black : Colors.white,
-                                  fontSize: 13.5,
+                                  fontSize: 13,
                                   fontWeight: selected
                                       ? FontWeight.w700
                                       : FontWeight.w500,
@@ -930,6 +931,7 @@ class WaveLibraryRootView extends ConsumerStatefulWidget {
     required this.onCreatePlaylist,
     required this.onOpenArtist,
     required this.onOpenPlayer,
+    this.onOpenSearch,
     this.onOpenSettings,
     super.key,
   });
@@ -944,6 +946,7 @@ class WaveLibraryRootView extends ConsumerStatefulWidget {
   final VoidCallback onCreatePlaylist;
   final ValueChanged<RemoteSubscribedArtist> onOpenArtist;
   final VoidCallback onOpenPlayer;
+  final VoidCallback? onOpenSearch;
   final VoidCallback? onOpenSettings;
 
   @override
@@ -1050,11 +1053,27 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                               ),
                             ),
                             const Spacer(),
+                            if (widget.onOpenSearch != null)
+                              IconButton(
+                                onPressed: () {
+                                  HapticFeedback.selectionClick();
+                                  widget.onOpenSearch!();
+                                },
+                                tooltip: 'Buscar',
+                                icon: const Icon(
+                                  Icons.search_rounded,
+                                  color: Colors.white,
+                                  size: 25,
+                                ),
+                              ),
                             if (widget.onOpenSettings != null)
-                              AppleProfileAvatarButton(
-                                initial: userInitial,
-                                size: 32,
-                                onTap: widget.onOpenSettings!,
+                              Padding(
+                                padding: const EdgeInsets.only(left: 2, right: 4),
+                                child: AppleProfileAvatarButton(
+                                  initial: userInitial,
+                                  size: 32,
+                                  onTap: widget.onOpenSettings!,
+                                ),
                               ),
                           ],
                         ),
@@ -1208,7 +1227,7 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                                 ),
                                 const SizedBox(height: 2),
                                 Text(
-                                  'Sin conexión · ${trackList.length} canciones',
+                                  'Sin conexión · ${trackList.length == 1 ? '1 canción' : '${trackList.length} canciones'}',
                                   style: const TextStyle(
                                     color: Color(0xFFAAAAAA),
                                     fontSize: 13,
@@ -1277,7 +1296,7 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                                     ),
                                   ),
                                   Text(
-                                    'Playlist · $count canciones',
+                                    'Playlist · ${count == 1 ? '1 canción' : '$count canciones'}',
                                     maxLines: 1,
                                     overflow: TextOverflow.ellipsis,
                                     style: const TextStyle(
@@ -1335,7 +1354,7 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                                         ),
                                         const SizedBox(height: 2),
                                         Text(
-                                          'Playlist · $count canciones',
+                                          'Playlist · ${count == 1 ? '1 canción' : '$count canciones'}',
                                           maxLines: 1,
                                           overflow: TextOverflow.ellipsis,
                                           style: const TextStyle(
@@ -1756,14 +1775,46 @@ class _WaveSquareShelf extends StatelessWidget {
         children: [
           Padding(
             padding: const EdgeInsets.symmetric(horizontal: 16),
-            child: Text(
-              title,
-              style: const TextStyle(
-                color: Colors.white,
-                fontSize: 22,
-                fontWeight: FontWeight.w800,
-                letterSpacing: -0.4,
-              ),
+            child: Row(
+              children: [
+                Expanded(
+                  child: Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 22,
+                      fontWeight: FontWeight.w800,
+                      letterSpacing: -0.4,
+                    ),
+                  ),
+                ),
+                if (entries.isNotEmpty)
+                  GestureDetector(
+                    onTap: () => unawaited(onActivate(entries.first)),
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 12,
+                        vertical: 5,
+                      ),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.24),
+                        ),
+                      ),
+                      child: const Text(
+                        'Más',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+              ],
             ),
           ),
           const SizedBox(height: 12),

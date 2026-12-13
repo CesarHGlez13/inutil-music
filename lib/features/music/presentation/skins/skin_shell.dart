@@ -352,6 +352,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell> {
         bottomContentPadding: bottomPadding,
         onOpenPlayer: widget.onOpenPlayer,
         navigationController: widget.libraryNavigationController,
+        onOpenSearch: widget.onOpenSearch,
         onOpenSettings: () => widget.onSelectIndex(widget.settingsIndex),
       );
     }

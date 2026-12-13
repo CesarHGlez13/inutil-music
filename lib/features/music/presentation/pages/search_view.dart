@@ -372,15 +372,20 @@ class _SearchViewState extends ConsumerState<SearchView> {
     // the profile avatar that keeps Ajustes reachable. The heading itself
     // stays mounted under the clone (stable keys) so typing never recreates
     // the focused TextField.
-    final appleSkin =
-        ref.watch(
-          settingsControllerProvider.select(
-            (settings) => settings.value?.interfaceTheme,
-          ),
-        ) ==
-        AppInterfaceTheme.appleMusic;
+    final interfaceSkin = ref.watch(
+      settingsControllerProvider.select(
+        (settings) => settings.value?.interfaceTheme,
+      ),
+    );
+    final appleSkin = interfaceSkin == AppInterfaceTheme.appleMusic;
+    final waveSkin = interfaceSkin == AppInterfaceTheme.youtubeMusic;
     final appleGrid =
         appleSkin &&
+        !searchState.hasQuery &&
+        !showSuggestions &&
+        !selection.active;
+    final waveGrid =
+        waveSkin &&
         !searchState.hasQuery &&
         !showSuggestions &&
         !selection.active;
@@ -404,7 +409,7 @@ class _SearchViewState extends ConsumerState<SearchView> {
                 tracks: searchState.selectedTracks,
                 keyPrefix: 'search-selection',
               )
-            : (showHeading || appleSkin)
+            : (showHeading && !waveSkin) || appleSkin
             ? Align(
                 alignment: Alignment.centerLeft,
                 child: Row(
@@ -479,7 +484,8 @@ class _SearchViewState extends ConsumerState<SearchView> {
             child: Column(
               crossAxisAlignment: CrossAxisAlignment.start,
               children: [
-                if ((showHeading || appleSkin) && !selection.active)
+                if (((showHeading && !waveSkin) || appleSkin) &&
+                    !selection.active)
                   Padding(
                     key: const ValueKey('search-input-container'),
                     padding: const EdgeInsets.symmetric(horizontal: 6),
@@ -533,7 +539,8 @@ class _SearchViewState extends ConsumerState<SearchView> {
         if (!showSuggestions &&
             !searchState.hasQuery &&
             !results.hasError &&
-            !appleGrid)
+            !appleGrid &&
+            !waveGrid)
           SliverToBoxAdapter(
             child: Padding(
               key: const ValueKey('search-browse-heading'),
@@ -560,6 +567,12 @@ class _SearchViewState extends ConsumerState<SearchView> {
                 widget.active &&
                 activeBrowseCatalog?.usesLiveYouTubeMusicCategories == true,
             onSelected: _selectBrowseCategory,
+          )
+        else if (waveGrid)
+          _WaveBrowseGridSliver(
+            categories: browseCategories,
+            onSelectedCategory: _selectBrowseCategory,
+            onSelectedQuery: _submitSearch,
           )
         else
           _SearchResultsSliver(
@@ -2334,8 +2347,9 @@ class _SearchCategoryTab extends StatelessWidget {
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final visual = appVisualThemeFor(context);
-    final isAppleSkin =
-        appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic;
+    final interfaceSkin = appInterfaceThemeFor(context);
+    final isAppleSkin = interfaceSkin == AppInterfaceTheme.appleMusic;
+    final isWaveSkin = interfaceSkin == AppInterfaceTheme.youtubeMusic;
     final radius = BorderRadius.circular(999);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final motionDuration = disableAnimations
@@ -2344,14 +2358,20 @@ class _SearchCategoryTab extends StatelessWidget {
 
     final activeBg = isAppleSkin
         ? const Color(0xFFFA243C)
+        : isWaveSkin
+        ? Colors.white
         : visual.primaryAccent;
     final activeFg = isAppleSkin
         ? Colors.white
+        : isWaveSkin
+        ? Colors.black
         : (activeBg.computeLuminance() > 0.36
               ? const Color(0xFF0A0A0A)
               : Colors.white);
     final inactiveBg = isAppleSkin
         ? (isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7))
+        : isWaveSkin
+        ? Colors.white.withValues(alpha: 0.11)
         : (isDark ? visual.chipDark : colors.surfaceContainerHighest);
     final inactiveFg = isDark ? const Color(0xFFF2F2F5) : colors.onSurface;
     final fg = selected ? activeFg : inactiveFg;
@@ -3047,6 +3067,161 @@ class _AppleBrowseCategoryCardState
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Official YouTube Music Mobile Search idle state:
+/// - Recent / quick search history rows (`🕒` + query + `↖`)
+/// - Signature 2-column dark `#1F1F1F` category tiles with colored left stripe
+class _WaveBrowseGridSliver extends ConsumerWidget {
+  const _WaveBrowseGridSliver({
+    required this.categories,
+    required this.onSelectedCategory,
+    required this.onSelectedQuery,
+  });
+
+  final List<SearchBrowseCategory> categories;
+  final ValueChanged<SearchBrowseCategory> onSelectedCategory;
+  final ValueChanged<String> onSelectedQuery;
+
+  static const _stripeColors = <Color>[
+    Color(0xFFFF4D4F),
+    Color(0xFFFFA940),
+    Color(0xFF40A9FF),
+    Color(0xFF9254DE),
+    Color(0xFF73D13D),
+    Color(0xFFF759AB),
+    Color(0xFF36CFC9),
+    Color(0xFFFFC53D),
+    Color(0xFF597EF7),
+    Color(0xFFFA8C16),
+    Color(0xFFE53935),
+    Color(0xFF26A69A),
+  ];
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final feed = watchSkinHomeFeed(ref);
+    final quickQueries = <String>[];
+    final seen = <String>{};
+    for (final artist in feed.artists.take(3)) {
+      final q = artist.title.trim();
+      if (q.isNotEmpty && seen.add(q.toLowerCase())) {
+        quickQueries.add(q);
+      }
+    }
+    for (final track in feed.recentTracks.take(4)) {
+      final q = track.title.trim();
+      if (q.isNotEmpty && seen.add(q.toLowerCase()) && quickQueries.length < 5) {
+        quickQueries.add(q);
+      }
+    }
+
+    return SliverList(
+      delegate: SliverChildListDelegate([
+        if (quickQueries.isNotEmpty) ...[
+          for (final query in quickQueries)
+            InkWell(
+              onTap: () => onSelectedQuery(query),
+              child: Padding(
+                padding: const EdgeInsets.symmetric(
+                  horizontal: 14,
+                  vertical: 11,
+                ),
+                child: Row(
+                  children: [
+                    const Icon(
+                      Icons.history_rounded,
+                      color: Color(0xFFAAAAAA),
+                      size: 21,
+                    ),
+                    const SizedBox(width: 16),
+                    Expanded(
+                      child: Text(
+                        query,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 15,
+                          fontWeight: FontWeight.w500,
+                        ),
+                      ),
+                    ),
+                    const SizedBox(width: 12),
+                    const Icon(
+                      Icons.north_west_rounded,
+                      color: Color(0xFFAAAAAA),
+                      size: 18,
+                    ),
+                  ],
+                ),
+              ),
+            ),
+          const SizedBox(height: 14),
+        ],
+        const Padding(
+          padding: EdgeInsets.fromLTRB(12, 4, 12, 12),
+          child: Text(
+            'Estados de ánimo y géneros',
+            style: TextStyle(
+              color: Colors.white,
+              fontSize: 20,
+              fontWeight: FontWeight.w800,
+              letterSpacing: -0.3,
+            ),
+          ),
+        ),
+        Padding(
+          padding: const EdgeInsets.symmetric(horizontal: 10),
+          child: GridView.builder(
+            shrinkWrap: true,
+            physics: const NeverScrollableScrollPhysics(),
+            padding: EdgeInsets.zero,
+            gridDelegate: const SliverGridDelegateWithFixedCrossAxisCount(
+              crossAxisCount: 2,
+              mainAxisSpacing: 10,
+              crossAxisSpacing: 10,
+              mainAxisExtent: 52,
+            ),
+            itemCount: categories.length,
+            itemBuilder: (context, index) {
+              final category = categories[index];
+              final stripe = _stripeColors[index % _stripeColors.length];
+              return Material(
+                color: const Color(0xFF1F1F1F),
+                borderRadius: BorderRadius.circular(8),
+                clipBehavior: Clip.antiAlias,
+                child: InkWell(
+                  key: ValueKey('wave-browse-${category.id}'),
+                  onTap: () => onSelectedCategory(category),
+                  child: Row(
+                    children: [
+                      Container(width: 6, color: stripe),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Text(
+                          category.title,
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 13.5,
+                            fontWeight: FontWeight.w600,
+                            height: 1.15,
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 8),
+                    ],
+                  ),
+                ),
+              );
+            },
+          ),
+        ),
+      ]),
     );
   }
 }

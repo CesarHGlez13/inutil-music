@@ -188,7 +188,8 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
             miniPlayerAppearance.backgroundMode.usesBackdrop);
     final miniPlayerHeight = miniPlayerHeightFor(context, mode: miniPlayerMode);
     final isAppleSkin = interfaceSkin == AppInterfaceTheme.appleMusic;
-    final bottomContentPadding = isAppleSkin
+    final isWaveSkin = interfaceSkin == AppInterfaceTheme.youtubeMusic;
+    final bottomContentPadding = (isAppleSkin || isWaveSkin)
         ? skinnedDetailBottomPadding(
             skin: interfaceSkin,
             hasActivePlayback: hasActivePlayback,
@@ -212,7 +213,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
 
     return ArtworkDetailScaffold(
       key: const ValueKey('artist-profile-page'),
-      extendBody: underlayMiniPlayer || isAppleSkin,
+      extendBody: underlayMiniPlayer || isAppleSkin || isWaveSkin,
       backButtonKey: const ValueKey('artist-profile-back'),
       statusBarFadeExtent: 0,
       // Render the identity and artwork immediately. Mix pages feel faster
@@ -223,10 +224,12 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
         children: [
           RepaintBoundary(
             key: const ValueKey('artist-profile-artwork-underlay'),
-            child: ArtworkColorPageBackground(
-              artworkSource: profile.artist.thumbnailUrl,
-              keyPrefix: 'artist-profile',
-            ),
+            child: isWaveSkin
+                ? const ColoredBox(color: Color(0xFF030303))
+                : ArtworkColorPageBackground(
+                    artworkSource: profile.artist.thumbnailUrl,
+                    keyPrefix: 'artist-profile',
+                  ),
           ),
           NotificationListener<ScrollNotification>(
             onNotification: (notification) {
@@ -421,15 +424,14 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
         (profile.playPlaylistId?.trim().isNotEmpty == true ||
             tracks.isNotEmpty);
 
-    // Apple Music clone: the native header is replaced by the official
-    // hero (photo + overlapping avatar + glass action buttons).
-    final appleHero =
-        ref.watch(
-          settingsControllerProvider.select(
-            (settings) => settings.value?.interfaceTheme,
-          ),
-        ) ==
-        AppInterfaceTheme.appleMusic;
+    // Cloned interface heroes (Apple Music & Wave / YouTube Music).
+    final interfaceSkin = ref.watch(
+      settingsControllerProvider.select(
+        (settings) => settings.value?.interfaceTheme,
+      ),
+    );
+    final appleHero = interfaceSkin == AppInterfaceTheme.appleMusic;
+    final waveHero = interfaceSkin == AppInterfaceTheme.youtubeMusic;
 
     void handleSubscription() {
       if (account == null || subscriptionChannelId == null) {
@@ -475,6 +477,26 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                         onMore: videoClips.isNotEmpty
                             ? () => openVideoReel(0)
                             : null,
+                      )
+                    : waveHero
+                    ? _WaveArtistHero(
+                        name: profile.artist.name,
+                        avatarUrl: profile.artist.thumbnailUrl,
+                        listenersLabel:
+                            profile.monthlyListenerCount ??
+                            profile.subscriberCount,
+                        canPlay: canPlaySticky,
+                        canRadio: canStartRadio,
+                        showSubscription: account != null,
+                        subscribed: subscribed,
+                        busy: _popularPlaybackBusy || _radioBusy,
+                        subscriptionBusy:
+                            _subscriptionBusy ||
+                            profileLoading ||
+                            (account != null && subscription.isLoading),
+                        onRadio: () => _startRadio(profile, tracks),
+                        onPlayAll: () => _playArtistQueue(profile, tracks),
+                        onSubscription: handleSubscription,
                       )
                     : _ArtistHeader(
                         profile: profile,
@@ -565,7 +587,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                     ),
                   ),
                 ),
-              if (!appleHero && videoClips.isNotEmpty) ...[
+              if (!appleHero && !waveHero && videoClips.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: _SectionTitle(
                     key: const ValueKey('artist-video-previews-title'),
@@ -765,6 +787,143 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                       },
                     ),
                   ),
+                ),
+              ] else if (waveHero) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(16, 18, 16, 8),
+                    child: Row(
+                      children: [
+                        Expanded(
+                          child: Text(
+                            key: const ValueKey('artist-popular-title'),
+                            strings.choose('Canciones principales', 'Top songs'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                        ),
+                        if (profile.songsBrowseTarget != null)
+                          GestureDetector(
+                            key: const ValueKey('artist-view-all-songs'),
+                            onTap: () => _openAllSongs(profile),
+                            child: Container(
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 12,
+                                vertical: 5,
+                              ),
+                              decoration: BoxDecoration(
+                                borderRadius: BorderRadius.circular(999),
+                                border: Border.all(
+                                  color: Colors.white.withValues(alpha: 0.24),
+                                ),
+                              ),
+                              child: const Text(
+                                'Más',
+                                style: TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 12,
+                                  fontWeight: FontWeight.w600,
+                                ),
+                              ),
+                            ),
+                          ),
+                      ],
+                    ),
+                  ),
+                ),
+                SliverList.builder(
+                  itemCount: tracks.length,
+                  itemBuilder: (context, index) {
+                    final track = tracks[index];
+                    return InkWell(
+                      key: ValueKey('artist-popular-${track.id}'),
+                      onTap: () {
+                        HapticFeedback.selectionClick();
+                        final queue = tracks
+                            .map((t) => RecommendationPlaybackItem(track: t))
+                            .toList(growable: false);
+                        unawaited(
+                          ref
+                              .read(playerControllerProvider.notifier)
+                              .playRecommendation(
+                                queue[index],
+                                queue: queue,
+                                queueSourceId:
+                                    'artist:${widget.artistBrowseId}:popular',
+                              ),
+                        );
+                        _returnToPlayer();
+                      },
+                      child: Padding(
+                        padding: const EdgeInsets.fromLTRB(16, 8, 8, 8),
+                        child: Row(
+                          children: [
+                            ClipRRect(
+                              borderRadius: BorderRadius.circular(4),
+                              child: SizedBox(
+                                width: 48,
+                                height: 48,
+                                child: ProportionalArtwork(
+                                  source: track.thumbnailUrl,
+                                  cacheWidth: 160,
+                                  fallback: const ColoredBox(
+                                    color: Color(0xFF1F1F1F),
+                                    child: Icon(
+                                      Icons.music_note_rounded,
+                                      color: Colors.white38,
+                                      size: 20,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 14),
+                            Expanded(
+                              child: Column(
+                                crossAxisAlignment: CrossAxisAlignment.start,
+                                children: [
+                                  Text(
+                                    track.title,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Colors.white,
+                                      fontSize: 15,
+                                      fontWeight: FontWeight.w600,
+                                    ),
+                                  ),
+                                  const SizedBox(height: 2),
+                                  Text(
+                                    track.album?.trim().isNotEmpty == true
+                                        ? '${track.artist} · ${track.album}'
+                                        : track.artist,
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      color: Color(0xFFAAAAAA),
+                                      fontSize: 13,
+                                    ),
+                                  ),
+                                ],
+                              ),
+                            ),
+                            const Padding(
+                              padding: EdgeInsets.all(8),
+                              child: Icon(
+                                Icons.more_vert_rounded,
+                                color: Color(0xFFAAAAAA),
+                                size: 20,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    );
+                  },
                 ),
               ] else ...[
                 SliverToBoxAdapter(
@@ -2307,6 +2466,277 @@ class _AppleLatestReleaseCard extends StatelessWidget {
           ),
         ),
       ),
+    );
+  }
+}
+
+/// Official YouTube Music Mobile Artist Hero:
+/// - Full-bleed edge-to-edge artist photography fading cleanly into `#030303`
+/// - Left-aligned bold artist name (`34sp w900`) + monthly listeners subtitle
+/// - Clean action bar: `Suscribirse` pill + white `Aleatorio` pill + dark outlined `Radio` pill
+class _WaveArtistHero extends StatelessWidget {
+  const _WaveArtistHero({
+    required this.name,
+    required this.avatarUrl,
+    required this.listenersLabel,
+    required this.canPlay,
+    required this.canRadio,
+    required this.showSubscription,
+    required this.subscribed,
+    required this.busy,
+    required this.subscriptionBusy,
+    required this.onRadio,
+    required this.onPlayAll,
+    required this.onSubscription,
+  });
+
+  final String name;
+  final String? avatarUrl;
+  final String? listenersLabel;
+  final bool canPlay;
+  final bool canRadio;
+  final bool showSubscription;
+  final bool subscribed;
+  final bool busy;
+  final bool subscriptionBusy;
+  final VoidCallback onRadio;
+  final VoidCallback onPlayAll;
+  final VoidCallback onSubscription;
+
+  @override
+  Widget build(BuildContext context) {
+    final heroHeight = (MediaQuery.sizeOf(context).height * 0.44).clamp(
+      320.0,
+      410.0,
+    );
+
+    return Column(
+      crossAxisAlignment: CrossAxisAlignment.start,
+      children: [
+        SizedBox(
+          height: heroHeight,
+          width: double.infinity,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Full-bleed artist photo
+              KeyedSubtree(
+                key: const ValueKey('artist-profile-artwork'),
+                child: ProportionalArtwork(
+                  source: avatarUrl,
+                  cacheWidth: 960,
+                  fallback: const ColoredBox(
+                    color: Color(0xFF181818),
+                    child: Center(
+                      child: Icon(
+                        Icons.person_rounded,
+                        color: Colors.white24,
+                        size: 96,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              // Smooth YTM top & bottom vignette melting seamlessly into #030303
+              const DecoratedBox(
+                decoration: BoxDecoration(
+                  gradient: LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Color(0x66000000),
+                      Color(0x00000000),
+                      Color(0x66030303),
+                      Color(0xE8030303),
+                      Color(0xFF030303),
+                    ],
+                    stops: [0.0, 0.28, 0.62, 0.86, 1.0],
+                  ),
+                ),
+              ),
+              // Left-aligned bold artist name + listeners + Subscribe pill
+              Positioned(
+                left: 16,
+                right: 16,
+                bottom: 12,
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      name,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 34,
+                        fontWeight: FontWeight.w900,
+                        letterSpacing: -0.9,
+                        height: 1.05,
+                      ),
+                    ),
+                    if (listenersLabel != null &&
+                        listenersLabel!.trim().isNotEmpty) ...[
+                      const SizedBox(height: 6),
+                      Text(
+                        listenersLabel!.trim(),
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.72),
+                          fontSize: 13.5,
+                          fontWeight: FontWeight.w400,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+            ],
+          ),
+        ),
+        // Official YTM Artist Action Row: Aleatorio (solid white) + Radio (outlined) + Suscribirse
+        Padding(
+          padding: const EdgeInsets.fromLTRB(16, 6, 16, 6),
+          child: Row(
+            children: [
+              Expanded(
+                child: Material(
+                  key: const ValueKey('artist-play-all'),
+                  color: canPlay ? Colors.white : Colors.white24,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: canPlay && !busy
+                        ? () {
+                            HapticFeedback.lightImpact();
+                            onPlayAll();
+                          }
+                        : null,
+                    child: SizedBox(
+                      height: 40,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          if (busy)
+                            const SizedBox(
+                              width: 16,
+                              height: 16,
+                              child: CircularProgressIndicator(
+                                strokeWidth: 2,
+                                color: Colors.black,
+                              ),
+                            )
+                          else
+                            const Icon(
+                              Icons.shuffle_rounded,
+                              color: Colors.black,
+                              size: 19,
+                            ),
+                          const SizedBox(width: 7),
+                          const Text(
+                            'Aleatorio',
+                            style: TextStyle(
+                              color: Colors.black,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w700,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 10),
+              Expanded(
+                child: Material(
+                  key: const ValueKey('artist-radio'),
+                  color: Colors.white.withValues(alpha: 0.11),
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: canRadio && !busy
+                        ? () {
+                            HapticFeedback.selectionClick();
+                            onRadio();
+                          }
+                        : null,
+                    child: Container(
+                      height: 40,
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.22),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          Icon(
+                            Icons.sensors_rounded,
+                            color: Colors.white,
+                            size: 19,
+                          ),
+                          SizedBox(width: 7),
+                          Text(
+                            'Radio',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 14,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              if (showSubscription) ...[
+                const SizedBox(width: 10),
+                Material(
+                  key: const ValueKey('artist-subscribe'),
+                  color: subscribed
+                      ? Colors.white.withValues(alpha: 0.14)
+                      : Colors.transparent,
+                  borderRadius: BorderRadius.circular(999),
+                  child: InkWell(
+                    borderRadius: BorderRadius.circular(999),
+                    onTap: subscriptionBusy
+                        ? null
+                        : () {
+                            HapticFeedback.selectionClick();
+                            onSubscription();
+                          },
+                    child: Container(
+                      height: 40,
+                      padding: const EdgeInsets.symmetric(horizontal: 14),
+                      decoration: BoxDecoration(
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(
+                            alpha: subscribed ? 0.14 : 0.34,
+                          ),
+                        ),
+                      ),
+                      alignment: Alignment.center,
+                      child: Text(
+                        subscribed ? 'Suscrito' : 'Suscribirse',
+                        style: const TextStyle(
+                          color: Colors.white,
+                          fontSize: 13,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+        ),
+      ],
     );
   }
 }

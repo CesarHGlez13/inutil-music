@@ -5,7 +5,13 @@ import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../services/player/player_service.dart';
+import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import '../../../../services/youtube_music/playback/innertube_video_id.dart';
+import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/music_providers.dart';
+import '../providers/spotify_canvas_provider.dart';
+import '../providers/video_preview_provider.dart';
+import '../widgets/spotify_canvas_video.dart';
 import 'skin_data_bridge.dart';
 import 'skin_now_playing.dart';
 
@@ -50,6 +56,7 @@ class YouTubeMusicNowPlaying extends ConsumerStatefulWidget {
 class _YouTubeMusicNowPlayingState
     extends ConsumerState<YouTubeMusicNowPlaying> {
   _WaveSheetTab _sheetTab = _WaveSheetTab.none;
+  bool _videoMode = false;
 
   @override
   void didUpdateWidget(covariant YouTubeMusicNowPlaying oldWidget) {
@@ -77,15 +84,21 @@ class _YouTubeMusicNowPlayingState
         : 'Inutix Music';
     final position = snap?.position ?? Duration.zero;
     final isPlaying = snap?.wantsToPlay ?? false;
-    final settings = ref.watch(settingsControllerProvider).asData?.value;
-    final videoMode =
-        (settings?.spotifyCanvasEnabled ?? false) ||
-        (settings?.appleAnimatedArtworkEnabled ?? false);
 
-    final rawTint = widget.backdropColor ?? const Color(0xFF282828);
-    final topColor = Color.lerp(const Color(0xFF141414), rawTint, 0.54)!;
-    final midColor = Color.lerp(const Color(0xFF0A0A0A), rawTint, 0.28)!;
-    final sheetColor = Color.lerp(const Color(0xFF1A1A1A), rawTint, 0.22)!;
+    // Official YTM Now Playing uses a deep, uniform artwork-tinted dark
+    // surface from top to bottom (matching playstore_02.png), with a subtly
+    // lighter tinted bottom sheet drawer and translucent tinted Play button.
+    final rawTint = widget.backdropColor ?? const Color(0xFF3A2429);
+    final baseTint = Color.lerp(const Color(0xFF171315), rawTint, 0.28)!;
+    final bottomTint = Color.lerp(const Color(0xFF120F11), rawTint, 0.20)!;
+    final playCircleColor = Color.alphaBlend(
+      Colors.white.withValues(alpha: 0.13),
+      baseTint,
+    );
+    final sheetColor = Color.alphaBlend(
+      Colors.white.withValues(alpha: 0.085),
+      baseTint,
+    );
     final isSplitOpen = _sheetTab != _WaveSheetTab.none;
 
     return AnimatedContainer(
@@ -95,8 +108,7 @@ class _YouTubeMusicNowPlayingState
         gradient: LinearGradient(
           begin: Alignment.topCenter,
           end: Alignment.bottomCenter,
-          colors: [topColor, midColor, const Color(0xFF070707)],
-          stops: const [0.0, 0.54, 1.0],
+          colors: [baseTint, bottomTint],
         ),
       ),
       child: SafeArea(
@@ -266,22 +278,17 @@ class _YouTubeMusicNowPlayingState
                     ),
                     const Spacer(),
                     _WaveSongVideoPill(
-                      videoSelected: videoMode,
+                      videoSelected: _videoMode,
+                      activeColor: playCircleColor,
                       onSelectSong: () {
+                        if (!_videoMode) return;
                         HapticFeedback.selectionClick();
-                        final notifier = ref.read(
-                          settingsControllerProvider.notifier,
-                        );
-                        unawaited(notifier.setSpotifyCanvasEnabled(false));
-                        unawaited(notifier.setAppleAnimatedArtworkEnabled(false));
+                        setState(() => _videoMode = false);
                       },
                       onSelectVideo: () {
+                        if (_videoMode) return;
                         HapticFeedback.selectionClick();
-                        unawaited(
-                          ref
-                              .read(settingsControllerProvider.notifier)
-                              .setSpotifyCanvasEnabled(true),
-                        );
+                        setState(() => _videoMode = true);
                       },
                     ),
                     const Spacer(),
@@ -311,45 +318,73 @@ class _YouTubeMusicNowPlayingState
                 ),
               ),
 
-              // Swipeable centered rounded square artwork
+              // Swipeable centered 1:1 cover (Canción) or real 16:9 music video (Video)
               Expanded(
-                child: Padding(
-                  padding: const EdgeInsets.fromLTRB(26, 10, 26, 10),
+                child: GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onHorizontalDragEnd: (details) {
+                    final v = details.primaryVelocity ?? 0;
+                    if (v < -250) {
+                      HapticFeedback.selectionClick();
+                      unawaited(widget.actions.playNext());
+                    } else if (v > 250) {
+                      HapticFeedback.selectionClick();
+                      unawaited(widget.actions.playPrevious());
+                    }
+                  },
                   child: Center(
-                    child: GestureDetector(
-                      onTap: widget.actions.openArtworkStyleSheet,
-                      onHorizontalDragEnd: (details) {
-                        final v = details.primaryVelocity ?? 0;
-                        if (v < -250) {
-                          HapticFeedback.selectionClick();
-                          unawaited(widget.actions.playNext());
-                        } else if (v > 250) {
-                          HapticFeedback.selectionClick();
-                          unawaited(widget.actions.playPrevious());
-                        }
-                      },
-                      child: AspectRatio(
-                        aspectRatio: 1,
-                        child: Container(
-                          decoration: BoxDecoration(
-                            borderRadius: BorderRadius.circular(12),
-                            boxShadow: [
-                              BoxShadow(
-                                color: Colors.black.withValues(alpha: 0.42),
-                                blurRadius: 30,
-                                offset: const Offset(0, 14),
+                    child: AnimatedSwitcher(
+                      duration: const Duration(milliseconds: 280),
+                      switchInCurve: Curves.easeOutCubic,
+                      switchOutCurve: Curves.easeInCubic,
+                      child: _videoMode
+                          ? _WaveVideoStage(
+                              key: const ValueKey('wave-video-stage'),
+                              snapshot: snap,
+                              artworkSource: widget.artworkSource,
+                              artworkFallback: widget.artworkFallback,
+                              visible: widget.visible,
+                              isPlaying: isPlaying,
+                              onSwitchToSong: () {
+                                HapticFeedback.selectionClick();
+                                setState(() => _videoMode = false);
+                              },
+                            )
+                          : Padding(
+                              key: const ValueKey('wave-song-artwork'),
+                              padding: const EdgeInsets.fromLTRB(
+                                26,
+                                10,
+                                26,
+                                10,
                               ),
-                            ],
-                          ),
-                          child: SkinNowPlayingArtwork(
-                            snapshot: snap,
-                            artworkSource: widget.artworkSource,
-                            artworkFallbackSource: widget.artworkFallback,
-                            visible: widget.visible,
-                            borderRadius: 12,
-                          ),
-                        ),
-                      ),
+                              child: GestureDetector(
+                                onTap: widget.actions.openArtworkStyleSheet,
+                                child: AspectRatio(
+                                  aspectRatio: 1,
+                                  child: Container(
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(10),
+                                      boxShadow: [
+                                        BoxShadow(
+                                          color: Colors.black.withValues(
+                                            alpha: 0.36,
+                                          ),
+                                          blurRadius: 28,
+                                          offset: const Offset(0, 12),
+                                        ),
+                                      ],
+                                    ),
+                                    child: SkinArtwork(
+                                      source: widget.artworkSource,
+                                      fallbackSource: widget.artworkFallback,
+                                      borderRadius: 10,
+                                      cacheWidth: 960,
+                                    ),
+                                  ),
+                                ),
+                              ),
+                            ),
                     ),
                   ),
                 ),
@@ -358,40 +393,43 @@ class _YouTubeMusicNowPlayingState
               // Left-aligned bold Title (tap -> Album) & Artist (tap -> Artist)
               Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 24),
-                child: Column(
-                  crossAxisAlignment: CrossAxisAlignment.start,
-                  children: [
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => unawaited(widget.actions.openAlbum()),
-                      child: Text(
-                        title,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 22,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.4,
+                child: SizedBox(
+                  width: double.infinity,
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => unawaited(widget.actions.openAlbum()),
+                        child: Text(
+                          title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            color: Colors.white,
+                            fontSize: 23,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.4,
+                          ),
                         ),
                       ),
-                    ),
-                    const SizedBox(height: 3),
-                    GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () => unawaited(widget.actions.openArtist()),
-                      child: Text(
-                        artist,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.72),
-                          fontSize: 15.5,
-                          fontWeight: FontWeight.w400,
+                      const SizedBox(height: 3),
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () => unawaited(widget.actions.openArtist()),
+                        child: Text(
+                          artist,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.72),
+                            fontSize: 15.5,
+                            fontWeight: FontWeight.w400,
+                          ),
                         ),
                       ),
-                    ),
-                  ],
+                    ],
+                  ),
                 ),
               ),
 
@@ -399,7 +437,7 @@ class _YouTubeMusicNowPlayingState
 
               // Signature 2026 YTM Horizontal Scrollable Glass Pill Action Carousel
               SizedBox(
-                height: 38,
+                height: 35,
                 child: ListView(
                   scrollDirection: Axis.horizontal,
                   padding: const EdgeInsets.symmetric(horizontal: 24),
@@ -408,7 +446,7 @@ class _YouTubeMusicNowPlayingState
                     // Official YTM combined [👍 | 👎] split pill
                     Container(
                       decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.12),
+                        color: Colors.white.withValues(alpha: 0.11),
                         borderRadius: BorderRadius.circular(999),
                       ),
                       child: Row(
@@ -423,7 +461,7 @@ class _YouTubeMusicNowPlayingState
                               unawaited(widget.actions.toggleFavorite());
                             },
                             child: Padding(
-                              padding: const EdgeInsets.fromLTRB(14, 0, 12, 0),
+                              padding: const EdgeInsets.fromLTRB(13, 0, 11, 0),
                               child: Row(
                                 children: [
                                   Icon(
@@ -431,14 +469,14 @@ class _YouTubeMusicNowPlayingState
                                         ? Icons.thumb_up_rounded
                                         : Icons.thumb_up_outlined,
                                     color: Colors.white,
-                                    size: 18,
+                                    size: 16.5,
                                   ),
                                   const SizedBox(width: 6),
                                   const Text(
                                     'Me gusta',
                                     style: TextStyle(
                                       color: Colors.white,
-                                      fontSize: 13,
+                                      fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
@@ -448,8 +486,8 @@ class _YouTubeMusicNowPlayingState
                           ),
                           Container(
                             width: 1,
-                            height: 20,
-                            color: Colors.white.withValues(alpha: 0.18),
+                            height: 18,
+                            color: Colors.white.withValues(alpha: 0.16),
                           ),
                           InkWell(
                             borderRadius: const BorderRadius.horizontal(
@@ -460,11 +498,11 @@ class _YouTubeMusicNowPlayingState
                               unawaited(widget.actions.playNext());
                             },
                             child: const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 12),
+                              padding: EdgeInsets.symmetric(horizontal: 11),
                               child: Icon(
                                 Icons.thumb_down_outlined,
                                 color: Colors.white,
-                                size: 18,
+                                size: 16.5,
                               ),
                             ),
                           ),
@@ -474,7 +512,7 @@ class _YouTubeMusicNowPlayingState
                     const SizedBox(width: 8),
                     _WaveActionChip(
                       icon: Icons.lyrics_outlined,
-                      label: 'Letras',
+                      label: 'Letra',
                       onTap: () => unawaited(widget.actions.openLyrics()),
                     ),
                     const SizedBox(width: 8),
@@ -485,7 +523,7 @@ class _YouTubeMusicNowPlayingState
                     ),
                     const SizedBox(width: 8),
                     _WaveActionChip(
-                      icon: Icons.ios_share_rounded,
+                      icon: Icons.reply_rounded,
                       label: 'Compartir',
                       onTap: () => unawaited(widget.actions.openShare()),
                     ),
@@ -542,11 +580,11 @@ class _YouTubeMusicNowPlayingState
                                 size: 36,
                               ),
                             ),
-                            const SizedBox(width: 16),
+                            const SizedBox(width: 14),
+                            // Official YTM translucent artwork-tinted circular Play/Pause with white icon
                             Material(
-                              color: Colors.white,
+                              color: playCircleColor,
                               shape: const CircleBorder(),
-                              elevation: 4,
                               child: InkWell(
                                 customBorder: const CircleBorder(),
                                 onTap: () {
@@ -560,13 +598,13 @@ class _YouTubeMusicNowPlayingState
                                     isPlaying
                                         ? Icons.pause_rounded
                                         : Icons.play_arrow_rounded,
-                                    color: Colors.black,
-                                    size: 38,
+                                    color: Colors.white,
+                                    size: 36,
                                   ),
                                 ),
                               ),
                             ),
-                            const SizedBox(width: 16),
+                            const SizedBox(width: 14),
                             IconButton(
                               onPressed: () {
                                 HapticFeedback.selectionClick();
@@ -598,7 +636,7 @@ class _YouTubeMusicNowPlayingState
 
               const SizedBox(height: 16),
 
-              // Official 2026 YTM Draggable Bottom Sheet Bar: A CONTINUACIÓN | LETRAS | SIMILARES
+              // Official YTM Draggable Bottom Sheet Bar: A CONTINUACIÓN | LETRA | SIMILARES
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onVerticalDragEnd: (details) {
@@ -611,14 +649,9 @@ class _YouTubeMusicNowPlayingState
                     bottom: MediaQuery.paddingOf(context).bottom + 6,
                   ),
                   decoration: BoxDecoration(
-                    color: sheetColor.withValues(alpha: 0.92),
+                    color: sheetColor,
                     borderRadius: const BorderRadius.vertical(
                       top: Radius.circular(18),
-                    ),
-                    border: Border(
-                      top: BorderSide(
-                        color: Colors.white.withValues(alpha: 0.08),
-                      ),
                     ),
                   ),
                   child: Column(
@@ -660,32 +693,35 @@ class _YouTubeMusicNowPlayingState
 class _WaveSongVideoPill extends StatelessWidget {
   const _WaveSongVideoPill({
     required this.videoSelected,
+    required this.activeColor,
     required this.onSelectSong,
     required this.onSelectVideo,
   });
 
   final bool videoSelected;
+  final Color activeColor;
   final VoidCallback onSelectSong;
   final VoidCallback onSelectVideo;
 
   @override
   Widget build(BuildContext context) {
     return Container(
-      padding: const EdgeInsets.all(3),
+      padding: const EdgeInsets.all(2.5),
       decoration: BoxDecoration(
         color: Colors.black.withValues(alpha: 0.34),
         borderRadius: BorderRadius.circular(999),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
       ),
       child: Row(
         mainAxisSize: MainAxisSize.min,
         children: [
           _segment(
+            key: const ValueKey('wave-mode-song'),
             label: 'Canción',
             selected: !videoSelected,
             onTap: onSelectSong,
           ),
           _segment(
+            key: const ValueKey('wave-mode-video'),
             label: 'Video',
             selected: videoSelected,
             onTap: onSelectVideo,
@@ -696,28 +732,211 @@ class _WaveSongVideoPill extends StatelessWidget {
   }
 
   Widget _segment({
+    required Key key,
     required String label,
     required bool selected,
     required VoidCallback onTap,
   }) {
     return GestureDetector(
+      key: key,
       onTap: onTap,
       child: AnimatedContainer(
         duration: const Duration(milliseconds: 180),
-        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 6),
+        padding: const EdgeInsets.symmetric(horizontal: 14, vertical: 5.5),
         decoration: BoxDecoration(
-          color: selected
-              ? Colors.white.withValues(alpha: 0.22)
-              : Colors.transparent,
+          color: selected ? activeColor : Colors.transparent,
           borderRadius: BorderRadius.circular(999),
         ),
         child: Text(
           label,
           style: TextStyle(
-            color: selected ? Colors.white : Colors.white.withValues(alpha: 0.62),
+            color: selected ? Colors.white : Colors.white.withValues(alpha: 0.68),
             fontSize: 12.5,
             fontWeight: selected ? FontWeight.w700 : FontWeight.w500,
           ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Real 16:9 widescreen music video stage for Wave's `Canción | Video` toggle.
+/// Resolves the track's verified official YouTube music video (via
+/// [trackVideoPreviewProvider]) and falls back cleanly to Apple animated
+/// artwork or Spotify Canvas without ever interrupting audio playback.
+class _WaveVideoStage extends ConsumerWidget {
+  const _WaveVideoStage({
+    required this.snapshot,
+    required this.artworkSource,
+    required this.artworkFallback,
+    required this.visible,
+    required this.isPlaying,
+    required this.onSwitchToSong,
+    super.key,
+  });
+
+  final PlayerSnapshot? snapshot;
+  final String? artworkSource;
+  final String? artworkFallback;
+  final bool visible;
+  final bool isPlaying;
+  final VoidCallback onSwitchToSong;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final snap = snapshot;
+    final title = (snap?.title ?? '').trim();
+    final artist = (snap?.artist ?? '').trim();
+    final extractedVideoId =
+        InnerTubeVideoId.extract(snap?.trackId ?? '')?.value ??
+        InnerTubeVideoId.extract(snap?.sourceUrl ?? '')?.value ??
+        snap?.trackId;
+
+    Uri? videoUrl;
+    var loading = false;
+
+    if (visible && title.isNotEmpty) {
+      final previewAsync = ref.watch(
+        trackVideoPreviewProvider((
+          title: title,
+          artist: artist,
+          videoId: extractedVideoId,
+        )),
+      );
+      videoUrl = previewAsync.value?.videoUrl;
+      loading = previewAsync.isLoading;
+
+      if (videoUrl == null && !previewAsync.isLoading) {
+        final appleAsync = ref.watch(
+          appleAnimatedArtworkUrlProvider((
+            title: title,
+            artist: artist,
+            album: snap?.album ?? '',
+            preferVertical: false,
+          )),
+        );
+        videoUrl = appleAsync.value;
+        if (appleAsync.isLoading) {
+          loading = true;
+        }
+      }
+
+      if (videoUrl == null && !loading) {
+        final canvasAsync = ref.watch(
+          spotifyCanvasUrlProvider(
+            SpotifyCanvasTrack(
+              title,
+              artist,
+              snap?.duration ?? Duration.zero,
+            ),
+          ),
+        );
+        videoUrl = canvasAsync.value;
+        if (canvasAsync.isLoading) {
+          loading = true;
+        }
+      }
+    }
+
+    return AspectRatio(
+      aspectRatio: 16 / 9,
+      child: Container(
+        color: Colors.black,
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            // Soft cover backdrop visible while video buffers or if unavailable
+            Opacity(
+              opacity: videoUrl != null ? 0.25 : 0.45,
+              child: SkinArtwork(
+                source: artworkSource,
+                fallbackSource: artworkFallback,
+                borderRadius: 0,
+                cacheWidth: 960,
+              ),
+            ),
+            if (videoUrl != null)
+              SpotifyCanvasVideo(
+                key: ValueKey('wave-video-${snap?.trackId ?? title}-$videoUrl'),
+                url: videoUrl,
+                isPlaying: isPlaying && visible,
+                identity: 'wave-video:${snap?.trackId ?? title}',
+                coverPath: artworkSource,
+              ),
+            if (loading && videoUrl == null)
+              Center(
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 10,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.62),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      SizedBox(
+                        width: 15,
+                        height: 15,
+                        child: CircularProgressIndicator(
+                          strokeWidth: 2,
+                          color: Colors.white,
+                        ),
+                      ),
+                      SizedBox(width: 9),
+                      Text(
+                        'Cargando video...',
+                        style: TextStyle(
+                          color: Colors.white,
+                          fontSize: 12.5,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              )
+            else if (!loading && videoUrl == null)
+              Center(
+                child: GestureDetector(
+                  onTap: onSwitchToSong,
+                  child: Container(
+                    padding: const EdgeInsets.symmetric(
+                      horizontal: 16,
+                      vertical: 10,
+                    ),
+                    decoration: BoxDecoration(
+                      color: Colors.black.withValues(alpha: 0.68),
+                      borderRadius: BorderRadius.circular(999),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.16),
+                      ),
+                    ),
+                    child: const Row(
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Icon(
+                          Icons.videocam_off_outlined,
+                          color: Colors.white70,
+                          size: 18,
+                        ),
+                        SizedBox(width: 8),
+                        Text(
+                          'Sin video disponible · Volver a Canción',
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 12.5,
+                            fontWeight: FontWeight.w600,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ),
+              ),
+          ],
         ),
       ),
     );
@@ -738,7 +957,7 @@ class _WaveActionChip extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     return Material(
-      color: Colors.white.withValues(alpha: 0.12),
+      color: Colors.white.withValues(alpha: 0.11),
       borderRadius: BorderRadius.circular(999),
       child: InkWell(
         borderRadius: BorderRadius.circular(999),
@@ -747,17 +966,17 @@ class _WaveActionChip extends StatelessWidget {
           onTap();
         },
         child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 14),
+          padding: const EdgeInsets.symmetric(horizontal: 13),
           child: Row(
             mainAxisSize: MainAxisSize.min,
             children: [
-              Icon(icon, color: Colors.white, size: 18),
+              Icon(icon, color: Colors.white, size: 16.5),
               const SizedBox(width: 6),
               Text(
                 label,
                 style: const TextStyle(
                   color: Colors.white,
-                  fontSize: 13,
+                  fontSize: 12.5,
                   fontWeight: FontWeight.w600,
                 ),
               ),
@@ -807,9 +1026,9 @@ class _WaveExpandableSeekBarState extends State<_WaveExpandableSeekBar> {
       children: [
         SliderTheme(
           data: SliderTheme.of(context).copyWith(
-            trackHeight: dragging ? 7.0 : 3.2,
+            trackHeight: dragging ? 6.0 : 2.2,
             activeTrackColor: Colors.white,
-            inactiveTrackColor: Colors.white.withValues(alpha: 0.24),
+            inactiveTrackColor: Colors.white.withValues(alpha: 0.22),
             thumbColor: Colors.white,
             overlayShape: const RoundSliderOverlayShape(overlayRadius: 14),
             thumbShape: RoundSliderThumbShape(
@@ -920,7 +1139,7 @@ class _WaveBottomTabBar extends StatelessWidget {
     return Row(
       children: [
         _tab('A CONTINUACIÓN', activeTab == _WaveSheetTab.upNext, onSelectUpNext),
-        _tab('LETRAS', false, onSelectLyrics),
+        _tab('LETRA', false, onSelectLyrics),
         _tab('SIMILARES', activeTab == _WaveSheetTab.related, onSelectRelated),
       ],
     );

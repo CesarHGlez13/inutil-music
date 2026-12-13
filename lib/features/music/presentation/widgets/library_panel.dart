@@ -190,6 +190,7 @@ class LibraryPanel extends ConsumerStatefulWidget {
     required this.onOpenPlayer,
     this.navigationController,
     this.bottomContentPadding = 0,
+    this.onOpenSearch,
     this.onOpenSettings,
     super.key,
   });
@@ -197,6 +198,7 @@ class LibraryPanel extends ConsumerStatefulWidget {
   final VoidCallback onOpenPlayer;
   final LibraryNavigationController? navigationController;
   final double bottomContentPadding;
+  final VoidCallback? onOpenSearch;
   final VoidCallback? onOpenSettings;
 
   @override
@@ -378,6 +380,7 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
                 onCreatePlaylist: () => _showCreateDialog(context),
                 onOpenArtist: _openSubscribedArtist,
                 onOpenPlayer: widget.onOpenPlayer,
+                onOpenSearch: widget.onOpenSearch,
                 onOpenSettings: widget.onOpenSettings,
               ),
               _ => _LibraryRootView(

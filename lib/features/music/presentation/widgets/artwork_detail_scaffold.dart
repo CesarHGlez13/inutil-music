@@ -55,6 +55,8 @@ class _ArtworkDetailScaffoldState extends State<ArtworkDetailScaffold> {
         SurfaceBackgroundMode.accent;
     final isApple =
         appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic;
+    final isWave =
+        appInterfaceThemeFor(context) == AppInterfaceTheme.youtubeMusic;
     final backButton = isApple && !widget.closeButton
         ? Tooltip(
             message:
@@ -74,6 +76,21 @@ class _ArtworkDetailScaffoldState extends State<ArtworkDetailScaffold> {
                   color: AppleMusicPalette.of(context).onSurface,
                 ),
               ),
+            ),
+          )
+        : isWave && !widget.closeButton
+        ? IconButton(
+            key: widget.backButtonKey,
+            tooltip:
+                widget.backTooltip ??
+                MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
+            padding: EdgeInsets.zero,
+            constraints: const BoxConstraints.tightFor(width: 40, height: 40),
+            icon: const Icon(
+              Icons.chevron_left_rounded,
+              size: 30,
+              color: Colors.white,
             ),
           )
         : IconButton.filledTonal(
@@ -151,7 +168,9 @@ class _ArtworkDetailScaffoldState extends State<ArtworkDetailScaffold> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (accent || (isApple && !widget.closeButton))
+                      if (accent ||
+                          (isApple && !widget.closeButton) ||
+                          (isWave && !widget.closeButton))
                         backButton
                       else
                         AppInsetHeaderSurface(
