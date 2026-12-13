@@ -822,35 +822,32 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
 
     final isOriginalInterface = state.interfaceTheme.isOriginal;
     final appearanceItems = <Widget>[
-      if (_matchesSettingsQuery(
-        query,
-        'interfaz skins glass studio wave apariencia theme skins interface',
-      ))
+      if (!isOriginalInterface &&
+          _matchesSettingsQuery(
+            query,
+            'interfaz skins glass studio wave apariencia theme skins interface',
+          ))
         _SettingsEntryCard(
           key: const ValueKey('settings-card-interface-theme'),
           glyph: InutilGlyph.palette,
           title: strings.choose('Interfaz de la app', 'App interface'),
-          subtitle: isOriginalInterface
-              ? strings.choose(
-                  'Cambia entre Glass, Studio o Wave — o vuelve a la interfaz original',
-                  'Switch between Glass, Studio or Wave — or return to the original interface',
-                )
-              : '${state.interfaceTheme.displayName} · ${strings.choose('Cambia de interfaz o vuelve a la original', 'Switch interface or return to original')}',
+          subtitle:
+              '${state.interfaceTheme.displayName} · ${strings.choose('Cambia entre Inutix, Glass, Studio o Wave', 'Switch between Inutix, Glass, Studio or Wave')}',
           onTap: () => _openRoute(_SettingsRoute.appearance),
         ),
       if (isOriginalInterface &&
           _matchesSettingsQuery(
             query,
-            '${strings.appearance} tema oscuro claro acento color mini reproductor canvas portada animada apariencia theme accent mini player',
+            '${strings.appearance} interfaz skins glass studio wave tema oscuro claro acento color mini reproductor canvas portada animada apariencia theme accent mini player',
           ))
         _SettingsEntryCard(
           key: const ValueKey('settings-card-appearance'),
           glyph: InutilGlyph.palette,
           title: strings.appearance,
           subtitle:
+              '${state.interfaceTheme.displayName} · '
               '${strings.themeModeLabel(state.themeMode)} · '
-              '${strings.accentLabel(state.accent)} · '
-              '${strings.miniPlayerModeLabel(state.miniPlayerMode)}',
+              '${strings.accentLabel(state.accent)}',
           onTap: () => _openRoute(_SettingsRoute.appearance),
         ),
       if (_matchesSettingsQuery(

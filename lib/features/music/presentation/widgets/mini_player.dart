@@ -16,6 +16,7 @@ import '../../../../core/constants/app_constants.dart';
 import '../../../../core/firebase/firebase_sync_providers.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/theme/inutix_seasonal_theme.dart';
@@ -314,6 +315,10 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final settings = ref.watch(settingsControllerProvider).value;
     final controller = ref.read(settingsControllerProvider.notifier);
+    final currentInterface =
+        settings?.interfaceTheme ?? AppInterfaceTheme.original;
+    final isOriginalInterface = currentInterface.isOriginal;
+    final currentThemeMode = settings?.themeMode ?? AppThemeMode.system;
     final currentTheme =
         settings?.appVisualTheme ?? AppVisualTheme.carbonNeutral;
     final currentSurface =
@@ -330,7 +335,9 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
     final effectiveRegion = ref.watch(effectiveSeasonalCountryCodeProvider);
     final resolvedSeasonal = ref.watch(activeSeasonalThemeProvider);
     final currentMode = settings?.miniPlayerMode ?? MiniPlayerMode.capsule;
-    final activeAccent = currentTheme.primaryAccent;
+    final activeAccent = isOriginalInterface
+        ? currentTheme.primaryAccent
+        : currentInterface.primaryAccent;
     final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
 
     return ConstrainedBox(
@@ -372,7 +379,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                             ),
                             SizedBox(height: 1),
                             Text(
-                              'Vista previa en vivo de los cambios',
+                              'Interfaz, temas y vista previa en vivo',
                               style: TextStyle(
                                 color: Color(0xFF9E9EA8),
                                 fontSize: 12.2,
@@ -394,18 +401,83 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
               ),
             ),
             // Sticky live preview so the user sees every change immediately
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-              child: _LiveAppearancePreview(
-                visualTheme: currentTheme,
-                surfaceMode: currentSurface,
-                shapeStyle: currentShape,
-                miniMode: currentMode,
-                effectStyle: currentEffect,
-                seasonalTheme: resolvedSeasonal,
-                seasonalCountryCode: effectiveRegion,
+            if (isOriginalInterface)
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: _LiveAppearancePreview(
+                  visualTheme: currentTheme,
+                  surfaceMode: currentSurface,
+                  shapeStyle: currentShape,
+                  miniMode: currentMode,
+                  effectStyle: currentEffect,
+                  seasonalTheme: resolvedSeasonal,
+                  seasonalCountryCode: effectiveRegion,
+                ),
+              )
+            else
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 14,
+                    vertical: 12,
+                  ),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(16),
+                    color: currentInterface.surfaceColor,
+                    border: Border.all(
+                      color: currentInterface.primaryAccent.withValues(
+                        alpha: 0.45,
+                      ),
+                    ),
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 34,
+                        height: 34,
+                        decoration: BoxDecoration(
+                          color: currentInterface.primaryAccent.withValues(
+                            alpha: 0.18,
+                          ),
+                          borderRadius: BorderRadius.circular(10),
+                        ),
+                        child: Icon(
+                          Icons.auto_awesome_rounded,
+                          color: currentInterface.primaryAccent,
+                          size: 18,
+                        ),
+                      ),
+                      const SizedBox(width: 12),
+                      Expanded(
+                        child: Column(
+                          crossAxisAlignment: CrossAxisAlignment.start,
+                          children: [
+                            Text(
+                              'Interfaz activa: ${currentInterface.displayName}',
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 13.5,
+                                fontWeight: FontWeight.w800,
+                              ),
+                            ),
+                            const SizedBox(height: 2),
+                            Text(
+                              currentInterface.subtitle,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
+                              style: TextStyle(
+                                color: Colors.white.withValues(alpha: 0.68),
+                                fontSize: 11.5,
+                              ),
+                            ),
+                          ],
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
               ),
-            ),
             Divider(
               height: 1,
               color: Colors.white.withValues(alpha: 0.08),
@@ -417,7 +489,188 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const _StudioSectionLabel('TEMA DE LA APP (NEUTROS)'),
+                    const _StudioSectionLabel('INTERFAZ DE LA APP'),
+                    const SizedBox(height: 10),
+                    GridView.builder(
+                      key: const ValueKey('studio-interface-theme-grid'),
+                      shrinkWrap: true,
+                      physics: const NeverScrollableScrollPhysics(),
+                      itemCount: AppInterfaceTheme.values.length,
+                      gridDelegate:
+                          const SliverGridDelegateWithFixedCrossAxisCount(
+                            crossAxisCount: 2,
+                            mainAxisSpacing: 10,
+                            crossAxisSpacing: 10,
+                            childAspectRatio: 2.25,
+                          ),
+                      itemBuilder: (context, index) {
+                        final option = AppInterfaceTheme.values[index];
+                        final selected = currentInterface == option;
+                        final swatch = option == AppInterfaceTheme.appleMusic
+                            ? const Color(0xFF0A84FF)
+                            : option == AppInterfaceTheme.tidal
+                            ? const Color(0xFF34D399)
+                            : option == AppInterfaceTheme.youtubeMusic
+                            ? const Color(0xFFFF2D55)
+                            : const Color(0xFFD4C5A9);
+                        return InkWell(
+                          key: ValueKey('studio-interface-${option.code}'),
+                          borderRadius: BorderRadius.circular(14),
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            unawaited(controller.setInterfaceTheme(option));
+                          },
+                          child: AnimatedContainer(
+                            duration: const Duration(milliseconds: 180),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 12,
+                              vertical: 10,
+                            ),
+                            decoration: BoxDecoration(
+                              borderRadius: BorderRadius.circular(14),
+                              color: selected
+                                  ? swatch.withValues(alpha: 0.16)
+                                  : currentTheme.surfaceElevatedDark,
+                              border: Border.all(
+                                color: selected
+                                    ? swatch
+                                    : Colors.white.withValues(alpha: 0.08),
+                                width: selected ? 1.6 : 0.9,
+                              ),
+                            ),
+                            child: Row(
+                              children: [
+                                Container(
+                                  width: 30,
+                                  height: 30,
+                                  decoration: BoxDecoration(
+                                    color: option.canvasColor,
+                                    borderRadius: BorderRadius.circular(9),
+                                    border: Border.all(
+                                      color: swatch.withValues(alpha: 0.65),
+                                    ),
+                                  ),
+                                  alignment: Alignment.center,
+                                  child: Container(
+                                    width: 11,
+                                    height: 11,
+                                    decoration: BoxDecoration(
+                                      color: swatch,
+                                      shape: BoxShape.circle,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 10),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    mainAxisAlignment: MainAxisAlignment.center,
+                                    children: [
+                                      Text(
+                                        option.displayName,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Colors.white,
+                                          fontSize: 13.2,
+                                          fontWeight: FontWeight.w800,
+                                        ),
+                                      ),
+                                      Text(
+                                        option.badgeLabel,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.58,
+                                          ),
+                                          fontSize: 11,
+                                        ),
+                                      ),
+                                    ],
+                                  ),
+                                ),
+                                if (selected)
+                                  Icon(
+                                    Icons.check_circle_rounded,
+                                    color: swatch,
+                                    size: 16,
+                                  ),
+                              ],
+                            ),
+                          ),
+                        );
+                      },
+                    ),
+                    if (currentInterface == AppInterfaceTheme.appleMusic) ...[
+                      const SizedBox(height: 18),
+                      const _StudioSectionLabel('MODO CLARO / OSCURO (GLASS)'),
+                      const SizedBox(height: 10),
+                      Row(
+                        children: [
+                          for (final mode in AppThemeMode.values) ...[
+                            if (mode != AppThemeMode.values.first)
+                              const SizedBox(width: 8),
+                            Expanded(
+                              child: _SurfaceOptionCard(
+                                title: switch (mode) {
+                                  AppThemeMode.system => 'Sistema',
+                                  AppThemeMode.light => 'Claro',
+                                  AppThemeMode.dark => 'Oscuro',
+                                },
+                                subtitle: switch (mode) {
+                                  AppThemeMode.system => 'Automático',
+                                  AppThemeMode.light => 'Liquid Light',
+                                  AppThemeMode.dark => 'Liquid Dark',
+                                },
+                                icon: switch (mode) {
+                                  AppThemeMode.system =>
+                                    Icons.settings_suggest_rounded,
+                                  AppThemeMode.light =>
+                                    Icons.light_mode_rounded,
+                                  AppThemeMode.dark => Icons.dark_mode_rounded,
+                                },
+                                selected: currentThemeMode == mode,
+                                accent: const Color(0xFF0A84FF),
+                                surface: currentTheme.surfaceElevatedDark,
+                                onTap: () {
+                                  HapticFeedback.selectionClick();
+                                  unawaited(controller.setThemeMode(mode));
+                                },
+                              ),
+                            ),
+                          ],
+                        ],
+                      ),
+                    ],
+                    if (!isOriginalInterface) ...[
+                      const SizedBox(height: 16),
+                      Container(
+                        padding: const EdgeInsets.symmetric(
+                          horizontal: 14,
+                          vertical: 12,
+                        ),
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(14),
+                          color: Colors.white.withValues(alpha: 0.05),
+                          border: Border.all(
+                            color: Colors.white.withValues(alpha: 0.08),
+                          ),
+                        ),
+                        child: Text(
+                          '${currentInterface.displayName} usa su propio estilo de superficies, barra y reproductor. Vuelve a Inutix Music arriba si quieres personalizar colores neutros, formas y efectos.',
+                          style: TextStyle(
+                            color: Colors.white.withValues(alpha: 0.72),
+                            fontSize: 12,
+                            height: 1.35,
+                          ),
+                        ),
+                      ),
+                    ],
+                    if (isOriginalInterface) ...[
+                    const SizedBox(height: 20),
+                    const _StudioSectionLabel('TEMA DE INUTIX (PALETAS)'),
                     const SizedBox(height: 10),
                     GridView.builder(
                       shrinkWrap: true,
@@ -969,6 +1222,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                         ],
                       ),
                     ],
+                    ],
                   ],
                 ),
               ),
@@ -1175,17 +1429,22 @@ class _LiveAppearancePreview extends StatelessWidget {
                   ),
                 ),
               ),
-              const Spacer(),
-              Text(
-                isLiquid
-                    ? 'Liquid Glass'
-                    : isTransparent
-                    ? 'Traslúcido'
-                    : 'Sólido neutro',
-                style: TextStyle(
-                  color: Colors.white.withValues(alpha: 0.48),
-                  fontSize: 10,
-                  fontWeight: FontWeight.w600,
+              const SizedBox(width: 6),
+              Expanded(
+                child: Text(
+                  isLiquid
+                      ? 'Liquid Glass'
+                      : isTransparent
+                      ? 'Traslúcido'
+                      : 'Sólido neutro',
+                  maxLines: 1,
+                  overflow: TextOverflow.ellipsis,
+                  textAlign: TextAlign.right,
+                  style: TextStyle(
+                    color: Colors.white.withValues(alpha: 0.48),
+                    fontSize: 10,
+                    fontWeight: FontWeight.w600,
+                  ),
                 ),
               ),
             ],

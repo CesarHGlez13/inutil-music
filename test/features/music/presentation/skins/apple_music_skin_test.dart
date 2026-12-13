@@ -2,9 +2,20 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/core/theme/app_interface_theme.dart';
+import 'package:inutil_music/features/music/presentation/providers/music_providers.dart';
 import 'package:inutil_music/features/music/presentation/skins/apple_sf_icons.dart';
 import 'package:inutil_music/features/music/presentation/skins/skin_bottom_navs.dart';
 import 'package:inutil_music/features/music/presentation/skins/skin_data_bridge.dart';
+import 'package:inutil_music/features/music/presentation/widgets/mini_player.dart';
+import 'package:shared_preferences/shared_preferences.dart';
+
+class _TestStudioSettingsController extends SettingsController {
+  @override
+  Future<SettingsState> build() async => const SettingsState(
+    downloadDirectory: '/tmp',
+    language: AppLanguage.spanish,
+  );
+}
 
 void main() {
   testWidgets('Apple Music iOS 26 bottom nav renders all 5 official tabs', (
@@ -265,4 +276,60 @@ void main() {
     await tester.pump();
     expect(tapped, isTrue);
   });
+
+  testWidgets(
+    'Apariencia y Superficies sheet exposes all 4 interfaces and hides original-only controls on non-original skins',
+    (tester) async {
+      SharedPreferences.setMockInitialValues({});
+      tester.view.physicalSize = const Size(1080, 2280);
+      tester.view.devicePixelRatio = 3.0;
+      addTearDown(tester.view.resetPhysicalSize);
+      addTearDown(tester.view.resetDevicePixelRatio);
+
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            settingsControllerProvider.overrideWith(
+              _TestStudioSettingsController.new,
+            ),
+          ],
+          child: MaterialApp(
+            home: Builder(
+              builder: (context) => Scaffold(
+                body: Center(
+                  child: ElevatedButton(
+                    onPressed: () => showInutixMiniPlayerStudioSheet(context),
+                    child: const Text('Abrir estudio'),
+                  ),
+                ),
+              ),
+            ),
+          ),
+        ),
+      );
+
+      await tester.tap(find.text('Abrir estudio'));
+      await tester.pumpAndSettle();
+
+      // Top section exposes all 4 interfaces directly from Apariencia y Superficies.
+      expect(find.text('INTERFAZ DE LA APP'), findsOneWidget);
+      expect(find.byKey(const ValueKey('studio-interface-original')), findsOneWidget);
+      expect(find.byKey(const ValueKey('studio-interface-apple_music')), findsOneWidget);
+      expect(find.byKey(const ValueKey('studio-interface-tidal')), findsOneWidget);
+      expect(find.byKey(const ValueKey('studio-interface-youtube_music')), findsOneWidget);
+      expect(find.text('TEMA DE INUTIX (PALETAS)'), findsOneWidget);
+
+      // Switching to Glass hides original-only palettes & exposes Glass Light/Dark selector.
+      await tester.tap(find.byKey(const ValueKey('studio-interface-apple_music')));
+      await tester.pumpAndSettle();
+      expect(find.text('MODO CLARO / OSCURO (GLASS)'), findsOneWidget);
+      expect(find.text('TEMA DE INUTIX (PALETAS)'), findsNothing);
+
+      // Switching to Wave hides both Glass Light/Dark and original-only palettes.
+      await tester.tap(find.byKey(const ValueKey('studio-interface-youtube_music')));
+      await tester.pumpAndSettle();
+      expect(find.text('MODO CLARO / OSCURO (GLASS)'), findsNothing);
+      expect(find.text('TEMA DE INUTIX (PALETAS)'), findsNothing);
+    },
+  );
 }

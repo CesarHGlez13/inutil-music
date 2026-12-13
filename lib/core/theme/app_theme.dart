@@ -211,7 +211,7 @@ enum AppVisualTheme {
     AppVisualTheme.carbonNeutral => 'Carbón',
     AppVisualTheme.inutixOriginal => 'Original',
     AppVisualTheme.pureBlackNeutral => 'Negro Puro',
-    AppVisualTheme.spotifyOled => 'Spotify',
+    AppVisualTheme.spotifyOled => 'Esmeralda',
   };
 
   String get subtitle => switch (this) {

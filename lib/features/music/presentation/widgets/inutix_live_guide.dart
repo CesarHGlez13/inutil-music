@@ -610,9 +610,9 @@ class _InutixLiveSpotlightOverlayState
       eyebrow: 'ESTUDIO VISUAL',
       title: '4 interfaces completas:\nInutix, Glass, Studio y Wave',
       body:
-          'Elige entre Inutix Music (con Carbón/OLED/Claro), Glass (Liquid Glass '
-          'claro y oscuro), Studio Hi-Fi FLAC o Wave con Marcado rápido 3×3 y '
-          'Vista Dual. Tu foto de perfil se muestra en todas y se respalda en la nube.',
+          'Toca Apariencia y Superficies (icono de paleta) o entra en Ajustes → '
+          'Interfaz de la app para cambiar al instante entre Inutix Music, Glass '
+          '(claro/oscuro), Studio Hi-Fi y Wave.',
       highlights: <String>[
         'Glass Liquid Light/Dark',
         'Wave 3×3 + Vista Dual',

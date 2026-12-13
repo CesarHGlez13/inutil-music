@@ -1486,6 +1486,17 @@ class _AppearanceSettings extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
+          _SettingsSectionPanel(
+            title: strings.choose('Interfaz de la app', 'App interface'),
+            children: const [
+              Padding(
+                key: ValueKey('interface-theme-selector-section'),
+                padding: EdgeInsets.fromLTRB(12, 6, 12, 12),
+                child: InterfaceThemeSelectorSection(),
+              ),
+            ],
+          ),
+          if (showThemeModeSelector) const SizedBox(height: appSectionGap),
           if (showThemeModeSelector)
             _SettingsSectionPanel(
               title: strings.theme,
@@ -1685,8 +1696,8 @@ class _AppearanceSettings extends ConsumerWidget {
               ],
             ],
           ),
-          const SizedBox(height: appSectionGap),
           if (onOpenLiveWidget != null) ...[
+            const SizedBox(height: appSectionGap),
             _SettingsSectionPanel(
               title: strings.liveWidget,
               children: [
@@ -1700,19 +1711,6 @@ class _AppearanceSettings extends ConsumerWidget {
               ],
             ),
           ],
-          const SizedBox(height: appSectionGap),
-          // Al final para no empujar `player-style-selector` fuera del
-          // viewport inicial en pantallas angostas (settings_navigation_test).
-          _SettingsSectionPanel(
-            title: 'Interfaz de la app',
-            children: const [
-              Padding(
-                key: ValueKey('interface-theme-selector-section'),
-                padding: EdgeInsets.fromLTRB(12, 6, 12, 12),
-                child: InterfaceThemeSelectorSection(),
-              ),
-            ],
-          ),
         ],
       ),
     );
