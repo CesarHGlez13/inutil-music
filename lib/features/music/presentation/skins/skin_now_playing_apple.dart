@@ -102,12 +102,14 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
         (snap?.repeatMode != null &&
             snap!.repeatMode != PlaybackRepeatMode.off);
     final screenSize = MediaQuery.sizeOf(context);
-    // Calibrated framing (~1.18× viewport width, 48–57% height) without
-    // artificial Transform.scale zoom so 3:4 Apple animated masters fit
-    // naturally at 1.0× and 1:1 covers stay balanced.
-    final fullBleedHeight = (screenSize.width * 1.18).clamp(
-      screenSize.height * 0.48,
-      screenSize.height * 0.57,
+    final topInset = MediaQuery.paddingOf(context).top;
+    // Lower the full-bleed cover cleanly below the status bar + drag grabber
+    // (~topInset + 22dp) with balanced height (~1.12× viewport width) so covers
+    // & 3:4 animated masters never sit too high or feel over-zoomed.
+    final fullBleedTop = topInset + 22.0;
+    final fullBleedHeight = (screenSize.width * 1.12).clamp(
+      screenSize.height * 0.44,
+      screenSize.height * 0.54,
     );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
@@ -154,61 +156,41 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
           //    the title & controls (matches official Apple Music iOS 26).
           if (usesFullBleedArt)
             Positioned(
-              top: 0,
+              top: fullBleedTop,
               left: 0,
               right: 0,
               height: fullBleedHeight,
               child: Opacity(
                 opacity: widget.hideArtwork ? 0 : 1,
-                child: Stack(
-                  fit: StackFit.expand,
-                  children: [
-                    GestureDetector(
-                      onTap: widget.actions.openArtworkStyleSheet,
-                      child: ShaderMask(
-                        shaderCallback: (rect) => const LinearGradient(
-                          begin: Alignment.topCenter,
-                          end: Alignment.bottomCenter,
-                          colors: [
-                            Colors.white,
-                            Colors.white,
-                            Color(0xB3FFFFFF),
-                            Colors.transparent,
-                          ],
-                          stops: [0.0, 0.66, 0.86, 1.0],
-                        ).createShader(rect),
-                        blendMode: BlendMode.dstIn,
-                        child: ClipRect(
-                          child: SkinNowPlayingArtwork(
-                            key: widget.artworkKey,
-                            snapshot: snap,
-                            artworkSource: widget.artworkSource,
-                            artworkFallbackSource: widget.artworkFallback,
-                            visible: widget.visible && !widget.hideArtwork,
-                            borderRadius: 0,
-                            preferVertical: true,
-                            autoFitInsetArtwork: false,
-                          ),
-                        ),
+                child: GestureDetector(
+                  onTap: widget.actions.openArtworkStyleSheet,
+                  child: ShaderMask(
+                    shaderCallback: (rect) => const LinearGradient(
+                      begin: Alignment.topCenter,
+                      end: Alignment.bottomCenter,
+                      colors: [
+                        Colors.transparent,
+                        Colors.white,
+                        Colors.white,
+                        Color(0xB3FFFFFF),
+                        Colors.transparent,
+                      ],
+                      stops: [0.0, 0.06, 0.72, 0.89, 1.0],
+                    ).createShader(rect),
+                    blendMode: BlendMode.dstIn,
+                    child: ClipRect(
+                      child: SkinNowPlayingArtwork(
+                        key: widget.artworkKey,
+                        snapshot: snap,
+                        artworkSource: widget.artworkSource,
+                        artworkFallbackSource: widget.artworkFallback,
+                        visible: widget.visible && !widget.hideArtwork,
+                        borderRadius: 0,
+                        preferVertical: true,
+                        autoFitInsetArtwork: false,
                       ),
                     ),
-                    // Subtle top status-bar & drag-pill contrast scrim.
-                    IgnorePointer(
-                      child: DecoratedBox(
-                        decoration: BoxDecoration(
-                          gradient: LinearGradient(
-                            begin: Alignment.topCenter,
-                            end: Alignment.bottomCenter,
-                            colors: [
-                              Colors.black.withValues(alpha: 0.24),
-                              Colors.transparent,
-                            ],
-                            stops: const [0.0, 0.16],
-                          ),
-                        ),
-                      ),
-                    ),
-                  ],
+                  ),
                 ),
               ),
             ),

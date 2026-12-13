@@ -27,6 +27,7 @@ import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.metadata.MetadataOutput
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.source.MergingMediaSource
 import androidx.media3.exoplayer.text.TextOutput
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
@@ -146,9 +147,19 @@ class InutilCanvasEnginePlugin :
         val shouldPlay = call.argument<Boolean>("playing") ?: true
         val looping = call.argument<Boolean>("looping") ?: true
         val allowShortStartOffset = call.argument<Boolean>("allowShortStartOffset") ?: false
+        val enableAudio = call.argument<Boolean>("enableAudio") ?: false
+        val audioUri = call.argument<String>("audioUri")?.trim()?.takeIf { it.isNotEmpty() }
         val rawHeaders = call.argument<Map<*, *>>("headers")
         val headers = buildMap<String, String> {
             rawHeaders?.forEach { (k, v) ->
+                if (k is String && v is String && k.isNotBlank() && v.isNotBlank()) {
+                    put(k, v)
+                }
+            }
+        }
+        val rawAudioHeaders = call.argument<Map<*, *>>("audioHeaders")
+        val audioHeaders = buildMap<String, String> {
+            rawAudioHeaders?.forEach { (k, v) ->
                 if (k is String && v is String && k.isNotBlank() && v.isNotBlank()) {
                     put(k, v)
                 }
@@ -167,6 +178,9 @@ class InutilCanvasEnginePlugin :
             surfaceProducer = producer,
             uri = uri,
             headers = headers,
+            audioUri = audioUri,
+            audioHeaders = audioHeaders,
+            enableAudio = enableAudio,
             startOffsetMs = startOffsetMs,
             durationHintMs = durationHintMs,
             initialPlaying = shouldPlay,
@@ -323,6 +337,9 @@ private class CanvasPlayerInstance(
     private val surfaceProducer: TextureRegistry.SurfaceProducer,
     uri: String,
     headers: Map<String, String>,
+    audioUri: String?,
+    audioHeaders: Map<String, String>,
+    private val enableAudio: Boolean,
     private val startOffsetMs: Long,
     private val durationHintMs: Long,
     initialPlaying: Boolean,
@@ -382,36 +399,59 @@ private class CanvasPlayerInstance(
                 .build()
         }
 
-        val builder = ExoPlayer.Builder(context, VideoOnlyRenderersFactory(context))
+        val renderersFactory = if (enableAudio) {
+            DefaultRenderersFactory(context).setEnableDecoderFallback(true)
+        } else {
+            VideoOnlyRenderersFactory(context)
+        }
+        val audioAttributes = if (enableAudio) {
+            AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build()
+        } else {
+            AudioAttributes.DEFAULT
+        }
+        val builder = ExoPlayer.Builder(context, renderersFactory)
             .setPlaybackLooper(playbackLooper)
             .setLoadControl(loadControl)
-            .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
-            .setHandleAudioBecomingNoisy(false)
+            .setAudioAttributes(audioAttributes, /* handleAudioFocus = */ enableAudio)
+            .setHandleAudioBecomingNoisy(enableAudio)
             .setWakeMode(C.WAKE_MODE_NONE)
             .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
 
-        if (!isLocalFile && headers.isNotEmpty()) {
-            val userAgent = headers.entries.firstOrNull {
-                it.key.equals("user-agent", ignoreCase = true)
-            }?.value
+        fun buildMediaSourceFactory(reqHeaders: Map<String, String>): DefaultMediaSourceFactory {
             val httpFactory = DefaultHttpDataSource.Factory()
                 .setAllowCrossProtocolRedirects(true)
                 .setConnectTimeoutMs(10_000)
                 .setReadTimeoutMs(15_000)
-                .setDefaultRequestProperties(headers)
-            if (!userAgent.isNullOrBlank()) {
-                httpFactory.setUserAgent(userAgent)
+            if (reqHeaders.isNotEmpty()) {
+                httpFactory.setDefaultRequestProperties(reqHeaders)
+                val userAgent = reqHeaders.entries.firstOrNull {
+                    it.key.equals("user-agent", ignoreCase = true)
+                }?.value
+                if (!userAgent.isNullOrBlank()) {
+                    httpFactory.setUserAgent(userAgent)
+                }
             }
-            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
-            builder.setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+            return DefaultMediaSourceFactory(DefaultDataSource.Factory(context, httpFactory))
+        }
+
+        val videoSourceFactory = if (!isLocalFile) {
+            buildMediaSourceFactory(headers)
+        } else {
+            null
+        }
+        if (videoSourceFactory != null && audioUri == null) {
+            builder.setMediaSourceFactory(videoSourceFactory)
         }
 
         exoPlayer = builder.build()
 
-        exoPlayer.volume = 0f
+        exoPlayer.volume = if (enableAudio) 0f else 0f
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
             .buildUpon()
-            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, true)
+            .setTrackTypeDisabled(C.TRACK_TYPE_AUDIO, !enableAudio)
             .setTrackTypeDisabled(C.TRACK_TYPE_TEXT, true)
             .setTrackTypeDisabled(C.TRACK_TYPE_METADATA, true)
             .build()
@@ -427,8 +467,16 @@ private class CanvasPlayerInstance(
         }
 
         // Arranca silenciado para decodificar el primer frame (y saltar el intro
-        // si hay startOffset) antes de mostrar el video en pantalla.
-        exoPlayer.setMediaItem(MediaItem.fromUri(uri))
+        // si hay startOffset) antes de mostrar el video y activar su audio.
+        if (enableAudio && audioUri != null && videoSourceFactory != null) {
+            val videoMediaSource = videoSourceFactory.createMediaSource(MediaItem.fromUri(uri))
+            val audioMediaSource = buildMediaSourceFactory(
+                if (audioHeaders.isNotEmpty()) audioHeaders else headers,
+            ).createMediaSource(MediaItem.fromUri(audioUri))
+            exoPlayer.setMediaSource(MergingMediaSource(videoMediaSource, audioMediaSource))
+        } else {
+            exoPlayer.setMediaItem(MediaItem.fromUri(uri))
+        }
         exoPlayer.playWhenReady = true
     }
 
@@ -525,6 +573,13 @@ private class CanvasPlayerInstance(
             maybePublishReady()
         } else if (playbackState == Player.STATE_READY) {
             maybePublishReady()
+        } else if (playbackState == Player.STATE_ENDED && !looping) {
+            onEvent(
+                mapOf(
+                    "playerId" to id,
+                    "event" to "ended",
+                ),
+            )
         }
     }
 
@@ -616,11 +671,15 @@ private class CanvasPlayerInstance(
             return
         }
         readySent = true
+        if (enableAudio) {
+            exoPlayer.volume = 1f
+        }
         if (desiredPlaying) {
             if (!exoPlayer.isPlaying) exoPlayer.play()
         } else {
             exoPlayer.pause()
         }
+        val durationMs = exoPlayer.duration.let { if (it > 0L) it else durationHintMs }
         onEvent(
             mapOf(
                 "playerId" to id,
@@ -628,6 +687,7 @@ private class CanvasPlayerInstance(
                 "width" to size.width.toDouble(),
                 "height" to size.height.toDouble(),
                 "rotation" to resolveRotationDegrees(size),
+                "durationMs" to durationMs,
             ),
         )
     }

@@ -61,6 +61,9 @@ class InutilCanvasEngine {
     required Duration durationHint,
     required bool playing,
     Map<String, String> headers = const <String, String>{},
+    Uri? audioUri,
+    Map<String, String> audioHeaders = const <String, String>{},
+    bool enableAudio = false,
     bool looping = true,
     bool allowShortStartOffset = false,
   }) async {
@@ -77,9 +80,12 @@ class InutilCanvasEngine {
         'startOffsetMs': startOffset.inMilliseconds,
         'durationHintMs': durationHint.inMilliseconds,
         'playing': playing,
+        'enableAudio': enableAudio,
         'looping': looping,
         'allowShortStartOffset': allowShortStartOffset,
         if (headers.isNotEmpty) 'headers': headers,
+        if (audioUri != null) 'audioUri': audioUri.toString(),
+        if (audioHeaders.isNotEmpty) 'audioHeaders': audioHeaders,
       });
       if (result == null) {
         throw PlatformException(
@@ -151,6 +157,7 @@ class InutilCanvasController {
   StreamSubscription<Map<dynamic, dynamic>>? _subscription;
   VoidCallback? onReady;
   VoidCallback? onSizeChanged;
+  VoidCallback? onEnded;
   VoidCallback? onError;
 
   bool _ready = false;
@@ -158,12 +165,14 @@ class InutilCanvasController {
   bool _disposed = false;
   Size _size = Size.zero;
   int _rotation = 0;
+  Duration _duration = Duration.zero;
 
   bool get isReady => _ready;
   bool get hasFailed => _failed;
   bool get isDisposed => _disposed;
   Size get size => _size;
   int get rotationDegrees => _rotation;
+  Duration get duration => _duration;
 
   void _handleEvent(Map<dynamic, dynamic> event) {
     if (_disposed) return;
@@ -176,6 +185,8 @@ class InutilCanvasController {
           (event['height'] as num?)?.toDouble() ?? 0,
         );
         _rotation = (event['rotation'] as num?)?.toInt() ?? 0;
+        final durMs = (event['durationMs'] as num?)?.toInt() ?? 0;
+        if (durMs > 0) _duration = Duration(milliseconds: durMs);
         _ready = true;
         _failed = false;
         onReady?.call();
@@ -187,6 +198,9 @@ class InutilCanvasController {
         );
         _rotation = (event['rotation'] as num?)?.toInt() ?? _rotation;
         onSizeChanged?.call();
+        break;
+      case 'ended':
+        onEnded?.call();
         break;
       case 'error':
         _ready = false;
@@ -216,6 +230,7 @@ class InutilCanvasController {
     _disposed = true;
     onReady = null;
     onSizeChanged = null;
+    onEnded = null;
     onError = null;
     final sub = _subscription;
     _subscription = null;

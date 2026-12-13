@@ -169,6 +169,8 @@ class SkinnedPlayerActions {
   };
 
   Future<void> togglePlayPause() => controller.togglePlayPause();
+  Future<void> pauseAudio() => controller.pause(notifyPeer: false);
+  Future<void> resumeAudio() => controller.resume();
   Future<void> playNext() => controller.playNext();
   Future<void> playPrevious() => controller.playPrevious();
   Future<void> seek(Duration position) => controller.seek(position);

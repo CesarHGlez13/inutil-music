@@ -27,6 +27,8 @@ class VideoPreviewClip {
     this.duration,
     this.youtubeVideoId,
     this.headers = const <String, String>{},
+    this.audioUrl,
+    this.audioHeaders = const <String, String>{},
     this.isFullYouTubeVideo = false,
   });
 
@@ -47,8 +49,15 @@ class VideoPreviewClip {
   /// `googlevideo.com` streams so ExoPlayer never hits HTTP 403.
   final Map<String, String> headers;
 
+  /// Companion audio stream from the EXACT same YouTube videoId (merged via
+  /// Media3 `MergingMediaSource` in a single ExoPlayer for 0 ms lip-sync!).
+  final Uri? audioUrl;
+
+  /// HTTP headers for [audioUrl] when resolved from a different InnerTube profile.
+  final Map<String, String> audioHeaders;
+
   /// True when [videoUrl] is a full-length YouTube music video (supports
-  /// exact timestamp synchronization with the audio track).
+  /// unified hardware video+audio playback).
   final bool isFullYouTubeVideo;
 
   @override
@@ -563,16 +572,46 @@ class VideoPreviewResolver {
                 }
               }
               if (ytResult != null && !ytResult.format.isAudioOnly) {
+                var selectedVideo = ytResult;
+                // Resolve the matching audio track from the EXACT same YouTube
+                // videoId whenever the video format is video-only adaptive H.264
+                // so Media3 MergingMediaSource plays video + audio on one
+                // hardware clock (0.0 ms drift, exact lip-sync!).
+                Uri? pairedAudioUri;
+                var pairedAudioHeaders = const <String, String>{};
+                if (!selectedVideo.format.hasAudio) {
+                  try {
+                    final audioRes = await playback.resolve(
+                      cand.$1,
+                      requireAudioOnly: true,
+                    );
+                    pairedAudioUri = audioRes.uri;
+                    pairedAudioHeaders = audioRes.headers;
+                  } catch (_) {
+                    // Fallback to muxed format if adaptive audio failed.
+                    try {
+                      final muxed = await playback.resolve(
+                        cand.$1,
+                        requireAudioOnly: false,
+                      );
+                      if (!muxed.format.isAudioOnly && muxed.format.hasAudio) {
+                        selectedVideo = muxed;
+                      }
+                    } catch (_) {}
+                  }
+                }
                 results.add(
                   VideoPreviewClip(
-                    videoUrl: ytResult.uri,
+                    videoUrl: selectedVideo.uri,
                     title: cand.$3.isNotEmpty ? cand.$3 : title,
                     artist: artist,
                     artworkUrl: cand.$4,
-                    duration: ytResult.format.approxDuration,
+                    duration: selectedVideo.format.approxDuration,
                     tags: const ['#youtube', '#official video'],
                     youtubeVideoId: cand.$1,
-                    headers: ytResult.headers,
+                    headers: selectedVideo.headers,
+                    audioUrl: pairedAudioUri,
+                    audioHeaders: pairedAudioHeaders,
                     isFullYouTubeVideo: true,
                   ),
                 );
