@@ -119,8 +119,8 @@ class _SearchBrowseCategoryPageState
             maxLines: 1,
             overflow: TextOverflow.ellipsis,
             style: isAppleSkin
-                ? const TextStyle(
-                    color: Colors.white,
+                ? TextStyle(
+                    color: Theme.of(context).colorScheme.onSurface,
                     fontSize: 20,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,

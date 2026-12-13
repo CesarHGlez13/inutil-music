@@ -601,8 +601,8 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                           Text(
                             key: const ValueKey('artist-popular-title'),
                             strings.choose('Top canciones', 'Top Songs'),
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: AppleMusicPalette.of(context).onSurface,
                               fontSize: 21,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.4,
@@ -611,7 +611,7 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                           const SizedBox(width: 4),
                           Icon(
                             Icons.chevron_right_rounded,
-                            color: Colors.white.withValues(alpha: 0.56),
+                            color: AppleMusicPalette.of(context).secondaryText,
                             size: 22,
                           ),
                         ],
@@ -701,8 +701,10 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                                                 colTracks[i].title,
                                                 maxLines: 1,
                                                 overflow: TextOverflow.ellipsis,
-                                                style: const TextStyle(
-                                                  color: Colors.white,
+                                                style: TextStyle(
+                                                  color: AppleMusicPalette.of(
+                                                    context,
+                                                  ).onSurface,
                                                   fontSize: 15.5,
                                                   fontWeight: FontWeight.w500,
                                                   letterSpacing: -0.15,
@@ -727,10 +729,9 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                                                   overflow:
                                                       TextOverflow.ellipsis,
                                                   style: TextStyle(
-                                                    color: Colors.white
-                                                        .withValues(
-                                                          alpha: 0.56,
-                                                        ),
+                                                    color: AppleMusicPalette.of(
+                                                      context,
+                                                    ).secondaryText,
                                                     fontSize: 13,
                                                   ),
                                                 ),
@@ -740,9 +741,9 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                                         ),
                                         Icon(
                                           Icons.more_horiz_rounded,
-                                          color: Colors.white.withValues(
-                                            alpha: 0.60,
-                                          ),
+                                          color: AppleMusicPalette.of(
+                                            context,
+                                          ).secondaryText,
                                           size: 20,
                                         ),
                                       ],
@@ -753,7 +754,9 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                                   Divider(
                                     height: 1,
                                     indent: 60,
-                                    color: Colors.white.withValues(alpha: 0.12),
+                                    color: AppleMusicPalette.of(
+                                      context,
+                                    ).divider,
                                   ),
                               ],
                             ],
@@ -896,10 +899,12 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                           height: topInset + 54,
                           padding: EdgeInsets.fromLTRB(60, topInset, 14, 0),
                           decoration: BoxDecoration(
-                            color: const Color(0xCC121214),
+                            color: AppleMusicPalette.of(context).isDark
+                                ? const Color(0xCC121214)
+                                : const Color(0xD9FFFFFF),
                             border: Border(
                               bottom: BorderSide(
-                                color: Colors.white.withValues(alpha: 0.10),
+                                color: AppleMusicPalette.of(context).divider,
                                 width: 0.5,
                               ),
                             ),
@@ -912,8 +917,10 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                                   textAlign: TextAlign.center,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Colors.white,
+                                  style: TextStyle(
+                                    color: AppleMusicPalette.of(
+                                      context,
+                                    ).onSurface,
                                     fontSize: 17,
                                     fontWeight: FontWeight.w700,
                                     letterSpacing: -0.35,
@@ -2192,6 +2199,7 @@ class _AppleLatestReleaseCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppleMusicPalette.of(context);
     final yearText = release.year?.trim() ?? '';
     final subtitleText = kindLabel;
     return Padding(
@@ -2201,10 +2209,14 @@ class _AppleLatestReleaseCard extends StatelessWidget {
         child: Container(
           padding: const EdgeInsets.all(12),
           decoration: BoxDecoration(
-            color: Colors.white.withValues(alpha: 0.11),
+            color: palette.isDark
+                ? Colors.white.withValues(alpha: 0.11)
+                : const Color(0xFFF2F2F7),
             borderRadius: BorderRadius.circular(18),
             border: Border.all(
-              color: Colors.white.withValues(alpha: 0.16),
+              color: palette.isDark
+                  ? Colors.white.withValues(alpha: 0.16)
+                  : Colors.black.withValues(alpha: 0.06),
               width: 0.7,
             ),
           ),
@@ -2217,11 +2229,11 @@ class _AppleLatestReleaseCard extends StatelessWidget {
                   child: ProportionalArtwork(
                     source: release.thumbnailUrl,
                     cacheWidth: 220,
-                    fallback: const ColoredBox(
-                      color: Color(0xFF242426),
+                    fallback: ColoredBox(
+                      color: palette.surface,
                       child: Icon(
                         Icons.album_rounded,
-                        color: Colors.white38,
+                        color: palette.secondaryText,
                         size: 28,
                       ),
                     ),
@@ -2241,7 +2253,7 @@ class _AppleLatestReleaseCard extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.68),
+                        color: palette.secondaryText,
                         fontSize: 11,
                         fontWeight: FontWeight.w600,
                         letterSpacing: 0.3,
@@ -2252,8 +2264,8 @@ class _AppleLatestReleaseCard extends StatelessWidget {
                       release.title,
                       maxLines: 2,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: palette.onSurface,
                         fontSize: 15.5,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.2,
@@ -2267,7 +2279,7 @@ class _AppleLatestReleaseCard extends StatelessWidget {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: Colors.white.withValues(alpha: 0.62),
+                          color: palette.secondaryText,
                           fontSize: 12.5,
                         ),
                       ),
@@ -2281,11 +2293,13 @@ class _AppleLatestReleaseCard extends StatelessWidget {
                 height: 30,
                 decoration: BoxDecoration(
                   shape: BoxShape.circle,
-                  color: Colors.white.withValues(alpha: 0.16),
+                  color: palette.isDark
+                      ? Colors.white.withValues(alpha: 0.16)
+                      : Colors.black.withValues(alpha: 0.08),
                 ),
-                child: const Icon(
+                child: Icon(
                   Icons.add_rounded,
-                  color: Colors.white,
+                  color: palette.onSurface,
                   size: 19,
                 ),
               ),

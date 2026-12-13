@@ -616,28 +616,34 @@ class AppleLosslessBadge extends StatelessWidget {
   const AppleLosslessBadge({
     this.label = 'Lossless',
     this.frameless = false,
+    this.color,
     super.key,
   });
 
   final String label;
   final bool frameless;
+  final Color? color;
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.brightnessOf(context) == Brightness.dark;
+    final baseColor =
+        color ?? (frameless || isDark ? Colors.white : const Color(0xFF000000));
+    final fg = baseColor.withValues(
+      alpha: frameless ? 0.56 : (isDark ? 0.78 : 0.62),
+    );
     final row = Row(
       mainAxisSize: MainAxisSize.min,
       children: [
         CustomPaint(
           size: const Size(13, 9),
-          painter: _LosslessWavesPainter(
-            color: Colors.white.withValues(alpha: frameless ? 0.56 : 0.78),
-          ),
+          painter: _LosslessWavesPainter(color: fg),
         ),
         const SizedBox(width: 4),
         Text(
           label,
           style: TextStyle(
-            color: Colors.white.withValues(alpha: frameless ? 0.56 : 0.78),
+            color: fg,
             fontSize: frameless ? 11 : 10,
             fontWeight: FontWeight.w600,
             letterSpacing: -0.1,
@@ -649,10 +655,10 @@ class AppleLosslessBadge extends StatelessWidget {
     return Container(
       padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
       decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.12),
+        color: baseColor.withValues(alpha: isDark ? 0.12 : 0.07),
         borderRadius: BorderRadius.circular(5),
         border: Border.all(
-          color: Colors.white.withValues(alpha: 0.14),
+          color: baseColor.withValues(alpha: isDark ? 0.14 : 0.10),
           width: 0.5,
         ),
       ),

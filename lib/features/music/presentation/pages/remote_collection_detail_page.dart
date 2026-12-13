@@ -475,19 +475,19 @@ class _RemoteCollectionDetailPageState
                               padding: const EdgeInsets.fromLTRB(0, 6, 0, 0),
                               sliver: SliverList.separated(
                                 itemCount: visibleTracks.length + 1,
-                                separatorBuilder: (_, idx) =>
+                                separatorBuilder: (ctx, idx) =>
                                     idx < visibleTracks.length - 1
                                     ? Divider(
                                         height: 1,
                                         indent: isAlbumLike ? 50 : 74,
                                         endIndent: 20,
-                                        color: Colors.white.withValues(
-                                          alpha: 0.12,
-                                        ),
+                                        color: AppleMusicPalette.of(ctx).divider,
                                       )
                                     : const SizedBox.shrink(),
                                 itemBuilder: (context, index) {
                                   if (index == visibleTracks.length) {
+                                    final applePalette =
+                                        AppleMusicPalette.of(context);
                                     return Padding(
                                       padding: const EdgeInsets.fromLTRB(
                                         20,
@@ -502,9 +502,7 @@ class _RemoteCollectionDetailPageState
                                                 visibleTracks.length,
                                               ),
                                         style: TextStyle(
-                                          color: Colors.white.withValues(
-                                            alpha: 0.46,
-                                          ),
+                                          color: applePalette.secondaryText,
                                           fontSize: 13,
                                           fontWeight: FontWeight.w500,
                                         ),
@@ -613,8 +611,8 @@ class _RemoteCollectionDetailPageState
                         children: [
                           Text(
                             strings.choose('Más para ver', 'More to Watch'),
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: AppleMusicPalette.of(context).onSurface,
                               fontSize: 20,
                               fontWeight: FontWeight.w700,
                               letterSpacing: -0.35,
@@ -1393,17 +1391,17 @@ class _AppleCollectionHeader extends StatelessWidget {
                         height: 38,
                         isCircle: true,
                         child: addingToPlaylist
-                            ? const SizedBox(
+                            ? SizedBox(
                                 width: 15,
                                 height: 15,
                                 child: CircularProgressIndicator(
                                   strokeWidth: 2,
-                                  color: Colors.white,
+                                  color: AppleMusicPalette.of(context).onSurface,
                                 ),
                               )
-                            : const Icon(
+                            : Icon(
                                 Icons.add_rounded,
-                                color: Colors.white,
+                                color: AppleMusicPalette.of(context).onSurface,
                                 size: 22,
                               ),
                       ),
@@ -1415,13 +1413,13 @@ class _AppleCollectionHeader extends StatelessWidget {
                   onTap:
                       onOpenVideoPreview ??
                       (addingToPlaylist ? null : onAddToPlaylist),
-                  child: const AppleLiquidGlassSurface(
+                  child: AppleLiquidGlassSurface(
                     width: 38,
                     height: 38,
                     isCircle: true,
                     child: Icon(
                       Icons.more_horiz_rounded,
-                      color: Colors.white,
+                      color: AppleMusicPalette.of(context).onSurface,
                       size: 20,
                     ),
                   ),
@@ -1502,8 +1500,8 @@ class _AppleCollectionHeader extends StatelessWidget {
                 textAlign: TextAlign.center,
                 maxLines: 2,
                 overflow: TextOverflow.ellipsis,
-                style: const TextStyle(
-                  color: Colors.white,
+                style: TextStyle(
+                  color: AppleMusicPalette.of(context).onSurface,
                   fontSize: 22,
                   fontWeight: FontWeight.w700,
                   letterSpacing: -0.4,
@@ -1533,7 +1531,7 @@ class _AppleCollectionHeader extends StatelessWidget {
                   maxLines: 2,
                   overflow: TextOverflow.ellipsis,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.56),
+                    color: AppleMusicPalette.of(context).secondaryText,
                     fontSize: 12.5,
                     fontWeight: FontWeight.w500,
                   ),
@@ -1565,7 +1563,7 @@ class _AppleCollectionHeader extends StatelessWidget {
                 ],
               ),
               const SizedBox(height: 14),
-              Divider(height: 1, color: Colors.white.withValues(alpha: 0.12)),
+              Divider(height: 1, color: AppleMusicPalette.of(context).divider),
             ],
           ),
         ),
@@ -1590,10 +1588,13 @@ class _AppleCollectionActionButton extends StatelessWidget {
   @override
   Widget build(BuildContext context) {
     const crimson = Color(0xFFFA243C);
+    final palette = AppleMusicPalette.of(context);
     return Opacity(
       opacity: enabled ? 1.0 : 0.4,
       child: Material(
-        color: Colors.white.withValues(alpha: 0.13),
+        color: palette.isDark
+            ? Colors.white.withValues(alpha: 0.13)
+            : const Color(0xFFF2F2F7),
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
@@ -1646,6 +1647,7 @@ class _AppleCollectionTrackRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppleMusicPalette.of(context);
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -1661,11 +1663,11 @@ class _AppleCollectionTrackRow extends StatelessWidget {
                   child: ProportionalArtwork(
                     source: track.thumbnailUrl,
                     cacheWidth: 160,
-                    fallback: const ColoredBox(
-                      color: Color(0xFF242426),
+                    fallback: ColoredBox(
+                      color: palette.surface,
                       child: Icon(
                         Icons.music_note_rounded,
-                        color: Colors.white38,
+                        color: palette.secondaryText,
                         size: 20,
                       ),
                     ),
@@ -1680,7 +1682,7 @@ class _AppleCollectionTrackRow extends StatelessWidget {
                   '$index',
                   textAlign: TextAlign.center,
                   style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.48),
+                    color: palette.secondaryText,
                     fontSize: 14,
                     fontWeight: FontWeight.w500,
                     fontFeatures: const [FontFeature.tabularFigures()],
@@ -1697,8 +1699,8 @@ class _AppleCollectionTrackRow extends StatelessWidget {
                     track.title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: palette.onSurface,
                       fontSize: 15.5,
                       fontWeight: FontWeight.w500,
                       letterSpacing: -0.15,
@@ -1711,7 +1713,7 @@ class _AppleCollectionTrackRow extends StatelessWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.56),
+                        color: palette.secondaryText,
                         fontSize: 13,
                       ),
                     ),
@@ -1723,7 +1725,7 @@ class _AppleCollectionTrackRow extends StatelessWidget {
               onPressed: onMore,
               icon: Icon(
                 Icons.more_horiz_rounded,
-                color: Colors.white.withValues(alpha: 0.60),
+                color: palette.secondaryText,
                 size: 20,
               ),
             ),
