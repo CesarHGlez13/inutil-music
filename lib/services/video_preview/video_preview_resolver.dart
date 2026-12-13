@@ -83,7 +83,9 @@ class VideoPreviewResolver {
   static const _diskHitTtl = Duration(days: 7);
   static const _missTtl = Duration(minutes: 3);
   static const _maxCacheEntries = 200;
-  static const _diskCacheFileName = 'video_preview_url_cache_v1.json';
+  // Bumped to v2 to invalidate any previously cached artist-fallback clips
+  // where a different song's video was stored under an unmatched track key.
+  static const _diskCacheFileName = 'video_preview_url_cache_v2.json';
 
   static HttpClient? _sharedHttpClient;
 
@@ -280,9 +282,10 @@ class VideoPreviewResolver {
           }
         }
 
-        // Single cached artist search covers both exact-title match AND
-        // same-artist official video preview fallback (avoids duplicating the
-        // exact same iTunes artist query twice in a row).
+        // Single cached artist search to catch exact-title matches that the
+        // combined/title queries missed. NEVER fall back to an unrelated song
+        // by the same artist (`artistClips.first`), which would show a wrong
+        // music video for the playing track.
         if (resolved == null) {
           final artistClips = await resolveClipsForArtist(artistName: artist);
           for (final clip in artistClips) {
@@ -292,15 +295,13 @@ class VideoPreviewResolver {
               break;
             }
           }
-          if (resolved == null && artistClips.isNotEmpty) {
-            resolved = artistClips.first;
-          }
         }
 
         // Official YouTube Video Canvas loop fallback:
         // When iTunes has no clip, resolve an HD H.264 MP4 stream directly from
         // InnerTube (adaptive video-only 720p/480p or progressive MP4) across
-        // verified official video search candidates AND the track's own videoId.
+        // strictly verified official video search candidates AND the track's
+        // own videoId.
         final playback = innerTubePlayback;
         if (resolved == null && playback != null) {
           final candidateIds = <String>[];
@@ -315,44 +316,23 @@ class VideoPreviewResolver {
 
           final searchCatalog = catalog;
           if (searchCatalog != null) {
-            final artistLower = normalVisualText(cleanArtist);
-            final titleLower = normalVisualText(cleanTitle);
-
             Future<void> collectMatches(String query) async {
               try {
                 final results = await searchCatalog.searchVideos(
                   query,
-                  limit: 5,
+                  limit: 6,
                 );
                 if (results.isEmpty) return;
-                // Prefer results whose artist AND title match, skipping static
-                // Topic art-tracks when a real music video is available.
+                // Strictly require BOTH artist AND exact song title match
+                // (rejecting medleys, covers, reactions, and unrelated songs).
                 for (final r in results) {
-                  final artistMatch = r.artists.any((a) {
-                    final norm = normalVisualText(a);
-                    return norm.contains(artistLower) ||
-                        artistLower.contains(norm);
-                  });
-                  final rTitleNorm = normalVisualText(r.title);
-                  final titleMatch =
-                      sameVisualTitle(cleanTitle, r.title) ||
-                      rTitleNorm.contains(titleLower) ||
-                      titleLower.contains(rTitleNorm);
-                  if (artistMatch && titleMatch) {
+                  if (_matchesYouTubeVideoArtist(artist, r.artists) &&
+                      _matchesYouTubeVideoTitle(
+                        requestedTitle: cleanTitle,
+                        requestedArtist: artist,
+                        youtubeTitle: r.title,
+                      )) {
                     addCandidate(r.videoId);
-                  }
-                }
-                if (candidateIds.isEmpty) {
-                  for (final r in results) {
-                    final artistMatch = r.artists.any((a) {
-                      final norm = normalVisualText(a);
-                      return norm.contains(artistLower) ||
-                          artistLower.contains(norm);
-                    });
-                    if (artistMatch) {
-                      addCandidate(r.videoId);
-                      break;
-                    }
                   }
                 }
               } catch (_) {
@@ -609,6 +589,104 @@ class VideoPreviewResolver {
       '#video preview',
     ];
     return List<String>.unmodifiable(extra.toSet());
+  }
+
+  /// Strict artist check for YouTube Music video results: matches exact visual
+  /// artists or a whole-word prefix (e.g. "Julión Álvarez" vs
+  /// "Julión Álvarez y su Norteño Banda") without allowing short-substring
+  /// collisions.
+  static bool _matchesYouTubeVideoArtist(
+    String requestedArtist,
+    List<String> resultArtists,
+  ) {
+    final reqNormalized = visualArtists(
+      requestedArtist,
+    ).map(normalVisualText).where((a) => a.isNotEmpty).toList(growable: false);
+    if (reqNormalized.isEmpty || resultArtists.isEmpty) return false;
+    final joinedCandidates = resultArtists.join(', ');
+    if (sameVisualArtist(requestedArtist, joinedCandidates)) return true;
+
+    for (final rawCandidate in resultArtists) {
+      for (final candPart in visualArtists(rawCandidate)) {
+        final cand = normalVisualText(
+          candPart.replaceFirst(
+            RegExp(r'\s+(?:official|oficial|vevo|music|tv)$', caseSensitive: false),
+            '',
+          ),
+        );
+        if (cand.isEmpty) continue;
+        for (final req in reqNormalized) {
+          if (cand == req) return true;
+          final shorter = cand.length <= req.length ? cand : req;
+          final longer = cand.length <= req.length ? req : cand;
+          // Whole-word prefix match only when the shared artist stem is
+          // meaningful (>= 6 chars and at least 2 words or >= 8 chars).
+          final wordCount = shorter.split(' ').length;
+          if (shorter.length >= 6 &&
+              (wordCount >= 2 || shorter.length >= 8) &&
+              longer.startsWith('$shorter ')) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
+  }
+
+  static final RegExp _disallowedVideoVariantPattern = RegExp(
+    r'\b(?:popurri|medley|mashup|mix|remix|cover|karaoke|instrumental|reaccion|reaction|tutorial|guitarra|acordeon|en vivo|live|acustico|acoustic|sped up|slowed|8d|nightcore)\b',
+    caseSensitive: false,
+  );
+
+  /// Strict title check for YouTube video results: handles standard YouTube
+  /// titles like `"Artist - Song (Video Oficial)"` while rejecting medleys,
+  /// covers, live versions, and unrelated songs.
+  static bool _matchesYouTubeVideoTitle({
+    required String requestedTitle,
+    required String requestedArtist,
+    required String youtubeTitle,
+  }) {
+    final cleanReq = withoutFeaturedTitle(cleanVisualTrackTitle(requestedTitle));
+    final normReq = normalVisualText(cleanReq);
+    if (normReq.isEmpty) return false;
+
+    final rawNorm = normalVisualText(youtubeTitle);
+    if (rawNorm.isEmpty) return false;
+
+    // Reject variant videos (medley, remix, live, cover, etc.) unless the
+    // requested track title itself asks for that same variant.
+    for (final match in _disallowedVideoVariantPattern.allMatches(rawNorm)) {
+      final token = match.group(0)!;
+      if (!RegExp('\\b$token\\b').hasMatch(normReq)) {
+        return false;
+      }
+    }
+
+    if (sameVisualTitle(cleanReq, youtubeTitle)) return true;
+
+    // Strip leading/trailing `"<artist> - "` segments common on YouTube
+    // official music videos (`"Julión Álvarez y su Norteño Banda - Lo Tienes Todo (Video Oficial)"`).
+    final cleanedYt = withoutFeaturedTitle(cleanVisualTrackTitle(youtubeTitle));
+    final segments = cleanedYt
+        .split(RegExp(r'\s+[-–—|]\s+'))
+        .map((s) => s.trim())
+        .where((s) => s.isNotEmpty)
+        .toList(growable: false);
+    if (segments.length >= 2) {
+      for (final seg in segments) {
+        if (sameVisualTitle(cleanReq, seg)) {
+          // Make sure at least one sibling segment is the artist (or a label)
+          // rather than another song in a split medley ("Y Tú - Lo Tienes Todo").
+          final otherSegments = segments.where((s) => !identical(s, seg));
+          if (otherSegments.any(
+            (other) => _matchesYouTubeVideoArtist(requestedArtist, [other]),
+          )) {
+            return true;
+          }
+        }
+      }
+    }
+    return false;
   }
 
   static Future<Map<String, dynamic>?> _requestJson(Uri uri) async {

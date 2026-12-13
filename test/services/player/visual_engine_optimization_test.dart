@@ -182,7 +182,11 @@ void main() {
           title: 'Canción Sin Video Individual',
           artist: 'Christian Nodal',
         );
-        expect(clip?.videoUrl.toString(), 'https://video-ssl.itunes.apple.com/adios.m4v');
+        expect(
+          clip,
+          isNull,
+          reason: 'Must never borrow a different song video from the same artist',
+        );
         expect(
           queriedTerms.where((t) => t == 'Christian Nodal').length,
           1,

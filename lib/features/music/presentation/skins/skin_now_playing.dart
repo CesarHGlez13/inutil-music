@@ -1,21 +1,27 @@
 import 'dart:async';
 
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../../services/sharing/moment_clip_models.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import '../../../../services/youtube_music/playback/innertube_video_id.dart';
+import '../pages/artist_profile_page.dart';
+import '../pages/remote_collection_detail_page.dart';
 import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_artwork_provider.dart';
 import '../providers/spotify_canvas_provider.dart';
+import '../providers/video_preview_provider.dart';
 import '../widgets/inutil_audio_effects_sheet.dart';
 import '../widgets/inutil_logo.dart';
 import '../widgets/inutil_sleep_timer_sheet.dart';
 import '../widgets/moment_share_sheet.dart';
 import '../widgets/player_dismiss_region.dart';
+import '../widgets/player_panel.dart';
 import '../widgets/spotify_canvas_video.dart';
 import '../widgets/track_library_quick_sheet.dart';
 import 'skin_data_bridge.dart';
@@ -181,7 +187,125 @@ class SkinnedPlayerActions {
   void cycleRepeat() => controller.cycleRepeatMode();
   Future<void> toggleFavorite() => controller.toggleCurrentFavorite();
 
+  static bool _artistNavBusy = false;
+  static bool _albumNavBusy = false;
+
   Future<void> openLyrics() => openSkinLyrics(context);
+
+  /// Resolves the currently playing track's artist and opens [ArtistProfilePage]
+  /// across every cloned interface (Glass, Studio, Pulse, Wave).
+  Future<void> openArtist() async {
+    final snap = snapshot;
+    if (snap == null ||
+        snap.isExternal ||
+        (snap.artist ?? '').trim().isEmpty ||
+        _artistNavBusy) {
+      return;
+    }
+    HapticFeedback.selectionClick();
+    _artistNavBusy = true;
+    try {
+      final strings = ref.read(appStringsProvider);
+      final target = await resolvePlayerArtistTarget(
+        snap,
+        ref,
+        strings,
+        savedTrackId: snap.trackId,
+      );
+      if (!context.mounted) return;
+      if (target == null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(strings.artistProfileLoadError)),
+          );
+        return;
+      }
+      final request = (
+        artistBrowseId: target.browseId,
+        artistName: target.name,
+        artistThumbnailUrl: null,
+      );
+      unawaited(
+        ref
+            .read(artistProfileProvider(request).future)
+            .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
+      );
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (artistContext) => ArtistProfilePage(
+            artistBrowseId: target.browseId,
+            artistName: target.name,
+            seedVideoId: target.seedVideoId,
+            onOpenPlayer: () => Navigator.of(artistContext).pop(),
+          ),
+        ),
+      );
+    } finally {
+      _artistNavBusy = false;
+    }
+  }
+
+  /// Resolves the currently playing track's album and opens
+  /// [RemoteCollectionDetailPage] across every cloned interface.
+  Future<void> openAlbum() async {
+    final snap = snapshot;
+    if (snap == null ||
+        snap.isExternal ||
+        ((snap.title ?? '').trim().isEmpty &&
+            (snap.album ?? '').trim().isEmpty) ||
+        _albumNavBusy) {
+      return;
+    }
+    HapticFeedback.selectionClick();
+    _albumNavBusy = true;
+    try {
+      final strings = ref.read(appStringsProvider);
+      final target = await resolvePlayerAlbumTarget(
+        snap,
+        ref,
+        strings,
+        savedTrackId: snap.trackId,
+      );
+      if (!context.mounted) return;
+      if (target == null) {
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(strings.albumNavigationUnavailable)),
+          );
+        return;
+      }
+      await Navigator.of(context).push<void>(
+        MaterialPageRoute<void>(
+          builder: (albumContext) => RemoteCollectionDetailPage(
+            title: target.title,
+            subtitle: target.artist,
+            artworkSource: target.thumbnailUrl,
+            queueSourceId: 'skin-player-album:${target.browseId}',
+            tracksProvider: homeAlbumTracksProvider(target.browseId),
+            emptyMessage: strings.albumWithoutSongs,
+            errorMessage: strings.albumLoadError,
+            fallbackIcon: Icons.album_rounded,
+            preferCollectionArtworkForTracks: true,
+            metadata: target.metadata,
+            onOpenPlayer: () => Navigator.of(albumContext).pop(),
+          ),
+        ),
+      );
+    } catch (_) {
+      if (context.mounted) {
+        final strings = ref.read(appStringsProvider);
+        ScaffoldMessenger.of(context)
+          ..hideCurrentSnackBar()
+          ..showSnackBar(
+            SnackBar(content: Text(strings.albumNavigationUnavailable)),
+          );
+      }
+    } finally {
+      _albumNavBusy = false;
+    }
+  }
 
   Future<void> openQueue() =>
       showSkinQueueSheet(context, skin: appInterfaceThemeFor(context));
@@ -233,7 +357,18 @@ class SkinnedPlayerActions {
   /// Subtle per-skin overflow menu ("..." button) replacing the old direct
   /// jump to the equalizer.
   Future<void> openOverflowMenu() async {
+    final hasArtist =
+        snapshot != null &&
+        !snapshot!.isExternal &&
+        (snapshot!.artist ?? '').trim().isNotEmpty;
+    final hasAlbumCandidate =
+        snapshot != null &&
+        !snapshot!.isExternal &&
+        ((snapshot!.title ?? '').trim().isNotEmpty ||
+            (snapshot!.album ?? '').trim().isNotEmpty);
     final entries = <(IconData, String, Future<void> Function())>[
+      if (hasArtist) (Icons.person_rounded, 'Ir al artista', openArtist),
+      if (hasAlbumCandidate) (Icons.album_rounded, 'Ir al álbum', openAlbum),
       (Icons.ios_share_rounded, 'Compartir momento', openShare),
       (Icons.wallpaper_rounded, 'Estilo de portada', openArtworkStyleSheet),
       (Icons.lyrics_rounded, 'Letras', openLyrics),
@@ -247,35 +382,44 @@ class SkinnedPlayerActions {
     ];
     await showModalBottomSheet<void>(
       context: context,
+      isScrollControlled: true,
       backgroundColor: Colors.transparent,
       builder: (sheetContext) => SafeArea(
         child: Container(
           margin: const EdgeInsets.all(12),
+          constraints: BoxConstraints(
+            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
+          ),
           decoration: BoxDecoration(
             color: skin.surfaceColor,
             borderRadius: BorderRadius.circular(18),
             border: Border.all(color: skin.borderColor),
           ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              for (final (icon, label, run) in entries)
-                ListTile(
-                  leading: Icon(icon, color: accentColor, size: 22),
-                  title: Text(
-                    label,
-                    style: TextStyle(
-                      color: skin.onSurfaceColor,
-                      fontSize: 14.5,
-                      fontWeight: FontWeight.w600,
+          child: SingleChildScrollView(
+            padding: const EdgeInsets.symmetric(vertical: 6),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                for (final (icon, label, run) in entries)
+                  ListTile(
+                    dense: true,
+                    visualDensity: const VisualDensity(vertical: -1),
+                    leading: Icon(icon, color: accentColor, size: 22),
+                    title: Text(
+                      label,
+                      style: TextStyle(
+                        color: skin.onSurfaceColor,
+                        fontSize: 14.5,
+                        fontWeight: FontWeight.w600,
+                      ),
                     ),
+                    onTap: () {
+                      Navigator.of(sheetContext).pop();
+                      unawaited(run());
+                    },
                   ),
-                  onTap: () {
-                    Navigator.of(sheetContext).pop();
-                    unawaited(run());
-                  },
-                ),
-            ],
+              ],
+            ),
           ),
         ),
       ),
@@ -489,19 +633,33 @@ class SkinNowPlayingArtwork extends ConsumerWidget {
         hasTrack &&
         (mode == PlayerVisualBackdropMode.videoCanvas ||
             mode == PlayerVisualBackdropMode.appleAnimatedArtwork)) {
-      final Uri? url = mode == PlayerVisualBackdropMode.videoCanvas
-          ? ref
-                .watch(
-                  spotifyCanvasUrlProvider(
-                    SpotifyCanvasTrack(
-                      title,
-                      artist,
-                      snap?.duration ?? Duration.zero,
-                    ),
-                  ),
-                )
-                .value
-          : ref
+      Uri? url;
+      if (mode == PlayerVisualBackdropMode.videoCanvas) {
+        final spotifyAsync = ref.watch(
+          spotifyCanvasUrlProvider(
+            SpotifyCanvasTrack(
+              title,
+              artist,
+              snap?.duration ?? Duration.zero,
+            ),
+          ),
+        );
+        url = spotifyAsync.value;
+        if (url == null && !spotifyAsync.isLoading) {
+          final extractedVideoId =
+              InnerTubeVideoId.extract(snap?.trackId ?? '')?.value ??
+              InnerTubeVideoId.extract(snap?.sourceUrl ?? '')?.value ??
+              snap?.trackId;
+          final previewAsync = ref.watch(
+            trackVideoPreviewProvider((
+              title: title,
+              artist: artist,
+              videoId: extractedVideoId,
+            )),
+          );
+          url = previewAsync.value?.videoUrl;
+          if (url == null && !previewAsync.isLoading) {
+            url = ref
                 .watch(
                   appleAnimatedArtworkUrlProvider((
                     title: title,
@@ -511,6 +669,20 @@ class SkinNowPlayingArtwork extends ConsumerWidget {
                   )),
                 )
                 .value;
+          }
+        }
+      } else {
+        url = ref
+            .watch(
+              appleAnimatedArtworkUrlProvider((
+                title: title,
+                artist: artist,
+                album: snap?.album ?? '',
+                preferVertical: false,
+              )),
+            )
+            .value;
+      }
       if (url != null) {
         dynamicMedia = SpotifyCanvasVideo(
           url: url,

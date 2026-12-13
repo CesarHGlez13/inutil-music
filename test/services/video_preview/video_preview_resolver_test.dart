@@ -1,5 +1,6 @@
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/services/video_preview/video_preview_resolver.dart';
+import 'package:inutil_music/services/youtube_music/innertube_search_service.dart';
 import 'package:inutil_music/services/youtube_music/playback/innertube_client_profile.dart';
 import 'package:inutil_music/services/youtube_music/playback/innertube_playback_service.dart';
 import 'package:inutil_music/services/youtube_music/playback/innertube_stream_models.dart';
@@ -142,28 +143,30 @@ void main() {
     });
 
     test(
-      'resolveForTrack falls back to official video by the same artist when exact track has no video, but rejects unrelated artists',
+      'resolveForTrack never borrows a different song video from the same artist when exact track has no clip',
       () async {
         final resolverWithSameArtist = VideoPreviewResolver(
           fetchJson: (_) async => {
             'results': [
               {
-                'trackName': 'Adiós Amor',
-                'artistName': 'Christian Nodal',
-                'previewUrl': 'https://video-ssl.itunes.apple.com/adios.m4v',
+                'trackName': 'Y Tú',
+                'artistName': 'Julión Álvarez y su Norteño Banda',
+                'previewUrl': 'https://video-ssl.itunes.apple.com/ytu.m4v',
+              },
+              {
+                'trackName': 'Te Hubieras Ido Antes',
+                'artistName': 'Julión Álvarez y su Norteño Banda',
+                'previewUrl': 'https://video-ssl.itunes.apple.com/antes.m4v',
               },
             ],
           },
         );
 
         final resolvedSameArtist = await resolverWithSameArtist.resolveForTrack(
-          title: 'Cabrón yo puedo',
-          artist: 'Christian Nodal',
+          title: 'Lo Tienes Todo',
+          artist: 'Julión Álvarez y su Norteño Banda',
         );
-        expect(
-          resolvedSameArtist?.videoUrl.toString(),
-          'https://video-ssl.itunes.apple.com/adios.m4v',
-        );
+        expect(resolvedSameArtist, isNull);
 
         final resolverWithUnrelated = VideoPreviewResolver(
           fetchJson: (_) async => {
@@ -398,6 +401,110 @@ void main() {
     );
 
     test(
+      'resolveForTrack YouTube video search matches exact "Artist - Title (Video Oficial)" and rejects medleys/other songs',
+      () async {
+        final fakePlayback = _FakeVideoOnlyPlaybackService(
+          resolvedVideo: InnerTubeResolvedAudio(
+            videoId: 'exactLoTienes',
+            uri: Uri.parse(
+              'https://rr1---sn-test.googlevideo.com/videoplayback?id=exactLoTienes&itag=136',
+            ),
+            headers: const {},
+            profile: InnerTubeClientRegistry.androidSdkless,
+            format: InnerTubeAudioFormat(
+              source: InnerTubeFormatSource.adaptiveFormats,
+              itag: 136,
+              uri: Uri.parse(
+                'https://rr1---sn-test.googlevideo.com/videoplayback?id=exactLoTienes&itag=136',
+              ),
+              mimeType: 'video/mp4',
+              container: 'mp4',
+              codecs: const ['avc1.4d401f'],
+              bitrate: 1850000,
+              videoWidth: 1280,
+              videoHeight: 720,
+              qualityLabel: '720p',
+            ),
+            expiresAt: DateTime.now().add(const Duration(hours: 4)),
+            resolutionElapsed: const Duration(milliseconds: 85),
+            probe: const InnerTubeStreamProbe(
+              statusCode: 206,
+              elapsed: Duration(milliseconds: 25),
+              probedOffset: 0,
+              receivedBytes: 32768,
+              contentLength: 18000000,
+            ),
+          ),
+        );
+
+        final fakeCatalog = _FakeVideoCatalog(
+          videos: [
+            InnerTubeSong(
+              videoId: 'wrongSongId',
+              title: 'Julión Álvarez y su Norteño Banda - Y Tú (Video Oficial)',
+              artists: const ['Julión Álvarez y su Norteño Banda'],
+            ),
+            InnerTubeSong(
+              videoId: 'medleyId001',
+              title: 'Popurrí Julión Álvarez: Y Tú / Lo Tienes Todo',
+              artists: const ['Julión Álvarez y su Norteño Banda'],
+            ),
+            InnerTubeSong(
+              videoId: 'wrongArtId1',
+              title: 'Lo Tienes Todo (Video Oficial)',
+              artists: const ['Abraham Vazquez'],
+            ),
+            InnerTubeSong(
+              videoId: 'exactLoTienes',
+              title:
+                  'Julión Álvarez y su Norteño Banda - Lo Tienes Todo (Video Oficial)',
+              artists: const ['Julión Álvarez y su Norteño Banda'],
+            ),
+          ],
+        );
+
+        final resolver = VideoPreviewResolver(
+          fetchJson: (_) async => {'results': []},
+          innerTubePlayback: fakePlayback,
+          catalog: fakeCatalog,
+        );
+
+        final resolved = await resolver.resolveForTrack(
+          title: 'Lo Tienes Todo',
+          artist: 'Julión Álvarez y su Norteño Banda',
+        );
+
+        expect(resolved, isNotNull);
+        expect(fakePlayback.requestedIds, ['exactLoTienes']);
+        expect(resolved!.youtubeVideoId, 'exactLoTienes');
+
+        // When YouTube only returns unrelated songs by the same artist, return null.
+        final wrongOnlyPlayback = _FakeVideoOnlyPlaybackService(
+          resolvedVideo: fakePlayback.resolvedVideo,
+        );
+        final wrongOnlyResolver = VideoPreviewResolver(
+          fetchJson: (_) async => {'results': []},
+          innerTubePlayback: wrongOnlyPlayback,
+          catalog: _FakeVideoCatalog(
+            videos: [
+              InnerTubeSong(
+                videoId: 'wrongSongId',
+                title: 'Y Tú (Video Oficial)',
+                artists: const ['Julión Álvarez y su Norteño Banda'],
+              ),
+            ],
+          ),
+        );
+        final none = await wrongOnlyResolver.resolveForTrack(
+          title: 'Lo Tienes Todo',
+          artist: 'Julión Álvarez y su Norteño Banda',
+        );
+        expect(none, isNull);
+        expect(wrongOnlyPlayback.requestedIds, isEmpty);
+      },
+    );
+
+    test(
       'orderPreferredInnerTubeVideos picks 720p H.264 adaptive MP4 on Wi-Fi and 480p on slow networks',
       () {
         final f360Muxed = InnerTubeAudioFormat(
@@ -476,6 +583,18 @@ class _FakeVideoOnlyPlaybackService extends Fake
     requestedIds.add(videoReference);
     return resolvedVideo;
   }
+}
+
+class _FakeVideoCatalog extends Fake implements InnerTubeSearchService {
+  _FakeVideoCatalog({required this.videos});
+
+  final List<InnerTubeSong> videos;
+
+  @override
+  Future<List<InnerTubeSong>> searchVideos(
+    String query, {
+    int limit = 20,
+  }) async => videos;
 }
 
 class _FakePlaybackService extends Fake implements InnerTubePlaybackService {

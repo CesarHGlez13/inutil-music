@@ -1201,7 +1201,12 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         final previewClip = videoPreviewPeek.known
             ? videoPreviewPeek.clip
             : fallbackVideoPreviewAsync?.value;
-        if (vaultPeek.entry?.canvas == null && previewClip != null) {
+        final previewMatchesTrack =
+            previewClip != null &&
+            (previewClip.youtubeVideoId != null ||
+                (sameVisualTitle(trackTitle, previewClip.title) &&
+                    sameVisualArtist(trackArtist, previewClip.artist)));
+        if (vaultPeek.entry?.canvas == null && previewMatchesTrack) {
           unawaited(
             vaultClient.contributeVisual(
               title: trackTitle,
@@ -1499,12 +1504,15 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
             strings,
             savedTrackId: savedTrackId,
           );
-    final hasYouTubeMusicMetadata =
-        albumTrack != null && _hasYouTubeMusicCatalogMetadata(albumTrack);
-    final albumTitle = hasYouTubeMusicMetadata
+    final canResolveAlbum =
+        albumTrack != null &&
+        (_hasYouTubeMusicCatalogMetadata(albumTrack) ||
+            (albumTrack.title.trim().isNotEmpty &&
+                albumTrack.artist.trim().isNotEmpty));
+    final albumTitle = canResolveAlbum
         ? _preferredAlbumTitle(albumTrack.album, snapshot.album)
         : null;
-    final albumNavigationKey = !hasYouTubeMusicMetadata
+    final albumNavigationKey = !canResolveAlbum
         ? null
         : _albumNavigationKey(albumTrack, albumTitle);
     final onOpenAlbum = albumNavigationKey == null

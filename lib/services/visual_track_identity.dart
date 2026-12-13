@@ -4,7 +4,21 @@
 String cleanVisualTrackTitle(String title) => title
     .replaceAll(
       RegExp(
-        r'\s*[\[(]\s*(?:(?:official|oficial)\s+)?(?:(?:music|musical|lyric|lyrics|letra|letras)\s+)?(?:video|audio|visualizer|lyric|lyrics|letra|letras)(?:\s+(?:official|oficial|hd|4k))?\s*[\])]',
+        r'\s*[\[(]\s*(?:(?:official|oficial)\s+)?(?:(?:hd|4k)\s+)?(?:(?:music|musical|lyric|lyrics|letra|letras)\s+)?(?:video|audio|visualizer|lyric|lyrics|letra|letras)(?:\s+(?:musical|official|oficial|hd|4k))*\s*[\])]',
+        caseSensitive: false,
+      ),
+      '',
+    )
+    .replaceAll(
+      RegExp(
+        r'\s*[\[(]\s*(?:official|oficial)\s*[\])]',
+        caseSensitive: false,
+      ),
+      '',
+    )
+    .replaceAll(
+      RegExp(
+        r'\s*[|–—-]\s*(?:(?:official|oficial)\s+)?(?:(?:music|musical|lyric|lyrics|letra|letras)\s+)?(?:video|audio|visualizer)(?:\s+(?:official|oficial|hd|4k))*\s*$',
         caseSensitive: false,
       ),
       '',

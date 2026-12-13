@@ -810,11 +810,27 @@ TrackInfo _shareTrackForSnapshot(
   );
 }
 
-typedef _ArtistNavigationTarget = ({
+typedef PlayerArtistNavigationTarget = ({
   String browseId,
   String name,
   String? seedVideoId,
 });
+
+typedef _ArtistNavigationTarget = PlayerArtistNavigationTarget;
+
+/// Public artist-navigation resolver shared by both the native [PlayerPanel]
+/// and all skinned Now Playing players (Glass, Studio, Pulse, Wave).
+Future<PlayerArtistNavigationTarget?> resolvePlayerArtistTarget(
+  PlayerSnapshot snapshot,
+  WidgetRef ref,
+  AppStrings strings, {
+  required String? savedTrackId,
+}) => _resolveArtistNavigationTarget(
+  snapshot,
+  ref,
+  strings,
+  savedTrackId: savedTrackId,
+);
 
 Future<_ArtistNavigationTarget?> _resolveArtistNavigationTarget(
   PlayerSnapshot snapshot,
@@ -865,13 +881,14 @@ Future<_ArtistNavigationTarget?> _resolveArtistNavigationTarget(
     }
   }
 
+  final normalizedExpectedArtist = _normalizeCatalogText(artistName);
   if (browseId == null || browseId.isEmpty) {
     try {
       final candidates = await service.searchSongs(artistName, limit: 5);
       for (final candidate in candidates) {
         for (var index = 0; index < candidate.artists.length; index += 1) {
-          if (candidate.artists[index].trim().toLowerCase() !=
-              artistName.toLowerCase()) {
+          if (_normalizeCatalogText(candidate.artists[index]) !=
+              normalizedExpectedArtist) {
             continue;
           }
           final candidateBrowseId = index < candidate.artistBrowseIds.length
@@ -885,6 +902,37 @@ Future<_ArtistNavigationTarget?> _resolveArtistNavigationTarget(
         if (browseId?.isNotEmpty == true) break;
       }
     } on Object {
+      // Fall through to direct artist catalog search below.
+    }
+  }
+
+  if ((browseId == null || browseId.isEmpty) &&
+      service is YouTubeMusicArtistSearch) {
+    try {
+      final artists = await (service as YouTubeMusicArtistSearch)
+          .searchArtists(artistName, limit: 5);
+      for (final candidate in artists) {
+        final candId = candidate.browseId.trim();
+        if (candId.isEmpty) continue;
+        if (_normalizeCatalogText(candidate.name) == normalizedExpectedArtist) {
+          browseId = candId;
+          artistName = candidate.name.trim().isNotEmpty
+              ? candidate.name.trim()
+              : artistName;
+          break;
+        }
+      }
+      if ((browseId == null || browseId.isEmpty) && artists.isNotEmpty) {
+        final first = artists.first;
+        if (first.browseId.trim().isNotEmpty &&
+            sameVisualArtist(artistName, first.name)) {
+          browseId = first.browseId.trim();
+          artistName = first.name.trim().isNotEmpty
+              ? first.name.trim()
+              : artistName;
+        }
+      }
+    } on Object {
       return null;
     }
   }
@@ -893,13 +941,38 @@ Future<_ArtistNavigationTarget?> _resolveArtistNavigationTarget(
   return (browseId: browseId, name: artistName, seedVideoId: seedVideoId);
 }
 
-typedef _AlbumNavigationTarget = ({
+typedef PlayerAlbumNavigationTarget = ({
   String browseId,
   String title,
   String artist,
   String? thumbnailUrl,
   List<String> metadata,
 });
+
+typedef _AlbumNavigationTarget = PlayerAlbumNavigationTarget;
+
+/// Public album-navigation resolver shared by [PlayerPanel] and all skinned
+/// Now Playing players (Glass, Studio, Pulse, Wave).
+Future<PlayerAlbumNavigationTarget?> resolvePlayerAlbumTarget(
+  PlayerSnapshot snapshot,
+  WidgetRef ref,
+  AppStrings strings, {
+  required String? savedTrackId,
+}) async {
+  if (snapshot.isExternal) return null;
+  final track = _shareTrackForSnapshot(
+    snapshot,
+    ref,
+    strings,
+    savedTrackId: savedTrackId,
+  );
+  final albumTitle = _preferredAlbumTitle(track.album, snapshot.album);
+  return _resolveAlbumNavigationTarget(
+    track: track,
+    albumTitle: albumTitle,
+    service: ref.read(youtubeMusicSearchProvider),
+  );
+}
 
 bool _hasYouTubeMusicCatalogMetadata(TrackInfo track) {
   return track.metadataSource == TrackMetadataSource.youtubeMusic ||
@@ -1052,6 +1125,86 @@ Future<_AlbumNavigationTarget?> _resolveAlbumNavigationTarget({
     }
   }
 
+  if (resolvedAlbumTitle == null || resolvedAlbumTitle.isEmpty) {
+    final primaryArtist = track.artists
+        .map((artist) => artist.trim())
+        .firstWhere(
+          (artist) => artist.isNotEmpty,
+          orElse: () => track.artist.split(',').first.trim(),
+        );
+    final rawTitle = track.title.trim();
+    final strippedTitle = primaryArtist.isNotEmpty &&
+            rawTitle.toLowerCase().startsWith('${primaryArtist.toLowerCase()} - ')
+        ? rawTitle.substring(primaryArtist.length + 3).trim()
+        : rawTitle;
+    final queryParts = <String>[strippedTitle, primaryArtist]
+      ..removeWhere((part) => part.isEmpty);
+    if (queryParts.isNotEmpty) {
+      final candidates = await service.searchSongs(
+        queryParts.join(' '),
+        limit: 10,
+      );
+      InnerTubeSong? matchedSong;
+      final trackId = track.id.trim();
+      if (trackId.isNotEmpty) {
+        for (final candidate in candidates) {
+          if (candidate.videoId == trackId) {
+            matchedSong = candidate;
+            break;
+          }
+        }
+      }
+      if (matchedSong == null) {
+        final expectedTitle = _normalizeCatalogText(strippedTitle);
+        final expectedArtists = <String>{
+          for (final artist in track.artists) _normalizeCatalogText(artist),
+          for (final artist in track.artist.split(','))
+            _normalizeCatalogText(artist),
+        }..removeWhere((artist) => artist.isEmpty);
+        for (final candidate in candidates) {
+          final candTitle = _normalizeCatalogText(candidate.title);
+          final titleMatches =
+              candTitle == expectedTitle ||
+              sameVisualTitle(strippedTitle, candidate.title);
+          if (!titleMatches) continue;
+          final artistMatches = candidate.artists.any(
+            (a) =>
+                expectedArtists.contains(_normalizeCatalogText(a)) ||
+                sameVisualArtist(track.artist, a),
+          );
+          if (artistMatches) {
+            matchedSong = candidate;
+            break;
+          }
+        }
+      }
+      if (matchedSong != null) {
+        final directId = matchedSong.albumBrowseId?.trim();
+        final matchedAlbum = matchedSong.album?.trim();
+        if (directId != null &&
+            matchedAlbum != null &&
+            matchedAlbum.isNotEmpty &&
+            _isValidAlbumBrowseId(directId)) {
+          return (
+            browseId: directId,
+            title: matchedAlbum,
+            artist: matchedSong.artist.trim().isNotEmpty
+                ? matchedSong.artist.trim()
+                : track.artist.trim(),
+            thumbnailUrl:
+                matchedSong.thumbnailUrl ??
+                track.catalogThumbnailUrl ??
+                track.thumbnailUrl,
+            metadata: const <String>[],
+          );
+        }
+        if (matchedAlbum != null && matchedAlbum.isNotEmpty) {
+          resolvedAlbumTitle = matchedAlbum;
+        }
+      }
+    }
+  }
+
   resolvedAlbumTitle ??= await _resolveAlbumTitleForTrack(
     track: track,
     albumTitle: albumTitle,
@@ -1127,8 +1280,7 @@ Future<_AlbumNavigationTarget?> _resolveAlbumNavigationTarget({
 bool _isValidAlbumBrowseId(String value) =>
     RegExp(r'^MPRE[A-Za-z0-9_-]{1,200}$').hasMatch(value.trim());
 
-String _normalizeCatalogText(String value) =>
-    value.trim().toLowerCase().replaceAll(RegExp(r'[\s\-–—_:·]+'), ' ').trim();
+String _normalizeCatalogText(String value) => normalVisualText(value);
 
 Future<void> _shareTrack({
   required BuildContext context,

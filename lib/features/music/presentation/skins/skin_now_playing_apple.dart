@@ -268,17 +268,13 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                         ),
                         const SizedBox(width: 12),
                         Expanded(
-                          child: GestureDetector(
-                            behavior: HitTestBehavior.opaque,
-                            onTap: _lyricsMode
-                                ? () => unawaited(widget.actions.openLyrics())
-                                : () => setState(
-                                    () => _panel = _ApplePlayerPanel.artwork,
-                                  ),
-                            child: Column(
-                              crossAxisAlignment: CrossAxisAlignment.start,
-                              children: [
-                                Text(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => unawaited(widget.actions.openAlbum()),
+                                child: Text(
                                   title,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -289,8 +285,12 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                                     letterSpacing: -0.25,
                                   ),
                                 ),
-                                const SizedBox(height: 1),
-                                Text(
+                              ),
+                              const SizedBox(height: 1),
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => unawaited(widget.actions.openArtist()),
+                                child: Text(
                                   artist,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
@@ -300,8 +300,8 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                                     fontWeight: FontWeight.w400,
                                   ),
                                 ),
-                              ],
-                            ),
+                              ),
+                            ],
                           ),
                         ),
                         _ApplePlayerActionGlyph(
@@ -412,29 +412,37 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w600,
-                                  letterSpacing: -0.35,
-                                  height: 1.15,
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => unawaited(widget.actions.openAlbum()),
+                                child: Text(
+                                  title,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w600,
+                                    letterSpacing: -0.35,
+                                    height: 1.15,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 2),
-                              Text(
-                                artist,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white.withValues(alpha: 0.72),
-                                  fontSize: 18,
-                                  fontWeight: FontWeight.w400,
-                                  letterSpacing: -0.2,
-                                  height: 1.15,
+                              GestureDetector(
+                                behavior: HitTestBehavior.opaque,
+                                onTap: () => unawaited(widget.actions.openArtist()),
+                                child: Text(
+                                  artist,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.72),
+                                    fontSize: 18,
+                                    fontWeight: FontWeight.w400,
+                                    letterSpacing: -0.2,
+                                    height: 1.15,
+                                  ),
                                 ),
                               ),
                             ],
@@ -1722,26 +1730,34 @@ class TidalNowPlaying extends ConsumerWidget {
               child: Column(
                 crossAxisAlignment: CrossAxisAlignment.start,
                 children: [
-                  // Clean grotesque title + artist ABOVE the cover (TIDAL oficial).
-                  Text(
-                    title,
-                    maxLines: 2,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFFFFFFF),
-                      fontSize: 30,
-                      fontWeight: FontWeight.w600,
-                      height: 1.12,
+                  // Clean grotesque title + artist ABOVE the cover (Studio).
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => unawaited(actions.openAlbum()),
+                    child: Text(
+                      title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFFFFFFFF),
+                        fontSize: 30,
+                        fontWeight: FontWeight.w600,
+                        height: 1.12,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 4),
-                  Text(
-                    artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFF8C8D96),
-                      fontSize: 15,
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: () => unawaited(actions.openArtist()),
+                    child: Text(
+                      artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF8C8D96),
+                        fontSize: 15,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 14),

@@ -7,6 +7,7 @@ import '../media_vault/inutix_media_vault_client.dart';
 import '../player/playback_network_pressure.dart';
 import '../spotify_canvas/spotify_canvas_resolver.dart';
 import '../video_preview/video_preview_resolver.dart';
+import '../visual_track_identity.dart';
 
 /// User-selected visual presentation mode in Settings.
 enum UnifiedVisualMode {
@@ -435,7 +436,11 @@ class UnifiedVisualResolver {
 
     final previewClip = await previewFuture;
     if (previewClip != null) {
-      if (vaultEntry?.canvas == null) {
+      final previewMatchesTrack =
+          previewClip.youtubeVideoId != null ||
+          (sameVisualTitle(title, previewClip.title) &&
+              sameVisualArtist(artist, previewClip.artist));
+      if (vaultEntry?.canvas == null && previewMatchesTrack) {
         unawaited(
           mediaVault.contributeVisual(
             title: title,

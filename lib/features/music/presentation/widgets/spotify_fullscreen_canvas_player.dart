@@ -590,28 +590,36 @@ class _SpotifyFullscreenCanvasPlayerState
                                             crossAxisAlignment:
                                                 CrossAxisAlignment.start,
                                             children: [
-                                              MarqueeText(
+                                              InkWell(
                                                 key: const ValueKey(
-                                                  'player-track-title',
+                                                  'player-track-title-action',
                                                 ),
-                                                snapshot.title ??
-                                                    strings.noPlayback,
-                                                pause: const Duration(
-                                                  milliseconds: 1700,
-                                                ),
-                                                travel: const Duration(
-                                                  milliseconds: 6200,
-                                                ),
-                                                style: const TextStyle(
-                                                  fontSize: 16,
-                                                  fontWeight: FontWeight.w800,
-                                                  color: Colors.white,
-                                                  shadows: [
-                                                    Shadow(
-                                                      color: Color(0xAA000000),
-                                                      blurRadius: 8,
-                                                    ),
-                                                  ],
+                                                onTap: onOpenAlbum,
+                                                borderRadius:
+                                                    BorderRadius.circular(6),
+                                                child: MarqueeText(
+                                                  key: const ValueKey(
+                                                    'player-track-title',
+                                                  ),
+                                                  snapshot.title ??
+                                                      strings.noPlayback,
+                                                  pause: const Duration(
+                                                    milliseconds: 1700,
+                                                  ),
+                                                  travel: const Duration(
+                                                    milliseconds: 6200,
+                                                  ),
+                                                  style: const TextStyle(
+                                                    fontSize: 16,
+                                                    fontWeight: FontWeight.w800,
+                                                    color: Colors.white,
+                                                    shadows: [
+                                                      Shadow(
+                                                        color: Color(0xAA000000),
+                                                        blurRadius: 8,
+                                                      ),
+                                                    ],
+                                                  ),
                                                 ),
                                               ),
                                               const SizedBox(height: 3),
@@ -1107,14 +1115,21 @@ class _SpotifyFullscreenCanvasPlayerState
                             crossAxisAlignment: CrossAxisAlignment.start,
                             mainAxisSize: MainAxisSize.min,
                             children: [
-                              MarqueeText(
-                                key: const ValueKey('player-track-title'),
-                                snapshot.title ?? strings.noPlayback,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 21,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.3,
+                              InkWell(
+                                key: const ValueKey(
+                                  'player-track-title-action',
+                                ),
+                                onTap: onOpenAlbum,
+                                borderRadius: BorderRadius.circular(6),
+                                child: MarqueeText(
+                                  key: const ValueKey('player-track-title'),
+                                  snapshot.title ?? strings.noPlayback,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 21,
+                                    fontWeight: FontWeight.w800,
+                                    letterSpacing: -0.3,
+                                  ),
                                 ),
                               ),
                               const SizedBox(height: 2),

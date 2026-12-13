@@ -73,44 +73,53 @@ class SpotifyNowPlaying extends StatelessWidget {
                       size: 30,
                     ),
                   ),
-                  const Expanded(
-                    child: Row(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        // Sello discreto de Inutix Music en el header.
-                        Opacity(opacity: 0.85, child: InutilLogo(size: 12)),
-                        SizedBox(width: 6),
-                        Flexible(
-                          child: Column(
-                            mainAxisSize: MainAxisSize.min,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                'TOCANDO DESDE',
-                                textAlign: TextAlign.center,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Color(0xFFB3B3B3),
-                                  fontSize: 10.5,
-                                  letterSpacing: 1.5,
-                                  fontWeight: FontWeight.w700,
+                  Expanded(
+                    child: GestureDetector(
+                      behavior: HitTestBehavior.opaque,
+                      onTap: actions.openAlbum,
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.center,
+                        children: [
+                          // Sello discreto de Inutix Music en el header.
+                          const Opacity(opacity: 0.85, child: InutilLogo(size: 12)),
+                          const SizedBox(width: 6),
+                          Flexible(
+                            child: Column(
+                              mainAxisSize: MainAxisSize.min,
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Text(
+                                  (snap?.album ?? '').trim().isNotEmpty
+                                      ? 'TOCANDO DEL ÁLBUM'
+                                      : 'TOCANDO DESDE',
+                                  textAlign: TextAlign.center,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Color(0xFFB3B3B3),
+                                    fontSize: 10.5,
+                                    letterSpacing: 1.5,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                              Text(
-                                'TU BIBLIOTECA',
-                                textAlign: TextAlign.center,
-                                overflow: TextOverflow.ellipsis,
-                                style: TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 12.5,
-                                  letterSpacing: 0.6,
-                                  fontWeight: FontWeight.w700,
+                                Text(
+                                  (snap?.album ?? '').trim().isNotEmpty
+                                      ? snap!.album!.trim().toUpperCase()
+                                      : 'TU BIBLIOTECA',
+                                  textAlign: TextAlign.center,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 12.5,
+                                    letterSpacing: 0.6,
+                                    fontWeight: FontWeight.w700,
+                                  ),
                                 ),
-                              ),
-                            ],
+                              ],
+                            ),
                           ),
-                        ),
-                      ],
+                        ],
+                      ),
                     ),
                   ),
                   IconButton(
@@ -165,25 +174,33 @@ class SpotifyNowPlaying extends StatelessWidget {
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
-                            Text(
-                              title,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 22,
-                                fontWeight: FontWeight.w700,
-                                letterSpacing: -0.4,
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: actions.openAlbum,
+                              child: Text(
+                                title,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Colors.white,
+                                  fontSize: 22,
+                                  fontWeight: FontWeight.w700,
+                                  letterSpacing: -0.4,
+                                ),
                               ),
                             ),
                             const SizedBox(height: 3),
-                            Text(
-                              artist,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: const TextStyle(
-                                color: Color(0xFFB3B3B3),
-                                fontSize: 15,
+                            GestureDetector(
+                              behavior: HitTestBehavior.opaque,
+                              onTap: actions.openArtist,
+                              child: Text(
+                                artist,
+                                maxLines: 1,
+                                overflow: TextOverflow.ellipsis,
+                                style: const TextStyle(
+                                  color: Color(0xFFB3B3B3),
+                                  fontSize: 15,
+                                ),
                               ),
                             ),
                           ],
@@ -543,25 +560,33 @@ class _YouTubeMusicNowPlayingState extends State<YouTubeMusicNowPlaying> {
               padding: const EdgeInsets.symmetric(horizontal: 20),
               child: Column(
                 children: [
-                  Text(
-                    title,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    textAlign: TextAlign.center,
-                    style: const TextStyle(
-                      color: Colors.white,
-                      fontSize: 19,
-                      fontWeight: FontWeight.w700,
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.actions.openAlbum,
+                    child: Text(
+                      title,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      textAlign: TextAlign.center,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 19,
+                        fontWeight: FontWeight.w700,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 3),
-                  Text(
-                    artist,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Color(0xFFAAAAAA),
-                      fontSize: 14,
+                  GestureDetector(
+                    behavior: HitTestBehavior.opaque,
+                    onTap: widget.actions.openArtist,
+                    child: Text(
+                      artist,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFFAAAAAA),
+                        fontSize: 14,
+                      ),
                     ),
                   ),
                   const SizedBox(height: 12),
