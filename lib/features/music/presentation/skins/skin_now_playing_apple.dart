@@ -101,6 +101,14 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
         (snap?.shuffleEnabled ?? false) ||
         (snap?.repeatMode != null &&
             snap!.repeatMode != PlaybackRepeatMode.off);
+    final screenSize = MediaQuery.sizeOf(context);
+    // Calibrated framing (~1.18× viewport width, 48–57% height) without
+    // artificial Transform.scale zoom so 3:4 Apple animated masters fit
+    // naturally at 1.0× and 1:1 covers stay balanced.
+    final fullBleedHeight = (screenSize.width * 1.18).clamp(
+      screenSize.height * 0.48,
+      screenSize.height * 0.57,
+    );
 
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle.light.copyWith(
@@ -149,7 +157,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
               top: 0,
               left: 0,
               right: 0,
-              height: MediaQuery.sizeOf(context).height * 0.65,
+              height: fullBleedHeight,
               child: Opacity(
                 opacity: widget.hideArtwork ? 0 : 1,
                 child: Stack(
@@ -164,23 +172,22 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                           colors: [
                             Colors.white,
                             Colors.white,
-                            Color(0xA6FFFFFF),
+                            Color(0xB3FFFFFF),
                             Colors.transparent,
                           ],
-                          stops: [0.0, 0.58, 0.80, 1.0],
+                          stops: [0.0, 0.66, 0.86, 1.0],
                         ).createShader(rect),
                         blendMode: BlendMode.dstIn,
                         child: ClipRect(
-                          child: Transform.scale(
-                            scale: 1.08,
-                            child: SkinNowPlayingArtwork(
-                              key: widget.artworkKey,
-                              snapshot: snap,
-                              artworkSource: widget.artworkSource,
-                              artworkFallbackSource: widget.artworkFallback,
-                              visible: widget.visible && !widget.hideArtwork,
-                              borderRadius: 0,
-                            ),
+                          child: SkinNowPlayingArtwork(
+                            key: widget.artworkKey,
+                            snapshot: snap,
+                            artworkSource: widget.artworkSource,
+                            artworkFallbackSource: widget.artworkFallback,
+                            visible: widget.visible && !widget.hideArtwork,
+                            borderRadius: 0,
+                            preferVertical: true,
+                            autoFitInsetArtwork: false,
                           ),
                         ),
                       ),
@@ -193,7 +200,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                             begin: Alignment.topCenter,
                             end: Alignment.bottomCenter,
                             colors: [
-                              Colors.black.withValues(alpha: 0.28),
+                              Colors.black.withValues(alpha: 0.24),
                               Colors.transparent,
                             ],
                             stops: const [0.0, 0.16],
@@ -313,7 +320,14 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                               : Colors.white,
                           onTap: widget.actions.toggleFavorite,
                         ),
-                        const SizedBox(width: 8),
+                        const SizedBox(width: 6),
+                        _ApplePlayerActionGlyph(
+                          key: const ValueKey('apple-player-add-to-playlist-compact'),
+                          icon: Icons.playlist_add_rounded,
+                          color: Colors.white,
+                          onTap: widget.actions.openSave,
+                        ),
+                        const SizedBox(width: 6),
                         _ApplePlayerActionGlyph(
                           icon: Icons.more_horiz_rounded,
                           color: Colors.white,
@@ -458,7 +472,14 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                               : Colors.white,
                           onTap: widget.actions.toggleFavorite,
                         ),
-                        const SizedBox(width: 10),
+                        const SizedBox(width: 8),
+                        _ApplePlayerActionGlyph(
+                          key: const ValueKey('apple-player-add-to-playlist'),
+                          icon: Icons.playlist_add_rounded,
+                          color: Colors.white,
+                          onTap: widget.actions.openSave,
+                        ),
+                        const SizedBox(width: 8),
                         _ApplePlayerActionGlyph(
                           icon: Icons.more_horiz_rounded,
                           color: Colors.white,
@@ -655,6 +676,7 @@ class _ApplePlayerActionGlyph extends StatelessWidget {
     required this.icon,
     required this.color,
     required this.onTap,
+    super.key,
   });
 
   final IconData icon;

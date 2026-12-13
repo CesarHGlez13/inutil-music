@@ -357,6 +357,7 @@ class SkinnedPlayerActions {
         ((snapshot!.title ?? '').trim().isNotEmpty ||
             (snapshot!.album ?? '').trim().isNotEmpty);
     final entries = <(IconData, String, Future<void> Function())>[
+      (Icons.playlist_add_rounded, 'Añadir a una playlist', openSave),
       if (hasArtist) (Icons.person_rounded, 'Ir al artista', openArtist),
       if (hasAlbumCandidate) (Icons.album_rounded, 'Ir al álbum', openAlbum),
       (Icons.ios_share_rounded, 'Compartir momento', openShare),
@@ -596,6 +597,8 @@ class SkinNowPlayingArtwork extends ConsumerWidget {
     required this.artworkFallbackSource,
     required this.visible,
     this.borderRadius = 14,
+    this.preferVertical = false,
+    this.autoFitInsetArtwork = true,
     super.key,
   });
 
@@ -604,6 +607,8 @@ class SkinNowPlayingArtwork extends ConsumerWidget {
   final String? artworkFallbackSource;
   final bool visible;
   final double borderRadius;
+  final bool preferVertical;
+  final bool autoFitInsetArtwork;
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -655,7 +660,7 @@ class SkinNowPlayingArtwork extends ConsumerWidget {
                     title: title,
                     artist: artist,
                     album: snap?.album ?? '',
-                    preferVertical: false,
+                    preferVertical: preferVertical,
                   )),
                 )
                 .value;
@@ -668,7 +673,7 @@ class SkinNowPlayingArtwork extends ConsumerWidget {
                 title: title,
                 artist: artist,
                 album: snap?.album ?? '',
-                preferVertical: false,
+                preferVertical: preferVertical,
               )),
             )
             .value;
@@ -678,7 +683,7 @@ class SkinNowPlayingArtwork extends ConsumerWidget {
           url: url,
           isPlaying: isPlaying,
           coverPath: artworkSource,
-          autoFitInsetArtwork: true,
+          autoFitInsetArtwork: autoFitInsetArtwork,
         );
       }
     }
