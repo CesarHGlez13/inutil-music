@@ -228,10 +228,28 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
         // the proxy painted over the real cover forever.
         morphAnimating;
 
-    return DefaultTextStyle.merge(
-      style: TextStyle(fontFamily: skin.brandFontFamily),
-      child: ColoredBox(
-        color: skin.canvasColor,
+    final isLightCanvas =
+        isApple &&
+        !playerVisible &&
+        Theme.brightnessOf(context) == Brightness.light;
+    final shellBgColor = isApple
+        ? (isLightCanvas ? const Color(0xFFFFFFFF) : const Color(0xFF000000))
+        : skin.canvasColor;
+
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: isLightCanvas
+          ? SystemUiOverlayStyle.dark.copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent,
+            )
+          : SystemUiOverlayStyle.light.copyWith(
+              statusBarColor: Colors.transparent,
+              systemNavigationBarColor: Colors.transparent,
+            ),
+      child: DefaultTextStyle.merge(
+        style: TextStyle(fontFamily: skin.brandFontFamily),
+        child: ColoredBox(
+          color: shellBgColor,
         child: NotificationListener<ScrollNotification>(
           // Apple Music iOS 26 scroll collapse: continuous delta tracking
           // collapses the dock on the VERY FIRST upward swipe and expands on
@@ -409,6 +427,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell>
             ],
           ),
         ),
+      ),
       ),
     );
   }

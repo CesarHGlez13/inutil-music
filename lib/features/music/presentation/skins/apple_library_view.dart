@@ -232,9 +232,12 @@ class AppleLibraryRootView extends ConsumerWidget {
   }
 
   void _showMoreSheet(BuildContext context) {
+    final palette = AppleMusicPalette.of(context);
     showModalBottomSheet<void>(
       context: context,
-      backgroundColor: const Color(0xFF1C1C1E),
+      backgroundColor: palette.isDark
+          ? const Color(0xFF1C1C1E)
+          : const Color(0xFFFFFFFF),
       shape: const RoundedRectangleBorder(
         borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
       ),
@@ -247,7 +250,7 @@ class AppleLibraryRootView extends ConsumerWidget {
               width: 38,
               height: 4,
               decoration: BoxDecoration(
-                color: Colors.white24,
+                color: palette.onSurface.withValues(alpha: 0.22),
                 borderRadius: BorderRadius.circular(99),
               ),
             ),
@@ -257,9 +260,9 @@ class AppleLibraryRootView extends ConsumerWidget {
                 Icons.playlist_add_rounded,
                 color: Color(0xFFFA243C),
               ),
-              title: const Text(
+              title: Text(
                 'Nueva playlist',
-                style: TextStyle(color: Colors.white, fontSize: 16),
+                style: TextStyle(color: palette.onSurface, fontSize: 16),
               ),
               onTap: () {
                 Navigator.of(sheetCtx).pop();
@@ -272,9 +275,9 @@ class AppleLibraryRootView extends ConsumerWidget {
                   Icons.podcasts_rounded,
                   color: Color(0xFFFA243C),
                 ),
-                title: const Text(
+                title: Text(
                   'Pedidos LIVE',
-                  style: TextStyle(color: Colors.white, fontSize: 16),
+                  style: TextStyle(color: palette.onSurface, fontSize: 16),
                 ),
                 onTap: () {
                   Navigator.of(sheetCtx).pop();
@@ -287,9 +290,9 @@ class AppleLibraryRootView extends ConsumerWidget {
                   Icons.settings_outlined,
                   color: Color(0xFFFA243C),
                 ),
-                title: const Text(
+                title: Text(
                   'Ajustes',
-                  style: TextStyle(color: Colors.white, fontSize: 16),
+                  style: TextStyle(color: palette.onSurface, fontSize: 16),
                 ),
                 onTap: () {
                   Navigator.of(sheetCtx).pop();
@@ -320,9 +323,10 @@ class AppleLibraryRootView extends ConsumerWidget {
     final pinnedPlaylists = allPlaylists.take(6).toList(growable: false);
     final recentTracks = localTracks.take(10).toList(growable: false);
     final userInitial = watchSkinUserInitial(ref);
+    final palette = AppleMusicPalette.of(context);
 
     return ColoredBox(
-      color: AppInterfaceTheme.appleMusic.canvasColor,
+      color: palette.canvas,
       child: CustomScrollView(
         key: const ValueKey('apple-library-root'),
         physics: const AlwaysScrollableScrollPhysics(
@@ -337,13 +341,13 @@ class AppleLibraryRootView extends ConsumerWidget {
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Biblioteca',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: Colors.white,
+                          color: palette.onSurface,
                           fontSize: 34,
                           fontWeight: FontWeight.w700,
                           letterSpacing: -0.6,
@@ -364,12 +368,12 @@ class AppleLibraryRootView extends ConsumerWidget {
                               HapticFeedback.selectionClick();
                               onCreatePlaylist();
                             },
-                            child: const SizedBox(
+                            child: SizedBox(
                               width: 34,
                               height: 34,
                               child: Icon(
                                 Icons.playlist_add_rounded,
-                                color: Colors.white,
+                                color: palette.onSurface,
                                 size: 21,
                               ),
                             ),
@@ -380,12 +384,12 @@ class AppleLibraryRootView extends ConsumerWidget {
                               HapticFeedback.selectionClick();
                               _showMoreSheet(context);
                             },
-                            child: const SizedBox(
+                            child: SizedBox(
                               width: 34,
                               height: 34,
                               child: Icon(
                                 Icons.more_horiz_rounded,
-                                color: Colors.white,
+                                color: palette.onSurface,
                                 size: 21,
                               ),
                             ),
@@ -449,8 +453,8 @@ class AppleLibraryRootView extends ConsumerWidget {
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           textAlign: TextAlign.center,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: palette.onSurface,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w500,
                             letterSpacing: -0.1,
@@ -467,8 +471,8 @@ class AppleLibraryRootView extends ConsumerWidget {
             child: Column(
               children: [
                 _AppleLibraryRow(
-                  leading: const ApplePlaylistsIcon(
-                    color: Color(0xFFFA243C),
+                  leading: ApplePlaylistsIcon(
+                    color: palette.libraryRowIcon,
                     size: 24,
                   ),
                   label: 'Playlists',
@@ -481,16 +485,16 @@ class AppleLibraryRootView extends ConsumerWidget {
                   ),
                 ),
                 _AppleLibraryRow(
-                  leading: const AppleMicIcon(
-                    color: Color(0xFFFA243C),
+                  leading: AppleMicIcon(
+                    color: palette.libraryRowIcon,
                     size: 24,
                   ),
                   label: 'Artistas',
                   onTap: () => _showArtistsSheet(context, artists),
                 ),
                 _AppleLibraryRow(
-                  leading: const AppleAlbumsIcon(
-                    color: Color(0xFFFA243C),
+                  leading: AppleAlbumsIcon(
+                    color: palette.libraryRowIcon,
                     size: 24,
                   ),
                   label: 'Álbumes',
@@ -502,8 +506,8 @@ class AppleLibraryRootView extends ConsumerWidget {
                   onTap: onOpenDownloads,
                 ),
                 _AppleLibraryRow(
-                  leading: const AppleDownloadedIcon(
-                    color: Color(0xFFFA243C),
+                  leading: AppleDownloadedIcon(
+                    color: palette.libraryRowIcon,
                     size: 24,
                   ),
                   label: 'Descargado',
@@ -515,13 +519,13 @@ class AppleLibraryRootView extends ConsumerWidget {
           ),
           // "Agregado recientemente" 2-column square artwork grid.
           if (allPlaylists.isNotEmpty || recentTracks.isNotEmpty) ...[
-            const SliverToBoxAdapter(
+            SliverToBoxAdapter(
               child: Padding(
-                padding: EdgeInsets.fromLTRB(20, 26, 20, 12),
+                padding: const EdgeInsets.fromLTRB(20, 26, 20, 12),
                 child: Text(
                   'Agregado recientemente',
                   style: TextStyle(
-                    color: Colors.white,
+                    color: palette.onSurface,
                     fontSize: 22,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,
@@ -571,8 +575,8 @@ class AppleLibraryRootView extends ConsumerWidget {
                             pl.name,
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Colors.white,
+                            style: TextStyle(
+                              color: palette.onSurface,
                               fontSize: 14.5,
                               fontWeight: FontWeight.w500,
                               letterSpacing: -0.15,
@@ -583,8 +587,8 @@ class AppleLibraryRootView extends ConsumerWidget {
                             '$count canciones',
                             maxLines: 1,
                             overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              color: Color(0xFF8E8E93),
+                            style: TextStyle(
+                              color: palette.secondaryText,
                               fontSize: 13,
                             ),
                           ),
@@ -622,8 +626,8 @@ class AppleLibraryRootView extends ConsumerWidget {
                           track.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: palette.onSurface,
                             fontSize: 14.5,
                             fontWeight: FontWeight.w500,
                             letterSpacing: -0.15,
@@ -634,8 +638,8 @@ class AppleLibraryRootView extends ConsumerWidget {
                           track.artist,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF8E8E93),
+                          style: TextStyle(
+                            color: palette.secondaryText,
                             fontSize: 13,
                           ),
                         ),
@@ -672,6 +676,7 @@ class _AppleLibraryRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppleMusicPalette.of(context);
     return Column(
       mainAxisSize: MainAxisSize.min,
       children: [
@@ -684,22 +689,22 @@ class _AppleLibraryRow extends StatelessWidget {
             padding: const EdgeInsets.fromLTRB(20, 12, 16, 12),
             child: Row(
               children: [
-                leading ?? Icon(icon, color: const Color(0xFFFA243C), size: 24),
+                leading ?? Icon(icon, color: palette.libraryRowIcon, size: 24),
                 const SizedBox(width: 14),
                 Expanded(
                   child: Text(
                     label,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: palette.onSurface,
                       fontSize: 18.5,
                       fontWeight: FontWeight.w400,
                       letterSpacing: -0.25,
                     ),
                   ),
                 ),
-                const Icon(
+                Icon(
                   Icons.chevron_right_rounded,
-                  color: Color(0xFF636366),
+                  color: palette.chevron,
                   size: 22,
                 ),
               ],
@@ -707,11 +712,11 @@ class _AppleLibraryRow extends StatelessWidget {
           ),
         ),
         if (showDivider)
-          const Divider(
+          Divider(
             height: 1,
             indent: 58,
             endIndent: 0,
-            color: Color(0x1FFFFFFF),
+            color: palette.divider,
           ),
       ],
     );
@@ -783,10 +788,11 @@ class _AppleLibrarySubPageState<T>
               .where((item) => widget.filterMatcher(item, trimmed))
               .toList(growable: false);
 
+    final palette = AppleMusicPalette.of(context);
     return NotificationListener<ScrollNotification>(
       onNotification: _dockScroll.handleNotification,
       child: Scaffold(
-        backgroundColor: AppInterfaceTheme.appleMusic.canvasColor,
+        backgroundColor: palette.canvas,
         extendBody: true,
         body: CustomScrollView(
           physics: const AlwaysScrollableScrollPhysics(
@@ -807,13 +813,13 @@ class _AppleLibrarySubPageState<T>
                           HapticFeedback.selectionClick();
                           Navigator.of(context).maybePop();
                         },
-                        child: const AppleLiquidGlassSurface(
+                        child: AppleLiquidGlassSurface(
                           width: 40,
                           height: 40,
                           isCircle: true,
                           child: Icon(
                             Icons.chevron_left_rounded,
-                            color: Colors.white,
+                            color: palette.onSurface,
                             size: 26,
                           ),
                         ),
@@ -832,7 +838,7 @@ class _AppleLibrarySubPageState<T>
                             isCircle: true,
                             child: Icon(
                               widget.trailingActionIcon,
-                              color: Colors.white,
+                              color: palette.onSurface,
                               size: 22,
                             ),
                           ),
@@ -850,8 +856,8 @@ class _AppleLibrarySubPageState<T>
                   children: [
                     Text(
                       widget.title,
-                      style: const TextStyle(
-                        color: Colors.white,
+                      style: TextStyle(
+                        color: palette.onSurface,
                         fontSize: 34,
                         fontWeight: FontWeight.w700,
                         letterSpacing: -0.6,
@@ -861,15 +867,15 @@ class _AppleLibrarySubPageState<T>
                     Container(
                       height: 40,
                       decoration: BoxDecoration(
-                        color: const Color(0xFF1C1C1E),
+                        color: palette.surface,
                         borderRadius: BorderRadius.circular(12),
                       ),
                       padding: const EdgeInsets.symmetric(horizontal: 12),
                       child: Row(
                         children: [
-                          const Icon(
+                          Icon(
                             Icons.search_rounded,
-                            color: Color(0xFF8E8E93),
+                            color: palette.secondaryText,
                             size: 20,
                           ),
                           const SizedBox(width: 8),
@@ -877,15 +883,15 @@ class _AppleLibrarySubPageState<T>
                             child: TextField(
                               controller: _searchController,
                               onChanged: (v) => setState(() => _query = v),
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color: palette.onSurface,
                                 fontSize: 15.5,
                               ),
                               cursorColor: const Color(0xFFFA243C),
                               decoration: InputDecoration(
                                 hintText: widget.searchHint,
-                                hintStyle: const TextStyle(
-                                  color: Color(0xFF8E8E93),
+                                hintStyle: TextStyle(
+                                  color: palette.secondaryText,
                                   fontSize: 15.5,
                                 ),
                                 filled: false,
@@ -902,9 +908,9 @@ class _AppleLibrarySubPageState<T>
                                 _searchController.clear();
                                 setState(() => _query = '');
                               },
-                              child: const Icon(
+                              child: Icon(
                                 Icons.cancel_rounded,
-                                color: Color(0xFF8E8E93),
+                                color: palette.secondaryText,
                                 size: 18,
                               ),
                             ),
@@ -925,8 +931,8 @@ class _AppleLibrarySubPageState<T>
                       trimmed.isEmpty
                           ? widget.emptyMessage
                           : 'Sin resultados para «$_query»',
-                      style: const TextStyle(
-                        color: Color(0xFF8E8E93),
+                      style: TextStyle(
+                        color: palette.secondaryText,
                         fontSize: 15.5,
                       ),
                     ),
@@ -936,10 +942,10 @@ class _AppleLibrarySubPageState<T>
             else
               SliverList.separated(
                 itemCount: filtered.length,
-                separatorBuilder: (_, _) => const Divider(
+                separatorBuilder: (_, _) => Divider(
                   height: 1,
                   indent: 88,
-                  color: Color(0x1FFFFFFF),
+                  color: palette.divider,
                 ),
                 itemBuilder: (ctx, i) => widget.rowBuilder(ctx, filtered[i], i),
               ),
@@ -976,6 +982,7 @@ class _AppleSubPageRow extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppleMusicPalette.of(context);
     return InkWell(
       onTap: onTap,
       child: Padding(
@@ -1003,8 +1010,8 @@ class _AppleSubPageRow extends StatelessWidget {
                     title,
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(
-                      color: Colors.white,
+                    style: TextStyle(
+                      color: palette.onSurface,
                       fontSize: 16.5,
                       fontWeight: FontWeight.w500,
                       letterSpacing: -0.2,
@@ -1016,8 +1023,8 @@ class _AppleSubPageRow extends StatelessWidget {
                       subtitle!,
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
-                      style: const TextStyle(
-                        color: Color(0xFF8E8E93),
+                      style: TextStyle(
+                        color: palette.secondaryText,
                         fontSize: 13.5,
                       ),
                     ),
@@ -1025,9 +1032,9 @@ class _AppleSubPageRow extends StatelessWidget {
                 ],
               ),
             ),
-            const Icon(
+            Icon(
               Icons.chevron_right_rounded,
-              color: Color(0xFF636366),
+              color: palette.chevron,
               size: 20,
             ),
           ],

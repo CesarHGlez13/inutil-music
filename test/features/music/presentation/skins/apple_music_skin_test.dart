@@ -160,4 +160,47 @@ void main() {
     expect(find.byType(ApplePlaylistsIcon), findsOneWidget);
     expect(find.byType(AppleDownloadedIcon), findsOneWidget);
   });
+
+  testWidgets('Apple Music Light Mode palette and SF transport icons paint cleanly', (
+    tester,
+  ) async {
+    final lightTheme = applyInterfaceThemeOverride(
+      ThemeData.light(useMaterial3: true),
+      AppInterfaceTheme.appleMusic,
+    );
+    expect(lightTheme.brightness, Brightness.light);
+    expect(lightTheme.scaffoldBackgroundColor, const Color(0xFFFFFFFF));
+    expect(lightTheme.colorScheme.onSurface, const Color(0xFF000000));
+
+    late AppleMusicPalette resolved;
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: lightTheme,
+        home: Builder(
+          builder: (context) {
+            resolved = AppleMusicPalette.of(context);
+            return Scaffold(
+              backgroundColor: resolved.canvas,
+              body: const Row(
+                mainAxisAlignment: MainAxisAlignment.center,
+                children: [
+                  AppleBackwardFillIcon(color: Colors.black, height: 22),
+                  ApplePauseFillIcon(color: Colors.black, size: 24),
+                  ApplePlayFillIcon(color: Colors.black, size: 24),
+                  AppleForwardFillIcon(color: Colors.black, height: 22),
+                ],
+              ),
+            );
+          },
+        ),
+      ),
+    );
+
+    expect(resolved.isDark, isFalse);
+    expect(resolved.canvas, const Color(0xFFFFFFFF));
+    expect(resolved.onSurface, const Color(0xFF000000));
+    expect(resolved.libraryRowIcon, const Color(0xFF000000));
+    expect(find.byType(ApplePauseFillIcon), findsOneWidget);
+    expect(find.byType(AppleForwardFillIcon), findsOneWidget);
+  });
 }

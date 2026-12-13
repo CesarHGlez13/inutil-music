@@ -659,12 +659,20 @@ class _RemoteCollectionDetailPageState
                             height: topPad + 58,
                             padding: EdgeInsets.fromLTRB(68, topPad + 8, 68, 8),
                             decoration: BoxDecoration(
-                              color: const Color(
-                                0xFF141416,
-                              ).withValues(alpha: 0.78),
+                              color:
+                                  (Theme.brightnessOf(context) ==
+                                              Brightness.dark
+                                          ? const Color(0xFF141416)
+                                          : const Color(0xFFFFFFFF))
+                                      .withValues(alpha: 0.82),
                               border: Border(
                                 bottom: BorderSide(
-                                  color: Colors.white.withValues(alpha: 0.12),
+                                  color:
+                                      (Theme.brightnessOf(context) ==
+                                                  Brightness.dark
+                                              ? Colors.white
+                                              : Colors.black)
+                                          .withValues(alpha: 0.12),
                                   width: 0.5,
                                 ),
                               ),
@@ -675,8 +683,12 @@ class _RemoteCollectionDetailPageState
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               textAlign: TextAlign.center,
-                              style: const TextStyle(
-                                color: Colors.white,
+                              style: TextStyle(
+                                color:
+                                    Theme.brightnessOf(context) ==
+                                        Brightness.dark
+                                    ? Colors.white
+                                    : const Color(0xFF000000),
                                 fontSize: 17,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: -0.3,

@@ -4,6 +4,37 @@ import 'package:flutter/material.dart';
 
 import '../../../../core/widgets/liquid_glass_surface.dart';
 
+/// Official Apple Music iOS 26 adaptive Light/Dark color tokens.
+@immutable
+class AppleMusicPalette {
+  const AppleMusicPalette._({required this.isDark});
+
+  factory AppleMusicPalette.of(BuildContext context) {
+    return AppleMusicPalette._(
+      isDark: Theme.brightnessOf(context) == Brightness.dark,
+    );
+  }
+
+  final bool isDark;
+
+  Color get canvas => isDark ? const Color(0xFF000000) : const Color(0xFFFFFFFF);
+  Color get surface =>
+      isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7);
+  Color get onSurface =>
+      isDark ? const Color(0xFFFFFFFF) : const Color(0xFF000000);
+  Color get secondaryText =>
+      isDark ? const Color(0xFF98989F) : const Color(0xFF6C6C70);
+  Color get mutedIcon =>
+      isDark ? const Color(0xFF8E8E93) : const Color(0xFF8E8E93);
+  Color get chevron =>
+      isDark ? const Color(0xFF636366) : const Color(0xFFC7C7CC);
+  Color get divider =>
+      isDark ? const Color(0x1FFFFFFF) : const Color(0xFFE5E5EA);
+  Color get libraryRowIcon =>
+      isDark ? const Color(0xFFFA243C) : const Color(0xFF000000);
+  Color get accent => const Color(0xFFFA243C);
+}
+
 /// Authentic iOS 26 Liquid Glass surface powered directly by the app's native
 /// GLSL optical refraction shader (`shaders/liquid_glass_refraction.frag` via
 /// [LiquidGlassSurface]):
@@ -32,6 +63,7 @@ class AppleLiquidGlassSurface extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.brightnessOf(context) == Brightness.dark;
     final effectiveRadius = isCircle
         ? ((width ?? height ?? 52) / 2)
         : borderRadius;
@@ -40,16 +72,32 @@ class AppleLiquidGlassSurface extends StatelessWidget {
         : child;
     final glass = LiquidGlassSurface(
       borderRadius: BorderRadius.circular(effectiveRadius),
-      blurSigma: 8,
-      intensity: LiquidGlassSurface.chromeIntensity,
-      materialOpacity: LiquidGlassSurface.chromeOpacity,
+      blurSigma: isDark ? 8 : 10,
+      intensity: isDark ? LiquidGlassSurface.chromeIntensity : 1.02,
+      materialOpacity: isDark ? LiquidGlassSurface.chromeOpacity : 0.72,
       allowContentOverflow: allowContentOverflow,
       child: content,
     );
+    final result = isDark
+        ? glass
+        : DecoratedBox(
+            decoration: BoxDecoration(
+              borderRadius: BorderRadius.circular(effectiveRadius),
+              boxShadow: [
+                BoxShadow(
+                  color: Colors.black.withValues(alpha: 0.09),
+                  blurRadius: 20,
+                  spreadRadius: -2,
+                  offset: const Offset(0, 6),
+                ),
+              ],
+            ),
+            child: glass,
+          );
     if (width != null || height != null) {
-      return SizedBox(width: width, height: height, child: glass);
+      return SizedBox(width: width, height: height, child: result);
     }
-    return glass;
+    return result;
   }
 }
 
@@ -515,6 +563,7 @@ class AppleProfileAvatarButton extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.brightnessOf(context) == Brightness.dark;
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -523,18 +572,22 @@ class AppleProfileAvatarButton extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: const LinearGradient(
+          gradient: LinearGradient(
             begin: Alignment.topLeft,
             end: Alignment.bottomRight,
-            colors: [Color(0xFF3A3A3E), Color(0xFF232326)],
+            colors: isDark
+                ? const [Color(0xFF3A3A3E), Color(0xFF232326)]
+                : const [Color(0xFFE8E8ED), Color(0xFFD2D2D8)],
           ),
           border: Border.all(
-            color: Colors.white.withValues(alpha: 0.24),
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.24)
+                : Colors.black.withValues(alpha: 0.10),
             width: 0.9,
           ),
           boxShadow: [
             BoxShadow(
-              color: Colors.black.withValues(alpha: 0.30),
+              color: Colors.black.withValues(alpha: isDark ? 0.30 : 0.10),
               blurRadius: 10,
               offset: const Offset(0, 3),
             ),
@@ -544,7 +597,9 @@ class AppleProfileAvatarButton extends StatelessWidget {
         child: Text(
           initial,
           style: TextStyle(
-            color: Colors.white.withValues(alpha: 0.94),
+            color: isDark
+                ? Colors.white.withValues(alpha: 0.94)
+                : const Color(0xFF1C1C1E),
             fontWeight: FontWeight.w600,
             fontSize: size * 0.40,
             letterSpacing: -0.2,
@@ -724,4 +779,234 @@ class _LosslessWavesPainter extends CustomPainter {
   @override
   bool shouldRepaint(covariant _LosslessWavesPainter oldDelegate) =>
       oldDelegate.color != color;
+}
+
+/// Official Apple Music SF Symbol `pause.fill`: twin crisp vertical rounded
+/// bars matching the exact proportions in iOS 26 MiniPlayer and Now Playing.
+class ApplePauseFillIcon extends StatelessWidget {
+  const ApplePauseFillIcon({
+    required this.color,
+    this.size = 22,
+    super.key,
+  });
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _ApplePauseFillPainter(color: color),
+    );
+  }
+}
+
+class _ApplePauseFillPainter extends CustomPainter {
+  const _ApplePauseFillPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final barW = w * 0.255;
+    final barH = h * 0.80;
+    final gap = w * 0.19;
+    final top = (h - barH) / 2;
+    final leftStart = (w - (barW * 2 + gap)) / 2;
+    final radius = Radius.circular(w * 0.085);
+    final paint = Paint()..color = color;
+
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(leftStart, top, barW, barH),
+        radius,
+      ),
+      paint,
+    );
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(
+        Rect.fromLTWH(leftStart + barW + gap, top, barW, barH),
+        radius,
+      ),
+      paint,
+    );
+  }
+
+  @override
+  bool shouldRepaint(covariant _ApplePauseFillPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Official Apple Music SF Symbol `play.fill`: chunky optically-centered
+/// rounded right-pointing triangle.
+class ApplePlayFillIcon extends StatelessWidget {
+  const ApplePlayFillIcon({
+    required this.color,
+    this.size = 22,
+    super.key,
+  });
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _ApplePlayFillPainter(color: color),
+    );
+  }
+}
+
+class _ApplePlayFillPainter extends CustomPainter {
+  const _ApplePlayFillPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final path = _roundedRightTriangle(
+      left: w * 0.18,
+      right: w * 0.88,
+      top: h * 0.11,
+      bottom: h * 0.89,
+      cornerRadius: w * 0.11,
+    );
+    canvas.drawPath(path, Paint()..color = color);
+  }
+
+  @override
+  bool shouldRepaint(covariant _ApplePlayFillPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Official Apple Music SF Symbol `forward.fill`: bold twin touching rounded
+/// triangles with authentic wide Apple proportions (1.52 : 1 aspect).
+class AppleForwardFillIcon extends StatelessWidget {
+  const AppleForwardFillIcon({
+    required this.color,
+    this.height = 18,
+    super.key,
+  });
+
+  final Color color;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(height * 1.54, height),
+      painter: _AppleDoubleArrowPainter(color: color, backward: false),
+    );
+  }
+}
+
+/// Official Apple Music SF Symbol `backward.fill`: mirrored twin touching
+/// rounded triangles matching iOS 26 Now Playing transport.
+class AppleBackwardFillIcon extends StatelessWidget {
+  const AppleBackwardFillIcon({
+    required this.color,
+    this.height = 18,
+    super.key,
+  });
+
+  final Color color;
+  final double height;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size(height * 1.54, height),
+      painter: _AppleDoubleArrowPainter(color: color, backward: true),
+    );
+  }
+}
+
+class _AppleDoubleArrowPainter extends CustomPainter {
+  const _AppleDoubleArrowPainter({
+    required this.color,
+    required this.backward,
+  });
+
+  final Color color;
+  final bool backward;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final paint = Paint()..color = color;
+    canvas.save();
+    if (backward) {
+      canvas.translate(w, 0);
+      canvas.scale(-1, 1);
+    }
+    final r = h * 0.125;
+    // Left triangle: touches/slightly overlaps right triangle's base like SF forward.fill.
+    final t1 = _roundedRightTriangle(
+      left: w * 0.03,
+      right: w * 0.54,
+      top: h * 0.08,
+      bottom: h * 0.92,
+      cornerRadius: r,
+    );
+    // Right triangle.
+    final t2 = _roundedRightTriangle(
+      left: w * 0.48,
+      right: w * 0.98,
+      top: h * 0.08,
+      bottom: h * 0.92,
+      cornerRadius: r,
+    );
+    canvas.drawPath(t1, paint);
+    canvas.drawPath(t2, paint);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleDoubleArrowPainter oldDelegate) =>
+      oldDelegate.color != color || oldDelegate.backward != backward;
+}
+
+Path _roundedRightTriangle({
+  required double left,
+  required double right,
+  required double top,
+  required double bottom,
+  required double cornerRadius,
+}) {
+  final midY = (top + bottom) / 2;
+  final p0 = Offset(left, top);
+  final p1 = Offset(right, midY);
+  final p2 = Offset(left, bottom);
+
+  Offset lerpTowards(Offset from, Offset to, double dist) {
+    final delta = to - from;
+    final len = delta.distance;
+    if (len <= 0.001) return from;
+    final t = (dist / len).clamp(0.0, 0.45);
+    return from + delta * t;
+  }
+
+  final p0Start = lerpTowards(p0, p2, cornerRadius);
+  final p0End = lerpTowards(p0, p1, cornerRadius);
+  final p1Start = lerpTowards(p1, p0, cornerRadius);
+  final p1End = lerpTowards(p1, p2, cornerRadius);
+  final p2Start = lerpTowards(p2, p1, cornerRadius);
+  final p2End = lerpTowards(p2, p0, cornerRadius);
+
+  return Path()
+    ..moveTo(p0End.dx, p0End.dy)
+    ..lineTo(p1Start.dx, p1Start.dy)
+    ..quadraticBezierTo(p1.dx, p1.dy, p1End.dx, p1End.dy)
+    ..lineTo(p2Start.dx, p2Start.dy)
+    ..quadraticBezierTo(p2.dx, p2.dy, p2End.dx, p2End.dy)
+    ..lineTo(p0Start.dx, p0Start.dy)
+    ..quadraticBezierTo(p0.dx, p0.dy, p0End.dx, p0End.dy)
+    ..close();
 }

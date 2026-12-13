@@ -416,8 +416,12 @@ class _SearchViewState extends ConsumerState<SearchView> {
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: appleSkin
-                            ? const TextStyle(
-                                color: Colors.white,
+                            ? TextStyle(
+                                color:
+                                    Theme.brightnessOf(context) ==
+                                        Brightness.dark
+                                    ? Colors.white
+                                    : const Color(0xFF000000),
                                 fontSize: 34,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: -0.6,
@@ -2040,10 +2044,12 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
         activeTrackId.isNotEmpty &&
         (activeTrackId == track.id || activeTrackId == track.url);
     final surfaceColor = isAppleSkin
-        ? const Color(0xFF1C1C1E)
+        ? (isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7))
         : (isDark ? visual.surfaceDark : colors.surfaceContainerLow);
     final borderColor = isAppleSkin
-        ? Colors.white.withValues(alpha: isCurrent ? 0.28 : 0.08)
+        ? (isDark ? Colors.white : Colors.black).withValues(
+            alpha: isCurrent ? 0.28 : 0.08,
+          )
         : (isCurrent
               ? visual.primaryAccent.withValues(alpha: 0.65)
               : colors.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.45));
@@ -2345,7 +2351,7 @@ class _SearchCategoryTab extends StatelessWidget {
               ? const Color(0xFF0A0A0A)
               : Colors.white);
     final inactiveBg = isAppleSkin
-        ? const Color(0xFF1C1C1E)
+        ? (isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7))
         : (isDark ? visual.chipDark : colors.surfaceContainerHighest);
     final inactiveFg = isDark ? const Color(0xFFF2F2F5) : colors.onSurface;
     final fg = selected ? activeFg : inactiveFg;

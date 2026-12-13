@@ -1471,12 +1471,14 @@ class _AppearanceSettings extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    // Bajo una skin clonada, las opciones de tema/acentos/formas/superficies
-    // quedan inservibles (la skin las controla), así que se ocultan.
-    final showOriginalAppearance =
-        (ref.watch(settingsControllerProvider).asData?.value.interfaceTheme ??
-            AppInterfaceTheme.original) ==
+    // Bajo una skin clonada, las opciones de acentos/formas/superficies quedan
+    // inservibles y se ocultan. Apple Music sí soporta Modo Claro/Oscuro nativo.
+    final activeSkin =
+        ref.watch(settingsControllerProvider).asData?.value.interfaceTheme ??
         AppInterfaceTheme.original;
+    final showOriginalAppearance = activeSkin == AppInterfaceTheme.original;
+    final showThemeModeSelector =
+        showOriginalAppearance || activeSkin == AppInterfaceTheme.appleMusic;
     return ConstrainedBox(
       constraints: BoxConstraints(
         maxWidth: _settingsContentMaxWidth(context, 520),
@@ -1484,7 +1486,7 @@ class _AppearanceSettings extends ConsumerWidget {
       child: Column(
         crossAxisAlignment: CrossAxisAlignment.start,
         children: [
-          if (showOriginalAppearance)
+          if (showThemeModeSelector)
             _SettingsSectionPanel(
               title: strings.theme,
               children: [

@@ -129,12 +129,14 @@ class _SearchInputState extends State<SearchInput> {
         appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic;
     final visual = appVisualThemeFor(context);
     final surfaceColor = isAppleSkin
-        ? const Color(0xFF1C1C1E)
+        ? (isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7))
         : isDark
         ? visual.surfaceElevatedDark
         : colors.surfaceContainerHighest.withValues(alpha: 0.72);
     final borderColor = isAppleSkin
-        ? Colors.white.withValues(alpha: _focusNode.hasFocus ? 0.16 : 0.0)
+        ? (isDark ? Colors.white : Colors.black).withValues(
+            alpha: _focusNode.hasFocus ? 0.14 : 0.0,
+          )
         : _focusNode.hasFocus
         ? visual.primaryAccent.withValues(alpha: isDark ? 0.55 : 0.45)
         : colors.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.45);

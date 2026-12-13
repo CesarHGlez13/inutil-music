@@ -93,98 +93,118 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
     final position = snap?.position ?? Duration.zero;
     final duration = snap?.duration ?? Duration.zero;
     final isPlaying = snap?.wantsToPlay ?? false;
-    final settings = ref.watch(settingsControllerProvider).asData?.value;
-    final backdropMode =
-        settings?.visualBackdropMode ?? PlayerVisualBackdropMode.staticCover;
-    final usesFullBleedArt =
-        _panel == _ApplePlayerPanel.artwork &&
-        (backdropMode == PlayerVisualBackdropMode.appleAnimatedArtwork ||
-            backdropMode == PlayerVisualBackdropMode.videoCanvas);
+    // Apple Music iOS 26 Now Playing uses immersive full-bleed edge-to-edge
+    // artwork with a soft progressive bottom dissolve into the blurred frosted
+    // atmospheric backdrop (matching official iOS 26 Cruel World reference).
+    final usesFullBleedArt = _panel == _ApplePlayerPanel.artwork;
     final hasQueueModifier =
         (snap?.shuffleEnabled ?? false) ||
         (snap?.repeatMode != null &&
             snap!.repeatMode != PlaybackRepeatMode.off);
 
-    return Stack(
-      fit: StackFit.expand,
-      children: [
-        // 1. Dynamic blurred artwork backdrop (authentic iOS 26 color bleed).
-        Positioned.fill(
-          child: ImageFiltered(
-            imageFilter: ImageFilter.blur(sigmaX: 54, sigmaY: 54),
-            child: Transform.scale(
-              scale: 1.25,
-              child: SkinArtwork(
-                source: widget.artworkSource,
-                fallbackSource: widget.artworkFallback,
-                borderRadius: 0,
-                cacheWidth: 320,
+    return AnnotatedRegion<SystemUiOverlayStyle>(
+      value: SystemUiOverlayStyle.light.copyWith(
+        statusBarColor: Colors.transparent,
+        systemNavigationBarColor: Colors.transparent,
+      ),
+      child: Stack(
+        fit: StackFit.expand,
+        children: [
+          // 1. Dynamic blurred artwork backdrop (authentic iOS 26 color bleed).
+          Positioned.fill(
+            child: ImageFiltered(
+              imageFilter: ImageFilter.blur(sigmaX: 58, sigmaY: 58),
+              child: Transform.scale(
+                scale: 1.30,
+                child: SkinArtwork(
+                  source: widget.artworkSource,
+                  fallbackSource: widget.artworkFallback,
+                  borderRadius: 0,
+                  cacheWidth: 320,
+                ),
               ),
             ),
           ),
-        ),
-        Positioned.fill(
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.black.withValues(alpha: _lyricsMode ? 0.44 : 0.30),
-                  Colors.black.withValues(alpha: _lyricsMode ? 0.50 : 0.36),
-                  Colors.black.withValues(alpha: _lyricsMode ? 0.68 : 0.62),
-                ],
-                stops: const [0.0, 0.5, 1.0],
+          Positioned.fill(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: _lyricsMode ? 0.42 : 0.14),
+                    Colors.black.withValues(alpha: _lyricsMode ? 0.48 : 0.24),
+                    Colors.black.withValues(alpha: _lyricsMode ? 0.66 : 0.44),
+                  ],
+                  stops: const [0.0, 0.52, 1.0],
+                ),
               ),
             ),
           ),
-        ),
-        // 2. Full-bleed edge-to-edge artwork stage when Apple Animated Artwork
-        //    or Spotify Canvas is active (matches official full-bleed capture).
-        if (usesFullBleedArt)
-          Positioned(
-            top: 0,
-            left: 0,
-            right: 0,
-            height: MediaQuery.sizeOf(context).height * 0.64,
-            child: Opacity(
-              opacity: widget.hideArtwork ? 0 : 1,
-              child: Stack(
-                fit: StackFit.expand,
-                children: [
-                  GestureDetector(
-                    onTap: widget.actions.openArtworkStyleSheet,
-                    child: SkinNowPlayingArtwork(
-                      key: widget.artworkKey,
-                      snapshot: snap,
-                      artworkSource: widget.artworkSource,
-                      artworkFallbackSource: widget.artworkFallback,
-                      visible: widget.visible && !widget.hideArtwork,
-                      borderRadius: 0,
-                    ),
-                  ),
-                  // Soft vertical fade blending artwork bottom into blurred glass.
-                  IgnorePointer(
-                    child: DecoratedBox(
-                      decoration: BoxDecoration(
-                        gradient: LinearGradient(
+          // 2. Full-bleed edge-to-edge iOS 26 artwork with progressive bottom
+          //    feathering seamlessly melting into the blurred backdrop behind
+          //    the title & controls (matches official Apple Music iOS 26).
+          if (usesFullBleedArt)
+            Positioned(
+              top: 0,
+              left: 0,
+              right: 0,
+              height: MediaQuery.sizeOf(context).height * 0.65,
+              child: Opacity(
+                opacity: widget.hideArtwork ? 0 : 1,
+                child: Stack(
+                  fit: StackFit.expand,
+                  children: [
+                    GestureDetector(
+                      onTap: widget.actions.openArtworkStyleSheet,
+                      child: ShaderMask(
+                        shaderCallback: (rect) => const LinearGradient(
                           begin: Alignment.topCenter,
                           end: Alignment.bottomCenter,
                           colors: [
-                            Colors.black.withValues(alpha: 0.22),
+                            Colors.white,
+                            Colors.white,
+                            Color(0xA6FFFFFF),
                             Colors.transparent,
-                            Colors.transparent,
-                            Colors.black.withValues(alpha: 0.55),
                           ],
-                          stops: const [0.0, 0.16, 0.62, 1.0],
+                          stops: [0.0, 0.58, 0.80, 1.0],
+                        ).createShader(rect),
+                        blendMode: BlendMode.dstIn,
+                        child: ClipRect(
+                          child: Transform.scale(
+                            scale: 1.08,
+                            child: SkinNowPlayingArtwork(
+                              key: widget.artworkKey,
+                              snapshot: snap,
+                              artworkSource: widget.artworkSource,
+                              artworkFallbackSource: widget.artworkFallback,
+                              visible: widget.visible && !widget.hideArtwork,
+                              borderRadius: 0,
+                            ),
+                          ),
                         ),
                       ),
                     ),
-                  ),
-                ],
+                    // Subtle top status-bar & drag-pill contrast scrim.
+                    IgnorePointer(
+                      child: DecoratedBox(
+                        decoration: BoxDecoration(
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.black.withValues(alpha: 0.28),
+                              Colors.transparent,
+                            ],
+                            stops: const [0.0, 0.16],
+                          ),
+                        ),
+                      ),
+                    ),
+                  ],
+                ),
               ),
             ),
-          ),
         // 3. Foreground chrome & controls.
         SafeArea(
           child: Column(
@@ -454,35 +474,44 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                         onSeek: widget.actions.seek,
                       ),
                       const SizedBox(height: 22),
-                      // Authentic Apple Music transport: bigger, wider SF-proportioned controls.
+                      // Authentic Apple Music SF Symbol transport controls.
                       Row(
                         mainAxisAlignment: MainAxisAlignment.spaceEvenly,
                         children: [
                           _AppleTransportButton(
-                            icon: Icons.fast_rewind_rounded,
-                            size: 48,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               unawaited(widget.actions.playPrevious());
                             },
+                            child: const AppleBackwardFillIcon(
+                              color: Colors.white,
+                              height: 25,
+                            ),
                           ),
                           _AppleTransportButton(
-                            icon: isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            size: 58,
                             onTap: () {
                               HapticFeedback.lightImpact();
                               unawaited(widget.actions.togglePlayPause());
                             },
+                            child: isPlaying
+                                ? const ApplePauseFillIcon(
+                                    color: Colors.white,
+                                    size: 46,
+                                  )
+                                : const ApplePlayFillIcon(
+                                    color: Colors.white,
+                                    size: 46,
+                                  ),
                           ),
                           _AppleTransportButton(
-                            icon: Icons.fast_forward_rounded,
-                            size: 48,
                             onTap: () {
                               HapticFeedback.selectionClick();
                               unawaited(widget.actions.playNext());
                             },
+                            child: const AppleForwardFillIcon(
+                              color: Colors.white,
+                              height: 25,
+                            ),
                           ),
                         ],
                       ),
@@ -612,6 +641,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
           ),
         ),
       ],
+      ),
     );
   }
 }
@@ -647,14 +677,9 @@ class _ApplePlayerActionGlyph extends StatelessWidget {
 }
 
 class _AppleTransportButton extends StatefulWidget {
-  const _AppleTransportButton({
-    required this.icon,
-    required this.size,
-    required this.onTap,
-  });
+  const _AppleTransportButton({required this.child, required this.onTap});
 
-  final IconData icon;
-  final double size;
+  final Widget child;
   final VoidCallback onTap;
 
   @override
@@ -679,9 +704,9 @@ class _AppleTransportButtonState extends State<_AppleTransportButton> {
         duration: const Duration(milliseconds: 110),
         curve: Curves.easeOutCubic,
         child: SizedBox(
-          width: 60,
-          height: 56,
-          child: Icon(widget.icon, color: Colors.white, size: widget.size),
+          width: 64,
+          height: 58,
+          child: Center(child: widget.child),
         ),
       ),
     );

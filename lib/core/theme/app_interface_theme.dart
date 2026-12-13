@@ -209,36 +209,71 @@ ThemeData applyInterfaceThemeOverride(ThemeData base, AppInterfaceTheme skin) {
     return base.copyWith(extensions: existingExtensions.values);
   }
 
+  final isLightApple =
+      skin == AppInterfaceTheme.appleMusic &&
+      base.brightness == Brightness.light;
   final accent = skin.primaryAccent;
   final onPrimary = accent.computeLuminance() > 0.5
       ? const Color(0xFF0A0A0A)
       : Colors.white;
-  final scheme = ColorScheme.dark(
-    primary: accent,
-    onPrimary: onPrimary,
-    primaryContainer: accent.withValues(alpha: 0.22),
-    onPrimaryContainer: Colors.white,
-    secondary: skin.secondaryAccent,
-    onSecondary: skin.secondaryAccent.computeLuminance() > 0.5
-        ? const Color(0xFF0A0A0A)
-        : Colors.white,
-    secondaryContainer: skin.chromeColor,
-    onSecondaryContainer: skin.onSurfaceColor,
-    tertiary: skin.secondaryAccent,
-    surface: skin.canvasColor,
-    onSurface: skin.onSurfaceColor,
-    surfaceContainerLowest: skin.canvasColor,
-    surfaceContainerLow: skin.surfaceColor,
-    surfaceContainer: skin.surfaceColor,
-    surfaceContainerHigh: skin.chromeColor,
-    surfaceContainerHighest: Color.alphaBlend(
-      Colors.white.withValues(alpha: 0.06),
-      skin.chromeColor,
-    ),
-    onSurfaceVariant: skin.mutedTextColor,
-    outline: skin.borderColor,
-    outlineVariant: skin.borderColor,
-  );
+  final canvas = isLightApple ? const Color(0xFFFFFFFF) : skin.canvasColor;
+  final surface = isLightApple ? const Color(0xFFF2F2F7) : skin.surfaceColor;
+  final chrome = isLightApple ? const Color(0xFFF2F2F7) : skin.chromeColor;
+  final onSurface = isLightApple
+      ? const Color(0xFF000000)
+      : skin.onSurfaceColor;
+  final mutedText = isLightApple
+      ? const Color(0xFF6C6C70)
+      : skin.mutedTextColor;
+  final border = isLightApple ? const Color(0x1F000000) : skin.borderColor;
+  final scheme = isLightApple
+      ? ColorScheme.light(
+          primary: accent,
+          onPrimary: onPrimary,
+          primaryContainer: accent.withValues(alpha: 0.14),
+          onPrimaryContainer: const Color(0xFF000000),
+          secondary: skin.secondaryAccent,
+          onSecondary: Colors.white,
+          secondaryContainer: chrome,
+          onSecondaryContainer: onSurface,
+          tertiary: skin.secondaryAccent,
+          surface: canvas,
+          onSurface: onSurface,
+          surfaceContainerLowest: canvas,
+          surfaceContainerLow: surface,
+          surfaceContainer: surface,
+          surfaceContainerHigh: const Color(0xFFE5E5EA),
+          surfaceContainerHighest: const Color(0xFFDCDCE2),
+          onSurfaceVariant: mutedText,
+          outline: border,
+          outlineVariant: border,
+        )
+      : ColorScheme.dark(
+          primary: accent,
+          onPrimary: onPrimary,
+          primaryContainer: accent.withValues(alpha: 0.22),
+          onPrimaryContainer: Colors.white,
+          secondary: skin.secondaryAccent,
+          onSecondary: skin.secondaryAccent.computeLuminance() > 0.5
+              ? const Color(0xFF0A0A0A)
+              : Colors.white,
+          secondaryContainer: chrome,
+          onSecondaryContainer: onSurface,
+          tertiary: skin.secondaryAccent,
+          surface: canvas,
+          onSurface: onSurface,
+          surfaceContainerLowest: canvas,
+          surfaceContainerLow: surface,
+          surfaceContainer: surface,
+          surfaceContainerHigh: chrome,
+          surfaceContainerHighest: Color.alphaBlend(
+            Colors.white.withValues(alpha: 0.06),
+            chrome,
+          ),
+          onSurfaceVariant: mutedText,
+          outline: border,
+          outlineVariant: border,
+        );
 
   // Align Inutix custom theme extensions so shared widgets (SettingsPanel,
   // LibraryPanel, SearchView, LocalMusicPanel, ArtistProfilePage) adopt the
@@ -268,40 +303,40 @@ ThemeData applyInterfaceThemeOverride(ThemeData base, AppInterfaceTheme skin) {
   existingExtensions[AppShapeTheme] = AppShapeTheme(style: mappedShape);
 
   return base.copyWith(
-    brightness: Brightness.dark,
+    brightness: isLightApple ? Brightness.light : Brightness.dark,
     colorScheme: scheme,
-    scaffoldBackgroundColor: skin.canvasColor,
-    canvasColor: skin.canvasColor,
-    cardColor: skin.surfaceColor,
-    dividerColor: skin.borderColor,
+    scaffoldBackgroundColor: canvas,
+    canvasColor: canvas,
+    cardColor: surface,
+    dividerColor: border,
     appBarTheme: base.appBarTheme.copyWith(
-      backgroundColor: skin.canvasColor,
-      foregroundColor: skin.onSurfaceColor,
+      backgroundColor: canvas,
+      foregroundColor: onSurface,
       surfaceTintColor: Colors.transparent,
     ),
     cardTheme: base.cardTheme.copyWith(
-      color: skin.surfaceColor,
+      color: surface,
       elevation: 0,
       shape: RoundedRectangleBorder(
         borderRadius: BorderRadius.circular(skin.cardRadius),
-        side: BorderSide(color: skin.borderColor),
+        side: BorderSide(color: border),
       ),
     ),
     dialogTheme: base.dialogTheme.copyWith(
-      backgroundColor: skin == AppInterfaceTheme.appleMusic
-          ? skin.chromeColor
-          : skin.surfaceColor,
+      backgroundColor: isLightApple
+          ? const Color(0xFFFFFFFF)
+          : (skin == AppInterfaceTheme.appleMusic ? chrome : surface),
       surfaceTintColor: Colors.transparent,
     ),
     bottomSheetTheme: base.bottomSheetTheme.copyWith(
-      backgroundColor: skin == AppInterfaceTheme.appleMusic
-          ? skin.chromeColor
-          : skin.surfaceColor,
+      backgroundColor: isLightApple
+          ? const Color(0xFFFFFFFF)
+          : (skin == AppInterfaceTheme.appleMusic ? chrome : surface),
       surfaceTintColor: Colors.transparent,
     ),
     inputDecorationTheme: base.inputDecorationTheme.copyWith(
       filled: true,
-      fillColor: skin.chromeColor,
+      fillColor: chrome,
       border: OutlineInputBorder(
         borderRadius: BorderRadius.circular(
           skin == AppInterfaceTheme.spotify ? 8 : 12,

@@ -379,16 +379,16 @@ class AppleCollapsedLiquidDock extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.brightnessOf(context) == Brightness.dark;
+    final neutralIcon = isDark
+        ? Colors.white.withValues(alpha: 0.92)
+        : const Color(0xFF000000);
     // Avoid rendering two identical magnifying-glass buttons when the user is
     // currently browsing inside the Search tab.
     final isSearchActive = activeIcon == Icons.search_rounded;
     final leftIcon = isSearchActive ? Icons.home_rounded : activeIcon;
-    final leftColor = isSearchActive
-        ? Colors.white.withValues(alpha: 0.90)
-        : const Color(0xFFFA243C);
-    final rightColor = isSearchActive
-        ? const Color(0xFFFA243C)
-        : Colors.white.withValues(alpha: 0.92);
+    final leftColor = isSearchActive ? neutralIcon : const Color(0xFFFA243C);
+    final rightColor = isSearchActive ? const Color(0xFFFA243C) : neutralIcon;
     return Padding(
       key: const ValueKey('skin-nav-apple-collapsed'),
       padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + systemBottomInset),

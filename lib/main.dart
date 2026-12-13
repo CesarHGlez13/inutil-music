@@ -427,7 +427,9 @@ class InutilMusicApp extends ConsumerWidget {
     final interfaceTheme = appearance.interfaceTheme;
     final surfaceBackgroundMode = appearance.surfaceBackgroundMode;
     final playerFont = appearance.playerFont;
-    final themeMode = interfaceTheme.isOriginal
+    final themeMode =
+        (interfaceTheme.isOriginal ||
+            interfaceTheme == AppInterfaceTheme.appleMusic)
         ? appearance.themeMode
         : ThemeMode.dark;
     final isDesktop = AppPlatform.isDesktop;

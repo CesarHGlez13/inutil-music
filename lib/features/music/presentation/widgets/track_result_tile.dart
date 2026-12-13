@@ -447,7 +447,10 @@ class TrackResultActionMenu extends ConsumerWidget {
     final buttonWidth = compactMobile ? 36.0 : 40.0;
     final iconSize = isAppleSkin ? 22.0 : (compactMobile ? 32.0 : 24.0);
     final menuIconColor = isAppleSkin
-        ? Colors.white.withValues(alpha: 0.60)
+        ? (Theme.brightnessOf(context) == Brightness.dark
+                  ? Colors.white
+                  : Colors.black)
+              .withValues(alpha: 0.56)
         : AppColors.menuIconFor(context);
     final downloadTask = ref.watch(
       downloadControllerProvider.select((tasks) => tasks[track.url]),

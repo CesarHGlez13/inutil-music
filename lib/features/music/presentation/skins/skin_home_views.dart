@@ -134,11 +134,12 @@ class _AppleMusicHomeView extends StatelessWidget {
         ? data.collections
         : data.releases;
 
+    final palette = AppleMusicPalette.of(context);
     return ColoredBox(
-      color: AppInterfaceTheme.appleMusic.canvasColor,
+      color: palette.canvas,
       child: RefreshIndicator(
-        color: AppInterfaceTheme.appleMusic.primaryAccent,
-        backgroundColor: AppInterfaceTheme.appleMusic.surfaceColor,
+        color: palette.accent,
+        backgroundColor: palette.surface,
         onRefresh: onRefresh,
         child: CustomScrollView(
           key: const ValueKey('skin-home-apple-music'),
@@ -153,13 +154,13 @@ class _AppleMusicHomeView extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Inicio',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: Colors.white,
+                            color: palette.onSurface,
                             fontSize: 34,
                             fontWeight: FontWeight.w700,
                             letterSpacing: -0.6,
@@ -185,13 +186,13 @@ class _AppleMusicHomeView extends StatelessWidget {
                 ),
               ),
             if (topPicks.isNotEmpty) ...[
-              const SliverToBoxAdapter(
+              SliverToBoxAdapter(
                 child: Padding(
-                  padding: EdgeInsets.fromLTRB(20, 6, 20, 12),
+                  padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
                   child: Text(
                     'Selección para ti',
                     style: TextStyle(
-                      color: Colors.white,
+                      color: palette.onSurface,
                       fontSize: 22,
                       fontWeight: FontWeight.w700,
                       letterSpacing: -0.45,
@@ -416,6 +417,7 @@ class _AppleSquareShelf extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final palette = AppleMusicPalette.of(context);
     return Padding(
       padding: const EdgeInsets.only(top: 26),
       child: Column(
@@ -427,17 +429,17 @@ class _AppleSquareShelf extends StatelessWidget {
               children: [
                 Text(
                   title,
-                  style: const TextStyle(
-                    color: Colors.white,
+                  style: TextStyle(
+                    color: palette.onSurface,
                     fontSize: 21,
                     fontWeight: FontWeight.w700,
                     letterSpacing: -0.4,
                   ),
                 ),
                 const SizedBox(width: 4),
-                const Icon(
+                Icon(
                   Icons.chevron_right_rounded,
-                  color: Color(0xFF8E8E93),
+                  color: palette.secondaryText,
                   size: 22,
                 ),
               ],
@@ -473,8 +475,8 @@ class _AppleSquareShelf extends StatelessWidget {
                           entry.title,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Colors.white,
+                          style: TextStyle(
+                            color: palette.onSurface,
                             fontSize: 13.5,
                             fontWeight: FontWeight.w500,
                           ),
@@ -484,8 +486,8 @@ class _AppleSquareShelf extends StatelessWidget {
                           entry.subtitle,
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
-                          style: const TextStyle(
-                            color: Color(0xFF8E8E93),
+                          style: TextStyle(
+                            color: palette.secondaryText,
                             fontSize: 12.5,
                           ),
                         ),
@@ -532,11 +534,12 @@ class _AppleMusicNewView extends StatelessWidget {
         ? data.quickPickTracks.take(12).toList(growable: false)
         : data.recentTracks.take(12).toList(growable: false);
 
+    final palette = AppleMusicPalette.of(context);
     return ColoredBox(
-      color: AppInterfaceTheme.appleMusic.canvasColor,
+      color: palette.canvas,
       child: RefreshIndicator(
-        color: AppInterfaceTheme.appleMusic.primaryAccent,
-        backgroundColor: AppInterfaceTheme.appleMusic.surfaceColor,
+        color: palette.accent,
+        backgroundColor: palette.surface,
         onRefresh: onRefresh,
         child: CustomScrollView(
           key: const ValueKey('skin-home-apple-new'),
@@ -551,13 +554,13 @@ class _AppleMusicNewView extends StatelessWidget {
                   padding: const EdgeInsets.fromLTRB(20, 14, 20, 14),
                   child: Row(
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Text(
                           'Nuevo',
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
-                            color: Colors.white,
+                            color: palette.onSurface,
                             fontSize: 34,
                             fontWeight: FontWeight.w700,
                             letterSpacing: -0.6,
@@ -608,8 +611,8 @@ class _AppleMusicNewView extends StatelessWidget {
                                 eyebrow,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Color(0xFF8E8E93),
+                                style: TextStyle(
+                                  color: palette.secondaryText,
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
                                   letterSpacing: 0.45,
@@ -620,8 +623,8 @@ class _AppleMusicNewView extends StatelessWidget {
                                 entry.title,
                                 maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
+                                style: TextStyle(
+                                  color: palette.onSurface,
                                   fontSize: 20.5,
                                   fontWeight: FontWeight.w400,
                                   letterSpacing: -0.3,
@@ -634,8 +637,8 @@ class _AppleMusicNewView extends StatelessWidget {
                                   entry.subtitle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Color(0xFF8E8E93),
+                                  style: TextStyle(
+                                    color: palette.secondaryText,
                                     fontSize: 14.5,
                                   ),
                                 ),
@@ -673,23 +676,23 @@ class _AppleMusicNewView extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 20),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: Row(
                           children: [
                             Text(
                               'Destacados',
                               style: TextStyle(
-                                color: Colors.white,
+                                color: palette.onSurface,
                                 fontSize: 21,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: -0.4,
                               ),
                             ),
-                            SizedBox(width: 4),
+                            const SizedBox(width: 4),
                             Icon(
                               Icons.chevron_right_rounded,
-                              color: Color(0xFF8E8E93),
+                              color: palette.secondaryText,
                               size: 22,
                             ),
                           ],
@@ -726,8 +729,8 @@ class _AppleMusicNewView extends StatelessWidget {
                                       entry.title,
                                       maxLines: 1,
                                       overflow: TextOverflow.ellipsis,
-                                      style: const TextStyle(
-                                        color: Colors.white,
+                                      style: TextStyle(
+                                        color: palette.onSurface,
                                         fontSize: 13.5,
                                         fontWeight: FontWeight.w500,
                                       ),
@@ -738,8 +741,8 @@ class _AppleMusicNewView extends StatelessWidget {
                                         entry.subtitle,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Color(0xFF8E8E93),
+                                        style: TextStyle(
+                                          color: palette.secondaryText,
                                           fontSize: 12.5,
                                         ),
                                       ),
@@ -764,23 +767,23 @@ class _AppleMusicNewView extends StatelessWidget {
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      const Padding(
-                        padding: EdgeInsets.symmetric(horizontal: 20),
+                      Padding(
+                        padding: const EdgeInsets.symmetric(horizontal: 20),
                         child: Row(
                           children: [
                             Text(
                               'Mejores canciones nuevas',
                               style: TextStyle(
-                                color: Colors.white,
+                                color: palette.onSurface,
                                 fontSize: 21,
                                 fontWeight: FontWeight.w700,
                                 letterSpacing: -0.4,
                               ),
                             ),
-                            SizedBox(width: 4),
+                            const SizedBox(width: 4),
                             Icon(
                               Icons.chevron_right_rounded,
-                              color: Color(0xFF8E8E93),
+                              color: palette.secondaryText,
                               size: 22,
                             ),
                           ],
@@ -838,8 +841,8 @@ class _AppleMusicNewView extends StatelessWidget {
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis,
-                                                    style: const TextStyle(
-                                                      color: Colors.white,
+                                                    style: TextStyle(
+                                                      color: palette.onSurface,
                                                       fontSize: 15.5,
                                                       fontWeight:
                                                           FontWeight.w500,
@@ -854,19 +857,18 @@ class _AppleMusicNewView extends StatelessWidget {
                                                       maxLines: 1,
                                                       overflow:
                                                           TextOverflow.ellipsis,
-                                                      style: const TextStyle(
-                                                        color: Color(
-                                                          0xFF8E8E93,
-                                                        ),
+                                                      style: TextStyle(
+                                                        color: palette
+                                                            .secondaryText,
                                                         fontSize: 13,
                                                       ),
                                                     ),
                                                 ],
                                               ),
                                             ),
-                                            const Icon(
+                                            Icon(
                                               Icons.more_horiz_rounded,
-                                              color: Color(0xFF8E8E93),
+                                              color: palette.secondaryText,
                                               size: 20,
                                             ),
                                           ],
@@ -874,10 +876,10 @@ class _AppleMusicNewView extends StatelessWidget {
                                       ),
                                     ),
                                     if (i < columnSongs.length - 1)
-                                      const Divider(
+                                      Divider(
                                         height: 1,
                                         indent: 60,
-                                        color: Color(0x1FFFFFFF),
+                                        color: palette.divider,
                                       ),
                                   ],
                                 ],
@@ -984,8 +986,9 @@ class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
     ];
     final mixes = data.quickPickTracks.take(10).toList(growable: false);
 
+    final palette = AppleMusicPalette.of(context);
     return ColoredBox(
-      color: AppInterfaceTheme.appleMusic.canvasColor,
+      color: palette.canvas,
       child: CustomScrollView(
         key: const ValueKey('skin-apple-radio'),
         physics: const AlwaysScrollableScrollPhysics(
@@ -999,16 +1002,16 @@ class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
                 padding: const EdgeInsets.fromLTRB(20, 14, 20, 12),
                 child: Row(
                   children: [
-                    const Expanded(
+                    Expanded(
                       child: Text(
                         'Radio',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
-                          color: Colors.white,
+                          color: palette.onSurface,
                           fontSize: 34,
-                          fontWeight: FontWeight.w800,
-                          letterSpacing: -0.8,
+                          fontWeight: FontWeight.w700,
+                          letterSpacing: -0.6,
                         ),
                       ),
                     ),
@@ -1024,26 +1027,30 @@ class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
                         ),
                         margin: const EdgeInsets.only(right: 10),
                         decoration: BoxDecoration(
-                          color: Colors.white.withValues(alpha: 0.12),
+                          color: palette.isDark
+                              ? Colors.white.withValues(alpha: 0.12)
+                              : const Color(0xFFF2F2F7),
                           borderRadius: BorderRadius.circular(20),
                           border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.16),
+                            color: palette.isDark
+                                ? Colors.white.withValues(alpha: 0.16)
+                                : Colors.black.withValues(alpha: 0.08),
                             width: 0.8,
                           ),
                         ),
-                        child: const Row(
+                        child: Row(
                           mainAxisSize: MainAxisSize.min,
                           children: [
                             Icon(
                               Icons.folder_outlined,
-                              color: Colors.white,
+                              color: palette.onSurface,
                               size: 16,
                             ),
-                            SizedBox(width: 5),
+                            const SizedBox(width: 5),
                             Text(
                               'Local',
                               style: TextStyle(
-                                color: Colors.white,
+                                color: palette.onSurface,
                                 fontSize: 12.5,
                                 fontWeight: FontWeight.w600,
                               ),

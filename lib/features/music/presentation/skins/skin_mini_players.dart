@@ -34,7 +34,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
   final bool compactApple;
 
   static double heightFor(AppInterfaceTheme skin) => switch (skin) {
-    AppInterfaceTheme.appleMusic => 50,
+    AppInterfaceTheme.appleMusic => 52,
     AppInterfaceTheme.tidal => 64,
     AppInterfaceTheme.spotify => 58,
     AppInterfaceTheme.youtubeMusic => 58,
@@ -72,6 +72,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
 
     return switch (skin) {
       AppInterfaceTheme.appleMusic => _buildAppleMusic(
+        context: context,
         coverSource: coverSource,
         fallback: artwork.fallback,
         title: title,
@@ -143,6 +144,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
   // 2-line title + artist, crisp specular rim, tight iOS pause & fast-forward
   // controls. When [compact] is true it fits inside the scroll-collapsed row.
   Widget _buildAppleMusic({
+    required BuildContext context,
     required String? coverSource,
     required String? fallback,
     required String title,
@@ -153,6 +155,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     required VoidCallback onNext,
     Key? artworkKey,
   }) {
+    final palette = AppleMusicPalette.of(context);
     final height = compact ? 50.0 : heightFor(AppInterfaceTheme.appleMusic);
     final coverSize = compact ? 34.0 : 36.0;
     final capsule = GestureDetector(
@@ -162,8 +165,8 @@ class SkinnedMiniPlayer extends ConsumerWidget {
       onTap: onTapOpenPlayer,
       child: AppleLiquidGlassSurface(
         height: height,
-        borderRadius: 25,
-        padding: EdgeInsets.fromLTRB(compact ? 8 : 9, 0, compact ? 6 : 8, 0),
+        borderRadius: 26,
+        padding: EdgeInsets.fromLTRB(compact ? 8 : 10, 0, compact ? 10 : 14, 0),
         child: Row(
           children: [
             SkinArtwork(
@@ -172,10 +175,10 @@ class SkinnedMiniPlayer extends ConsumerWidget {
               fallbackSource: fallback,
               width: coverSize,
               height: coverSize,
-              borderRadius: 6,
+              borderRadius: 7,
               cacheWidth: 160,
             ),
-            const SizedBox(width: 9),
+            const SizedBox(width: 10),
             Expanded(
               child: Column(
                 mainAxisAlignment: MainAxisAlignment.center,
@@ -186,11 +189,11 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                     maxLines: 1,
                     overflow: TextOverflow.ellipsis,
                     style: TextStyle(
-                      color: Colors.white,
-                      fontSize: compact ? 13 : 13.5,
+                      color: palette.onSurface,
+                      fontSize: compact ? 13 : 14,
                       fontWeight: FontWeight.w600,
                       height: 1.15,
-                      letterSpacing: -0.2,
+                      letterSpacing: -0.22,
                     ),
                   ),
                   if (artist.isNotEmpty)
@@ -199,8 +202,10 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
                       style: TextStyle(
-                        color: Colors.white.withValues(alpha: 0.70),
-                        fontSize: compact ? 11.5 : 12,
+                        color: palette.onSurface.withValues(
+                          alpha: palette.isDark ? 0.70 : 0.62,
+                        ),
+                        fontSize: compact ? 11.5 : 12.5,
                         fontWeight: FontWeight.w400,
                         height: 1.15,
                         letterSpacing: -0.1,
@@ -209,32 +214,39 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                 ],
               ),
             ),
-            const SizedBox(width: 4),
+            const SizedBox(width: 8),
             GestureDetector(
               behavior: HitTestBehavior.opaque,
               onTap: onToggle,
               child: SizedBox(
-                width: 32,
-                height: 32,
-                child: Icon(
-                  isPlaying ? Icons.pause_rounded : Icons.play_arrow_rounded,
-                  color: Colors.white,
-                  size: compact ? 22 : 24,
+                width: 34,
+                height: 36,
+                child: Center(
+                  child: isPlaying
+                      ? ApplePauseFillIcon(
+                          color: palette.onSurface,
+                          size: compact ? 20 : 22,
+                        )
+                      : ApplePlayFillIcon(
+                          color: palette.onSurface,
+                          size: compact ? 20 : 22,
+                        ),
                 ),
               ),
             ),
             if (!compact) ...[
-              const SizedBox(width: 2),
+              const SizedBox(width: 8),
               GestureDetector(
                 behavior: HitTestBehavior.opaque,
                 onTap: onNext,
-                child: const SizedBox(
-                  width: 32,
-                  height: 32,
-                  child: Icon(
-                    Icons.fast_forward_rounded,
-                    color: Colors.white,
-                    size: 22,
+                child: SizedBox(
+                  width: 36,
+                  height: 36,
+                  child: Center(
+                    child: AppleForwardFillIcon(
+                      color: palette.onSurface,
+                      height: 17,
+                    ),
                   ),
                 ),
               ),
@@ -248,7 +260,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
       return capsule;
     }
     return Padding(
-      padding: const EdgeInsets.fromLTRB(14, 0, 14, 10),
+      padding: const EdgeInsets.fromLTRB(16, 0, 16, 10),
       child: capsule,
     );
   }
