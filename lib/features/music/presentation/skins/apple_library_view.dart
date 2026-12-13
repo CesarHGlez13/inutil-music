@@ -696,7 +696,10 @@ class AppleLibraryRootView extends ConsumerWidget {
             child: Column(
               children: [
                 _AppleLibraryRow(
-                  icon: Icons.queue_music_rounded,
+                  leading: const ApplePlaylistsIcon(
+                    color: Color(0xFFFA243C),
+                    size: 24,
+                  ),
                   label: 'Playlists',
                   onTap: () => _showPlaylistsSheet(
                     context,
@@ -728,7 +731,10 @@ class AppleLibraryRootView extends ConsumerWidget {
                   onTap: onOpenDownloads,
                 ),
                 _AppleLibraryRow(
-                  icon: Icons.arrow_circle_down_rounded,
+                  leading: const AppleDownloadedIcon(
+                    color: Color(0xFFFA243C),
+                    size: 24,
+                  ),
                   label: 'Descargado',
                   showDivider: false,
                   onTap: onOpenDownloads,

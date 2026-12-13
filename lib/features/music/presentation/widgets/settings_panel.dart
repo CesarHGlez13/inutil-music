@@ -820,6 +820,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         ),
     ];
 
+    final isOriginalInterface = state.interfaceTheme.isOriginal;
     final appearanceItems = <Widget>[
       if (_matchesSettingsQuery(
         query,
@@ -828,20 +829,20 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         _SettingsEntryCard(
           key: const ValueKey('settings-card-interface-theme'),
           glyph: InutilGlyph.palette,
-          title: strings.choose(
-            'Interfaz de la app',
-            'App interface',
-          ),
-          subtitle: strings.choose(
-            'Clona Apple Music, TIDAL, Spotify o YouTube Music — o vuelve a la interfaz original',
-            'Clone Apple Music, TIDAL, Spotify or YouTube Music — or return to the original interface',
-          ),
+          title: strings.choose('Interfaz de la app', 'App interface'),
+          subtitle: isOriginalInterface
+              ? strings.choose(
+                  'Clona Apple Music, TIDAL, Spotify o YouTube Music — o vuelve a la interfaz original',
+                  'Clone Apple Music, TIDAL, Spotify or YouTube Music — or return to the original interface',
+                )
+              : '${state.interfaceTheme.displayName} · ${strings.choose('Cambia de interfaz o vuelve a la original', 'Switch interface or return to original')}',
           onTap: () => _openRoute(_SettingsRoute.appearance),
         ),
-      if (_matchesSettingsQuery(
-        query,
-        '${strings.appearance} tema oscuro claro acento color mini reproductor canvas portada animada apariencia theme accent mini player',
-      ))
+      if (isOriginalInterface &&
+          _matchesSettingsQuery(
+            query,
+            '${strings.appearance} tema oscuro claro acento color mini reproductor canvas portada animada apariencia theme accent mini player',
+          ))
         _SettingsEntryCard(
           key: const ValueKey('settings-card-appearance'),
           glyph: InutilGlyph.palette,
@@ -1072,18 +1073,13 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         _SettingsEntryCard(
           key: const ValueKey('settings-card-trust'),
           glyph: InutilGlyph.sparkles,
-          title: strings.choose(
-            'Privacidad y confianza',
-            'Privacy & trust',
-          ),
+          title: strings.choose('Privacidad y confianza', 'Privacy & trust'),
           subtitle: strings.choose(
             'Cómo cuidamos tus datos, permisos y reproducción en red débil',
             'How we protect your data, permissions & weak-network playback',
           ),
-          onTap: () => InutixTrustOnboardingSheet.show(
-            context,
-            strings: strings,
-          ),
+          onTap: () =>
+              InutixTrustOnboardingSheet.show(context, strings: strings),
         ),
       if (_matchesSettingsQuery(
         query,
@@ -1225,11 +1221,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                     key: const ValueKey('settings-advanced-toggle'),
                     color: Theme.of(context).brightness == Brightness.dark
                         ? Colors.white.withValues(alpha: 0.06)
-                        : Theme.of(
-                            context,
-                          ).colorScheme.surfaceContainerHighest.withValues(
-                            alpha: 0.7,
-                          ),
+                        : Theme.of(context).colorScheme.surfaceContainerHighest
+                              .withValues(alpha: 0.7),
                     borderRadius: BorderRadius.circular(18),
                     child: InkWell(
                       borderRadius: BorderRadius.circular(18),
@@ -1996,4 +1989,3 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
       ..showSnackBar(SnackBar(content: Text(message)));
   }
 }
-

@@ -123,7 +123,7 @@ class SkinnedNowPlaying extends ConsumerWidget {
     };
 
     return PlayerDismissRegion(
-      active: true,
+      active: visible,
       onDismiss: onCollapse,
       child: ColoredBox(color: skin.canvasColor, child: body),
     );

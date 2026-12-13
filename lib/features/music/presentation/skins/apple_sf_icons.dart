@@ -115,27 +115,38 @@ class AppleQuoteBubbleIcon extends StatelessWidget {
     required this.color,
     this.size = 22,
     this.filled = false,
+    this.quoteColor,
     super.key,
   });
 
   final Color color;
   final double size;
   final bool filled;
+  final Color? quoteColor;
 
   @override
   Widget build(BuildContext context) {
     return CustomPaint(
       size: Size.square(size),
-      painter: _QuoteBubblePainter(color: color, filled: filled),
+      painter: _QuoteBubblePainter(
+        color: color,
+        filled: filled,
+        quoteColor: quoteColor,
+      ),
     );
   }
 }
 
 class _QuoteBubblePainter extends CustomPainter {
-  const _QuoteBubblePainter({required this.color, required this.filled});
+  const _QuoteBubblePainter({
+    required this.color,
+    required this.filled,
+    this.quoteColor,
+  });
 
   final Color color;
   final bool filled;
+  final Color? quoteColor;
 
   @override
   void paint(Canvas canvas, Size size) {
@@ -194,8 +205,16 @@ class _QuoteBubblePainter extends CustomPainter {
     }
 
     // Twin quotation marks inside the speech bubble.
-    final quoteColor = filled ? const Color(0xFF1C1C1E) : color;
-    final qPaint = Paint()..color = quoteColor;
+    // Auto-contrast when filled so dark filled bubbles show crisp white marks
+    // and white filled bubbles show crisp dark marks (iOS 26 Lyrics active icon).
+    final effectiveQuoteColor =
+        quoteColor ??
+        (filled
+            ? (color.computeLuminance() < 0.35
+                  ? Colors.white
+                  : const Color(0xFF1C1C1E))
+            : color);
+    final qPaint = Paint()..color = effectiveQuoteColor;
     final dotR = w * 0.068;
     for (final cx in [w * 0.40, w * 0.60]) {
       final cy = h * 0.41;
@@ -211,7 +230,7 @@ class _QuoteBubblePainter extends CustomPainter {
       canvas.drawPath(
         tail,
         Paint()
-          ..color = quoteColor
+          ..color = effectiveQuoteColor
           ..style = PaintingStyle.stroke
           ..strokeWidth = w * 0.055
           ..strokeCap = StrokeCap.round,
@@ -221,7 +240,9 @@ class _QuoteBubblePainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _QuoteBubblePainter oldDelegate) =>
-      oldDelegate.color != color || oldDelegate.filled != filled;
+      oldDelegate.color != color ||
+      oldDelegate.filled != filled ||
+      oldDelegate.quoteColor != quoteColor;
 }
 
 /// Official Apple Music SF Symbol `airplayaudio` (3 concentric audio arcs +
@@ -407,5 +428,129 @@ class _AppleAlbumsPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _AppleAlbumsPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Official Apple Music Library `Playlists` SF Symbol (`music.note.list`).
+class ApplePlaylistsIcon extends StatelessWidget {
+  const ApplePlaylistsIcon({required this.color, this.size = 24, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _ApplePlaylistsPainter(color: color),
+    );
+  }
+}
+
+class _ApplePlaylistsPainter extends CustomPainter {
+  const _ApplePlaylistsPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.078
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final fill = Paint()..color = color;
+
+    // Three clean horizontal list lines on the left.
+    canvas.drawLine(
+      Offset(w * 0.12, h * 0.26),
+      Offset(w * 0.56, h * 0.26),
+      stroke,
+    );
+    canvas.drawLine(
+      Offset(w * 0.12, h * 0.48),
+      Offset(w * 0.50, h * 0.48),
+      stroke,
+    );
+    canvas.drawLine(
+      Offset(w * 0.12, h * 0.70),
+      Offset(w * 0.44, h * 0.70),
+      stroke,
+    );
+
+    // Eighth note stem + flag + tilted notehead on the right.
+    final stemX = w * 0.72;
+    canvas.drawLine(Offset(stemX, h * 0.22), Offset(stemX, h * 0.70), stroke);
+    final flag = Path()
+      ..moveTo(stemX, h * 0.22)
+      ..quadraticBezierTo(w * 0.88, h * 0.26, w * 0.88, h * 0.40);
+    canvas.drawPath(flag, stroke);
+
+    canvas.save();
+    canvas.translate(w * 0.64, h * 0.72);
+    canvas.rotate(-0.32);
+    canvas.drawOval(
+      Rect.fromCenter(center: Offset.zero, width: w * 0.22, height: h * 0.15),
+      fill,
+    );
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _ApplePlaylistsPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Official Apple Music Library `Downloaded` SF Symbol (`arrow.down.circle`,
+/// crisp thin uniform stroke matching iOS 26 Library icons).
+class AppleDownloadedIcon extends StatelessWidget {
+  const AppleDownloadedIcon({required this.color, this.size = 24, super.key});
+
+  final Color color;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return CustomPaint(
+      size: Size.square(size),
+      painter: _AppleDownloadedPainter(color: color),
+    );
+  }
+}
+
+class _AppleDownloadedPainter extends CustomPainter {
+  const _AppleDownloadedPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final stroke = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = w * 0.075
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+
+    canvas.drawCircle(Offset(w * 0.5, h * 0.5), w * 0.38, stroke);
+    canvas.drawLine(
+      Offset(w * 0.5, h * 0.30),
+      Offset(w * 0.5, h * 0.68),
+      stroke,
+    );
+    final chevron = Path()
+      ..moveTo(w * 0.35, h * 0.55)
+      ..lineTo(w * 0.50, h * 0.70)
+      ..lineTo(w * 0.65, h * 0.55);
+    canvas.drawPath(chevron, stroke);
+  }
+
+  @override
+  bool shouldRepaint(covariant _AppleDownloadedPainter oldDelegate) =>
       oldDelegate.color != color;
 }

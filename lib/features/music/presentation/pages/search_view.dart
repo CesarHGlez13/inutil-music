@@ -2049,6 +2049,8 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final visual = appVisualThemeFor(context);
+    final isAppleSkin =
+        appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic;
     final activeTrackId = ref.watch(
       playerControllerProvider.select((p) => p.value?.trackId),
     );
@@ -2057,12 +2059,14 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
         activeTrackId != null &&
         activeTrackId.isNotEmpty &&
         (activeTrackId == track.id || activeTrackId == track.url);
-    final surfaceColor = isDark
-        ? visual.surfaceDark
-        : colors.surfaceContainerLow;
-    final borderColor = isCurrent
-        ? visual.primaryAccent.withValues(alpha: 0.65)
-        : colors.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.45);
+    final surfaceColor = isAppleSkin
+        ? const Color(0xFF1C1C1E)
+        : (isDark ? visual.surfaceDark : colors.surfaceContainerLow);
+    final borderColor = isAppleSkin
+        ? Colors.white.withValues(alpha: isCurrent ? 0.28 : 0.08)
+        : (isCurrent
+              ? visual.primaryAccent.withValues(alpha: 0.65)
+              : colors.outlineVariant.withValues(alpha: isDark ? 0.28 : 0.45));
     final playBg = visual.primaryAccent;
     final playFg = playBg.computeLuminance() > 0.36
         ? const Color(0xFF0A0A0A)
@@ -2177,22 +2181,23 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
                 ),
                 const SizedBox(width: 6),
               ],
-              Material(
-                color: playBg,
-                shape: const CircleBorder(),
-                clipBehavior: Clip.antiAlias,
-                child: InkWell(
-                  onTap: onPlay,
-                  child: SizedBox.square(
-                    dimension: 44,
-                    child: Icon(
-                      Icons.play_arrow_rounded,
-                      color: playFg,
-                      size: 26,
+              if (!isAppleSkin)
+                Material(
+                  color: playBg,
+                  shape: const CircleBorder(),
+                  clipBehavior: Clip.antiAlias,
+                  child: InkWell(
+                    onTap: onPlay,
+                    child: SizedBox.square(
+                      dimension: 44,
+                      child: Icon(
+                        Icons.play_arrow_rounded,
+                        color: playFg,
+                        size: 26,
+                      ),
                     ),
                   ),
                 ),
-              ),
               TrackResultActionMenu(
                 key: ValueKey('search-top-result-menu-$identity'),
                 track: track,
@@ -2343,19 +2348,25 @@ class _SearchCategoryTab extends StatelessWidget {
     final colors = theme.colorScheme;
     final isDark = theme.brightness == Brightness.dark;
     final visual = appVisualThemeFor(context);
+    final isAppleSkin =
+        appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic;
     final radius = BorderRadius.circular(999);
     final disableAnimations = MediaQuery.disableAnimationsOf(context);
     final motionDuration = disableAnimations
         ? Duration.zero
         : const Duration(milliseconds: 180);
 
-    final activeBg = visual.primaryAccent;
-    final activeFg = activeBg.computeLuminance() > 0.36
-        ? const Color(0xFF0A0A0A)
-        : Colors.white;
-    final inactiveBg = isDark
-        ? visual.chipDark
-        : colors.surfaceContainerHighest;
+    final activeBg = isAppleSkin
+        ? const Color(0xFFFA243C)
+        : visual.primaryAccent;
+    final activeFg = isAppleSkin
+        ? Colors.white
+        : (activeBg.computeLuminance() > 0.36
+              ? const Color(0xFF0A0A0A)
+              : Colors.white);
+    final inactiveBg = isAppleSkin
+        ? const Color(0xFF1C1C1E)
+        : (isDark ? visual.chipDark : colors.surfaceContainerHighest);
     final inactiveFg = isDark ? const Color(0xFFF2F2F5) : colors.onSurface;
     final fg = selected ? activeFg : inactiveFg;
 

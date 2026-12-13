@@ -1,6 +1,7 @@
 import 'package:flutter/material.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/core/theme/app_interface_theme.dart';
+import 'package:inutil_music/features/music/presentation/skins/apple_sf_icons.dart';
 import 'package:inutil_music/features/music/presentation/skins/skin_bottom_navs.dart';
 import 'package:inutil_music/features/music/presentation/skins/skin_data_bridge.dart';
 
@@ -123,4 +124,40 @@ void main() {
       expect(tracker.collapsed.value, isFalse);
     },
   );
+
+  testWidgets('Apple Music SF Symbols & Liquid Glass surfaces paint cleanly', (
+    tester,
+  ) async {
+    await tester.pumpWidget(
+      const MaterialApp(
+        home: Scaffold(
+          backgroundColor: Colors.black,
+          body: Row(
+            mainAxisAlignment: MainAxisAlignment.center,
+            children: [
+              AppleLiquidGlassSurface(
+                width: 44,
+                height: 44,
+                isCircle: true,
+                child: AppleQuoteBubbleIcon(
+                  color: Color(0xFF1C1C1E),
+                  filled: true,
+                ),
+              ),
+              AppleAirPlayAudioIcon(color: Colors.white),
+              ApplePlaylistsIcon(color: Color(0xFFFA243C)),
+              AppleMicIcon(color: Color(0xFFFA243C)),
+              AppleAlbumsIcon(color: Color(0xFFFA243C)),
+              AppleDownloadedIcon(color: Color(0xFFFA243C)),
+            ],
+          ),
+        ),
+      ),
+    );
+
+    expect(find.byType(AppleLiquidGlassSurface), findsOneWidget);
+    expect(find.byType(AppleQuoteBubbleIcon), findsOneWidget);
+    expect(find.byType(ApplePlaylistsIcon), findsOneWidget);
+    expect(find.byType(AppleDownloadedIcon), findsOneWidget);
+  });
 }

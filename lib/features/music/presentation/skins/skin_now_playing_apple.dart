@@ -291,6 +291,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                     position: position,
                     onSeek: widget.actions.seek,
                     onOpenFullLyrics: widget.actions.openLyrics,
+                    onCollapse: widget.onCollapse,
                   ),
                 ),
               ] else ...[
@@ -586,7 +587,11 @@ class _ApplePlayerActionGlyph extends StatelessWidget {
         height: 32,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          color: Colors.white.withValues(alpha: 0.14),
+          color: Colors.white.withValues(alpha: 0.12),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.18),
+            width: 0.7,
+          ),
         ),
         child: Icon(icon, color: color, size: 19),
       ),
@@ -694,7 +699,7 @@ class _AppleSeekBarState extends State<_AppleSeekBar> {
             }
           },
         ),
-        const SizedBox(height: 6),
+        const SizedBox(height: 8),
         Row(
           mainAxisAlignment: MainAxisAlignment.spaceBetween,
           children: [
@@ -865,7 +870,7 @@ class _ApplePillTrackSliderState extends State<_ApplePillTrackSlider> {
                     child: Container(
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(
-                          alpha: _dragging ? 0.96 : 0.78,
+                          alpha: _dragging ? 0.96 : 0.84,
                         ),
                         borderRadius: BorderRadius.circular(99),
                       ),
@@ -887,11 +892,13 @@ class _AppleInlineLyricsStage extends ConsumerStatefulWidget {
     required this.position,
     required this.onSeek,
     required this.onOpenFullLyrics,
+    required this.onCollapse,
   });
 
   final Duration position;
   final Future<void> Function(Duration) onSeek;
   final Future<void> Function() onOpenFullLyrics;
+  final VoidCallback onCollapse;
 
   @override
   ConsumerState<_AppleInlineLyricsStage> createState() =>
@@ -903,6 +910,37 @@ class _AppleInlineLyricsStageState
   final ScrollController _scrollController = ScrollController();
   int _lastActiveIndex = -1;
   Object? _lastLookupKey;
+  double _topPullOverscroll = 0;
+  bool _collapseTriggered = false;
+
+  bool _handleLyricsScrollNotification(ScrollNotification notification) {
+    if (notification.metrics.axis != Axis.vertical) return false;
+    if (notification is ScrollStartNotification) {
+      _topPullOverscroll = 0;
+      _collapseTriggered = false;
+    } else if (notification is ScrollUpdateNotification &&
+        notification.dragDetails != null &&
+        notification.metrics.pixels <= 0 &&
+        (notification.dragDetails!.delta.dy) > 0) {
+      _topPullOverscroll += notification.dragDetails!.delta.dy;
+      if (!_collapseTriggered && _topPullOverscroll > 84) {
+        _collapseTriggered = true;
+        widget.onCollapse();
+      }
+    } else if (notification is OverscrollNotification &&
+        notification.dragDetails != null &&
+        notification.overscroll < 0) {
+      _topPullOverscroll += -notification.overscroll;
+      if (!_collapseTriggered && _topPullOverscroll > 84) {
+        _collapseTriggered = true;
+        widget.onCollapse();
+      }
+    } else if (notification is ScrollEndNotification) {
+      _topPullOverscroll = 0;
+      _collapseTriggered = false;
+    }
+    return false;
+  }
 
   @override
   void dispose() {
@@ -968,47 +1006,127 @@ class _AppleInlineLyricsStageState
         ? AsyncValue.data(selected)
         : ref.watch(lyricsProvider(lookup));
 
-    return Stack(
-      children: [
-        docAsync.when(
-          loading: () => const Center(
-            child: CircularProgressIndicator(
-              color: Colors.white70,
-              strokeWidth: 2.5,
-            ),
-          ),
-          error: (_, _) => Center(
-            child: Text(
-              'No se pudieron cargar las letras',
-              style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.65),
-                fontSize: 16,
-                fontWeight: FontWeight.w600,
+    return NotificationListener<ScrollNotification>(
+      onNotification: _handleLyricsScrollNotification,
+      child: Stack(
+        children: [
+          docAsync.when(
+            loading: () => const Center(
+              child: CircularProgressIndicator(
+                color: Colors.white70,
+                strokeWidth: 2.5,
               ),
             ),
-          ),
-          data: (doc) {
-            if (doc == null || !doc.hasContent) {
-              return Center(
-                child: Text(
-                  'Sin letras disponibles',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.60),
-                    fontSize: 17,
-                    fontWeight: FontWeight.w600,
-                  ),
+            error: (_, _) => Center(
+              child: Text(
+                'No se pudieron cargar las letras',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.65),
+                  fontSize: 16,
+                  fontWeight: FontWeight.w600,
                 ),
-              );
-            }
-            if (doc.hasSyncedLyrics) {
-              final lines = doc.lines;
-              final activeIdx = _findActiveIndex(lines, effectivePos);
-              if (activeIdx != _lastActiveIndex && activeIdx >= 0) {
-                _lastActiveIndex = activeIdx;
-                WidgetsBinding.instance.addPostFrameCallback(
-                  (_) => _scrollToIndex(activeIdx),
+              ),
+            ),
+            data: (doc) {
+              if (doc == null || !doc.hasContent) {
+                return Center(
+                  child: Text(
+                    'Sin letras disponibles',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.60),
+                      fontSize: 17,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
                 );
               }
+              if (doc.hasSyncedLyrics) {
+                final lines = doc.lines;
+                final activeIdx = _findActiveIndex(lines, effectivePos);
+                if (activeIdx != _lastActiveIndex && activeIdx >= 0) {
+                  _lastActiveIndex = activeIdx;
+                  WidgetsBinding.instance.addPostFrameCallback(
+                    (_) => _scrollToIndex(activeIdx),
+                  );
+                }
+                return ShaderMask(
+                  shaderCallback: (bounds) => const LinearGradient(
+                    begin: Alignment.topCenter,
+                    end: Alignment.bottomCenter,
+                    colors: [
+                      Colors.transparent,
+                      Colors.white,
+                      Colors.white,
+                      Colors.transparent,
+                    ],
+                    stops: [0.0, 0.14, 0.82, 1.0],
+                  ).createShader(bounds),
+                  blendMode: BlendMode.dstIn,
+                  child: ListView.builder(
+                    controller: _scrollController,
+                    physics: const BouncingScrollPhysics(),
+                    padding: const EdgeInsets.fromLTRB(22, 32, 22, 84),
+                    itemCount: lines.length,
+                    itemBuilder: (context, index) {
+                      final line = lines[index];
+                      final isActive = index == activeIdx;
+                      final isPast = activeIdx >= 0 && index < activeIdx;
+                      final distance = activeIdx < 0
+                          ? 1
+                          : (index - activeIdx).abs();
+                      final blurSigma = isActive
+                          ? 0.0
+                          : (distance == 1 ? 0.6 : 1.3);
+                      Widget lyricText = AnimatedOpacity(
+                        duration: const Duration(milliseconds: 260),
+                        opacity: isActive ? 1.0 : (isPast ? 0.28 : 0.42),
+                        child: AnimatedDefaultTextStyle(
+                          duration: const Duration(milliseconds: 260),
+                          curve: Curves.easeOutCubic,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: isActive ? 29 : 23,
+                            fontWeight: FontWeight.w700,
+                            height: 1.15,
+                            letterSpacing: -0.5,
+                            shadows: isActive
+                                ? const [
+                                    Shadow(
+                                      color: Color(0x44000000),
+                                      blurRadius: 14,
+                                      offset: Offset(0, 4),
+                                    ),
+                                  ]
+                                : null,
+                          ),
+                          child: Text(line.text),
+                        ),
+                      );
+                      if (blurSigma > 0) {
+                        lyricText = ImageFiltered(
+                          imageFilter: ImageFilter.blur(
+                            sigmaX: blurSigma,
+                            sigmaY: blurSigma,
+                          ),
+                          child: lyricText,
+                        );
+                      }
+                      return GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          unawaited(widget.onSeek(line.timestamp));
+                        },
+                        child: Padding(
+                          padding: const EdgeInsets.symmetric(vertical: 11),
+                          child: lyricText,
+                        ),
+                      );
+                    },
+                  ),
+                );
+              }
+              // Plain lyrics fallback.
               return ShaderMask(
                 shaderCallback: (bounds) => const LinearGradient(
                   begin: Alignment.topCenter,
@@ -1019,126 +1137,49 @@ class _AppleInlineLyricsStageState
                     Colors.white,
                     Colors.transparent,
                   ],
-                  stops: [0.0, 0.14, 0.82, 1.0],
+                  stops: [0.0, 0.10, 0.86, 1.0],
                 ).createShader(bounds),
                 blendMode: BlendMode.dstIn,
-                child: ListView.builder(
-                  controller: _scrollController,
+                child: SingleChildScrollView(
                   physics: const BouncingScrollPhysics(),
-                  padding: const EdgeInsets.fromLTRB(22, 32, 22, 84),
-                  itemCount: lines.length,
-                  itemBuilder: (context, index) {
-                    final line = lines[index];
-                    final isActive = index == activeIdx;
-                    final isPast = activeIdx >= 0 && index < activeIdx;
-                    final distance = activeIdx < 0
-                        ? 1
-                        : (index - activeIdx).abs();
-                    final blurSigma = isActive
-                        ? 0.0
-                        : (distance == 1 ? 0.6 : 1.3);
-                    Widget lyricText = AnimatedOpacity(
-                      duration: const Duration(milliseconds: 260),
-                      opacity: isActive ? 1.0 : (isPast ? 0.28 : 0.42),
-                      child: AnimatedDefaultTextStyle(
-                        duration: const Duration(milliseconds: 260),
-                        curve: Curves.easeOutCubic,
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: isActive ? 29 : 23,
-                          fontWeight: FontWeight.w800,
-                          height: 1.18,
-                          letterSpacing: -0.6,
-                          shadows: isActive
-                              ? const [
-                                  Shadow(
-                                    color: Color(0x44000000),
-                                    blurRadius: 14,
-                                    offset: Offset(0, 4),
-                                  ),
-                                ]
-                              : null,
-                        ),
-                        child: Text(line.text),
-                      ),
-                    );
-                    if (blurSigma > 0) {
-                      lyricText = ImageFiltered(
-                        imageFilter: ImageFilter.blur(
-                          sigmaX: blurSigma,
-                          sigmaY: blurSigma,
-                        ),
-                        child: lyricText,
-                      );
-                    }
-                    return GestureDetector(
-                      behavior: HitTestBehavior.opaque,
-                      onTap: () {
-                        HapticFeedback.selectionClick();
-                        unawaited(widget.onSeek(line.timestamp));
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.symmetric(vertical: 11),
-                        child: lyricText,
-                      ),
-                    );
-                  },
-                ),
-              );
-            }
-            // Plain lyrics fallback.
-            return ShaderMask(
-              shaderCallback: (bounds) => const LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.transparent,
-                  Colors.white,
-                  Colors.white,
-                  Colors.transparent,
-                ],
-                stops: [0.0, 0.10, 0.86, 1.0],
-              ).createShader(bounds),
-              blendMode: BlendMode.dstIn,
-              child: SingleChildScrollView(
-                physics: const BouncingScrollPhysics(),
-                padding: const EdgeInsets.fromLTRB(26, 24, 26, 72),
-                child: Text(
-                  doc.plainLyrics?.trim() ?? '',
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.90),
-                    fontSize: 22,
-                    fontWeight: FontWeight.w700,
-                    height: 1.38,
-                    letterSpacing: -0.3,
+                  padding: const EdgeInsets.fromLTRB(26, 24, 26, 72),
+                  child: Text(
+                    doc.plainLyrics?.trim() ?? '',
+                    style: TextStyle(
+                      color: Colors.white.withValues(alpha: 0.90),
+                      fontSize: 22,
+                      fontWeight: FontWeight.w700,
+                      height: 1.38,
+                      letterSpacing: -0.3,
+                    ),
                   ),
                 ),
-              ),
-            );
-          },
-        ),
-        // Sleek circular Liquid Glass full-screen lyrics studio pill on right.
-        Positioned(
-          right: 18,
-          bottom: 10,
-          child: GestureDetector(
-            onTap: () {
-              HapticFeedback.selectionClick();
-              unawaited(widget.onOpenFullLyrics());
+              );
             },
-            child: const AppleLiquidGlassSurface(
-              width: 40,
-              height: 40,
-              isCircle: true,
-              child: Icon(
-                Icons.open_in_full_rounded,
-                color: Colors.white,
-                size: 17,
+          ),
+          // Sleek circular Liquid Glass full-screen lyrics studio pill on right.
+          Positioned(
+            right: 18,
+            bottom: 10,
+            child: GestureDetector(
+              onTap: () {
+                HapticFeedback.selectionClick();
+                unawaited(widget.onOpenFullLyrics());
+              },
+              child: const AppleLiquidGlassSurface(
+                width: 40,
+                height: 40,
+                isCircle: true,
+                child: Icon(
+                  Icons.open_in_full_rounded,
+                  color: Colors.white,
+                  size: 17,
+                ),
               ),
             ),
           ),
-        ),
-      ],
+        ],
+      ),
     );
   }
 }
@@ -1198,6 +1239,7 @@ class _CollapseDragDetectorState extends State<_CollapseDragDetector> {
   @override
   Widget build(BuildContext context) {
     return GestureDetector(
+      behavior: HitTestBehavior.opaque,
       onVerticalDragUpdate: (details) {
         _dragDy += details.delta.dy;
         _maybeCollapse();

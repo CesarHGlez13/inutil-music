@@ -438,8 +438,14 @@ class _BrowseShelfState extends ConsumerState<_BrowseShelf> {
                     itemBuilder: (context, index) {
                       final item = widget.section.items[index];
                       final isAppleSkin =
+                          ref.watch(
+                                settingsControllerProvider.select(
+                                  (settings) => settings.value?.interfaceTheme,
+                                ),
+                              ) ==
+                              AppInterfaceTheme.appleMusic ||
                           appInterfaceThemeFor(context) ==
-                          AppInterfaceTheme.appleMusic;
+                              AppInterfaceTheme.appleMusic;
                       final (
                         title,
                         subtitle,
@@ -452,7 +458,10 @@ class _BrowseShelfState extends ConsumerState<_BrowseShelf> {
                           (item.subtitle ??
                                   '${strings.playlist} · ${isAppleSkin ? 'Inutix Music' : strings.youtubeMusic}')
                               .replaceAll(
-                                'YouTube Music',
+                                RegExp(
+                                  r'youtube[\s\u00A0\u202F]*music',
+                                  caseSensitive: false,
+                                ),
                                 isAppleSkin ? 'Inutix Music' : 'YouTube Music',
                               ),
                           item.thumbnailUrl,

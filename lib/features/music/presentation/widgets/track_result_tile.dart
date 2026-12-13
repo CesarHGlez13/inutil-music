@@ -8,6 +8,7 @@ import '../../../../core/firebase/listening_room_service.dart';
 import '../../../../core/platform/app_platform.dart';
 import '../../../../core/theme/app_colors.dart';
 import '../../../../core/theme/app_dialog.dart';
+import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_ui.dart';
 import '../../../../core/theme/inutil_icons.dart';
 import '../../../../core/utils/duration_formatter.dart';
@@ -92,6 +93,8 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
             playback.status == PlayerStatus.playing ||
             playback.status == PlayerStatus.paused);
     final isPlaying = isCurrent && playback.status == PlayerStatus.playing;
+    final isAppleSkin =
+        appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic;
     final identity = track.id.trim().isNotEmpty ? track.id : track.url;
     final colors = Theme.of(context).colorScheme;
     final borderRadius = BorderRadius.circular(14);
@@ -231,12 +234,13 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
                           : (_) => selection.toggle(track),
                     )
                   else ...[
-                    TrackPlayButton(
-                      key: ValueKey('track-result-play-$identity'),
-                      tooltip: isPlaying ? strings.pause : strings.play,
-                      isPlaying: isPlaying,
-                      onPressed: () => _togglePlayback(ref),
-                    ),
+                    if (!isAppleSkin)
+                      TrackPlayButton(
+                        key: ValueKey('track-result-play-$identity'),
+                        tooltip: isPlaying ? strings.pause : strings.play,
+                        isPlaying: isPlaying,
+                        onPressed: () => _togglePlayback(ref),
+                      ),
                     TrackResultActionMenu(
                       key: ValueKey('track-result-menu-$identity'),
                       track: track,
@@ -250,9 +254,23 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
         ),
       ),
     );
+    final styledTile = isAppleSkin
+        ? Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              tile,
+              const Divider(
+                height: 0.5,
+                thickness: 0.5,
+                indent: 68,
+                color: Color(0x18FFFFFF),
+              ),
+            ],
+          )
+        : tile;
     if (selecting ||
         !AppPlatform.isMobileTargetPlatform(Theme.of(context).platform)) {
-      return tile;
+      return styledTile;
     }
     final canQueueToRoom = ref.watch(listeningRoomCanQueueProvider);
     final roomService = ref.read(listeningRoomServiceProvider);
@@ -340,7 +358,7 @@ class _TrackResultTileState extends ConsumerState<TrackResultTile> {
           ],
         ),
       ),
-      child: tile,
+      child: styledTile,
     );
   }
 
@@ -422,11 +440,15 @@ class TrackResultActionMenu extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
+    final isAppleSkin =
+        appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic;
     final compactMobile = AppPlatform.isMobile;
     final buttonSize = compactMobile ? 48.0 : 52.0;
     final buttonWidth = compactMobile ? 36.0 : 40.0;
-    final iconSize = compactMobile ? 32.0 : 24.0;
-    final menuIconColor = AppColors.menuIconFor(context);
+    final iconSize = isAppleSkin ? 22.0 : (compactMobile ? 32.0 : 24.0);
+    final menuIconColor = isAppleSkin
+        ? Colors.white.withValues(alpha: 0.60)
+        : AppColors.menuIconFor(context);
     final downloadTask = ref.watch(
       downloadControllerProvider.select((tasks) => tasks[track.url]),
     );
@@ -442,7 +464,7 @@ class TrackResultActionMenu extends ConsumerWidget {
         iconSize: iconSize,
         child: Center(
           child: Icon(
-            Icons.more_vert_rounded,
+            isAppleSkin ? Icons.more_horiz_rounded : Icons.more_vert_rounded,
             size: iconSize,
             color: menuIconColor,
           ),
