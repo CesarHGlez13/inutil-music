@@ -130,7 +130,8 @@ flutter:
     - assets/fonts/Lora-OFL.txt
     - assets/fonts/SpaceMono-OFL.txt
     - assets/fonts/Fredoka-OFL.txt
-    - assets/dictionaries/kuromoji-ipadic.bin.bz2
+    # Kuromoji Japanese dictionary (~16 MB) is loaded on demand and cached in
+    # ApplicationSupportDirectory rather than bundled into every user's APK.
     - assets/youtube/po_token.html
     - assets/youtube/ejs/0.8.0/yt.solver.lib.min.js.b64
     - assets/youtube/ejs/0.8.0/yt.solver.core.min.js.b64

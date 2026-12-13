@@ -348,7 +348,7 @@ void main() {
       // Switching to Studio renders its Hi-Fi FLAC live preview.
       await tester.tap(find.byKey(const ValueKey('studio-interface-tidal')));
       await tester.pumpAndSettle();
-      expect(find.text('MAX · FLAC 24-BIT'), findsOneWidget);
+      expect(find.text('STUDIO · OLED'), findsOneWidget);
 
       // Switching to Wave renders its Wave Canción | Video live preview.
       await tester.tap(find.byKey(const ValueKey('studio-interface-youtube_music')));

@@ -1470,6 +1470,16 @@ class _SearchBrowseCategoryCardState
     final titleColor = isDark ? Colors.white : colors.onSurface;
     const radius = BorderRadius.all(Radius.circular(18));
 
+    final tintedStart =
+        Color.lerp(baseSurface, visual.startColor, isDark ? 0.56 : 0.24) ??
+        visual.startColor;
+    final tintedEnd =
+        Color.lerp(baseSurface, visual.endColor, isDark ? 0.34 : 0.14) ??
+        baseSurface;
+    final cardBorder =
+        Color.lerp(borderColor, visual.startColor, isDark ? 0.42 : 0.35) ??
+        borderColor;
+
     return Semantics(
       button: true,
       label: category.title,
@@ -1481,16 +1491,13 @@ class _SearchBrowseCategoryCardState
         child: Ink(
           key: ValueKey('search-browse-surface-${category.id}'),
           decoration: BoxDecoration(
-            color: baseSurface,
+            color: tintedStart,
             borderRadius: radius,
-            border: Border.all(color: borderColor, width: 1),
-            gradient: RadialGradient(
-              center: const Alignment(0.95, 0.95),
-              radius: 1.35,
-              colors: [
-                visual.startColor.withValues(alpha: isDark ? 0.26 : 0.16),
-                baseSurface,
-              ],
+            border: Border.all(color: cardBorder, width: 1),
+            gradient: LinearGradient(
+              begin: Alignment.topLeft,
+              end: Alignment.bottomRight,
+              colors: [tintedStart, tintedEnd],
             ),
           ),
           child: InkWell(
@@ -1506,7 +1513,7 @@ class _SearchBrowseCategoryCardState
                       child: SourceImage(
                         key: ValueKey('search-browse-cover-${category.id}'),
                         source: _artwork,
-                        opacity: isDark ? 0.44 : 0.34,
+                        opacity: isDark ? 0.46 : 0.34,
                         cacheWidth: 384,
                         fallback: const SizedBox.shrink(),
                       ),
@@ -1520,17 +1527,17 @@ class _SearchBrowseCategoryCardState
                             begin: AlignmentDirectional.centerStart,
                             end: AlignmentDirectional.centerEnd,
                             colors: [
-                              baseSurface.withValues(
-                                alpha: isDark ? 0.96 : 0.94,
+                              tintedStart.withValues(
+                                alpha: isDark ? 0.92 : 0.90,
                               ),
-                              baseSurface.withValues(
-                                alpha: isDark ? 0.76 : 0.72,
+                              tintedStart.withValues(
+                                alpha: isDark ? 0.70 : 0.66,
                               ),
-                              baseSurface.withValues(
-                                alpha: isDark ? 0.36 : 0.28,
+                              tintedEnd.withValues(
+                                alpha: isDark ? 0.32 : 0.24,
                               ),
                             ],
-                            stops: const [0.0, 0.58, 1.0],
+                            stops: const [0.0, 0.56, 1.0],
                           ),
                         ),
                       ),
@@ -1544,8 +1551,8 @@ class _SearchBrowseCategoryCardState
                       painter: _SearchBrowsePatternPainter(
                         pattern: visual.pattern,
                         color: isDark
-                            ? Colors.white.withValues(alpha: 0.35)
-                            : visual.startColor.withValues(alpha: 0.45),
+                            ? visual.startColor.withValues(alpha: 0.45)
+                            : visual.startColor.withValues(alpha: 0.48),
                       ),
                     ),
                   ),

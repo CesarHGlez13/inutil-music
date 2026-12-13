@@ -14,6 +14,7 @@ import 'package:inutil_music/services/audio_sources/audio_source_policy.dart';
 import 'package:inutil_music/services/audio_sources/audio_format_details.dart';
 import 'package:inutil_music/services/downloader/audio_stream_resolver.dart';
 import 'package:inutil_music/services/media_session/desktop_media_session.dart';
+import 'package:inutil_music/services/player/playback_network_pressure.dart';
 import 'package:inutil_music/services/player/player_service.dart';
 import 'package:inutil_music/services/storage/local_database_service.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
@@ -22,7 +23,10 @@ import 'package:shared_preferences/shared_preferences.dart';
 
 void main() {
   TestWidgetsFlutterBinding.ensureInitialized();
-  setUp(() => SharedPreferences.setMockInitialValues({}));
+  setUp(() {
+    PlaybackNetworkPressure.instance.resetForTesting();
+    SharedPreferences.setMockInitialValues({});
+  });
 
   for (final nativeQueue in [false, true]) {
     for (final selection in ['library', 'catalog']) {

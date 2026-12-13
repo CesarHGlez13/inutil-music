@@ -473,7 +473,9 @@ class PlaybackVisualCache extends ChangeNotifier {
             await repairFragmentedArtworkMp4(f);
             return syncHit;
           }
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
       } else {
         return syncHit;
       }
@@ -496,7 +498,9 @@ class PlaybackVisualCache extends ChangeNotifier {
           }
           return Uri.file(hit.path);
         }
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
     }
 
     final transfer = _Transfer();
@@ -561,7 +565,9 @@ class PlaybackVisualCache extends ChangeNotifier {
             );
             return;
           }
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
       }
 
       final candidates = <String>{
@@ -662,7 +668,9 @@ class PlaybackVisualCache extends ChangeNotifier {
                   bytes: bytes,
                   extension: 'img',
                 );
-              } catch (_) {}
+              } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
             }());
           }
           assert(() {
@@ -735,7 +743,9 @@ class PlaybackVisualCache extends ChangeNotifier {
             fromSmartCache = true;
             transfer.diskCacheHit = true;
           }
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
       }
       if (file == null) {
         final isPrewarmOnly = identical(_prewarmEntry, entry);
@@ -755,7 +765,9 @@ class PlaybackVisualCache extends ChangeNotifier {
           try {
             allowVideoDownload = await smartCache
                 .shouldDownloadPlaybackVideoOnCurrentNetwork();
-          } catch (_) {}
+          } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
         }
         if (allowVideoDownload) {
           file = await _download(
@@ -809,7 +821,9 @@ class PlaybackVisualCache extends ChangeNotifier {
                   extension: 'mp4',
                   priority: SmartCachePriority.high,
                 );
-              } catch (_) {}
+              } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
             }());
           }
           assert(() {
@@ -936,12 +950,16 @@ class PlaybackVisualCache extends ChangeNotifier {
       if (output != null) {
         try {
           await output.close();
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
       }
       if (await partial.exists()) {
         try {
           await partial.delete();
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
       }
     }
   }
@@ -955,7 +973,9 @@ class PlaybackVisualCache extends ChangeNotifier {
       if (entity is File) {
         try {
           await entity.delete();
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
       }
     }
     return folder;
@@ -969,7 +989,9 @@ class PlaybackVisualCache extends ChangeNotifier {
       if (file == null) continue;
       try {
         if (await file.exists()) await file.delete();
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
     }
   }
 
@@ -987,7 +1009,9 @@ class PlaybackVisualCache extends ChangeNotifier {
       }
       try {
         if (await file.exists()) await file.delete();
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
     });
   }
 
@@ -1060,7 +1084,9 @@ class _Transfer {
     cancelled = true;
     try {
       request?.abort();
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[playback_visual_cache] ignored: $error');
+    }
     client?.close(force: true);
   }
 }

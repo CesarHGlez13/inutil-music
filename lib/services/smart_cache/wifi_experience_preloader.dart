@@ -89,7 +89,9 @@ class WifiExperiencePreloader {
     if (c != null) {
       try {
         c.close(force: true);
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[wifi_experience_preloader] ignored: $error');
+    }
     }
   }
 
@@ -199,7 +201,9 @@ class WifiExperiencePreloader {
           await coverWarmer(thumb).timeout(
             const Duration(milliseconds: 500),
           );
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[wifi_experience_preloader] ignored: $error');
+    }
       }
     }
     if (gen != _runGeneration) return;
@@ -223,7 +227,9 @@ class WifiExperiencePreloader {
             await audioWarmer(track, lightHeadOnly: true).timeout(
               const Duration(milliseconds: 650),
             );
-          } catch (_) {}
+          } catch (error) {
+      if (kDebugMode) debugPrint('[wifi_experience_preloader] ignored: $error');
+    }
         }
       }
       if (gen == _runGeneration) {
@@ -314,7 +320,9 @@ class WifiExperiencePreloader {
       if (thumb != null && thumb.isNotEmpty && coverWarmer != null) {
         try {
           await coverWarmer(thumb).timeout(const Duration(seconds: 2));
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[wifi_experience_preloader] ignored: $error');
+    }
       }
       await Future<void>.delayed(interItemBreather);
     }
@@ -355,7 +363,9 @@ class WifiExperiencePreloader {
           await audioWarmer(track, lightHeadOnly: false).timeout(
             const Duration(seconds: 6),
           );
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[wifi_experience_preloader] ignored: $error');
+    }
         await Future<void>.delayed(interItemBreather);
       }
     }
@@ -394,7 +404,9 @@ class WifiExperiencePreloader {
       if (existing != null && await existing.exists() && await existing.length() > 0) {
         return 0;
       }
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[wifi_experience_preloader] ignored: $error');
+    }
 
     // Stream download with strict size cap + abortable client.
     final client = HttpClient()
@@ -450,7 +462,9 @@ class WifiExperiencePreloader {
       }
       try {
         client.close();
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[wifi_experience_preloader] ignored: $error');
+    }
     }
   }
 }

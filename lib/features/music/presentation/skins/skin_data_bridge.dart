@@ -15,6 +15,7 @@ import '../../domain/entities/local_track.dart';
 import '../../domain/entities/track_info.dart';
 import '../pages/artist_profile_page.dart';
 import '../pages/remote_collection_detail_page.dart';
+import '../providers/app_strings.dart';
 import '../providers/artwork_progress_color_provider.dart';
 import '../providers/listening_room_providers.dart';
 import '../providers/music_providers.dart';
@@ -28,6 +29,9 @@ import '../widgets/lyrics_page_route.dart';
 import '../widgets/source_image.dart';
 import 'skin_bottom_navs.dart';
 import 'skin_mini_players.dart';
+import 'skin_strings.dart';
+
+export 'skin_strings.dart';
 
 /// Snapshot the skinned shell publishes so pushed detail routes (album,
 /// artist, releases) can render a faithful bottom chrome: the shell's tab
@@ -576,6 +580,7 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
             quickPickTracks.add(entry);
           }
         case HomeRecommendationCollectionItem(:final collection):
+          final strings = ref.watch(appStringsProvider);
           final entry = SkinMediaEntry(
             id: collection.browseId,
             title: collection.title,
@@ -583,7 +588,8 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
                 ? collection.subtitle!.trim()
                 : switch (collection.kind) {
                     HomeRecommendationCollectionKind.mix => 'Mix',
-                    HomeRecommendationCollectionKind.album => 'Álbum',
+                    HomeRecommendationCollectionKind.album =>
+                      strings.choose('Álbum', 'Album'),
                     HomeRecommendationCollectionKind.playlist => 'Playlist',
                   },
             artworkUrl: collection.thumbnailUrl,
@@ -595,10 +601,11 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
             collections.add(entry);
           }
         case HomeRecommendationArtistItem(:final artist):
+          final strings = ref.watch(appStringsProvider);
           final entry = SkinMediaEntry(
             id: artist.browseId,
             title: artist.name,
-            subtitle: 'Artista',
+            subtitle: strings.choose('Artista', 'Artist'),
             artworkUrl: artist.thumbnailUrl,
             eyebrow: section.title,
             artist: artist,
@@ -620,15 +627,16 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
     }
   }
 
+  final feedStrings = ref.watch(appStringsProvider);
   for (final sub in subscribedArtists) {
     if (seenArtistIds.add(sub.browseId)) {
       artists.add(
         SkinMediaEntry(
           id: sub.browseId,
           title: sub.name,
-          subtitle: 'Artista',
+          subtitle: feedStrings.choose('Artista', 'Artist'),
           artworkUrl: sub.thumbnailUrl,
-          eyebrow: 'Siguiendo',
+          eyebrow: feedStrings.choose('Siguiendo', 'Following'),
           artist: HomeRecommendationArtist(
             name: sub.name,
             browseId: sub.browseId,
@@ -647,7 +655,7 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
         subtitle: track.artist,
         artworkUrl: track.thumbnailPath ?? track.thumbnailUrl,
         fallbackArtworkUrl: track.thumbnailUrl,
-        eyebrow: 'Reciente',
+        eyebrow: feedStrings.choose('Reciente', 'Recent'),
         localTrack: track,
       ),
   ];
@@ -663,7 +671,7 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
           subtitle: track.artist,
           artworkUrl: track.thumbnailPath ?? track.thumbnailUrl,
           fallbackArtworkUrl: track.thumbnailUrl,
-          eyebrow: 'Tu biblioteca',
+          eyebrow: feedStrings.choose('Tu biblioteca', 'Your Library'),
           localTrack: track,
         ),
       );
@@ -677,7 +685,7 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
         title: release.title,
         subtitle: release.artistName,
         artworkUrl: release.thumbnailUrl,
-        eyebrow: release.year ?? 'Estreno',
+        eyebrow: release.year ?? feedStrings.choose('Estreno', 'New Release'),
         release: release,
       ),
   ];
@@ -957,7 +965,10 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
             child: Row(
               children: [
                 Text(
-                  'Cola de reproducción',
+                  skinStringsOf(context, ref).choose(
+                    'Cola de reproducción',
+                    'Playing Queue',
+                  ),
                   style: TextStyle(
                     color: skin.onSurfaceColor,
                     fontSize: 18,
@@ -967,7 +978,10 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
                 ),
                 const Spacer(),
                 Text(
-                  '${entries.length} pistas',
+                  skinStringsOf(context, ref).choose(
+                    '${entries.length} pistas',
+                    '${entries.length} tracks',
+                  ),
                   style: TextStyle(color: skin.mutedTextColor, fontSize: 13),
                 ),
               ],
@@ -978,7 +992,10 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
             child: entries.isEmpty
                 ? Center(
                     child: Text(
-                      'No hay canciones en la cola',
+                      skinStringsOf(context, ref).choose(
+                        'No hay canciones en la cola',
+                        'No songs in queue',
+                      ),
                       style: TextStyle(color: skin.mutedTextColor),
                     ),
                   )
@@ -1046,6 +1063,116 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
 Future<void> openSkinLyrics(BuildContext context) async {
   FocusManager.instance.primaryFocus?.unfocus();
   await Navigator.of(context).push<void>(buildLyricsPageRoute(context));
+}
+
+/// Honest audio quality descriptor derived from the active [PlayerSnapshot]
+/// and its real underlying [LocalTrack] or [TrackInfo] source. Never claims
+/// `Lossless` or `HI-FI` when playing standard lossy Opus/AAC streams.
+class SkinAudioQualityInfo {
+  const SkinAudioQualityInfo({
+    required this.isLossless,
+    required this.studioBadge,
+    required this.appleSubtitle,
+  });
+
+  final bool isLossless;
+  final String studioBadge;
+  final String? appleSubtitle;
+}
+
+const Set<String> _kLosslessAudioCodecs = <String>{
+  'FLAC',
+  'ALAC',
+  'WAV',
+  'PCM',
+  'AIFF',
+  'AIF',
+  'DSD',
+  'DSF',
+  'DFF',
+  'APE',
+  'WV',
+  'WAVPACK',
+};
+
+SkinAudioQualityInfo resolveSkinAudioQuality({
+  required PlayerController controller,
+  required PlayerSnapshot? snapshot,
+}) {
+  if (snapshot == null) {
+    return const SkinAudioQualityInfo(
+      isLossless: false,
+      studioBadge: 'AUDIO',
+      appleSubtitle: null,
+    );
+  }
+  if (!snapshot.isRemote) {
+    final local = controller.currentLocalTrackFor(snapshot.trackId);
+    final fmt = local?.audioFormat;
+    if (fmt != null) {
+      final codec = (fmt.codec ?? '').trim().toUpperCase();
+      final isLossless = _kLosslessAudioCodecs.contains(codec);
+      final srKhz = fmt.sampleRate != null && fmt.sampleRate! > 0
+          ? '${(fmt.sampleRate! / 1000).toStringAsFixed(fmt.sampleRate! % 1000 == 0 ? 0 : 1)} kHz'
+          : null;
+      final kbps = fmt.bitrate != null && fmt.bitrate! > 0
+          ? '${(fmt.bitrate! / 1000).round()} kbps'
+          : null;
+      final parts = <String>[
+        if (codec.isNotEmpty) codec,
+        ?kbps,
+        ?srKhz,
+      ];
+      final badge = parts.isNotEmpty ? parts.join(' · ') : 'AUDIO LOCAL';
+      final appleSub = isLossless
+          ? null
+          : (codec.isNotEmpty && kbps != null
+                ? '$codec · $kbps'
+                : (codec.isNotEmpty ? codec : 'LOCAL'));
+      return SkinAudioQualityInfo(
+        isLossless: isLossless,
+        studioBadge: badge,
+        appleSubtitle: appleSub,
+      );
+    }
+    return const SkinAudioQualityInfo(
+      isLossless: false,
+      studioBadge: 'AUDIO LOCAL',
+      appleSubtitle: 'LOCAL',
+    );
+  }
+
+  final sourceUrl = snapshot.sourceUrl ?? '';
+  final remote = sourceUrl.isNotEmpty
+      ? controller.currentRemoteTrackFor(sourceUrl)
+      : null;
+  final streamSrc = (remote?.streamSource ?? '').trim().toLowerCase();
+  if (streamSrc == 'hifi') {
+    return const SkinAudioQualityInfo(
+      isLossless: true,
+      studioBadge: 'LOSSLESS · HI-FI',
+      appleSubtitle: null,
+    );
+  }
+  if (streamSrc == 'jiosaavn') {
+    return const SkinAudioQualityInfo(
+      isLossless: false,
+      studioBadge: 'AAC · 320 kbps',
+      appleSubtitle: 'AAC · 320 kbps',
+    );
+  }
+  if (streamSrc == 'soundcloud') {
+    return const SkinAudioQualityInfo(
+      isLossless: false,
+      studioBadge: 'STREAM · SC',
+      appleSubtitle: 'STREAM',
+    );
+  }
+  return const SkinAudioQualityInfo(
+    isLossless: false,
+    studioBadge: 'HD · OPUS',
+    appleSubtitle: 'HD · OPUS',
+  );
 }
 
 /// Inutix Music brand mark (logo + wordmark) styled per cloned theme,

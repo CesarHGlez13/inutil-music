@@ -1,7 +1,6 @@
 import 'dart:io';
 
 import 'package:inutil_music/services/lyrics/kuromoji_asset_tokenizer.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -23,14 +22,12 @@ void main() {
   });
 
   test(
-    'bundled Kuromoji asset remains compatible with the pinned tokenizer',
+    'on-demand Kuromoji dictionary file remains compatible with the pinned tokenizer',
     () async {
-      final data = await rootBundle.load(
+      final bytes = await File(
         'assets/dictionaries/kuromoji-ipadic.bin.bz2',
-      );
-      final tokenize = buildKuromojiTokenizer(
-        data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes),
-      );
+      ).readAsBytes();
+      final tokenize = buildKuromojiTokenizer(bytes);
 
       final tokens = tokenize(
         '\u79c1\u306f\u97f3\u697d\u304c\u597d\u304d\u3067\u3059',

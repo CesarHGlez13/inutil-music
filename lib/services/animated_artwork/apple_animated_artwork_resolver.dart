@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/platform/app_platform.dart';
@@ -283,7 +284,9 @@ class AppleAnimatedArtworkResolver {
       final tmp = File('${target.path}.tmp');
       await tmp.writeAsString(jsonEncode(payload), flush: true);
       await tmp.rename(target.path);
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[apple_animated_artwork_resolver] ignored: $error');
+    }
   }
 
   static String _canonicalTrackKey(AppleAnimatedArtworkTrack track) {
@@ -920,7 +923,9 @@ class AppleAnimatedArtworkResolver {
     } catch (_) {
       try {
         request?.abort();
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[apple_animated_artwork_resolver] ignored: $error');
+    }
       return null;
     }
   }

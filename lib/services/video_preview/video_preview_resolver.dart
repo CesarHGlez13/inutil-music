@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path_provider/path_provider.dart';
 
 import '../../core/platform/app_platform.dart';
@@ -209,7 +210,8 @@ class VideoPreviewResolver {
           ),
         );
       }
-    } catch (_) {
+    } catch (error) {
+      if (kDebugMode) debugPrint('[video_preview_resolver] ignored: $error');
     } finally {
       _diskLoaded = true;
     }
@@ -253,7 +255,9 @@ class VideoPreviewResolver {
       final tmp = File('${target.path}.tmp');
       await tmp.writeAsString(jsonEncode(payload), flush: true);
       await tmp.rename(target.path);
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[video_preview_resolver] ignored: $error');
+    }
   }
 
   /// Resolves the official music-video preview clip for a single song.
@@ -541,7 +545,9 @@ class VideoPreviewResolver {
                   thumb: hit.thumbnailUrl,
                 );
               }
-            } catch (_) {}
+            } catch (error) {
+      if (kDebugMode) debugPrint('[video_preview_resolver] ignored: $error');
+    }
           }
 
           final qBase = cleanArtist.isEmpty
@@ -605,7 +611,9 @@ class VideoPreviewResolver {
                       if (!muxed.format.isAudioOnly && muxed.format.hasAudio) {
                         selectedVideo = muxed;
                       }
-                    } catch (_) {}
+                    } catch (error) {
+      if (kDebugMode) debugPrint('[video_preview_resolver] ignored: $error');
+    }
                   }
                 }
                 results.add(
@@ -642,8 +650,9 @@ class VideoPreviewResolver {
             results.add(fallbackClip);
           }
         }
-      } catch (_) {
-      } finally {
+      } catch (error) {
+      if (kDebugMode) debugPrint('[video_preview_resolver] ignored: $error');
+    } finally {
         _ytVideosInFlight.remove(key);
       }
 
@@ -986,7 +995,9 @@ class VideoPreviewResolver {
     } catch (_) {
       try {
         request?.abort();
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[video_preview_resolver] ignored: $error');
+    }
       return null;
     }
   }

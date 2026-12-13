@@ -4,6 +4,7 @@ import 'package:flutter/services.dart';
 import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/widgets/liquid_glass_surface.dart';
 import 'apple_sf_icons.dart';
+import 'skin_strings.dart';
 
 /// Renders the active cloned music-app bottom navigation bar mapped cleanly
 /// onto HomePage's existing tab indices.
@@ -95,6 +96,7 @@ class SkinnedBottomNav extends StatelessWidget {
   // Inicio, Nuevo, Radio, Biblioteca, Buscar — with a gliding luminous glass
   // lens behind the active tab, drag-to-switch thumb gesture, and crimson highlight.
   Widget _buildAppleMusic(BuildContext context) {
+    final s = skinStringsOf(context);
     final items =
         <
           ({
@@ -110,7 +112,7 @@ class SkinnedBottomNav extends StatelessWidget {
             key: 'home',
             filled: Icons.home_rounded,
             outlined: Icons.home_rounded,
-            label: 'Inicio',
+            label: s.choose('Inicio', 'Home'),
             selected: selectedIndex == homeIndex && !appleNewSelected,
             onTap: () => _tap(homeIndex),
           ),
@@ -118,7 +120,7 @@ class SkinnedBottomNav extends StatelessWidget {
             key: 'new',
             filled: Icons.grid_view_rounded,
             outlined: Icons.grid_view_rounded,
-            label: 'Nuevo',
+            label: s.choose('Nuevo', 'New'),
             selected: selectedIndex == homeIndex && appleNewSelected,
             onTap: () {
               HapticFeedback.selectionClick();
@@ -133,7 +135,7 @@ class SkinnedBottomNav extends StatelessWidget {
             key: 'radio',
             filled: Icons.sensors_rounded,
             outlined: Icons.sensors_rounded,
-            label: 'Radio',
+            label: s.choose('Radio', 'Radio'),
             selected: selectedIndex == localIndex,
             onTap: () => _tap(localIndex),
           ),
@@ -141,7 +143,7 @@ class SkinnedBottomNav extends StatelessWidget {
             key: 'library',
             filled: Icons.library_music_rounded,
             outlined: Icons.library_music_rounded,
-            label: 'Biblioteca',
+            label: s.choose('Biblioteca', 'Library'),
             selected: selectedIndex == libraryIndex,
             onTap: () => _tap(libraryIndex),
           ),
@@ -149,7 +151,7 @@ class SkinnedBottomNav extends StatelessWidget {
             key: 'search',
             filled: Icons.search_rounded,
             outlined: Icons.search_rounded,
-            label: 'Buscar',
+            label: s.choose('Buscar', 'Search'),
             selected: selectedIndex == searchIndex,
             onTap: () => _tap(searchIndex),
           ),
@@ -165,11 +167,16 @@ class SkinnedBottomNav extends StatelessWidget {
   // Pure dark 4-tab bar with thin outline icons & ice-blue active state.
   // Settings is reached via the top-right gear icon on Home (and long-press).
   Widget _buildTidal(BuildContext context) {
+    final s = skinStringsOf(context);
     final items = <(int, IconData, String)>[
-      (homeIndex, Icons.headphones_outlined, 'Inicio'),
-      (searchIndex, Icons.search_rounded, 'Buscar'),
-      (libraryIndex, Icons.library_books_outlined, 'Biblioteca'),
-      (localIndex, Icons.smartphone_outlined, 'Dispositivo'),
+      (homeIndex, Icons.headphones_outlined, s.choose('Inicio', 'Home')),
+      (searchIndex, Icons.search_rounded, s.choose('Buscar', 'Search')),
+      (
+        libraryIndex,
+        Icons.library_books_outlined,
+        s.choose('Biblioteca', 'Library'),
+      ),
+      (localIndex, Icons.smartphone_outlined, s.choose('Dispositivo', 'Device')),
     ];
     return Container(
       key: const ValueKey('skin-nav-tidal'),
@@ -224,15 +231,31 @@ class SkinnedBottomNav extends StatelessWidget {
   // Official 2026 YouTube Music Mobile docked 4-tab bottom bar:
   // Inicio | Explorar | Buscar | Biblioteca (Settings opens from top-right avatar).
   Widget _buildYouTubeMusic(BuildContext context) {
+    final s = skinStringsOf(context);
     final items = <(int, IconData, IconData, String)>[
-      (homeIndex, Icons.home_outlined, Icons.home_rounded, 'Inicio'),
-      (localIndex, Icons.explore_outlined, Icons.explore_rounded, 'Explorar'),
-      (searchIndex, Icons.search_rounded, Icons.search_rounded, 'Buscar'),
+      (
+        homeIndex,
+        Icons.home_outlined,
+        Icons.home_rounded,
+        s.choose('Inicio', 'Home'),
+      ),
+      (
+        localIndex,
+        Icons.explore_outlined,
+        Icons.explore_rounded,
+        s.choose('Explorar', 'Explore'),
+      ),
+      (
+        searchIndex,
+        Icons.search_rounded,
+        Icons.search_rounded,
+        s.choose('Buscar', 'Search'),
+      ),
       (
         libraryIndex,
         Icons.library_music_outlined,
         Icons.library_music_rounded,
-        'Biblioteca',
+        s.choose('Biblioteca', 'Library'),
       ),
     ];
     return Container(

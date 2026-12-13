@@ -614,7 +614,7 @@ void main() {
         error: const LocalLiveOverlayVerificationException(
           'private endpoint detail',
         ),
-        expected: 'Inútil Music no pudo abrir la overlay por DNS o HTTP',
+        expected: 'Inutix Music no pudo abrir la overlay por DNS o HTTP',
       ),
       (
         error: const LocalLiveOverlayPortInUseException(

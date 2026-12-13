@@ -907,6 +907,7 @@ class AppStrings {
       choose('Pausa la canción LIVE actual.', 'Pauses the current LIVE song.');
   String get reusedDownload => choose('Ya descargada', 'Already downloaded');
   String get playlist => choose('Playlist', 'Playlist');
+  String get playlists => choose('Playlists', 'Playlists');
   String get playlistArtworkTitle =>
       choose('Portada de la playlist', 'Playlist artwork');
   String get playlistArtworkRandom => choose('Aleatorio', 'Random');

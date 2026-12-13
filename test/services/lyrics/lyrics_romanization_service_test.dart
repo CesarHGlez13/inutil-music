@@ -1,8 +1,9 @@
 import 'dart:async';
+import 'dart:io';
+import 'dart:typed_data';
 
 import 'package:inutil_music/features/music/domain/entities/lyrics.dart';
 import 'package:inutil_music/services/lyrics/lyrics_romanization_service.dart';
-import 'package:flutter/services.dart';
 import 'package:flutter_test/flutter_test.dart';
 
 void main() {
@@ -147,10 +148,9 @@ void main() {
     final service = LyricsRomanizationService(
       kuromojiDictionaryAssetLoader: () async {
         assetLoads++;
-        final data = await rootBundle.load(
+        return File(
           'assets/dictionaries/kuromoji-ipadic.bin.bz2',
-        );
-        return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+        ).readAsBytes();
       },
     );
     addTearDown(service.dispose);

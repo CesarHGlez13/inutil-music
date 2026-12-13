@@ -86,7 +86,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
     final snap = widget.snapshot;
     final title = snap?.title?.trim().isNotEmpty == true
         ? snap!.title!.trim()
-        : 'Nada sonando';
+        : skinStringsOf(context).choose('Nada sonando', 'Nothing playing');
     final artist = snap?.artist?.trim().isNotEmpty == true
         ? snap!.artist!.trim()
         : 'Inutix Music';
@@ -194,6 +194,30 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                 ),
               ),
             ),
+        // 2b. Subtle top status-bar scrim so white clock/signal icons stay
+        // crisp even over bright full-bleed covers.
+        Positioned(
+          top: 0,
+          left: 0,
+          right: 0,
+          height: 112,
+          child: IgnorePointer(
+            child: DecoratedBox(
+              decoration: BoxDecoration(
+                gradient: LinearGradient(
+                  begin: Alignment.topCenter,
+                  end: Alignment.bottomCenter,
+                  colors: [
+                    Colors.black.withValues(alpha: 0.42),
+                    Colors.black.withValues(alpha: 0.14),
+                    Colors.transparent,
+                  ],
+                  stops: const [0.0, 0.55, 1.0],
+                ),
+              ),
+            ),
+          ),
+        ),
         // 3. Foreground chrome & controls.
         SafeArea(
           child: Column(
@@ -482,6 +506,8 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                       _AppleSeekBar(
                         position: position,
                         duration: duration,
+                        isLossless: widget.actions.isVerifiedLossless,
+                        qualityLabel: widget.actions.appleQualityLabel,
                         onSeek: widget.actions.seek,
                       ),
                       const SizedBox(height: 22),
@@ -729,10 +755,14 @@ class _AppleSeekBar extends StatefulWidget {
     required this.position,
     required this.duration,
     required this.onSeek,
+    this.isLossless = false,
+    this.qualityLabel,
   });
 
   final Duration position;
   final Duration duration;
+  final bool isLossless;
+  final String? qualityLabel;
   final Future<void> Function(Duration) onSeek;
 
   @override
@@ -792,7 +822,19 @@ class _AppleSeekBarState extends State<_AppleSeekBar> {
                 fontFeatures: const [FontFeature.tabularFigures()],
               ),
             ),
-            const AppleLosslessBadge(frameless: true),
+            if (widget.isLossless)
+              const AppleLosslessBadge(frameless: true)
+            else if (widget.qualityLabel != null &&
+                widget.qualityLabel!.isNotEmpty)
+              Text(
+                widget.qualityLabel!,
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.48),
+                  fontSize: 10.5,
+                  fontWeight: FontWeight.w600,
+                  letterSpacing: 0.4,
+                ),
+              ),
             Text(
               hasDuration ? '−${formatSkinDuration(remaining)}' : '0:00',
               style: TextStyle(
@@ -1088,7 +1130,7 @@ class _AppleInlineLyricsStageState
     if (lookup == null) {
       return Center(
         child: Text(
-          'Reproduce una canción para ver las letras',
+          skinStringsOf(context).choose('Reproduce una canción para ver las letras', 'Play a song to view lyrics'),
           style: TextStyle(
             color: Colors.white.withValues(alpha: 0.60),
             fontSize: 16,
@@ -1116,7 +1158,7 @@ class _AppleInlineLyricsStageState
             ),
             error: (_, _) => Center(
               child: Text(
-                'No se pudieron cargar las letras',
+                skinStringsOf(context).choose('No se pudieron cargar las letras', 'Could not load lyrics'),
                 style: TextStyle(
                   color: Colors.white.withValues(alpha: 0.65),
                   fontSize: 16,
@@ -1128,7 +1170,7 @@ class _AppleInlineLyricsStageState
               if (doc == null || !doc.hasContent) {
                 return Center(
                   child: Text(
-                    'Sin letras disponibles',
+                    skinStringsOf(context).choose('Sin letras disponibles', 'No lyrics available'),
                     style: TextStyle(
                       color: Colors.white.withValues(alpha: 0.60),
                       fontSize: 17,
@@ -1346,9 +1388,9 @@ class _AppleInlineQueueStageState
             padding: const EdgeInsets.fromLTRB(22, 6, 22, 12),
             child: Row(
               children: [
-                const Expanded(
+                Expanded(
                   child: Text(
-                    'A continuación',
+                    skinStringsOf(context).choose('A continuación', 'Up Next'),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 17,
@@ -1392,7 +1434,7 @@ class _AppleInlineQueueStageState
             child: entries.isEmpty
                 ? Center(
                     child: Text(
-                      'No hay canciones en la cola',
+                      skinStringsOf(context).choose('No hay canciones en la cola', 'No songs in queue'),
                       style: TextStyle(
                         color: Colors.white.withValues(alpha: 0.56),
                         fontSize: 15.5,
@@ -1645,10 +1687,10 @@ class TidalNowPlaying extends ConsumerWidget {
     final snap = snapshot;
     final album = snap?.album?.trim().isNotEmpty == true
         ? snap!.album!.trim().toUpperCase()
-        : 'DEL ÁLBUM';
+        : skinStringsOf(context).choose('DEL ÁLBUM', 'FROM ALBUM');
     final title = snap?.title?.trim().isNotEmpty == true
         ? snap!.title!.trim()
-        : 'Nada sonando';
+        : skinStringsOf(context).choose('Nada sonando', 'Nothing playing');
     final artist = snap?.artist?.trim().isNotEmpty == true
         ? snap!.artist!.trim()
         : 'Inutix Music';
@@ -1674,15 +1716,18 @@ class TidalNowPlaying extends ConsumerWidget {
                 Expanded(
                   child: Column(
                     children: [
-                      const Row(
+                      Row(
                         mainAxisAlignment: MainAxisAlignment.center,
                         children: [
                           // Sello discreto de Inutix Music en el header.
-                          Opacity(opacity: 0.85, child: InutilLogo(size: 11)),
-                          SizedBox(width: 5),
+                          const Opacity(
+                            opacity: 0.85,
+                            child: InutilLogo(size: 11),
+                          ),
+                          const SizedBox(width: 5),
                           Text(
-                            'REPRODUCIENDO DESDE',
-                            style: TextStyle(
+                            skinStringsOf(context).choose('REPRODUCIENDO DESDE', 'PLAYING FROM'),
+                            style: const TextStyle(
                               color: Color(0xFF8C8D96),
                               fontSize: 9.5,
                               letterSpacing: 1.4,
@@ -1908,10 +1953,10 @@ class TidalNowPlaying extends ConsumerWidget {
                             color: Color(0xFF8C8D96),
                             size: 20,
                           ),
-                          const SizedBox(width: 10),
-                          const Expanded(
+                          SizedBox(width: 10),
+                          Expanded(
                             child: Text(
-                              'SIGUIENTE EN LA COLA',
+                              skinStringsOf(context).choose('SIGUIENTE EN LA COLA', 'UP NEXT IN QUEUE'),
                               style: TextStyle(
                                 color: Color(0xFF8C8D96),
                                 fontSize: 10.5,
@@ -1950,22 +1995,22 @@ class TidalNowPlaying extends ConsumerWidget {
               children: [
                 _TidalStripAction(
                   icon: Icons.lyrics_rounded,
-                  label: 'Letras',
+                  label: skinStringsOf(context).choose('Letras', 'Lyrics'),
                   onTap: actions.openLyrics,
                 ),
                 _TidalStripAction(
                   icon: Icons.bedtime_outlined,
-                  label: 'Temporizador',
+                  label: skinStringsOf(context).choose('Temporizador', 'Sleep Timer'),
                   onTap: actions.openSleepTimer,
                 ),
                 _TidalStripAction(
                   icon: Icons.equalizer_rounded,
-                  label: 'Efectos',
+                  label: skinStringsOf(context).choose('Efectos', 'Effects'),
                   onTap: actions.openEffects,
                 ),
                 _TidalStripAction(
                   icon: Icons.playlist_play_rounded,
-                  label: 'Cola',
+                  label: skinStringsOf(context).choose('Cola', 'Queue'),
                   onTap: actions.openQueue,
                 ),
               ],

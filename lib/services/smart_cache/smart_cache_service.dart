@@ -142,7 +142,9 @@ class InutixSmartCacheService extends ChangeNotifier {
     try {
       final prefs = await _prefsProvider();
       await prefs.setString(_configPrefsKey, next.encode());
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[smart_cache_service] ignored: $error');
+    }
     if (!next.enabled) {
       cancelPendingPrefetch();
     }
@@ -561,7 +563,9 @@ class InutixSmartCacheService extends ChangeNotifier {
           _lastSyncPrefsKey,
           _lastSyncAt!.millisecondsSinceEpoch,
         );
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[smart_cache_service] ignored: $error');
+    }
     } finally {
       _pendingCount = 0;
       _isSyncing = false;
@@ -578,7 +582,9 @@ class InutixSmartCacheService extends ChangeNotifier {
     try {
       final prefs = await _prefsProvider();
       _config = SmartCacheConfig.decode(prefs.getString(_configPrefsKey));
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[smart_cache_service] ignored: $error');
+    }
     await _refreshStatusInternal();
     await maybeRunBackgroundAutoPrefetch(force: true);
   }
@@ -701,7 +707,9 @@ class InutixSmartCacheService extends ChangeNotifier {
           device: device,
           maxBytes: _maxCanvasDownloadBytes,
         );
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[smart_cache_service] ignored: $error');
+    }
     }
   }
 
@@ -842,7 +850,9 @@ class InutixSmartCacheService extends ChangeNotifier {
       final prefs = await _prefsProvider();
       await prefs.setString(_mobileDayPrefsKey, _mobileDayStamp);
       await prefs.setInt(_mobileBytesPrefsKey, _mobileBytesUsedToday);
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[smart_cache_service] ignored: $error');
+    }
   }
 
   String _todayStamp() {
@@ -915,7 +925,9 @@ class InutixSmartCacheService extends ChangeNotifier {
     } catch (_) {
       try {
         req?.abort();
-      } catch (_) {}
+      } catch (error) {
+      if (kDebugMode) debugPrint('[smart_cache_service] ignored: $error');
+    }
       return null;
     }
   }

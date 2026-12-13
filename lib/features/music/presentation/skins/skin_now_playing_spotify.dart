@@ -18,7 +18,7 @@ import '../widgets/inutil_canvas_engine.dart';
 import 'skin_data_bridge.dart';
 import 'skin_now_playing.dart';
 
-enum _WaveSheetTab { none, upNext, related }
+enum _WaveSheetTab { none, upNext, lyrics, related }
 
 /// Wave (2026 YouTube Music Mobile) full-screen Now Playing player:
 /// - Dynamic artwork-tinted atmospheric gradient backdrop
@@ -209,7 +209,7 @@ class _YouTubeMusicNowPlayingState
     final snap = widget.snapshot;
     final title = snap?.title?.trim().isNotEmpty == true
         ? snap!.title!.trim()
-        : 'Nada sonando';
+        : skinStringsOf(context).choose('Nada sonando', 'Nothing playing');
     final artist = snap?.artist?.trim().isNotEmpty == true
         ? snap!.artist!.trim()
         : 'Inutix Music';
@@ -369,9 +369,17 @@ class _YouTubeMusicNowPlayingState
                               onSelectUpNext: () => setState(
                                 () => _sheetTab = _WaveSheetTab.upNext,
                               ),
-                              onSelectLyrics: () {
+                              onSelectLyrics: () async {
                                 HapticFeedback.selectionClick();
-                                unawaited(widget.actions.openLyrics());
+                                final previous = _sheetTab;
+                                setState(
+                                  () => _sheetTab = _WaveSheetTab.lyrics,
+                                );
+                                await widget.actions.openLyrics();
+                                if (mounted &&
+                                    _sheetTab == _WaveSheetTab.lyrics) {
+                                  setState(() => _sheetTab = previous);
+                                }
                               },
                               onSelectRelated: () => setState(
                                 () => _sheetTab = _WaveSheetTab.related,
@@ -642,9 +650,9 @@ class _YouTubeMusicNowPlayingState
                                     color: Colors.white,
                                     size: 16.5,
                                   ),
-                                  const SizedBox(width: 6),
-                                  const Text(
-                                    'Me gusta',
+                                  SizedBox(width: 6),
+                                  Text(
+                                    skinStringsOf(context).choose('Me gusta', 'Like'),
                                     style: TextStyle(
                                       color: Colors.white,
                                       fontSize: 12.5,
@@ -680,34 +688,28 @@ class _YouTubeMusicNowPlayingState
                         ],
                       ),
                     ),
-                    const SizedBox(width: 8),
-                    _WaveActionChip(
-                      icon: Icons.lyrics_outlined,
-                      label: 'Letra',
-                      onTap: () => unawaited(widget.actions.openLyrics()),
-                    ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: 8),
                     _WaveActionChip(
                       icon: Icons.playlist_add_rounded,
-                      label: 'Guardar',
+                      label: skinStringsOf(context).choose('Guardar', 'Save'),
                       onTap: () => unawaited(widget.actions.openSave()),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: 8),
                     _WaveActionChip(
                       icon: Icons.reply_rounded,
-                      label: 'Compartir',
+                      label: skinStringsOf(context).choose('Compartir', 'Share'),
                       onTap: () => unawaited(widget.actions.openShare()),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: 8),
                     _WaveActionChip(
                       icon: Icons.equalizer_rounded,
-                      label: 'Efectos',
+                      label: skinStringsOf(context).choose('Efectos', 'Effects'),
                       onTap: () => unawaited(widget.actions.openEffects()),
                     ),
-                    const SizedBox(width: 8),
+                    SizedBox(width: 8),
                     _WaveActionChip(
                       icon: Icons.bedtime_outlined,
-                      label: 'Temporizador',
+                      label: skinStringsOf(context).choose('Temporizador', 'Sleep Timer'),
                       onTap: () => unawaited(widget.actions.openSleepTimer()),
                     ),
                   ],
@@ -881,14 +883,14 @@ class _WaveSongVideoPill extends StatelessWidget {
         mainAxisSize: MainAxisSize.min,
         children: [
           _segment(
-            key: const ValueKey('wave-mode-song'),
-            label: 'Canción',
+            key: ValueKey('wave-mode-song'),
+            label: skinStringsOf(context).choose('Canción', 'Song'),
             selected: !videoSelected,
             onTap: onSelectSong,
           ),
           _segment(
-            key: const ValueKey('wave-mode-video'),
-            label: 'Video',
+            key: ValueKey('wave-mode-video'),
+            label: skinStringsOf(context).choose('Video', 'Video'),
             selected: videoSelected,
             onTap: onSelectVideo,
           ),
@@ -1209,10 +1211,10 @@ class _WaveVideoStageState extends ConsumerState<_WaveVideoStage> {
                       color: Colors.black.withValues(alpha: 0.66),
                       borderRadius: BorderRadius.circular(999),
                     ),
-                    child: const Row(
+                    child: Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        SizedBox(
+                        const SizedBox(
                           width: 15,
                           height: 15,
                           child: CircularProgressIndicator(
@@ -1220,10 +1222,10 @@ class _WaveVideoStageState extends ConsumerState<_WaveVideoStage> {
                             color: Colors.white,
                           ),
                         ),
-                        SizedBox(width: 9),
+                        const SizedBox(width: 9),
                         Text(
-                          'Cargando video...',
-                          style: TextStyle(
+                          skinStringsOf(context).choose('Cargando video...', 'Loading video...'),
+                          style: const TextStyle(
                             color: Colors.white,
                             fontSize: 12.5,
                             fontWeight: FontWeight.w600,
@@ -1249,18 +1251,18 @@ class _WaveVideoStageState extends ConsumerState<_WaveVideoStage> {
                           color: Colors.white.withValues(alpha: 0.16),
                         ),
                       ),
-                      child: const Row(
+                      child: Row(
                         mainAxisSize: MainAxisSize.min,
                         children: [
-                          Icon(
+                          const Icon(
                             Icons.videocam_off_outlined,
                             color: Colors.white70,
                             size: 18,
                           ),
-                          SizedBox(width: 8),
+                          const SizedBox(width: 8),
                           Text(
-                            'Sin video disponible · Volver a Canción',
-                            style: TextStyle(
+                            skinStringsOf(context).choose('Sin video disponible · Volver a Canción', 'Video unavailable · Back to Song'),
+                            style: const TextStyle(
                               color: Colors.white,
                               fontSize: 12.5,
                               fontWeight: FontWeight.w600,
@@ -2090,9 +2092,9 @@ class _WaveBottomTabBar extends StatelessWidget {
   Widget build(BuildContext context) {
     return Row(
       children: [
-        _tab('A CONTINUACIÓN', activeTab == _WaveSheetTab.upNext, onSelectUpNext),
-        _tab('LETRA', false, onSelectLyrics),
-        _tab('SIMILARES', activeTab == _WaveSheetTab.related, onSelectRelated),
+        _tab(skinStringsOf(context).choose('A CONTINUACIÓN', 'UP NEXT'), activeTab == _WaveSheetTab.upNext, onSelectUpNext),
+        _tab(skinStringsOf(context).choose('LETRA', 'LYRICS'), activeTab == _WaveSheetTab.lyrics, onSelectLyrics),
+        _tab(skinStringsOf(context).choose('SIMILARES', 'RELATED'), activeTab == _WaveSheetTab.related, onSelectRelated),
       ],
     );
   }
@@ -2150,16 +2152,16 @@ class _WaveUpNextPane extends ConsumerWidget {
           padding: const EdgeInsets.fromLTRB(16, 12, 16, 8),
           child: Row(
             children: [
-              const Expanded(
+              Expanded(
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     Text(
-                      'Reproduciendo desde',
+                      skinStringsOf(context).choose('Reproduciendo desde', 'Playing from'),
                       style: TextStyle(color: Color(0xFFAAAAAA), fontSize: 12),
                     ),
                     Text(
-                      'Tu cola de reproducción',
+                      skinStringsOf(context).choose('Tu cola de reproducción', 'Your playing queue'),
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 14.5,
@@ -2171,7 +2173,7 @@ class _WaveUpNextPane extends ConsumerWidget {
               ),
               _WaveActionChip(
                 icon: Icons.shuffle_rounded,
-                label: 'Aleatorio',
+                label: skinStringsOf(context).choose('Aleatorio', 'Shuffle'),
                 onTap: () => actions.toggleShuffle(),
               ),
               const SizedBox(width: 8),
@@ -2185,9 +2187,9 @@ class _WaveUpNextPane extends ConsumerWidget {
         ),
         Expanded(
           child: queue.isEmpty
-              ? const Center(
+              ? Center(
                   child: Text(
-                    'No hay canciones en la cola',
+                    skinStringsOf(context).choose('No hay canciones en la cola', 'No songs in queue'),
                     style: TextStyle(color: Color(0xFFAAAAAA), fontSize: 14),
                   ),
                 )
@@ -2377,10 +2379,10 @@ class _WaveRelatedPane extends ConsumerWidget {
             ),
         ],
         if (relatedArtists.isNotEmpty) ...[
-          const Padding(
+          Padding(
             padding: EdgeInsets.fromLTRB(16, 18, 16, 10),
             child: Text(
-              'Artistas similares',
+              skinStringsOf(context).choose('Artistas similares', 'Similar artists'),
               style: TextStyle(
                 color: Colors.white,
                 fontSize: 18,

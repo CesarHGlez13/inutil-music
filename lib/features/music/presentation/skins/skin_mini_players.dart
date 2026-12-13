@@ -433,7 +433,9 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                         HapticFeedback.selectionClick();
                         unawaited(InutilConnectSheet.show(context));
                       },
-                      tooltip: 'Dispositivos',
+                      tooltip: skinStringsOf(
+                        context,
+                      ).choose('Dispositivos', 'Devices'),
                       icon: const Icon(
                         Icons.cast_rounded,
                         color: Colors.white,

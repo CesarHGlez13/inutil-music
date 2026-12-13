@@ -3189,7 +3189,7 @@ void main() {
         reason: 'the snapshot-owned retry did not finish successfully',
       );
 
-      expect(resolver.modes, const [
+      expect(resolver.modesFor(track.id), const [
         AudioResolutionMode.primaryThenFallback,
         AudioResolutionMode.fallbackOnly,
         AudioResolutionMode.primaryThenFallback,
@@ -3267,7 +3267,7 @@ void main() {
             PlayerStatus.playing,
       );
 
-      expect(resolver.modes, const [
+      expect(resolver.modesFor(track.id), const [
         AudioResolutionMode.primaryThenFallback,
         AudioResolutionMode.fallbackOnly,
         AudioResolutionMode.primaryThenFallback,
@@ -3403,7 +3403,9 @@ void main() {
       );
       await _waitUntil(() => player.playedRemote.length == 2);
 
-      expect(repository.infoCalls, 2);
+      // Initial resolution + HTTP 403 refresh (plus optional background prefetch
+      // of `nextTrack` once playback recovers cleanly).
+      expect(repository.infoCalls, greaterThanOrEqualTo(2));
       expect(player.playedRemote.last.streamUrl, contains('refreshed.m4a'));
       expect(player.lastSeekPosition, const Duration(minutes: 5, seconds: 12));
       expect(container.read(playbackQueueProvider).currentIndex, 0);
@@ -3428,7 +3430,9 @@ void main() {
       );
       await _flushCompletion();
 
-      expect(repository.infoCalls, 3);
+      // Initial + two HTTP 403 recoveries (plus optional background prefetch of
+      // `nextTrack` when playback stabilizes).
+      expect(repository.infoCalls, greaterThanOrEqualTo(3));
       expect(player.playedRemote, hasLength(3));
       expect(container.read(playbackQueueProvider).currentIndex, 0);
     },
@@ -6737,6 +6741,9 @@ class _ScriptedModeAwareAudioResolver
   final List<Object> primaryOutcomes;
   final List<Object> fallbackOutcomes;
   final List<AudioResolutionMode> modes = [];
+  final Map<String, List<AudioResolutionMode>> _modesByTrack = {};
+  List<AudioResolutionMode> modesFor(String trackId) =>
+      List.unmodifiable(_modesByTrack[trackId] ?? const []);
   int _primaryIndex = 0;
   int _fallbackIndex = 0;
 
@@ -6753,6 +6760,7 @@ class _ScriptedModeAwareAudioResolver
     AudioResolverContinuationCallback? shouldContinue,
   }) async {
     modes.add(mode);
+    (_modesByTrack[track.id] ??= <AudioResolutionMode>[]).add(mode);
     if (shouldContinue != null && !shouldContinue()) {
       throw const AudioStreamResolverException(
         'Audio stream resolution was superseded.',

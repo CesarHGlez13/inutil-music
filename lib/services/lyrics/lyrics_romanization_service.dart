@@ -1,15 +1,28 @@
 import 'dart:async';
 import 'dart:collection';
+import 'dart:io';
 import 'dart:isolate';
 
 import 'package:flutter/foundation.dart';
 import 'package:flutter/services.dart';
+import 'package:http/http.dart' as http;
+import 'package:path/path.dart' as p;
+import 'package:path_provider/path_provider.dart';
 import 'package:romanize/romanize.dart';
 
 import '../../features/music/domain/entities/lyrics.dart';
 import 'kuromoji_asset_tokenizer.dart';
 
 const _kuromojiDictionaryAsset = 'assets/dictionaries/kuromoji-ipadic.bin.bz2';
+const _kuromojiDictionaryFileName = 'kuromoji-ipadic.bin.bz2';
+const _kuromojiDictionaryMinBytes = 1024 * 1024;
+const _kuromojiDictionaryDownloadUrl = String.fromEnvironment(
+  'KUROMOJI_DICT_URL',
+  defaultValue:
+      'https://raw.githubusercontent.com/CesarHGlez13/inutil-music/master/assets/dictionaries/kuromoji-ipadic.bin.bz2',
+);
+
+Future<Uint8List>? _kuromojiDownloadInFlight;
 
 typedef KuromojiDictionaryAssetLoader = Future<Uint8List> Function();
 typedef LyricsWorkerIdleTimerFactory =
@@ -717,8 +730,87 @@ Future<_JapaneseTokenizer?> _loadJapaneseTokenizer(
 }();
 
 Future<Uint8List> _loadKuromojiDictionaryAsset() async {
-  final data = await rootBundle.load(_kuromojiDictionaryAsset);
-  return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  // 1. Check on-disk cache first (populated on demand when Japanese lyrics are
+  //    actually requested, keeping the base APK ~16 MB lighter).
+  File? cachedFile;
+  if (!kIsWeb) {
+    try {
+      final supportDir = await getApplicationSupportDirectory();
+      final dictDir = Directory(p.join(supportDir.path, 'dictionaries'));
+      cachedFile = File(p.join(dictDir.path, _kuromojiDictionaryFileName));
+      if (await cachedFile.exists()) {
+        final len = await cachedFile.length();
+        if (len >= _kuromojiDictionaryMinBytes) {
+          return await cachedFile.readAsBytes();
+        }
+      }
+    } catch (error) {
+      debugPrint('[Kuromoji] cache lookup skipped: $error');
+    }
+  }
+
+  // 2. Fall back to bundled asset or local repo file (tests/dev) when present.
+  try {
+    final data = await rootBundle.load(_kuromojiDictionaryAsset);
+    return data.buffer.asUint8List(data.offsetInBytes, data.lengthInBytes);
+  } catch (_) {
+    // Expected in lean production APKs where Kuromoji is fetched on demand.
+  }
+  if (!kIsWeb) {
+    final localRepoFile = File(_kuromojiDictionaryAsset);
+    if (await localRepoFile.exists()) {
+      return await localRepoFile.readAsBytes();
+    }
+  }
+
+  // 3. Download on demand once (deduplicated) and persist atomically.
+  final existing = _kuromojiDownloadInFlight;
+  if (existing != null) return existing;
+
+  final future = _downloadKuromojiDictionary(cachedFile);
+  _kuromojiDownloadInFlight = future;
+  try {
+    return await future;
+  } finally {
+    if (identical(_kuromojiDownloadInFlight, future)) {
+      _kuromojiDownloadInFlight = null;
+    }
+  }
+}
+
+Future<Uint8List> _downloadKuromojiDictionary(File? cachedFile) async {
+  final uri = Uri.tryParse(_kuromojiDictionaryDownloadUrl);
+  if (uri == null || !uri.hasScheme) {
+    throw StateError('Invalid Kuromoji dictionary download URL.');
+  }
+  final client = http.Client();
+  try {
+    final response = await client
+        .get(uri)
+        .timeout(const Duration(seconds: 25));
+    if (response.statusCode != 200 ||
+        response.bodyBytes.length < _kuromojiDictionaryMinBytes) {
+      throw HttpException(
+        'Unexpected Kuromoji dictionary response (${response.statusCode}, '
+        '${response.bodyBytes.length} bytes).',
+        uri: uri,
+      );
+    }
+    final bytes = response.bodyBytes;
+    if (cachedFile != null) {
+      try {
+        await cachedFile.parent.create(recursive: true);
+        final partFile = File('${cachedFile.path}.part');
+        await partFile.writeAsBytes(bytes, flush: true);
+        await partFile.rename(cachedFile.path);
+      } catch (error) {
+        debugPrint('[Kuromoji] failed to persist cache: $error');
+      }
+    }
+    return bytes;
+  } finally {
+    client.close();
+  }
 }
 
 bool _requiresJapaneseTokenizer(Set<String> languageCodes, List<String> texts) {

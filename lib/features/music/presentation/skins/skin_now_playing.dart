@@ -179,33 +179,25 @@ class SkinnedPlayerActions {
   void cycleRepeat() => controller.cycleRepeatMode();
   Future<void> toggleFavorite() => controller.toggleCurrentFavorite();
 
-  /// Real audio quality badge for the active track (never a hardcoded fake FLAC
-  /// string when streaming standard Opus/AAC).
-  String get audioQualityBadge {
-    final snap = snapshot;
-    if (snap == null) return 'HI-FI';
-    if (!snap.isRemote) {
-      final local = controller.currentLocalTrackFor(snap.trackId);
-      final fmt = local?.audioFormat;
-      if (fmt != null) {
-        final codec = (fmt.codec ?? '').trim().toUpperCase();
-        final srKhz = fmt.sampleRate != null && fmt.sampleRate! > 0
-            ? '${(fmt.sampleRate! / 1000).toStringAsFixed(fmt.sampleRate! % 1000 == 0 ? 0 : 1)} kHz'
-            : null;
-        final kbps = fmt.bitrate != null && fmt.bitrate! > 0
-            ? '${(fmt.bitrate! / 1000).round()} kbps'
-            : null;
-        final parts = <String>[
-          if (codec.isNotEmpty) codec,
-          ?kbps,
-          ?srKhz,
-        ];
-        if (parts.isNotEmpty) return parts.join(' · ');
-      }
-      return 'LOCAL · HI-FI';
-    }
-    return 'HI-FI · STREAM';
-  }
+  /// True ONLY when the active track is genuinely lossless (local lossless
+  /// codec such as FLAC/ALAC/WAV or a verified Hi-Fi lossless mirror). Never
+  /// returns true for standard YouTube Opus/AAC lossy streams.
+  bool get isVerifiedLossless =>
+      resolveSkinAudioQuality(controller: controller, snapshot: snapshot)
+          .isLossless;
+
+  /// Honest audio quality badge for Studio/Hi-Fi views (never claims FLAC or
+  /// HI-FI when playing standard lossy YouTube Opus/AAC).
+  String get audioQualityBadge =>
+      resolveSkinAudioQuality(controller: controller, snapshot: snapshot)
+          .studioBadge;
+
+  /// Compact honest badge for Glass (Apple Music) seekbar center slot: null
+  /// when lossless is shown via [AppleLosslessBadge], or a subtle honest codec
+  /// tag when streaming lossy audio.
+  String? get appleQualityLabel =>
+      resolveSkinAudioQuality(controller: controller, snapshot: snapshot)
+          .appleSubtitle;
 
   static bool _artistNavBusy = false;
   static bool _albumNavBusy = false;
@@ -390,17 +382,17 @@ class SkinnedPlayerActions {
             (snapshot!.album ?? '').trim().isNotEmpty);
     final entries = <(IconData, String, Future<void> Function())>[
       (Icons.playlist_add_rounded, 'Añadir a una playlist', openSave),
-      if (hasArtist) (Icons.person_rounded, 'Ir al artista', openArtist),
-      if (hasAlbumCandidate) (Icons.album_rounded, 'Ir al álbum', openAlbum),
-      (Icons.ios_share_rounded, 'Compartir momento', openShare),
+      if (hasArtist) (Icons.person_rounded, skinStringsOf(context).choose('Ir al artista', 'Go to artist'), openArtist),
+      if (hasAlbumCandidate) (Icons.album_rounded, skinStringsOf(context).choose('Ir al álbum', 'Go to album'), openAlbum),
+      (Icons.ios_share_rounded, skinStringsOf(context).choose('Compartir momento', 'Share moment'), openShare),
       (Icons.wallpaper_rounded, 'Estilo de portada', openArtworkStyleSheet),
-      (Icons.lyrics_rounded, 'Letras', openLyrics),
-      (Icons.queue_music_rounded, 'Cola', openQueue),
-      (Icons.equalizer_rounded, 'Efectos y ecualizador', openEffects),
-      (Icons.timelapse_rounded, 'Temporizador', openSleepTimer),
+      (Icons.lyrics_rounded, skinStringsOf(context).choose('Letras', 'Lyrics'), openLyrics),
+      (Icons.queue_music_rounded, skinStringsOf(context).choose('Cola', 'Queue'), openQueue),
+      (Icons.equalizer_rounded, skinStringsOf(context).choose('Efectos y ecualizador', 'Effects & Equalizer'), openEffects),
+      (Icons.timelapse_rounded, skinStringsOf(context).choose('Temporizador', 'Sleep Timer'), openSleepTimer),
       // The compact Apple player keeps only three bottom glyphs, so the
       // playback modifiers live here exactly like the native overflow.
-      (Icons.shuffle_rounded, 'Aleatorio', () async => toggleShuffle()),
+      (Icons.shuffle_rounded, skinStringsOf(context).choose('Aleatorio', 'Shuffle'), () async => toggleShuffle()),
       (Icons.repeat_rounded, 'Repetir', () async => cycleRepeat()),
     ];
     await showModalBottomSheet<void>(
@@ -476,7 +468,7 @@ class SkinnedPlayerActions {
                   const InutilLogo(size: 16),
                   const SizedBox(width: 8),
                   Text(
-                    'Portada del reproductor',
+                    skinStringsOf(context).choose('Portada del reproductor', 'Player artwork'),
                     style: TextStyle(
                       color: skin.onSurfaceColor,
                       fontSize: 15,
@@ -498,7 +490,7 @@ class SkinnedPlayerActions {
               _ArtworkStyleOption(
                 icon: Icons.hd_rounded,
                 label: 'Portada',
-                description: 'Imagen fija del álbum',
+                description: skinStringsOf(context).choose('Imagen fija del álbum', 'Static album cover'),
                 selected: !canvasOn && !animatedOn,
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -511,7 +503,7 @@ class SkinnedPlayerActions {
               ),
               _ArtworkStyleOption(
                 icon: Icons.auto_awesome_motion_rounded,
-                label: 'Video en bucle',
+                label: skinStringsOf(context).choose('Video en bucle', 'Looping video'),
                 description: 'Clip corto en bucle del tema',
                 selected: canvasOn,
                 onTap: () {

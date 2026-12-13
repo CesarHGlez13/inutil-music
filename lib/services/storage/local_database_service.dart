@@ -1,6 +1,7 @@
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 import 'package:sqflite_common_ffi/sqflite_ffi.dart';
@@ -3345,7 +3346,9 @@ class LocalDatabaseService {
                 .where((e) => e.isNotEmpty)
                 .toList(growable: false);
           }
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[local_database_service] ignored: $error');
+    }
         try {
           final parsed = jsonDecode(browseIdsRaw);
           if (parsed is List) {
@@ -3353,7 +3356,9 @@ class LocalDatabaseService {
                 .map((e) => e?.toString())
                 .toList(growable: false);
           }
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[local_database_service] ignored: $error');
+    }
         final sourceName = row['source']?.toString() ?? '';
         final source = PlaybackEventSource.values.firstWhere(
           (candidate) => candidate.name == sourceName,

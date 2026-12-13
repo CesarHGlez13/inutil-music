@@ -771,9 +771,9 @@ class _SeasonalOverlayPainter extends CustomPainter {
   void paint(Canvas canvas, Size size) {
     if (size.isEmpty) return;
     final (int count, double opacityScale, bool topFrostRim) = switch (variant) {
-      SeasonalSurfaceVariant.homeHeader => (26, 0.86, true),
-      SeasonalSurfaceVariant.authScreen => (36, 0.92, true),
-      SeasonalSurfaceVariant.playerTop => (16, 0.62, false),
+      SeasonalSurfaceVariant.homeHeader => (14, 0.42, true),
+      SeasonalSurfaceVariant.authScreen => (22, 0.62, true),
+      SeasonalSurfaceVariant.playerTop => (8, 0.28, false),
     };
     paintSeasonalParticles(
       canvas: canvas,

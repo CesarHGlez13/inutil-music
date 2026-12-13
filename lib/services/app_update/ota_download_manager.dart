@@ -3,6 +3,7 @@ import 'dart:convert';
 import 'dart:io';
 
 import 'package:crypto/crypto.dart';
+import 'package:flutter/foundation.dart';
 import 'package:path/path.dart' as p;
 import 'package:path_provider/path_provider.dart';
 
@@ -170,6 +171,11 @@ class OtaDownloadManager {
       }
     }
     final cleanSha = expectedSha256.trim().toLowerCase();
+    if (cleanSha.isEmpty &&
+        kReleaseMode &&
+        fileName.toLowerCase().endsWith('.apk')) {
+      return 'El manifiesto de actualización no incluye SHA-256 verificable para este APK.';
+    }
     if (cleanSha.isNotEmpty) {
       final digest = await sha256.bind(file.openRead()).first;
       if (digest.toString().toLowerCase() != cleanSha) {
@@ -213,7 +219,9 @@ class OtaDownloadManager {
         await _deleteQuietly(finalFile);
         await _deleteQuietly(File(doneMetaPath));
       }
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[ota_download_manager] ignored: $error');
+    }
     return null;
   }
 
@@ -243,7 +251,9 @@ class OtaDownloadManager {
           await _deleteQuietly(entity);
         }
       }
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[ota_download_manager] ignored: $error');
+    }
     final finalPath = p.join(directory.path, fileName);
     final partPath = p.join(directory.path, '$fileName.part');
     final metaPath = p.join(directory.path, '$fileName.part.meta');
@@ -453,7 +463,9 @@ class OtaDownloadManager {
         _activeSubscription = null;
         try {
           await sink.close();
-        } catch (_) {}
+        } catch (error) {
+      if (kDebugMode) debugPrint('[ota_download_manager] ignored: $error');
+    }
         if (_cancelled) {
           failWith(const OtaDownloadCancelled());
           return;
@@ -491,7 +503,9 @@ class OtaDownloadManager {
           await _deleteQuietly(entity);
         }
       }
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[ota_download_manager] ignored: $error');
+    }
   }
 
   Future<Map<String, Object?>?> _readMeta(String metaFilePath) async {
@@ -504,7 +518,9 @@ class OtaDownloadManager {
           (key, value) => MapEntry(key.toString(), value as Object?),
         );
       }
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[ota_download_manager] ignored: $error');
+    }
     return null;
   }
 
@@ -516,7 +532,9 @@ class OtaDownloadManager {
       final file = File(metaFilePath);
       await file.parent.create(recursive: true);
       await file.writeAsString(jsonEncode(meta), flush: true);
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[ota_download_manager] ignored: $error');
+    }
   }
 
   Future<void> _deleteQuietly(FileSystemEntity entity) async {
@@ -524,6 +542,8 @@ class OtaDownloadManager {
       if (await entity.exists()) {
         await entity.delete();
       }
-    } catch (_) {}
+    } catch (error) {
+      if (kDebugMode) debugPrint('[ota_download_manager] ignored: $error');
+    }
   }
 }

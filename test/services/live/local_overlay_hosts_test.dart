@@ -8,9 +8,9 @@ import 'package:flutter_test/flutter_test.dart';
 const _hostsPath = r'C:\Windows\System32\drivers\etc\hosts';
 const _powerShell =
     r'C:\Windows\System32\WindowsPowerShell\v1.0\powershell.exe';
-const _managedBlock = '''# BEGIN Inútil Music LIVE Overlay
+const _managedBlock = '''# BEGIN Inutix Music LIVE Overlay
 127.0.0.1\toverlay.inutilmusic.test
-# END Inútil Music LIVE Overlay
+# END Inutix Music LIVE Overlay
 ''';
 
 void main() {
@@ -87,13 +87,13 @@ $_managedBlock# user entry after
 
     test('reports orphaned or duplicate ownership markers as malformed', () {
       final orphaned = inspectLocalOverlayHosts('''
-# BEGIN Inútil Music LIVE Overlay
+# BEGIN Inutix Music LIVE Overlay
 127.0.0.1 localhost
 ''');
       final duplicate = inspectLocalOverlayHosts('''
-# BEGIN Inútil Music LIVE Overlay
-# BEGIN Inútil Music LIVE Overlay
-# END Inútil Music LIVE Overlay
+# BEGIN Inutix Music LIVE Overlay
+# BEGIN Inutix Music LIVE Overlay
+# END Inutix Music LIVE Overlay
 ''');
 
       expect(orphaned.status, LocalOverlayHostStatus.malformed);
@@ -103,14 +103,14 @@ $_managedBlock# user entry after
     test('prioritizes malformed ownership over a correct external entry', () {
       final orphaned = inspectLocalOverlayHosts('''
 127.0.0.1 overlay.inutilmusic.test
-# BEGIN Inútil Music LIVE Overlay
+# BEGIN Inutix Music LIVE Overlay
 127.0.0.1 localhost
 ''');
       final emptyBlock = inspectLocalOverlayHosts('''
 127.0.0.1 overlay.inutilmusic.test
-# BEGIN Inútil Music LIVE Overlay
+# BEGIN Inutix Music LIVE Overlay
 127.0.0.1 localhost
-# END Inútil Music LIVE Overlay
+# END Inutix Music LIVE Overlay
 ''');
 
       expect(orphaned.status, LocalOverlayHostStatus.malformed);
@@ -449,8 +449,8 @@ exit $process.ExitCode
         expect(elevatedScript, contains(_hostsPath));
         expect(elevatedScript, contains(localLiveOverlayHost));
         expect(elevatedScript, contains(localLiveOverlayIpv4));
-        expect(elevatedScript, contains('# BEGIN Inútil Music LIVE Overlay'));
-        expect(elevatedScript, contains('# END Inútil Music LIVE Overlay'));
+        expect(elevatedScript, contains('# BEGIN Inutix Music LIVE Overlay'));
+        expect(elevatedScript, contains('# END Inutix Music LIVE Overlay'));
         expect(
           elevatedScript,
           contains(r'$encoding.GetBytes($separator + $block)'),

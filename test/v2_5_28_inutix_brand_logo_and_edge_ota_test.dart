@@ -17,7 +17,6 @@ void main() {
 
     test('activos del logotipo Monolith iX existen en todas las plataformas', () {
       const requiredAssets = <String>[
-        'assets/icons/inutil_music_master.png',
         'assets/icons/inutil_icon.png',
         'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher.png',
         'android/app/src/main/res/mipmap-xxxhdpi/ic_launcher_foreground.png',

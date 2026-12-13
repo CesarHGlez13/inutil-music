@@ -148,6 +148,7 @@ class _AppleMusicTimelineState extends ConsumerState<_AppleMusicTimeline> {
 
     return Column(
       key: const ValueKey('apple-player-timeline'),
+      mainAxisSize: MainAxisSize.min,
       children: [slider, labels],
     );
   }

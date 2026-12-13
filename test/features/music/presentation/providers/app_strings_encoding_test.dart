@@ -376,13 +376,16 @@ void main() {
     const spanish = AppStrings(AppLanguage.spanish);
     const english = AppStrings(AppLanguage.english);
 
-    expect(spanish.homeGreeting(hour: 0), 'Buenos días');
+    expect(spanish.homeGreeting(hour: 0), 'Buenas noches');
+    expect(spanish.homeGreeting(hour: 5), 'Buenos días');
     expect(spanish.homeGreeting(hour: 11), 'Buenos días');
     expect(spanish.homeGreeting(hour: 12), 'Buenas tardes');
-    expect(spanish.homeGreeting(hour: 23), 'Buenas tardes');
+    expect(spanish.homeGreeting(hour: 18), 'Buenas tardes');
+    expect(spanish.homeGreeting(hour: 23), 'Buenas noches');
     expect(spanish.recommendedArtists, 'Artistas recomendados');
     expect(english.homeGreeting(hour: 11), 'Good morning');
     expect(english.homeGreeting(hour: 12), 'Good afternoon');
+    expect(english.homeGreeting(hour: 23), 'Good evening');
     expect(english.recommendedArtists, 'Recommended artists');
   });
 

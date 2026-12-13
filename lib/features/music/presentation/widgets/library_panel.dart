@@ -1507,7 +1507,7 @@ class _LibraryRootViewState extends State<_LibraryRootView> {
                   Expanded(
                     child: Row(
                       children: [
-                        Flexible(child: _SectionTitle(strings.playlist)),
+                        Flexible(child: _SectionTitle(strings.playlists)),
                         if (playlistItems.isNotEmpty) ...[
                           const SizedBox(width: 8),
                           Container(

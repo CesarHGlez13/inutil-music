@@ -150,7 +150,7 @@ class _AppleMusicHomeView extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'Inicio',
+                          skinStringsOf(context).choose('Inicio', 'Home'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -184,7 +184,7 @@ class _AppleMusicHomeView extends StatelessWidget {
                 child: Padding(
                   padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
                   child: Text(
-                    'Selección para ti',
+                    skinStringsOf(context).choose('Selección para ti', 'Top Picks for You'),
                     style: TextStyle(
                       color: palette.onSurface,
                       fontSize: 22,
@@ -217,7 +217,7 @@ class _AppleMusicHomeView extends StatelessWidget {
             if (recentItems.isNotEmpty)
               SliverToBoxAdapter(
                 child: _AppleSquareShelf(
-                  title: 'Escuchado recientemente',
+                  title: skinStringsOf(context).choose('Escuchado recientemente', 'Recently Played'),
                   entries: recentItems,
                   onActivate: onActivate,
                 ),
@@ -233,7 +233,7 @@ class _AppleMusicHomeView extends StatelessWidget {
             if (data.artists.isNotEmpty)
               SliverToBoxAdapter(
                 child: _AppleArtistsShelf(
-                  title: 'Tus artistas',
+                  title: skinStringsOf(context).choose('Tus artistas', 'Your Artists'),
                   entries: data.artists.take(12).toList(growable: false),
                   onActivate: onActivate,
                 ),
@@ -265,7 +265,7 @@ class _AppleMusicHomeView extends StatelessWidget {
             if (data.releases.isNotEmpty)
               SliverToBoxAdapter(
                 child: _AppleSquareShelf(
-                  title: 'Nuevos lanzamientos',
+                  title: skinStringsOf(context).choose('Nuevos lanzamientos', 'New Releases'),
                   entries: data.releases,
                   onActivate: onActivate,
                 ),
@@ -797,7 +797,7 @@ class _AppleMusicNewView extends StatelessWidget {
                     children: [
                       Expanded(
                         child: Text(
-                          'Nuevo',
+                          skinStringsOf(context).choose('Nuevo', 'New'),
                           maxLines: 1,
                           overflow: TextOverflow.ellipsis,
                           style: TextStyle(
@@ -834,8 +834,8 @@ class _AppleMusicNewView extends StatelessWidget {
                       final eyebrow =
                           rawEyebrow.isEmpty ||
                               RegExp(r'^\d{4}$').hasMatch(rawEyebrow)
-                          ? const [
-                              'NUEVO LANZAMIENTO',
+                          ? [
+                              skinStringsOf(context).choose('NUEVO LANZAMIENTO', 'NEW RELEASE'),
                               'DESTACADO',
                               'ACTUALIZADO',
                               'ESENCIAL',
@@ -1013,7 +1013,7 @@ class _AppleMusicNewView extends StatelessWidget {
                         child: Row(
                           children: [
                             Text(
-                              'Mejores canciones nuevas',
+                              skinStringsOf(context).choose('Mejores canciones nuevas', 'Top New Songs'),
                               style: TextStyle(
                                 color: palette.onSurface,
                                 fontSize: 21,
@@ -1187,13 +1187,13 @@ class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
                   color: const Color(0xFFFA243C),
                   borderRadius: BorderRadius.circular(20),
                 ),
-                child: const Row(
+                child: Row(
                   mainAxisSize: MainAxisSize.min,
                   children: [
                     Icon(Icons.sensors_rounded, color: Colors.white, size: 16),
                     SizedBox(width: 5),
                     Text(
-                      'Radio',
+                      skinStringsOf(context).choose('Radio', 'Radio'),
                       style: TextStyle(
                         color: Colors.white,
                         fontSize: 12.5,
@@ -1245,7 +1245,7 @@ class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
                   children: [
                     Expanded(
                       child: Text(
-                        'Radio',
+                        skinStringsOf(context).choose('Radio', 'Radio'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -1430,7 +1430,7 @@ class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
           if (mixes.isNotEmpty)
             SliverToBoxAdapter(
               child: _AppleSquareShelf(
-                title: 'Estaciones para ti',
+                title: skinStringsOf(context).choose('Estaciones para ti', 'Stations for You'),
                 entries: mixes,
                 onActivate: handleActivate,
               ),
@@ -1438,7 +1438,7 @@ class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
           if (data.recentTracks.isNotEmpty)
             SliverToBoxAdapter(
               child: _AppleSquareShelf(
-                title: 'Reproducido recientemente',
+                title: skinStringsOf(context).choose('Reproducido recientemente', 'Recently Played'),
                 entries: data.recentTracks,
                 onActivate: handleActivate,
               ),
@@ -1479,6 +1479,10 @@ class _TidalHomeView extends ConsumerWidget {
   Widget build(BuildContext context, WidgetRef ref) {
     final hero = data.continueListeningHero;
     final snap = data.snapshot;
+    final qualityBadge = resolveSkinAudioQuality(
+      controller: ref.read(playerControllerProvider.notifier),
+      snapshot: snap,
+    ).studioBadge;
     final isPlaying = snap?.wantsToPlay ?? false;
     final durationMs = snap?.duration?.inMilliseconds ?? 0;
     final positionMs = snap?.position.inMilliseconds ?? 0;
@@ -1529,9 +1533,9 @@ class _TidalHomeView extends ConsumerWidget {
                           ),
                         ],
                       ),
-                      const SizedBox(height: 8),
-                      const Text(
-                        'Inicio',
+                      SizedBox(height: 8),
+                      Text(
+                        skinStringsOf(context).choose('Inicio', 'Home'),
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 34,
@@ -1539,9 +1543,9 @@ class _TidalHomeView extends ConsumerWidget {
                           letterSpacing: -0.6,
                         ),
                       ),
-                      const SizedBox(height: 20),
-                      const Text(
-                        'CONTINUAR ESCUCHANDO',
+                      SizedBox(height: 20),
+                      Text(
+                        skinStringsOf(context).choose('CONTINUAR ESCUCHANDO', 'CONTINUE LISTENING'),
                         style: TextStyle(
                           color: Color(0xFF8C8D96),
                           fontSize: 11,
@@ -1576,11 +1580,24 @@ class _TidalHomeView extends ConsumerWidget {
                             child: Stack(
                               fit: StackFit.expand,
                               children: [
-                                SkinArtwork(
-                                  source: hero.artworkUrl,
-                                  fallbackSource: hero.fallbackArtworkUrl,
-                                  borderRadius: 0,
-                                  cacheWidth: 680,
+                                // Atmospheric blurred backdrop eliminates ugly
+                                // pillarbox bars for any 1:1 or 4:3 album cover.
+                                Positioned.fill(
+                                  child: ImageFiltered(
+                                    imageFilter: ImageFilter.blur(
+                                      sigmaX: 22,
+                                      sigmaY: 22,
+                                    ),
+                                    child: Transform.scale(
+                                      scale: 1.18,
+                                      child: SkinArtwork(
+                                        source: hero.artworkUrl,
+                                        fallbackSource: hero.fallbackArtworkUrl,
+                                        borderRadius: 0,
+                                        cacheWidth: 160,
+                                      ),
+                                    ),
+                                  ),
                                 ),
                                 Container(
                                   decoration: BoxDecoration(
@@ -1588,10 +1605,46 @@ class _TidalHomeView extends ConsumerWidget {
                                       begin: Alignment.topCenter,
                                       end: Alignment.bottomCenter,
                                       colors: [
-                                        Colors.black.withValues(alpha: 0.25),
-                                        Colors.transparent,
-                                        Colors.black.withValues(alpha: 0.65),
+                                        Colors.black.withValues(alpha: 0.42),
+                                        Colors.black.withValues(alpha: 0.28),
+                                        Colors.black.withValues(alpha: 0.72),
                                       ],
+                                    ),
+                                  ),
+                                ),
+                                Center(
+                                  child: Padding(
+                                    padding: const EdgeInsets.fromLTRB(
+                                      16,
+                                      18,
+                                      16,
+                                      24,
+                                    ),
+                                    child: AspectRatio(
+                                      aspectRatio: 1,
+                                      child: DecoratedBox(
+                                        decoration: BoxDecoration(
+                                          borderRadius: BorderRadius.circular(
+                                            10,
+                                          ),
+                                          boxShadow: [
+                                            BoxShadow(
+                                              color: Colors.black.withValues(
+                                                alpha: 0.55,
+                                              ),
+                                              blurRadius: 24,
+                                              offset: const Offset(0, 10),
+                                            ),
+                                          ],
+                                        ),
+                                        child: SkinArtwork(
+                                          source: hero.artworkUrl,
+                                          fallbackSource:
+                                              hero.fallbackArtworkUrl,
+                                          borderRadius: 10,
+                                          cacheWidth: 680,
+                                        ),
+                                      ),
                                     ),
                                   ),
                                 ),
@@ -1612,9 +1665,9 @@ class _TidalHomeView extends ConsumerWidget {
                                         color: const Color(0x40FFFFFF),
                                       ),
                                     ),
-                                    child: const Text(
-                                      'HI-FI · STUDIO',
-                                      style: TextStyle(
+                                    child: Text(
+                                      qualityBadge,
+                                      style: const TextStyle(
                                         fontFamily: 'Space Mono',
                                         color: Color(0xFFE9E2D0),
                                         fontSize: 10.5,
@@ -1718,8 +1771,8 @@ class _TidalHomeView extends ConsumerWidget {
             if (savedAlbums.isNotEmpty)
               SliverToBoxAdapter(
                 child: _TidalShelf(
-                  title: 'Álbumes y mixes',
-                  actionLabel: 'Ver todo →',
+                  title: skinStringsOf(context).choose('Álbumes y mixes', 'Albums & Mixes'),
+                  actionLabel: skinStringsOf(context).choose('Ver todo →', 'See all →'),
                   onAction: onOpenLibrary,
                   entries: savedAlbums,
                   onActivate: onActivate,
@@ -1728,7 +1781,7 @@ class _TidalHomeView extends ConsumerWidget {
             if (hifiTracks.isNotEmpty)
               SliverToBoxAdapter(
                 child: _TidalShelf(
-                  title: 'Master Hi-Fi para ti',
+                  title: skinStringsOf(context).choose('Master Hi-Fi para ti', 'Studio Picks for You'),
                   actionLabel: null,
                   onAction: null,
                   entries: hifiTracks,
@@ -1738,7 +1791,7 @@ class _TidalHomeView extends ConsumerWidget {
             if (data.recentTracks.isNotEmpty)
               SliverToBoxAdapter(
                 child: _TidalShelf(
-                  title: 'Historial reciente',
+                  title: skinStringsOf(context).choose('Historial reciente', 'Recent History'),
                   actionLabel: null,
                   onAction: null,
                   entries: data.recentTracks,
@@ -1748,7 +1801,7 @@ class _TidalHomeView extends ConsumerWidget {
             if (data.artists.isNotEmpty)
               SliverToBoxAdapter(
                 child: _SkinCircularArtistsShelf(
-                  title: 'Tus artistas',
+                  title: skinStringsOf(context).choose('Tus artistas', 'Your Artists'),
                   entries: data.artists.take(12).toList(growable: false),
                   onActivate: onActivate,
                 ),
@@ -1766,7 +1819,7 @@ class _TidalHomeView extends ConsumerWidget {
             if (data.releases.isNotEmpty)
               SliverToBoxAdapter(
                 child: _TidalShelf(
-                  title: 'Nuevos lanzamientos',
+                  title: skinStringsOf(context).choose('Nuevos lanzamientos', 'New Releases'),
                   actionLabel: null,
                   onAction: null,
                   entries: data.releases,

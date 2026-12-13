@@ -125,10 +125,9 @@ _EditorialMiniPalette _editorialMiniPalette({
 /// Surface Style (Solid / Transparent / Liquid Glass), Global Shapes, and
 /// Mini-Player shape + effects.
 Future<void> showInutixMiniPlayerStudioSheet(BuildContext context) {
-  final visual = appVisualThemeFor(context);
   return showModalBottomSheet<void>(
     context: context,
-    backgroundColor: visual.surfaceDark,
+    backgroundColor: Colors.transparent,
     isScrollControlled: true,
     useSafeArea: true,
     shape: const RoundedRectangleBorder(
@@ -338,68 +337,94 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
     final activeAccent = isOriginalInterface
         ? currentTheme.primaryAccent
         : currentInterface.primaryAccent;
+    final platformDark =
+        MediaQuery.platformBrightnessOf(context) == Brightness.dark;
+    final isLightSheet =
+        currentInterface == AppInterfaceTheme.appleMusic &&
+        (currentThemeMode == AppThemeMode.light ||
+            (currentThemeMode == AppThemeMode.system && !platformDark));
+    final sheetBg = isLightSheet
+        ? const Color(0xFFF2F2F7)
+        : currentTheme.surfaceDark;
+    final cardSurface = isLightSheet
+        ? Colors.white
+        : currentTheme.surfaceElevatedDark;
+    final primaryText = isLightSheet ? const Color(0xFF111116) : Colors.white;
+    final secondaryText = isLightSheet
+        ? const Color(0xFF5C5C66)
+        : const Color(0xFF9E9EA8);
+    final subtleBorder = isLightSheet
+        ? Colors.black.withValues(alpha: 0.08)
+        : Colors.white.withValues(alpha: 0.08);
     final maxHeight = MediaQuery.sizeOf(context).height * 0.88;
 
-    return ConstrainedBox(
-      constraints: BoxConstraints(maxHeight: maxHeight),
-      child: SafeArea(
-        top: false,
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 10, 12, 8),
-              child: Column(
-                children: [
-                  Center(
-                    child: Container(
-                      width: 38,
-                      height: 4,
-                      decoration: BoxDecoration(
-                        color: Colors.white.withValues(alpha: 0.22),
-                        borderRadius: BorderRadius.circular(99),
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      curve: Curves.easeOutCubic,
+      decoration: BoxDecoration(
+        color: sheetBg,
+        borderRadius: const BorderRadius.vertical(top: Radius.circular(24)),
+      ),
+      child: ConstrainedBox(
+        constraints: BoxConstraints(maxHeight: maxHeight),
+        child: SafeArea(
+          top: false,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Padding(
+                padding: const EdgeInsets.fromLTRB(20, 10, 12, 8),
+                child: Column(
+                  children: [
+                    Center(
+                      child: Container(
+                        width: 38,
+                        height: 4,
+                        decoration: BoxDecoration(
+                          color: primaryText.withValues(alpha: 0.22),
+                          borderRadius: BorderRadius.circular(99),
+                        ),
                       ),
                     ),
-                  ),
-                  const SizedBox(height: 12),
-                  Row(
-                    children: [
-                      const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Apariencia y Superficies',
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 18,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.3,
+                    const SizedBox(height: 12),
+                    Row(
+                      children: [
+                        Expanded(
+                          child: Column(
+                            crossAxisAlignment: CrossAxisAlignment.start,
+                            children: [
+                              Text(
+                                'Apariencia y Superficies',
+                                style: TextStyle(
+                                  color: primaryText,
+                                  fontSize: 18,
+                                  fontWeight: FontWeight.w800,
+                                  letterSpacing: -0.3,
+                                ),
                               ),
-                            ),
-                            SizedBox(height: 1),
-                            Text(
-                              'Interfaz, temas y vista previa en vivo',
-                              style: TextStyle(
-                                color: Color(0xFF9E9EA8),
-                                fontSize: 12.2,
+                              const SizedBox(height: 1),
+                              Text(
+                                'Interfaz, temas y vista previa en vivo',
+                                style: TextStyle(
+                                  color: secondaryText,
+                                  fontSize: 12.2,
+                                ),
                               ),
-                            ),
-                          ],
+                            ],
+                          ),
                         ),
-                      ),
-                      IconButton(
-                        onPressed: () => Navigator.of(context).pop(),
-                        icon: const Icon(
-                          Icons.close_rounded,
-                          color: Colors.white70,
+                        IconButton(
+                          onPressed: () => Navigator.of(context).pop(),
+                          icon: Icon(
+                            Icons.close_rounded,
+                            color: primaryText.withValues(alpha: 0.72),
+                          ),
                         ),
-                      ),
-                    ],
-                  ),
-                ],
+                      ],
+                    ),
+                  ],
+                ),
               ),
-            ),
             // Sticky live preview so the user sees every change immediately
             Padding(
               padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
@@ -429,7 +454,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
             ),
             Divider(
               height: 1,
-              color: Colors.white.withValues(alpha: 0.08),
+              color: subtleBorder,
             ),
             Flexible(
               child: SingleChildScrollView(
@@ -438,7 +463,10 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                   mainAxisSize: MainAxisSize.min,
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    const _StudioSectionLabel('INTERFAZ DE LA APP'),
+                    _StudioSectionLabel(
+                      'INTERFAZ DE LA APP',
+                      isLight: isLightSheet,
+                    ),
                     const SizedBox(height: 10),
                     GridView.builder(
                       key: const ValueKey('studio-interface-theme-grid'),
@@ -478,12 +506,12 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(14),
                               color: selected
-                                  ? swatch.withValues(alpha: 0.16)
-                                  : currentTheme.surfaceElevatedDark,
+                                  ? swatch.withValues(
+                                      alpha: isLightSheet ? 0.12 : 0.16,
+                                    )
+                                  : cardSurface,
                               border: Border.all(
-                                color: selected
-                                    ? swatch
-                                    : Colors.white.withValues(alpha: 0.08),
+                                color: selected ? swatch : subtleBorder,
                                 width: selected ? 1.6 : 0.9,
                               ),
                             ),
@@ -520,8 +548,8 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                                         option.displayName,
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
+                                        style: TextStyle(
+                                          color: primaryText,
                                           fontSize: 12.6,
                                           fontWeight: FontWeight.w800,
                                         ),
@@ -531,7 +559,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                                         maxLines: 1,
                                         overflow: TextOverflow.ellipsis,
                                         style: TextStyle(
-                                          color: Colors.white.withValues(
+                                          color: primaryText.withValues(
                                             alpha: 0.58,
                                           ),
                                           fontSize: 10.6,
@@ -556,7 +584,10 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                     ),
                     if (currentInterface == AppInterfaceTheme.appleMusic) ...[
                       const SizedBox(height: 18),
-                      const _StudioSectionLabel('MODO CLARO / OSCURO (GLASS)'),
+                      _StudioSectionLabel(
+                        'MODO CLARO / OSCURO (GLASS)',
+                        isLight: isLightSheet,
+                      ),
                       const SizedBox(height: 10),
                       Row(
                         children: [
@@ -584,7 +615,8 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                                 },
                                 selected: currentThemeMode == mode,
                                 accent: const Color(0xFF0A84FF),
-                                surface: currentTheme.surfaceElevatedDark,
+                                surface: cardSurface,
+                                isLight: isLightSheet,
                                 onTap: () {
                                   HapticFeedback.selectionClick();
                                   unawaited(controller.setThemeMode(mode));
@@ -604,15 +636,15 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                         ),
                         decoration: BoxDecoration(
                           borderRadius: BorderRadius.circular(14),
-                          color: Colors.white.withValues(alpha: 0.05),
-                          border: Border.all(
-                            color: Colors.white.withValues(alpha: 0.08),
-                          ),
+                          color: isLightSheet
+                              ? Colors.white
+                              : Colors.white.withValues(alpha: 0.05),
+                          border: Border.all(color: subtleBorder),
                         ),
                         child: Text(
                           '${currentInterface.displayName} usa su propio estilo de superficies, barra y reproductor. Vuelve a Inutix Music arriba si quieres personalizar colores neutros, formas y efectos.',
                           style: TextStyle(
-                            color: Colors.white.withValues(alpha: 0.72),
+                            color: primaryText.withValues(alpha: 0.72),
                             fontSize: 12,
                             height: 1.35,
                           ),
@@ -1181,6 +1213,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
           ],
         ),
       ),
+    ),
     );
   }
 }
@@ -1531,6 +1564,7 @@ class _SurfaceOptionCard extends StatelessWidget {
     required this.accent,
     required this.surface,
     required this.onTap,
+    this.isLight = false,
   });
 
   final String title;
@@ -1540,9 +1574,17 @@ class _SurfaceOptionCard extends StatelessWidget {
   final Color accent;
   final Color surface;
   final VoidCallback onTap;
+  final bool isLight;
 
   @override
   Widget build(BuildContext context) {
+    final fg = isLight ? const Color(0xFF111116) : Colors.white;
+    final sub = isLight
+        ? const Color(0xFF5C5C66)
+        : Colors.white.withValues(alpha: 0.54);
+    final borderUnselected = isLight
+        ? Colors.black.withValues(alpha: 0.08)
+        : Colors.white.withValues(alpha: 0.06);
     return InkWell(
       borderRadius: BorderRadius.circular(14),
       onTap: onTap,
@@ -1551,22 +1593,28 @@ class _SurfaceOptionCard extends StatelessWidget {
         padding: const EdgeInsets.symmetric(horizontal: 8, vertical: 11),
         decoration: BoxDecoration(
           borderRadius: BorderRadius.circular(14),
-          color: selected ? accent.withValues(alpha: 0.13) : surface,
+          color: selected
+              ? accent.withValues(alpha: isLight ? 0.12 : 0.13)
+              : surface,
           border: Border.all(
-            color: selected ? accent : Colors.white.withValues(alpha: 0.06),
+            color: selected ? accent : borderUnselected,
             width: selected ? 1.5 : 0.8,
           ),
         ),
         child: Column(
           children: [
-            Icon(icon, color: selected ? accent : Colors.white70, size: 19),
+            Icon(
+              icon,
+              color: selected ? accent : fg.withValues(alpha: 0.72),
+              size: 19,
+            ),
             const SizedBox(height: 6),
             Text(
               title,
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
-              style: const TextStyle(
-                color: Colors.white,
+              style: TextStyle(
+                color: fg,
                 fontSize: 12,
                 fontWeight: FontWeight.w700,
               ),
@@ -1577,7 +1625,7 @@ class _SurfaceOptionCard extends StatelessWidget {
               maxLines: 1,
               overflow: TextOverflow.ellipsis,
               style: TextStyle(
-                color: Colors.white.withValues(alpha: 0.54),
+                color: sub,
                 fontSize: 10,
               ),
             ),
@@ -1589,16 +1637,19 @@ class _SurfaceOptionCard extends StatelessWidget {
 }
 
 class _StudioSectionLabel extends StatelessWidget {
-  const _StudioSectionLabel(this.text);
+  const _StudioSectionLabel(this.text, {this.isLight = false});
 
   final String text;
+  final bool isLight;
 
   @override
   Widget build(BuildContext context) {
     return Text(
       text,
       style: TextStyle(
-        color: Colors.white.withValues(alpha: 0.55),
+        color: isLight
+            ? const Color(0xFF5C5C66)
+            : Colors.white.withValues(alpha: 0.55),
         fontSize: 11.5,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.9,
@@ -1877,7 +1928,7 @@ class _InterfaceLivePreview extends StatelessWidget {
                   border: Border.all(color: emerald.withValues(alpha: 0.55)),
                 ),
                 child: const Text(
-                  'MAX · FLAC 24-BIT',
+                  'STUDIO · OLED',
                   style: TextStyle(
                     color: emerald,
                     fontSize: 8.4,
@@ -2893,15 +2944,15 @@ class MiniPlayer extends ConsumerWidget {
                                         alpha: (!capsule && compactMobile)
                                             ? 0.99
                                             : backgroundMode.usesBackdrop
-                                            ? 0.84
-                                            : (compactMobile ? 0.98 : 0.88),
+                                            ? 0.92
+                                            : (compactMobile ? 0.98 : 0.92),
                                       ),
                                       editorialPalette.surfaceEnd.withValues(
                                         alpha: (!capsule && compactMobile)
                                             ? 0.99
                                             : backgroundMode.usesBackdrop
-                                            ? 0.88
-                                            : (compactMobile ? 0.98 : 0.92),
+                                            ? 0.95
+                                            : (compactMobile ? 0.98 : 0.95),
                                       ),
                                     ]
                                   : [

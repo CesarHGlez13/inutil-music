@@ -246,7 +246,7 @@ void main() {
         findsOneWidget,
       );
 
-      // Open 3-dots menu -> pick Animada (Apple Music animated cover engine).
+      // Open 3-dots menu -> open visual mode selector -> pick Animada.
       await tester.tap(find.byKey(const ValueKey('player-menu-control')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
@@ -254,6 +254,11 @@ void main() {
         find.byKey(const ValueKey('player-menu-visual-mode-strip')),
         findsOneWidget,
       );
+      await tester.tap(
+        find.byKey(const ValueKey('player-menu-visual-mode-strip')),
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       expect(find.byKey(const ValueKey('player-menu-visual-canvas')), findsOneWidget);
       expect(find.byKey(const ValueKey('player-menu-visual-animated')), findsOneWidget);
       expect(find.byKey(const ValueKey('player-menu-visual-hd')), findsOneWidget);

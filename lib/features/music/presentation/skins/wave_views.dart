@@ -70,7 +70,7 @@ class _WaveTopBar extends StatelessWidget {
               HapticFeedback.selectionClick();
               unawaited(InutilConnectSheet.show(context));
             },
-            tooltip: 'Dispositivos',
+            tooltip: skinStringsOf(context).choose('Dispositivos', 'Devices'),
             icon: const Icon(
               Icons.cast_rounded,
               color: Colors.white,
@@ -82,7 +82,7 @@ class _WaveTopBar extends StatelessWidget {
               HapticFeedback.selectionClick();
               onOpenSearch();
             },
-            tooltip: 'Buscar',
+            tooltip: skinStringsOf(context).choose('Buscar', 'Search'),
             icon: const Icon(
               Icons.search_rounded,
               color: Colors.white,
@@ -133,15 +133,18 @@ class WaveHomeView extends ConsumerStatefulWidget {
 }
 
 class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
-  static const _moods = <(String, Color)>[
-    ('Energía', Color(0xFF7B2D26)),
-    ('Entrenamiento', Color(0xFF8B4513)),
-    ('Relax', Color(0xFF1A4B5C)),
-    ('Concentración', Color(0xFF283A63)),
-    ('Para sentirte bien', Color(0xFF5A3B7A)),
-    ('Fiesta', Color(0xFF7A1F5C)),
-    ('Viaje', Color(0xFF1E5645)),
-  ];
+  static List<(String, Color)> _localizedMoods(BuildContext context) {
+    final s = skinStringsOf(context);
+    return <(String, Color)>[
+      (s.choose('Energía', 'Energize'), const Color(0xFF7B2D26)),
+      (s.choose('Entrenamiento', 'Workout'), const Color(0xFF8B4513)),
+      (s.choose('Relax', 'Relax'), const Color(0xFF1A4B5C)),
+      (s.choose('Concentración', 'Focus'), const Color(0xFF283A63)),
+      (s.choose('Para sentirte bien', 'Feel good'), const Color(0xFF5A3B7A)),
+      (s.choose('Fiesta', 'Party'), const Color(0xFF7A1F5C)),
+      (s.choose('Viaje', 'Commute'), const Color(0xFF1E5645)),
+    ];
+  }
 
   int? _selectedMood;
   int _speedDialPage = 0;
@@ -175,8 +178,9 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
   Widget build(BuildContext context) {
     final data = widget.data;
     final coverAccent = ref.watch(playbackArtworkColorProvider);
+    final moods = _localizedMoods(context);
     final rawGlow = _selectedMood != null
-        ? _moods[_selectedMood!].$2
+        ? moods[_selectedMood!].$2
         : (coverAccent ?? const Color(0xFF1D343B));
     final topGlow = Color.lerp(const Color(0xFF0A0A0A), rawGlow, 0.34)!;
 
@@ -258,7 +262,7 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                         padding: const EdgeInsets.symmetric(horizontal: 16),
                         scrollDirection: Axis.horizontal,
                         physics: const BouncingScrollPhysics(),
-                        itemCount: _moods.length,
+                        itemCount: moods.length,
                         separatorBuilder: (_, _) => const SizedBox(width: 8),
                         itemBuilder: (context, index) {
                           final selected = _selectedMood == index;
@@ -296,7 +300,7 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                                 ),
                               ),
                               child: Text(
-                                _moods[index].$1,
+                                moods[index].$1,
                                 style: TextStyle(
                                   color: selected ? Colors.black : Colors.white,
                                   fontSize: 13,
@@ -343,9 +347,9 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                                 letterSpacing: 0.8,
                               ),
                             ),
-                            const SizedBox(height: 1),
-                            const Text(
-                              'Marcado rápido',
+                            SizedBox(height: 1),
+                            Text(
+                              skinStringsOf(context).choose('Marcado rápido', 'Speed dial'),
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 22,
@@ -421,10 +425,10 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                                                   end: Alignment.bottomCenter,
                                                   colors: [
                                                     Colors.transparent,
-                                                    Color(0x22000000),
-                                                    Color(0xCC000000),
+                                                    Color(0x55000000),
+                                                    Color(0xEA000000),
                                                   ],
-                                                  stops: [0.42, 0.65, 1.0],
+                                                  stops: [0.34, 0.62, 1.0],
                                                 ),
                                               ),
                                             ),
@@ -500,12 +504,12 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: [
-                      const Expanded(
+                      Expanded(
                         child: Column(
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: [
                             Text(
-                              'EMPIEZA UNA RADIO CON UNA CANCIÓN',
+                              skinStringsOf(context).choose('EMPIEZA UNA RADIO CON UNA CANCIÓN', 'START RADIO FROM A SONG'),
                               style: TextStyle(
                                 color: Color(0xFFAAAAAA),
                                 fontSize: 11,
@@ -515,7 +519,7 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                             ),
                             SizedBox(height: 2),
                             Text(
-                              'Selecciones rápidas',
+                              skinStringsOf(context).choose('Selecciones rápidas', 'Quick picks'),
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 22,
@@ -540,8 +544,8 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
                               color: Colors.white.withValues(alpha: 0.28),
                             ),
                           ),
-                          child: const Text(
-                            'Reproducir todo',
+                          child: Text(
+                            skinStringsOf(context).choose('Reproducir todo', 'Play all'),
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 12,
@@ -591,7 +595,7 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
             if (listenAgain.length >= 4)
               SliverToBoxAdapter(
                 child: _WaveTwoRowGridShelf(
-                  title: 'Volver a escuchar',
+                  title: skinStringsOf(context).choose('Volver a escuchar', 'Listen again'),
                   entries: listenAgain,
                   onActivate: widget.onActivate,
                 ),
@@ -601,7 +605,7 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
             if (data.artists.isNotEmpty)
               SliverToBoxAdapter(
                 child: _WaveArtistsShelf(
-                  title: 'Tus artistas',
+                  title: skinStringsOf(context).choose('Tus artistas', 'Your Artists'),
                   entries: data.artists.take(12).toList(growable: false),
                   onActivate: widget.onActivate,
                 ),
@@ -621,7 +625,7 @@ class _WaveHomeViewState extends ConsumerState<WaveHomeView> {
             if (data.releases.isNotEmpty)
               SliverToBoxAdapter(
                 child: _WaveSquareShelf(
-                  title: 'Nuevos lanzamientos',
+                  title: skinStringsOf(context).choose('Nuevos lanzamientos', 'New Releases'),
                   entries: data.releases,
                   onActivate: widget.onActivate,
                 ),
@@ -658,20 +662,23 @@ class WaveExploreView extends ConsumerWidget {
   final VoidCallback onOpenSettings;
   final AddRemoteTracksToPlaylist onAddRemoteTracksToPlaylist;
 
-  static const _moodGenres = <(String, Color)>[
-    ('Regional Mexicano', Color(0xFFFF4D4F)),
-    ('Reguetón', Color(0xFFFFA940)),
-    ('Pop', Color(0xFF40A9FF)),
-    ('Electrónica', Color(0xFF9254DE)),
-    ('Rock', Color(0xFFE53935)),
-    ('Hip-Hop', Color(0xFFFFC53D)),
-    ('Chill', Color(0xFF36CFC9)),
-    ('Entrenamiento', Color(0xFF73D13D)),
-    ('Romántica', Color(0xFFF759AB)),
-    ('Banda', Color(0xFFFA8C16)),
-    ('Indie', Color(0xFF597EF7)),
-    ('Clásica', Color(0xFF8C8C8C)),
-  ];
+  static List<(String, Color)> _localizedMoodGenres(BuildContext context) {
+    final s = skinStringsOf(context);
+    return <(String, Color)>[
+      (s.choose('Regional Mexicano', 'Regional Mexican'), const Color(0xFFFF4D4F)),
+      (s.choose('Reguetón', 'Reggaeton'), const Color(0xFFFFA940)),
+      ('Pop', const Color(0xFF40A9FF)),
+      (s.choose('Electrónica', 'Electronic'), const Color(0xFF9254DE)),
+      ('Rock', const Color(0xFFE53935)),
+      ('Hip-Hop', const Color(0xFFFFC53D)),
+      ('Chill', const Color(0xFF36CFC9)),
+      (s.choose('Entrenamiento', 'Workout'), const Color(0xFF73D13D)),
+      (s.choose('Romántica', 'Romance'), const Color(0xFFF759AB)),
+      ('Banda', const Color(0xFFFA8C16)),
+      ('Indie', const Color(0xFF597EF7)),
+      (s.choose('Clásica', 'Classical'), const Color(0xFF8C8C8C)),
+    ];
+  }
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
@@ -712,7 +719,7 @@ class WaveExploreView extends ConsumerWidget {
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
                     _WaveTopBar(
-                      title: 'Explorar',
+                      title: skinStringsOf(context).choose('Explorar', 'Explore'),
                       userInitial: data.userInitial,
                       onOpenSearch: onOpenSearch,
                       onOpenSettings: onOpenSettings,
@@ -762,7 +769,7 @@ class WaveExploreView extends ConsumerWidget {
             if (releases.isNotEmpty)
               SliverToBoxAdapter(
                 child: _WaveSquareShelf(
-                  title: 'Nuevos álbumes y sencillos',
+                  title: skinStringsOf(context).choose('Nuevos álbumes y sencillos', 'New albums & singles'),
                   entries: releases,
                   onActivate: activate,
                 ),
@@ -801,9 +808,10 @@ class WaveExploreView extends ConsumerWidget {
                               crossAxisSpacing: 10,
                               childAspectRatio: 0.31,
                             ),
-                        itemCount: _moodGenres.length,
+                        itemCount: _localizedMoodGenres(context).length,
                         itemBuilder: (context, index) {
-                          final (label, stripe) = _moodGenres[index];
+                          final (label, stripe) =
+                              _localizedMoodGenres(context)[index];
                           return GestureDetector(
                             onTap: () {
                               HapticFeedback.selectionClick();
@@ -845,11 +853,11 @@ class WaveExploreView extends ConsumerWidget {
 
             // 3. Canciones en tendencia (numbered 4-row YTM chart columns)
             if (trendingPages > 0) ...[
-              const SliverToBoxAdapter(
+              SliverToBoxAdapter(
                 child: Padding(
                   padding: EdgeInsets.fromLTRB(16, 26, 16, 12),
                   child: Text(
-                    'Canciones en tendencia',
+                    skinStringsOf(context).choose('Canciones en tendencia', 'Trending songs'),
                     style: TextStyle(
                       color: Colors.white,
                       fontSize: 22,
@@ -1046,8 +1054,8 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                         padding: const EdgeInsets.fromLTRB(16, 12, 12, 10),
                         child: Row(
                           children: [
-                            const Text(
-                              'Biblioteca',
+                            Text(
+                              skinStringsOf(context).choose('Biblioteca', 'Library'),
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 24,
@@ -1062,7 +1070,7 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                                   HapticFeedback.selectionClick();
                                   widget.onOpenSearch!();
                                 },
-                                tooltip: 'Buscar',
+                                tooltip: skinStringsOf(context).choose('Buscar', 'Search'),
                                 icon: const Icon(
                                   Icons.search_rounded,
                                   color: Colors.white,
@@ -1087,12 +1095,12 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                         child: ListView(
                           scrollDirection: Axis.horizontal,
                           padding: const EdgeInsets.symmetric(horizontal: 16),
-                          physics: const BouncingScrollPhysics(),
+                          physics: BouncingScrollPhysics(),
                           children: [
-                            for (final item in const [
+                            for (final item in [
                               (_WaveLibraryFilter.playlists, 'Playlists'),
-                              (_WaveLibraryFilter.tracks, 'Canciones'),
-                              (_WaveLibraryFilter.artists, 'Artistas'),
+                              (_WaveLibraryFilter.tracks, skinStringsOf(context).choose('Canciones', 'Songs')),
+                              (_WaveLibraryFilter.artists, skinStringsOf(context).choose('Artistas', 'Artists')),
                               (_WaveLibraryFilter.downloads, 'Descargas'),
                             ]) ...[
                               Padding(
@@ -1149,8 +1157,8 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                         padding: const EdgeInsets.fromLTRB(16, 14, 8, 6),
                         child: Row(
                           children: [
-                            const Text(
-                              'Actividad reciente',
+                            Text(
+                              skinStringsOf(context).choose('Actividad reciente', 'Recent activity'),
                               style: TextStyle(
                                 color: Colors.white,
                                 fontSize: 14,
@@ -1213,13 +1221,13 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                               size: 26,
                             ),
                           ),
-                          const SizedBox(width: 14),
+                          SizedBox(width: 14),
                           Expanded(
                             child: Column(
                               crossAxisAlignment: CrossAxisAlignment.start,
                               children: [
-                                const Text(
-                                  'Canciones descargadas',
+                                Text(
+                                  skinStringsOf(context).choose('Canciones descargadas', 'Downloaded songs'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
@@ -1417,9 +1425,9 @@ class _WaveLibraryRootViewState extends ConsumerState<WaveLibraryRootView> {
                                       fontWeight: FontWeight.w600,
                                     ),
                                   ),
-                                  const SizedBox(height: 2),
-                                  const Text(
-                                    'Artista',
+                                  SizedBox(height: 2),
+                                  Text(
+                                    skinStringsOf(context).choose('Artista', 'Artist'),
                                     style: TextStyle(
                                       color: Color(0xFFAAAAAA),
                                       fontSize: 13,
@@ -1807,8 +1815,8 @@ class _WaveSquareShelf extends StatelessWidget {
                           color: Colors.white.withValues(alpha: 0.24),
                         ),
                       ),
-                      child: const Text(
-                        'Más',
+                      child: Text(
+                        skinStringsOf(context).choose('Más', 'More'),
                         style: TextStyle(
                           color: Colors.white,
                           fontSize: 12,

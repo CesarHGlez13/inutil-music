@@ -172,28 +172,27 @@ void main() {
 
     var ticks = 0;
     controller.addListener(() => ticks++);
-    for (var frame = 0; frame < 3; frame++) {
-      await tester.pump(const Duration(microseconds: 8333));
-      expect(ticks, 0);
-      expect(tester.binding.transientCallbackCount, 0);
-    }
+    // DecorativeProgressTransition caps at 60 Hz on a 120 Hz display:
+    // the first 8.33 ms frame stays parked, and the second (16.66 ms) ticks.
+    await tester.pump(const Duration(microseconds: 8333));
+    expect(ticks, 0);
+    expect(tester.binding.transientCallbackCount, 0);
     await tester.pump(const Duration(microseconds: 8333));
     expect(ticks, 1);
     expect(paintedProgress(tester), inExclusiveRange(0.2, 0.8));
-    // Pump genuine 120 Hz display intervals. Only every fourth one should
-    // change this narrow decorative fill; gestures and lyric motion are free
-    // to use the intervening display frames.
-    for (var frame = 0; frame < 26; frame++) {
+    // Pump genuine 120 Hz display intervals. Only every second frame should
+    // advance this narrow decorative fill (60 Hz cap); gestures stay at 120 Hz.
+    for (var frame = 0; frame < 28; frame++) {
       await tester.pump(const Duration(microseconds: 8333));
     }
-    expect(ticks, lessThanOrEqualTo(8));
+    expect(ticks, lessThanOrEqualTo(15));
     expect(controller.isAnimating, isFalse);
     expect(paintedProgress(tester), closeTo(0.8, 0.0001));
     expect(tester.binding.transientCallbackCount, 0);
     expect(tester.binding.hasScheduledFrame, isFalse);
   });
 
-  testWidgets('160 ms artwork ring uses the same parked 30 Hz clock', (
+  testWidgets('160 ms artwork ring uses the same parked 60 Hz clock', (
     tester,
   ) async {
     tester.view.display.refreshRate = 120;
@@ -225,7 +224,7 @@ void main() {
     for (var frame = 0; frame < 24; frame++) {
       await tester.pump(const Duration(microseconds: 8333));
     }
-    expect(ticks, lessThanOrEqualTo(6));
+    expect(ticks, lessThanOrEqualTo(11));
     expect(controller.duration, const Duration(milliseconds: 160));
     expect(controller.isAnimating, isFalse);
     final ring = tester.widget<CircularProgressIndicator>(

@@ -993,12 +993,14 @@ class _SpotifyFullscreenCanvasPlayerState
                 ],
               );
             } else {
+              final isCompactHeight = constraints.maxHeight < 640;
               final foreground = Padding(
                 padding: EdgeInsets.fromLTRB(
                   isWideCanvas ? 28 : 20,
-                  topInset + (isWideCanvas ? 12 : 4),
+                  topInset + (isCompactHeight ? 2 : (isWideCanvas ? 12 : 4)),
                   isWideCanvas ? 28 : 20,
-                  bottomInset + (isWideCanvas ? 18 : 10),
+                  bottomInset +
+                      (isCompactHeight ? 4 : (isWideCanvas ? 18 : 10)),
                 ),
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
@@ -1025,22 +1027,31 @@ class _SpotifyFullscreenCanvasPlayerState
                           onTap: onOpenArtist,
                           borderRadius: BorderRadius.circular(10),
                           child: Padding(
-                            padding: const EdgeInsets.symmetric(vertical: 4),
+                            padding: EdgeInsets.symmetric(
+                              vertical: isCompactHeight ? 1 : 4,
+                            ),
                             child: Column(
                               mainAxisSize: MainAxisSize.min,
                               children: [
-                                Text(
-                                  'Reproduciendo desde Artista',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.78),
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
-                                    letterSpacing: 0.2,
+                                if (!isCompactHeight) ...[
+                                  Text(
+                                    strings.choose(
+                                      'Reproduciendo desde Artista',
+                                      'Playing from Artist',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.78,
+                                      ),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: 0.2,
+                                    ),
                                   ),
-                                ),
-                                const SizedBox(height: 1),
+                                  const SizedBox(height: 1),
+                                ],
                                 Text(
                                   artistLabel,
                                   maxLines: 1,
@@ -1051,18 +1062,25 @@ class _SpotifyFullscreenCanvasPlayerState
                                     fontWeight: FontWeight.w800,
                                   ),
                                 ),
-                                const SizedBox(height: 1),
-                                Text(
-                                  'Por Inutix Music',
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.78),
-                                    fontSize: 11.5,
-                                    fontWeight: FontWeight.w500,
-                                    letterSpacing: 0.2,
+                                if (!isCompactHeight) ...[
+                                  const SizedBox(height: 1),
+                                  Text(
+                                    strings.choose(
+                                      'Por Inutix Music',
+                                      'By Inutix Music',
+                                    ),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: TextStyle(
+                                      color: Colors.white.withValues(
+                                        alpha: 0.78,
+                                      ),
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w500,
+                                      letterSpacing: 0.2,
+                                    ),
                                   ),
-                                ),
+                                ],
                               ],
                             ),
                           ),
@@ -1085,7 +1103,7 @@ class _SpotifyFullscreenCanvasPlayerState
                     ],
                   ),
 
-                  const SizedBox(height: 8),
+                  SizedBox(height: isCompactHeight ? 4 : 8),
                   _PlayerLiveOverlaysBar(
                     snapshot: snapshot,
                     spanish: strings.language != 'en',
@@ -1097,9 +1115,9 @@ class _SpotifyFullscreenCanvasPlayerState
 
                   // Live floating synced lyric line right over the video.
                   _CanvasFloatingLyricLine(onTap: openLyricsDrawer),
-                  const SizedBox(height: 18),
+                  SizedBox(height: isCompactHeight ? 6 : 18),
 
-                  // Track row: bold title/artist + circular +/check (clean Spotify Canvas layout).
+                  // Track row: bold title/artist + direct heart favorite + circular +/playlist.
                   Row(
                     crossAxisAlignment: CrossAxisAlignment.center,
                     children: [
@@ -1124,9 +1142,9 @@ class _SpotifyFullscreenCanvasPlayerState
                                 child: MarqueeText(
                                   key: const ValueKey('player-track-title'),
                                   snapshot.title ?? strings.noPlayback,
-                                  style: const TextStyle(
+                                  style: TextStyle(
                                     color: Colors.white,
-                                    fontSize: 21,
+                                    fontSize: isCompactHeight ? 18 : 21,
                                     fontWeight: FontWeight.w800,
                                     letterSpacing: -0.3,
                                   ),
@@ -1145,7 +1163,7 @@ class _SpotifyFullscreenCanvasPlayerState
                                   overflow: TextOverflow.ellipsis,
                                   style: TextStyle(
                                     color: Colors.white.withValues(alpha: 0.78),
-                                    fontSize: 14.5,
+                                    fontSize: isCompactHeight ? 13 : 14.5,
                                     fontWeight: FontWeight.w500,
                                   ),
                                 ),
@@ -1154,7 +1172,34 @@ class _SpotifyFullscreenCanvasPlayerState
                           ),
                         ),
                       ),
-                      const SizedBox(width: 10),
+                      const SizedBox(width: 8),
+                      if (!snapshot.isExternal && hasTrack) ...[
+                        IconButton(
+                          key: const ValueKey('player-direct-favorite-heart'),
+                          tooltip: isFavorite
+                              ? strings.removeFromFavorites
+                              : strings.addToFavorites,
+                          onPressed: () {
+                            HapticFeedback.selectionClick();
+                            unawaited(player.toggleCurrentFavorite());
+                          },
+                          padding: EdgeInsets.zero,
+                          constraints: const BoxConstraints.tightFor(
+                            width: 36,
+                            height: 36,
+                          ),
+                          icon: Icon(
+                            isFavorite
+                                ? Icons.favorite_rounded
+                                : Icons.favorite_border_rounded,
+                            color: isFavorite
+                                ? const Color(0xFFFF3B5C)
+                                : Colors.white.withValues(alpha: 0.90),
+                            size: 24,
+                          ),
+                        ),
+                        const SizedBox(width: 4),
+                      ],
                       if (!snapshot.isExternal)
                         _SpotifyCircleFavoriteButton(
                           snapshot: snapshot,
@@ -1168,7 +1213,7 @@ class _SpotifyFullscreenCanvasPlayerState
                     ],
                   ),
 
-                  const SizedBox(height: 12),
+                  SizedBox(height: isCompactHeight ? 6 : 12),
 
                   // Crisp white progress bar with timestamps (includes the
                   // optional audio quality pill when enabled in Settings).
@@ -1176,12 +1221,12 @@ class _SpotifyFullscreenCanvasPlayerState
                     strings: strings,
                     compact: true,
                     trackHeight: 3,
-                    sliderHeight: 22,
+                    sliderHeight: isCompactHeight ? 18 : 22,
                     showThumb: true,
                     sliderKey: const ValueKey('spotify-player-linear-seek'),
                   ),
 
-                  const SizedBox(height: 10),
+                  SizedBox(height: isCompactHeight ? 4 : 10),
 
                   // Main Spotify transport controls.
                   Row(

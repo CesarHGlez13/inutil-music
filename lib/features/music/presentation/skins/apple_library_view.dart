@@ -99,9 +99,9 @@ class AppleLibraryRootView extends ConsumerWidget {
     Navigator.of(context).push<void>(
       MaterialPageRoute(
         builder: (_) => _AppleLibrarySubPage<RemoteSubscribedArtist>(
-          title: 'Artistas',
-          searchHint: 'Buscar en artistas',
-          emptyMessage: 'Aún no sigues artistas',
+          title: skinStringsOf(context).choose('Artistas', 'Artists'),
+          searchHint: skinStringsOf(context).choose('Buscar en artistas', 'Search artists'),
+          emptyMessage: skinStringsOf(context).choose('Aún no sigues artistas', 'You don\'t follow any artists yet'),
           items: artists,
           filterMatcher: (artist, query) =>
               artist.name.toLowerCase().contains(query),
@@ -135,7 +135,7 @@ class AppleLibraryRootView extends ConsumerWidget {
       MaterialPageRoute(
         builder: (_) => _AppleLibrarySubPage<Playlist>(
           title: 'Playlists',
-          searchHint: 'Buscar en playlists',
+          searchHint: skinStringsOf(context).choose('Buscar en playlists', 'Search playlists'),
           emptyMessage: 'Todavía no tienes playlists',
           items: allPlaylists,
           trailingActionIcon: Icons.add_rounded,
@@ -192,9 +192,9 @@ class AppleLibraryRootView extends ConsumerWidget {
       MaterialPageRoute(
         builder: (_) =>
             _AppleLibrarySubPage<MapEntry<String, List<LocalTrack>>>(
-              title: 'Álbumes',
-              searchHint: 'Buscar en álbumes',
-              emptyMessage: 'Aún no tienes álbumes guardados',
+              title: skinStringsOf(context).choose('Álbumes', 'Albums'),
+              searchHint: skinStringsOf(context).choose('Buscar en álbumes', 'Search albums'),
+              emptyMessage: skinStringsOf(context).choose('Aún no tienes álbumes guardados', 'You don\'t have saved albums yet'),
               items: albums,
               filterMatcher: (entry, query) =>
                   entry.key.toLowerCase().contains(query) ||
@@ -286,12 +286,12 @@ class AppleLibraryRootView extends ConsumerWidget {
               ),
             if (onOpenSettings != null)
               ListTile(
-                leading: const Icon(
+                leading: Icon(
                   Icons.settings_outlined,
                   color: Color(0xFFFA243C),
                 ),
                 title: Text(
-                  'Ajustes',
+                  skinStringsOf(context).choose('Ajustes', 'Settings'),
                   style: TextStyle(color: palette.onSurface, fontSize: 16),
                 ),
                 onTap: () {
@@ -343,7 +343,7 @@ class AppleLibraryRootView extends ConsumerWidget {
                   children: [
                     Expanded(
                       child: Text(
-                        'Biblioteca',
+                        skinStringsOf(context).choose('Biblioteca', 'Library'),
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: TextStyle(
@@ -489,7 +489,7 @@ class AppleLibraryRootView extends ConsumerWidget {
                     color: palette.libraryRowIcon,
                     size: 24,
                   ),
-                  label: 'Artistas',
+                  label: skinStringsOf(context).choose('Artistas', 'Artists'),
                   onTap: () => _showArtistsSheet(context, artists),
                 ),
                 _AppleLibraryRow(
@@ -497,12 +497,12 @@ class AppleLibraryRootView extends ConsumerWidget {
                     color: palette.libraryRowIcon,
                     size: 24,
                   ),
-                  label: 'Álbumes',
+                  label: skinStringsOf(context).choose('Álbumes', 'Albums'),
                   onTap: () => _showAlbumsSheet(context, ref, localTracks),
                 ),
                 _AppleLibraryRow(
                   icon: Icons.music_note_rounded,
-                  label: 'Canciones',
+                  label: skinStringsOf(context).choose('Canciones', 'Songs'),
                   onTap: onOpenDownloads,
                 ),
                 _AppleLibraryRow(
@@ -523,7 +523,7 @@ class AppleLibraryRootView extends ConsumerWidget {
               child: Padding(
                 padding: const EdgeInsets.fromLTRB(20, 26, 20, 12),
                 child: Text(
-                  'Agregado recientemente',
+                  skinStringsOf(context).choose('Agregado recientemente', 'Recently Added'),
                   style: TextStyle(
                     color: palette.onSurface,
                     fontSize: 22,
