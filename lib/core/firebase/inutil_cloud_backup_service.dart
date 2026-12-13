@@ -395,7 +395,7 @@ class InutilCloudBackupService {
       });
       okAll = okAll && ok;
     }
-    for (var i = chunks.length; i < chunks.length + 4; i++) {
+    for (var i = chunks.length; i < _maxChunks; i++) {
       final probe = await _getDocument('users/$uid/data/$prefix$i');
       if (probe == null) break;
       await _deleteDocument('users/$uid/data/$prefix$i');

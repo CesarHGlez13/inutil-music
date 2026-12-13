@@ -1300,9 +1300,16 @@ class _SpotifyFullscreenCanvasPlayerState
 
                   // Bottom utility row: crisp micro-labeled controls so every action
                   // is self-explanatory at a glance without hunting tooltips.
-                  Row(
-                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                    children: [
+                  FittedBox(
+                    fit: BoxFit.scaleDown,
+                    child: ConstrainedBox(
+                      constraints: BoxConstraints(
+                        minWidth: MediaQuery.sizeOf(context).width -
+                            (isWideCanvas ? 56 : 40),
+                      ),
+                      child: Row(
+                        mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                        children: [
                       _CanvasLabeledUtilityButton(
                         tooltip: pairedDeviceName != null
                             ? 'Escuchando en $pairedDeviceName'
@@ -1426,7 +1433,9 @@ class _SpotifyFullscreenCanvasPlayerState
                               : Colors.white.withValues(alpha: 0.90),
                         ),
                       ),
-                    ],
+                        ],
+                      ),
+                    ),
                   ),
 
                   if (hasError) ...[

@@ -5446,7 +5446,10 @@ class InnerTubeNextParser {
     );
   }
 
-  String? _findContinuation(Object? node) {
+  static const int _maxRecursionDepth = 80;
+
+  String? _findContinuation(Object? node, [int depth = 0]) {
+    if (depth > _maxRecursionDepth) return null;
     if (node is Map) {
       for (final key in const <String>[
         'nextRadioContinuationData',
@@ -5466,14 +5469,14 @@ class InnerTubeNextParser {
         }
       }
       for (final value in node.values) {
-        final continuation = _findContinuation(value);
+        final continuation = _findContinuation(value, depth + 1);
         if (continuation != null) {
           return continuation;
         }
       }
     } else if (node is List) {
       for (final value in node) {
-        final continuation = _findContinuation(value);
+        final continuation = _findContinuation(value, depth + 1);
         if (continuation != null) {
           return continuation;
         }
@@ -5482,7 +5485,8 @@ class InnerTubeNextParser {
     return null;
   }
 
-  String? _findRelatedBrowseId(Object? node) {
+  String? _findRelatedBrowseId(Object? node, [int depth = 0]) {
+    if (depth > _maxRecursionDepth) return null;
     if (node is Map) {
       final browse = node['browseEndpoint'];
       if (browse is Map) {
@@ -5501,14 +5505,14 @@ class InnerTubeNextParser {
         }
       }
       for (final value in node.values) {
-        final browseId = _findRelatedBrowseId(value);
+        final browseId = _findRelatedBrowseId(value, depth + 1);
         if (browseId != null) {
           return browseId;
         }
       }
     } else if (node is List) {
       for (final value in node) {
-        final browseId = _findRelatedBrowseId(value);
+        final browseId = _findRelatedBrowseId(value, depth + 1);
         if (browseId != null) {
           return browseId;
         }
@@ -5517,27 +5521,28 @@ class InnerTubeNextParser {
     return null;
   }
 
-  String? _findAutomixPlaylistId(Object? node) {
+  String? _findAutomixPlaylistId(Object? node, [int depth = 0]) {
+    if (depth > _maxRecursionDepth) return null;
     if (node is Map) {
       for (final key in const <String>[
         'automixPreviewVideoRenderer',
         'automixPlaylistVideoRenderer',
       ]) {
         final automix = node[key];
-        final playlistId = _findPlaylistId(automix);
+        final playlistId = _findPlaylistId(automix, depth + 1);
         if (playlistId != null) {
           return playlistId;
         }
       }
       for (final value in node.values) {
-        final playlistId = _findAutomixPlaylistId(value);
+        final playlistId = _findAutomixPlaylistId(value, depth + 1);
         if (playlistId != null) {
           return playlistId;
         }
       }
     } else if (node is List) {
       for (final value in node) {
-        final playlistId = _findAutomixPlaylistId(value);
+        final playlistId = _findAutomixPlaylistId(value, depth + 1);
         if (playlistId != null) {
           return playlistId;
         }
@@ -5546,7 +5551,8 @@ class InnerTubeNextParser {
     return null;
   }
 
-  String? _findPlaylistId(Object? node) {
+  String? _findPlaylistId(Object? node, [int depth = 0]) {
+    if (depth > _maxRecursionDepth) return null;
     if (node is Map) {
       for (final endpointName in const <String>[
         'watchPlaylistEndpoint',
@@ -5561,14 +5567,14 @@ class InnerTubeNextParser {
         }
       }
       for (final value in node.values) {
-        final playlistId = _findPlaylistId(value);
+        final playlistId = _findPlaylistId(value, depth + 1);
         if (playlistId != null) {
           return playlistId;
         }
       }
     } else if (node is List) {
       for (final value in node) {
-        final playlistId = _findPlaylistId(value);
+        final playlistId = _findPlaylistId(value, depth + 1);
         if (playlistId != null) {
           return playlistId;
         }
@@ -5704,9 +5710,11 @@ class InnerTubeRelatedParser {
     return pageType == 'MUSIC_PAGE_TYPE_ARTIST' ? browseId : null;
   }
 
-  String? _findContinuation(Object? node) {
+  String? _findContinuation(Object? node, [int depth = 0]) {
+    if (depth > 80) return null;
     if (node is Map) {
       for (final key in const <String>[
+        'nextRadioContinuationData',
         'nextContinuationData',
         'reloadContinuationData',
         'continuationCommand',
@@ -5723,14 +5731,14 @@ class InnerTubeRelatedParser {
         }
       }
       for (final value in node.values) {
-        final continuation = _findContinuation(value);
+        final continuation = _findContinuation(value, depth + 1);
         if (continuation != null) {
           return continuation;
         }
       }
     } else if (node is List) {
       for (final value in node) {
-        final continuation = _findContinuation(value);
+        final continuation = _findContinuation(value, depth + 1);
         if (continuation != null) {
           return continuation;
         }

@@ -1613,7 +1613,7 @@ class _TidalHomeView extends ConsumerWidget {
                                       ),
                                     ),
                                     child: const Text(
-                                      'FLAC · 24 bit · 192 kHz',
+                                      'HI-FI · STUDIO',
                                       style: TextStyle(
                                         fontFamily: 'Space Mono',
                                         color: Color(0xFFE9E2D0),

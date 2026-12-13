@@ -787,6 +787,7 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       }
       VideoPreviewResolver.resetSharedHttpClient();
       AppleAnimatedArtworkResolver.resetSharedHttpClient();
+      SpotifyCanvasResolver.resetSharedHttpClient();
 
       // 3. Clear prefetched ExoPlayer items (resolved on the old IP).
       _remotePrefetch.invalidate();
@@ -1833,6 +1834,17 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     initialPosition: initialPosition,
   );
 
+  bool _needsListeningRoomGuestIntercept(String? queueSourceId) {
+    final roomService = ref.read(listeningRoomServiceProvider);
+    if (!roomService.isInRoom || roomService.isHost) {
+      return false;
+    }
+    if (queueSourceId != null && queueSourceId.startsWith('listening-room:')) {
+      return false;
+    }
+    return true;
+  }
+
   Future<bool> _interceptListeningRoomGuestTrack({
     required String? queueSourceId,
     TrackInfo? remoteTrack,
@@ -1975,10 +1987,11 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     bool allowAutoplayRadio = true,
     Duration? initialPosition,
   }) async {
-    if (await _interceptListeningRoomGuestTrack(
-      queueSourceId: queueSourceId,
-      remoteTrack: track,
-    )) {
+    if (_needsListeningRoomGuestIntercept(queueSourceId) &&
+        await _interceptListeningRoomGuestTrack(
+          queueSourceId: queueSourceId,
+          remoteTrack: track,
+        )) {
       return;
     }
     if (!_ensurePlaybackAuthorized(online: true)) return;
@@ -4089,10 +4102,11 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     String? queueSourceId,
     int? initialQueueIndex,
   }) async {
-    if (await _interceptListeningRoomGuestTrack(
-      queueSourceId: queueSourceId,
-      localTrack: track,
-    )) {
+    if (_needsListeningRoomGuestIntercept(queueSourceId) &&
+        await _interceptListeningRoomGuestTrack(
+          queueSourceId: queueSourceId,
+          localTrack: track,
+        )) {
       return;
     }
     if (!_ensurePlaybackAuthorized(online: false)) return;
@@ -5453,17 +5467,17 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
     final seekRequestId = ++_seekRequestId;
     final playRequestId = _playRequestId;
     await ref.read(playerServiceProvider).seek(position);
-    final afterSeek = state.value;
-    if (!_disposed && afterSeek != null) {
-      _maybePersistPlaybackSession(
-        afterSeek.copyWith(position: position),
-        force: true,
-      );
-    }
     if (_disposed ||
         seekRequestId != _seekRequestId ||
         playRequestId != _playRequestId) {
       return;
+    }
+    final afterSeek = state.value;
+    if (afterSeek != null) {
+      _maybePersistPlaybackSession(
+        afterSeek.copyWith(position: position),
+        force: true,
+      );
     }
     if (_playingRemoteTrack != null) {
       _remotePrefetch.invalidate();

@@ -437,15 +437,6 @@ class _BrowseShelfState extends ConsumerState<_BrowseShelf> {
                     separatorBuilder: (_, _) => const SizedBox(width: 14),
                     itemBuilder: (context, index) {
                       final item = widget.section.items[index];
-                      final isAppleSkin =
-                          ref.watch(
-                                settingsControllerProvider.select(
-                                  (settings) => settings.value?.interfaceTheme,
-                                ),
-                              ) ==
-                              AppInterfaceTheme.appleMusic ||
-                          appInterfaceThemeFor(context) ==
-                              AppInterfaceTheme.appleMusic;
                       final (
                         title,
                         subtitle,
@@ -456,13 +447,13 @@ class _BrowseShelfState extends ConsumerState<_BrowseShelf> {
                         InnerTubeHomeCollection() => (
                           item.title,
                           (item.subtitle ??
-                                  '${strings.playlist} · ${isAppleSkin ? 'Inutix Music' : strings.youtubeMusic}')
+                                  '${strings.playlist} · Inutix Music')
                               .replaceAll(
                                 RegExp(
                                   r'youtube[\s\u00A0\u202F]*music',
                                   caseSensitive: false,
                                 ),
-                                isAppleSkin ? 'Inutix Music' : 'YouTube Music',
+                                'Inutix Music',
                               ),
                           item.thumbnailUrl,
                           Icons.queue_music_rounded,

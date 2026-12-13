@@ -1175,9 +1175,9 @@ class _AppleInlineLyricsStageState
                               final isActive = index == activeIdx;
                               final isPast = index < activeIdx;
                               final distance = (index - activeIdx).abs();
-                              final blurSigma = isActive
+                              final blurSigma = (isActive || distance > 2)
                                   ? 0.0
-                                  : (distance == 1 ? 0.9 : 1.7);
+                                  : (distance == 1 ? 0.9 : 1.5);
                               Widget lyricText = AnimatedOpacity(
                                 duration: const Duration(milliseconds: 260),
                                 opacity: isActive
@@ -1795,9 +1795,9 @@ class TidalNowPlaying extends ConsumerWidget {
                                 color: const Color(0x66FFFFFF),
                               ),
                             ),
-                            child: const Text(
-                              'FLAC / 24 bit · 192 kHz',
-                              style: TextStyle(
+                            child: Text(
+                              actions.audioQualityBadge,
+                              style: const TextStyle(
                                 fontFamily: 'Space Mono',
                                 color: Colors.white,
                                 fontSize: 10.5,

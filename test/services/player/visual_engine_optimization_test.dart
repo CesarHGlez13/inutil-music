@@ -492,9 +492,6 @@ void main() {
         pressure.setAudioBufferLow(true);
         expect(pressure.shouldDeferHeavyVisuals, isTrue);
 
-        pressure.setAudioBufferLow(false);
-        expect(pressure.shouldDeferHeavyVisuals, isFalse);
-
         final resolver = AppleAnimatedArtworkResolver(
           fetchJson: (uri) async {
             if (uri.host == 'artwork.m8tec.top') {
@@ -531,6 +528,9 @@ void main() {
           ),
         );
         expect(resolved?.path, contains('light_720'));
+
+        pressure.setAudioBufferLow(false);
+        expect(pressure.shouldDeferHeavyVisuals, isFalse);
 
         // RemotePrefetchPlanner retains recentPreviousTracks for instant back-skip.
         final tracks = List<TrackInfo>.generate(

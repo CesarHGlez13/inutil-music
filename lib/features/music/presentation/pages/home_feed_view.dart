@@ -296,24 +296,27 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 ),
             const SizedBox(width: 10),
             Expanded(
-              child: Row(
-                mainAxisSize: MainAxisSize.min,
-                children: [
-                  Flexible(
-                    child: Text(
-                      key: const ValueKey('home-tab-title'),
-                      'Inutix',
-                      maxLines: 1,
-                      overflow: TextOverflow.ellipsis,
-                      style: appTabTitleStyle(context).copyWith(
-                        fontSize: 21.5,
-                        letterSpacing: -0.55,
-                        height: 1.1,
+              child: Align(
+                alignment: Alignment.centerLeft,
+                child: FittedBox(
+                  fit: BoxFit.scaleDown,
+                  alignment: Alignment.centerLeft,
+                  child: Row(
+                    mainAxisSize: MainAxisSize.min,
+                    children: [
+                      Text(
+                        key: const ValueKey('home-tab-title'),
+                        'Inutix',
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: appTabTitleStyle(context).copyWith(
+                          fontSize: 21.5,
+                          letterSpacing: -0.55,
+                          height: 1.1,
+                        ),
                       ),
-                    ),
-                  ),
-                  const SizedBox(width: 6),
-                  Container(
+                      const SizedBox(width: 6),
+                      Container(
                     padding: const EdgeInsets.symmetric(
                       horizontal: 6.5,
                       vertical: 2.5,
@@ -332,8 +335,10 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                         height: 1.0,
                       ),
                     ),
+                      ),
+                    ],
                   ),
-                ],
+                ),
               ),
             ),
             const SizedBox(width: 6),

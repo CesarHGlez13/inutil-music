@@ -8,7 +8,7 @@ import '../../../../core/theme/app_interface_theme.dart';
 import '../providers/artwork_progress_color_provider.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_artwork_provider.dart';
-import '../widgets/inutil_audio_effects_sheet.dart';
+import '../widgets/inutil_connect_sheet.dart';
 import 'apple_sf_icons.dart';
 import 'skin_data_bridge.dart';
 
@@ -42,23 +42,29 @@ class SkinnedMiniPlayer extends ConsumerWidget {
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    final snapshot = ref.watch(playerControllerProvider).asData?.value;
-    if (snapshot == null || (snapshot.title?.trim().isEmpty ?? true)) {
+    final meta = ref.watch(
+      playerControllerProvider.select((async) {
+        final s = async.asData?.value;
+        if (s == null) return null;
+        return (
+          title: s.title?.trim() ?? '',
+          artist: s.artist?.trim() ?? '',
+          thumbnailUrl: s.thumbnailUrl,
+          isPlaying: s.wantsToPlay,
+        );
+      }),
+    );
+    if (meta == null || meta.title.isEmpty) {
       return const SizedBox.shrink();
     }
     final artwork = ref.watch(playbackArtworkProvider);
-    final coverSource = artwork.source ?? snapshot.thumbnailUrl;
+    final coverSource = artwork.source ?? meta.thumbnailUrl;
     final coverAccent = coverSource != null && coverSource.trim().isNotEmpty
         ? ref.watch(artworkProgressColorProvider(coverSource)).asData?.value
         : null;
-    final durationMs = snapshot.duration?.inMilliseconds ?? 0;
-    final positionMs = snapshot.position.inMilliseconds;
-    final progress = durationMs > 0
-        ? (positionMs / durationMs).clamp(0.0, 1.0)
-        : 0.0;
-    final isPlaying = snapshot.wantsToPlay;
-    final title = snapshot.title?.trim() ?? '';
-    final artist = snapshot.artist?.trim() ?? '';
+    final isPlaying = meta.isPlaying;
+    final title = meta.title;
+    final artist = meta.artist;
     final player = ref.read(playerControllerProvider.notifier);
 
     return switch (skin) {
@@ -85,7 +91,6 @@ class SkinnedMiniPlayer extends ConsumerWidget {
         fallback: artwork.fallback,
         title: title,
         artist: artist,
-        progress: progress,
         isPlaying: isPlaying,
         onToggle: () {
           HapticFeedback.lightImpact();
@@ -103,7 +108,6 @@ class SkinnedMiniPlayer extends ConsumerWidget {
         coverAccent: coverAccent,
         title: title,
         artist: artist,
-        progress: progress,
         isPlaying: isPlaying,
         onToggle: () {
           HapticFeedback.lightImpact();
@@ -254,7 +258,6 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     required String? fallback,
     required String title,
     required String artist,
-    required double progress,
     required bool isPlaying,
     required VoidCallback onToggle,
     required VoidCallback onNext,
@@ -339,12 +342,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                     ),
                   ),
                 ),
-                LinearProgressIndicator(
-                  value: progress,
-                  minHeight: 2,
-                  backgroundColor: Colors.white12,
-                  valueColor: const AlwaysStoppedAnimation(Colors.white),
-                ),
+                const _SkinMiniProgressLine(minHeight: 2),
               ],
             ),
           ),
@@ -355,7 +353,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
 
   // Official 2026 YouTube Music full-width artwork-tinted mini-player:
   // subtle dynamic tint from the active cover, horizontal swipe to skip track,
-  // Cast/Effects + Play/Pause controls, and 2dp white bottom progress hairline.
+  // Cast + Play/Pause controls, and 2dp white bottom progress hairline.
   Widget _buildYouTubeMusic({
     required BuildContext context,
     required String? coverSource,
@@ -363,7 +361,6 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     required Color? coverAccent,
     required String title,
     required String artist,
-    required double progress,
     required bool isPlaying,
     required VoidCallback onToggle,
     required VoidCallback onNext,
@@ -434,8 +431,9 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                     IconButton(
                       onPressed: () {
                         HapticFeedback.selectionClick();
-                        unawaited(InutilAudioEffectsSheet.show(context));
+                        unawaited(InutilConnectSheet.show(context));
                       },
+                      tooltip: 'Dispositivos',
                       icon: const Icon(
                         Icons.cast_rounded,
                         color: Colors.white,
@@ -456,15 +454,36 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                 ),
               ),
             ),
-            LinearProgressIndicator(
-              value: progress,
-              minHeight: 1.8,
-              backgroundColor: Colors.white12,
-              valueColor: const AlwaysStoppedAnimation(Colors.white),
-            ),
+            const _SkinMiniProgressLine(minHeight: 1.8),
           ],
         ),
       ),
+    );
+  }
+}
+
+/// Isolated progress hairline so position ticks repaint ONLY this 2px indicator
+/// without rebuilding mini-player artwork, titles, or layout.
+class _SkinMiniProgressLine extends ConsumerWidget {
+  const _SkinMiniProgressLine({required this.minHeight});
+
+  final double minHeight;
+
+  @override
+  Widget build(BuildContext context, WidgetRef ref) {
+    final progress = ref.watch(
+      playerControllerProvider.select((async) {
+        final s = async.asData?.value;
+        final durMs = s?.duration?.inMilliseconds ?? 0;
+        if (s == null || durMs <= 0) return 0.0;
+        return (s.position.inMilliseconds / durMs).clamp(0.0, 1.0);
+      }),
+    );
+    return LinearProgressIndicator(
+      value: progress,
+      minHeight: minHeight,
+      backgroundColor: Colors.white12,
+      valueColor: const AlwaysStoppedAnimation(Colors.white),
     );
   }
 }

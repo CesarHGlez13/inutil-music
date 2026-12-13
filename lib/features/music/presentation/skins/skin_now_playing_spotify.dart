@@ -129,6 +129,8 @@ class _YouTubeMusicNowPlayingState
         _seekRevision++;
         if (_videoMode && _videoMasteringAudio) {
           _videoPosition = target;
+        } else if (_videoMode) {
+          _initialVideoStartPos = target;
         }
       });
     }

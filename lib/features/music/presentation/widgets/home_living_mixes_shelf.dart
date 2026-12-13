@@ -273,7 +273,7 @@ class _LivingMixCard extends StatelessWidget {
                     children: [
                       // 2x2 collage or hero cover
                       SizedBox(
-                        height: 112,
+                        height: 100,
                         width: double.infinity,
                         child: ClipRRect(
                           borderRadius: BorderRadius.circular(11),
@@ -283,7 +283,7 @@ class _LivingMixCard extends StatelessWidget {
                           ),
                         ),
                       ),
-                      const SizedBox(height: 10),
+                      const SizedBox(height: 7),
                       Row(
                         children: [
                           Container(

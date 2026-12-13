@@ -171,9 +171,11 @@ void main() {
           PlaybackNetworkPressure.instance.currentTransport,
           AudioNetworkKind.wifi,
         );
+        // En handoff breve (<15s) Mobile -> Offline -> Wi-Fi se asume Wi-Fi rápido
+        // para recuperación instantánea sin degradar innecesariamente la calidad.
         expect(
           PlaybackNetworkPressure.instance.currentTier,
-          AdaptiveAudioTier.standard,
+          AdaptiveAudioTier.superior,
         );
         // Al medir Wi-Fi veloz (<460ms), promueve automáticamente a calidad superior.
         PlaybackNetworkPressure.instance.recordObservedProbe(

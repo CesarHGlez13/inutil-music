@@ -11,7 +11,7 @@ import '../../domain/entities/playlist.dart';
 import '../pages/remote_collection_detail_page.dart';
 import '../providers/music_providers.dart';
 import '../providers/playback_artwork_provider.dart';
-import '../widgets/inutil_audio_effects_sheet.dart';
+import '../widgets/inutil_connect_sheet.dart';
 import '../widgets/playlist_artwork.dart';
 import '../widgets/playlist_artwork_mosaic.dart';
 import 'apple_sf_icons.dart';
@@ -68,9 +68,9 @@ class _WaveTopBar extends StatelessWidget {
           IconButton(
             onPressed: () {
               HapticFeedback.selectionClick();
-              unawaited(InutilAudioEffectsSheet.show(context));
+              unawaited(InutilConnectSheet.show(context));
             },
-            tooltip: 'Audio y efectos',
+            tooltip: 'Dispositivos',
             icon: const Icon(
               Icons.cast_rounded,
               color: Colors.white,

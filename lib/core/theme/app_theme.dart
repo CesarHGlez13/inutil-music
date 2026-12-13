@@ -306,7 +306,7 @@ enum AppShapeStyle {
   };
 
   String get subtitle => switch (this) {
-    AppShapeStyle.editorial => 'Bordes limpios estilo Spotify',
+    AppShapeStyle.editorial => 'Bordes limpios y definidos',
     AppShapeStyle.organic => 'Curvas amplias estilo Inutix',
     AppShapeStyle.studio => 'Recto y preciso estilo Hi-Fi',
   };

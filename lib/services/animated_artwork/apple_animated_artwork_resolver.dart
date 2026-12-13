@@ -104,7 +104,7 @@ class AppleAnimatedArtworkResolver {
            cacheDirectoryProvider ?? getApplicationSupportDirectory,
        _preferLowBandwidth =
            preferLowBandwidth ??
-           (() => PlaybackNetworkPressure.instance.preferLowBandwidth);
+           (() => PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals);
 
   final ArtworkJsonFetcher _fetchJson;
   final ArtworkTextFetcher _fetchText;

@@ -224,8 +224,8 @@ Future<void> showPlayerShuffleModeSheet(
                     const SizedBox(height: 4),
                     Text(
                       spanish
-                          ? 'Toca para ciclar rápido o personaliza tu mezcla estilo Spotify:'
-                          : 'Tap to cycle quickly or fine-tune your Spotify-style mix:',
+                          ? 'Toca para ciclar rápido o personaliza tu mezcla inteligente:'
+                          : 'Tap to cycle quickly or fine-tune your smart mix:',
                       style: theme.textTheme.bodySmall?.copyWith(
                         color: theme.colorScheme.onSurfaceVariant,
                         fontSize: 12.2,

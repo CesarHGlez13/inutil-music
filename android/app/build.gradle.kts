@@ -91,6 +91,12 @@ android {
             if (hasReleaseSigning) {
                 signingConfig = signingConfigs.getByName("release")
             } else {
+                val allowDebugInCi =
+                    providers.gradleProperty("allowDebugReleaseSigning").orNull == "true"
+                if (System.getenv("CI") == "true" && !allowDebugInCi) {
+                    error("Release keystore missing in CI. Configure android/key.properties or INUTIL_ANDROID_STORE_* env vars.")
+                }
+                logger.warn("WARNING: Release keystore not configured; signing release APK with debug key.")
                 signingConfig = signingConfigs.getByName("debug")
             }
             isMinifyEnabled = true

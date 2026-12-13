@@ -179,6 +179,34 @@ class SkinnedPlayerActions {
   void cycleRepeat() => controller.cycleRepeatMode();
   Future<void> toggleFavorite() => controller.toggleCurrentFavorite();
 
+  /// Real audio quality badge for the active track (never a hardcoded fake FLAC
+  /// string when streaming standard Opus/AAC).
+  String get audioQualityBadge {
+    final snap = snapshot;
+    if (snap == null) return 'HI-FI';
+    if (!snap.isRemote) {
+      final local = controller.currentLocalTrackFor(snap.trackId);
+      final fmt = local?.audioFormat;
+      if (fmt != null) {
+        final codec = (fmt.codec ?? '').trim().toUpperCase();
+        final srKhz = fmt.sampleRate != null && fmt.sampleRate! > 0
+            ? '${(fmt.sampleRate! / 1000).toStringAsFixed(fmt.sampleRate! % 1000 == 0 ? 0 : 1)} kHz'
+            : null;
+        final kbps = fmt.bitrate != null && fmt.bitrate! > 0
+            ? '${(fmt.bitrate! / 1000).round()} kbps'
+            : null;
+        final parts = <String>[
+          if (codec.isNotEmpty) codec,
+          ?kbps,
+          ?srKhz,
+        ];
+        if (parts.isNotEmpty) return parts.join(' · ');
+      }
+      return 'LOCAL · HI-FI';
+    }
+    return 'HI-FI · STREAM';
+  }
+
   static bool _artistNavBusy = false;
   static bool _albumNavBusy = false;
 
@@ -223,6 +251,7 @@ class SkinnedPlayerActions {
             .read(artistProfileProvider(request).future)
             .then<void>((_) {}, onError: (Object _, StackTrace _) {}),
       );
+      _artistNavBusy = false;
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (artistContext) => ArtistProfilePage(
@@ -268,6 +297,7 @@ class SkinnedPlayerActions {
           );
         return;
       }
+      _albumNavBusy = false;
       await Navigator.of(context).push<void>(
         MaterialPageRoute<void>(
           builder: (albumContext) => RemoteCollectionDetailPage(

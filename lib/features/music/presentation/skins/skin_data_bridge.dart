@@ -521,9 +521,22 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
       PersonalizedReleasesFeed.empty;
   final subscribedArtists =
       ref.watch(subscribedArtistsProvider).asData?.value ?? const [];
-  final snapshot = ref.watch(playerControllerProvider).asData?.value;
+  // Watch only track identity / play intent — NEVER playback position ticks —
+  // so Glass, Studio, and Wave Home screens stay silky smooth during playback.
+  final fallbackThumbnailUrl = ref.watch(
+    playerControllerProvider.select((s) {
+      final snap = s.asData?.value;
+      return (
+        snap?.trackId,
+        snap?.title,
+        snap?.thumbnailUrl,
+        snap?.wantsToPlay,
+      );
+    }),
+  ).$3;
+  final snapshot = ref.read(playerControllerProvider).asData?.value;
   final artwork = ref.watch(playbackArtworkProvider);
-  final activeCover = artwork.source ?? snapshot?.thumbnailUrl;
+  final activeCover = artwork.source ?? fallbackThumbnailUrl;
   final activeCoverAccent = activeCover != null && activeCover.trim().isNotEmpty
       ? ref.watch(artworkProgressColorProvider(activeCover)).asData?.value
       : null;

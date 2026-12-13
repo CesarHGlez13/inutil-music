@@ -47,6 +47,14 @@ class SpotifyCanvasResolver {
 
   static HttpClient? _sharedHttpClient;
 
+  /// Closes pooled keep-alive sockets after a live network transport change
+  /// (`Wi-Fi <-> Mobile Data`) so Canvas lookups recover immediately.
+  static void resetSharedHttpClient() {
+    final stale = _sharedHttpClient;
+    _sharedHttpClient = null;
+    stale?.close(force: true);
+  }
+
   static HttpClient _httpClient() {
     return _sharedHttpClient ??= (HttpClient()
       ..connectionTimeout = const Duration(seconds: 4)
@@ -202,11 +210,21 @@ class SpotifyCanvasResolver {
       }
     }
 
-    final future = runLookup();
+    final completer = Completer<Uri?>();
     if (canonicalKey.isNotEmpty) {
-      _inFlight[canonicalKey] = future;
+      _inFlight[canonicalKey] = completer.future;
     }
-    return future;
+    unawaited(
+      runLookup().then(
+        (value) {
+          if (!completer.isCompleted) completer.complete(value);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          if (!completer.isCompleted) completer.complete(null);
+        },
+      ),
+    );
+    return completer.future;
   }
 
   static String _canonicalKeyFor(String title, String artist) {

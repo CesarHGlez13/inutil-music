@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import 'package:crypto/crypto.dart';
 import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
@@ -1798,6 +1799,17 @@ class InutilPlaybackSyncService extends ChangeNotifier {
     }
   }
 
+  /// Irreversible account hash broadcast over LAN UDP discovery so peers of
+  /// the same account can match without ever exposing plaintext email or UID
+  /// on shared Wi-Fi networks.
+  static String _udpAccountTag({required String uid, required String email}) {
+    final normalizedUid = uid.trim();
+    final identity = normalizedUid.isNotEmpty
+        ? 'uid:$normalizedUid'
+        : 'email:${email.trim().toLowerCase()}';
+    return sha256.convert(utf8.encode('inutix-lan-v2|$identity')).toString();
+  }
+
   Future<void> _announceUdp() async {
     final socket = _udpSocket;
     if (socket == null) return;
@@ -1813,8 +1825,7 @@ class InutilPlaybackSyncService extends ChangeNotifier {
         'deviceName': _auth.deviceName,
         'platform': _auth.devicePlatform,
         'port': _currentLanPort,
-        'uid': user.uid,
-        'email': user.email,
+        'accountTag': _udpAccountTag(uid: user.uid, email: user.email),
         'isHost': isDesktopHost,
       }),
     );
@@ -1867,14 +1878,23 @@ class InutilPlaybackSyncService extends ChangeNotifier {
       final myUser = _auth.currentUser;
       if (myUser == null) return;
 
-      final remoteUid = decoded['uid'] as String? ?? '';
-      final remoteEmail = decoded['email'] as String? ?? '';
-      if (!LanDevicePeer.isSameAccountIdentity(
-        myUid: myUser.uid,
-        myEmail: myUser.email,
-        otherUid: remoteUid,
-        otherEmail: remoteEmail,
-      )) {
+      final remoteAccountTag = (decoded['accountTag'] as String? ?? '').trim();
+      final bool isSameAccount;
+      if (remoteAccountTag.isNotEmpty) {
+        final myTag = _udpAccountTag(uid: myUser.uid, email: myUser.email);
+        isSameAccount = remoteAccountTag == myTag;
+      } else {
+        // Legacy compatibility for older desktop builds that still broadcast uid/email.
+        final remoteUid = decoded['uid'] as String? ?? '';
+        final remoteEmail = decoded['email'] as String? ?? '';
+        isSameAccount = LanDevicePeer.isSameAccountIdentity(
+          myUid: myUser.uid,
+          myEmail: myUser.email,
+          otherUid: remoteUid,
+          otherEmail: remoteEmail,
+        );
+      }
+      if (!isSameAccount) {
         // Si este equipo estaba emparejado antes y cambió a otra cuenta, purgarlo.
         _purgeMismatchedPeer(deviceId);
         return;

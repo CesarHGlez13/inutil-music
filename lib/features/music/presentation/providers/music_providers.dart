@@ -43,6 +43,7 @@ import '../../../../services/downloader/download_audio_metadata_service.dart';
 import '../../../../services/downloader/innertube_audio_resolver.dart';
 import '../../../../services/downloader/innertube_download_service.dart';
 import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
+import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import '../../../../services/audio_sources/audio_source_policy.dart';
 import '../../../../services/audio_sources/audio_format_details.dart';
 import '../../../../services/video_preview/video_preview_resolver.dart';

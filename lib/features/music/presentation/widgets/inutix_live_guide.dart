@@ -71,7 +71,19 @@ class InutixGuideAnchors {
   static List<BuildContext> targetsFor(String id) {
     final list = _dynamicTargets[id];
     if (list == null || list.isEmpty) return const <BuildContext>[];
+    list.removeWhere((ctx) => !ctx.mounted);
+    if (list.isEmpty) {
+      _dynamicTargets.remove(id);
+      return const <BuildContext>[];
+    }
     return List<BuildContext>.unmodifiable(list.reversed);
+  }
+
+  static void pruneUnmountedTargets() {
+    _dynamicTargets.removeWhere((_, list) {
+      list.removeWhere((ctx) => !ctx.mounted);
+      return list.isEmpty;
+    });
   }
 
   @visibleForTesting
@@ -240,6 +252,7 @@ class InutixLiveGuideController extends ChangeNotifier {
       _currentSectionReader = null;
       _scrollHomeToTop = null;
       _removeOverlay();
+      InutixGuideAnchors.pruneUnmountedTargets();
     }
   }
 
