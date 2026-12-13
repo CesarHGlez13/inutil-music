@@ -320,7 +320,7 @@ class SkinnedPlayerActions {
               ),
               const SizedBox(height: 4),
               Text(
-                'Elige cómo aparece el arte: portada fija, Spotify Canvas o portada animada de Apple Music.',
+                'Elige cómo aparece el arte: portada fija, video en bucle o portada animada.',
                 style: TextStyle(
                   color: skin.mutedTextColor,
                   fontSize: 12,
@@ -344,8 +344,8 @@ class SkinnedPlayerActions {
               ),
               _ArtworkStyleOption(
                 icon: Icons.auto_awesome_motion_rounded,
-                label: 'Spotify Canvas',
-                description: 'Vídeo corto en bucle del tema',
+                label: 'Video en bucle',
+                description: 'Clip corto en bucle del tema',
                 selected: canvasOn,
                 onTap: () {
                   Navigator.of(sheetContext).pop();
@@ -358,8 +358,8 @@ class SkinnedPlayerActions {
               ),
               _ArtworkStyleOption(
                 icon: Icons.auto_awesome_rounded,
-                label: 'Apple Music animada',
-                description: 'Portada animada de Apple Music',
+                label: 'Portada animada',
+                description: 'Arte con movimiento dinámico',
                 selected: animatedOn,
                 onTap: () {
                   Navigator.of(sheetContext).pop();

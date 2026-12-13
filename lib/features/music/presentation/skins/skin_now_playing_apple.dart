@@ -530,11 +530,7 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                             behavior: HitTestBehavior.opaque,
                             onTap: () {
                               HapticFeedback.selectionClick();
-                              setState(
-                                () => _panel = _lyricsMode
-                                    ? _ApplePlayerPanel.artwork
-                                    : _ApplePlayerPanel.lyrics,
-                              );
+                              unawaited(widget.actions.openLyrics());
                             },
                             child: AnimatedContainer(
                               duration: const Duration(milliseconds: 200),

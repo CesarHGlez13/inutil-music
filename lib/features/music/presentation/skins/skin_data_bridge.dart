@@ -20,6 +20,7 @@ import '../providers/listening_room_providers.dart';
 import '../providers/music_providers.dart';
 import '../providers/personalized_releases_provider.dart';
 import '../providers/playback_artwork_provider.dart';
+import '../providers/subscribed_artists_controller.dart';
 import '../providers/taste_profile_provider.dart';
 import '../providers/youtube_music_auth_controller.dart';
 import '../widgets/inutil_logo.dart';
@@ -213,13 +214,19 @@ Widget? skinnedDetailBottomChrome({
 
   final isApple = skin == AppInterfaceTheme.appleMusic;
   if (isApple) {
+    final isDark = Theme.brightnessOf(context) == Brightness.dark;
     Widget buildAppleChrome(bool collapsed) {
       return Container(
         decoration: BoxDecoration(
           gradient: LinearGradient(
             begin: Alignment.topCenter,
             end: Alignment.bottomCenter,
-            colors: [Colors.transparent, Colors.black.withValues(alpha: 0.35)],
+            colors: [
+              Colors.transparent,
+              isDark
+                  ? Colors.black.withValues(alpha: 0.35)
+                  : Colors.white.withValues(alpha: 0.72),
+            ],
             stops: const [0.0, 1.0],
           ),
         ),
@@ -387,6 +394,7 @@ class SkinHomeFeedData {
     required this.releases,
     required this.libraryTracks,
     required this.sections,
+    required this.dynamicShelves,
     required this.isLoading,
     required this.snapshot,
     required this.activeArtworkUrl,
@@ -403,6 +411,7 @@ class SkinHomeFeedData {
   final List<SkinMediaEntry> releases;
   final List<LocalTrack> libraryTracks;
   final List<HomeRecommendationSection> sections;
+  final List<({String title, List<SkinMediaEntry> entries})> dynamicShelves;
   final bool isLoading;
   final PlayerSnapshot? snapshot;
   final String? activeArtworkUrl;
@@ -510,6 +519,8 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
   final releasesFeed =
       ref.watch(personalizedReleasesProvider).asData?.value ??
       PersonalizedReleasesFeed.empty;
+  final subscribedArtists =
+      ref.watch(subscribedArtistsProvider).asData?.value ?? const [];
   final snapshot = ref.watch(playerControllerProvider).asData?.value;
   final artwork = ref.watch(playbackArtworkProvider);
   final activeCover = artwork.source ?? snapshot?.thumbnailUrl;
@@ -523,64 +534,95 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
   final seenCollectionIds = <String>{};
   final artists = <SkinMediaEntry>[];
   final seenArtistIds = <String>{};
+  final dynamicShelves = <({String title, List<SkinMediaEntry> entries})>[];
+  final seenShelfTitles = <String>{};
 
   for (final section in sections) {
     final sectionTracks = section.items
         .whereType<HomeRecommendationTrackItem>()
         .map((e) => e.track)
         .toList(growable: false);
+    final shelfEntries = <SkinMediaEntry>[];
     for (final item in section.items) {
       switch (item) {
         case HomeRecommendationTrackItem(:final track):
+          final entry = SkinMediaEntry(
+            id: track.id,
+            title: track.title,
+            subtitle: track.artist,
+            artworkUrl: track.thumbnailUrl ?? track.catalogThumbnailUrl,
+            fallbackArtworkUrl: track.catalogThumbnailUrl,
+            eyebrow: section.title,
+            remoteTrack: track,
+            remoteQueue: sectionTracks,
+            queueSourceId:
+                section.queueSourceId ?? 'skin-home:${section.title}',
+          );
+          shelfEntries.add(entry);
           if (seenTrackIds.add(track.id)) {
-            quickPickTracks.add(
-              SkinMediaEntry(
-                id: track.id,
-                title: track.title,
-                subtitle: track.artist,
-                artworkUrl: track.thumbnailUrl ?? track.catalogThumbnailUrl,
-                fallbackArtworkUrl: track.catalogThumbnailUrl,
-                eyebrow: section.title,
-                remoteTrack: track,
-                remoteQueue: sectionTracks,
-                queueSourceId:
-                    section.queueSourceId ?? 'skin-home:${section.title}',
-              ),
-            );
+            quickPickTracks.add(entry);
           }
         case HomeRecommendationCollectionItem(:final collection):
+          final entry = SkinMediaEntry(
+            id: collection.browseId,
+            title: collection.title,
+            subtitle: collection.subtitle?.trim().isNotEmpty == true
+                ? collection.subtitle!.trim()
+                : switch (collection.kind) {
+                    HomeRecommendationCollectionKind.mix => 'Mix',
+                    HomeRecommendationCollectionKind.album => 'Álbum',
+                    HomeRecommendationCollectionKind.playlist => 'Playlist',
+                  },
+            artworkUrl: collection.thumbnailUrl,
+            eyebrow: section.title,
+            collection: collection,
+          );
+          shelfEntries.add(entry);
           if (seenCollectionIds.add(collection.browseId)) {
-            collections.add(
-              SkinMediaEntry(
-                id: collection.browseId,
-                title: collection.title,
-                subtitle: collection.subtitle?.trim().isNotEmpty == true
-                    ? collection.subtitle!.trim()
-                    : switch (collection.kind) {
-                        HomeRecommendationCollectionKind.mix => 'Mix',
-                        HomeRecommendationCollectionKind.album => 'Álbum',
-                        HomeRecommendationCollectionKind.playlist => 'Playlist',
-                      },
-                artworkUrl: collection.thumbnailUrl,
-                eyebrow: section.title,
-                collection: collection,
-              ),
-            );
+            collections.add(entry);
           }
         case HomeRecommendationArtistItem(:final artist):
+          final entry = SkinMediaEntry(
+            id: artist.browseId,
+            title: artist.name,
+            subtitle: 'Artista',
+            artworkUrl: artist.thumbnailUrl,
+            eyebrow: section.title,
+            artist: artist,
+          );
+          shelfEntries.add(entry);
           if (seenArtistIds.add(artist.browseId)) {
-            artists.add(
-              SkinMediaEntry(
-                id: artist.browseId,
-                title: artist.name,
-                subtitle: 'Artista',
-                artworkUrl: artist.thumbnailUrl,
-                eyebrow: section.title,
-                artist: artist,
-              ),
-            );
+            artists.add(entry);
           }
       }
+    }
+    final cleanTitle = section.title.trim();
+    final isArtistsOnlyShelf =
+        shelfEntries.isNotEmpty && shelfEntries.every((e) => e.artist != null);
+    if (cleanTitle.isNotEmpty &&
+        !isArtistsOnlyShelf &&
+        shelfEntries.length >= 2 &&
+        seenShelfTitles.add(cleanTitle.toLowerCase())) {
+      dynamicShelves.add((title: cleanTitle, entries: shelfEntries));
+    }
+  }
+
+  for (final sub in subscribedArtists) {
+    if (seenArtistIds.add(sub.browseId)) {
+      artists.add(
+        SkinMediaEntry(
+          id: sub.browseId,
+          title: sub.name,
+          subtitle: 'Artista',
+          artworkUrl: sub.thumbnailUrl,
+          eyebrow: 'Siguiendo',
+          artist: HomeRecommendationArtist(
+            name: sub.name,
+            browseId: sub.browseId,
+            thumbnailUrl: sub.thumbnailUrl,
+          ),
+        ),
+      );
     }
   }
 
@@ -645,6 +687,7 @@ SkinHomeFeedData watchSkinHomeFeed(WidgetRef ref) {
     releases: releases,
     libraryTracks: library,
     sections: sections,
+    dynamicShelves: dynamicShelves,
     isLoading:
         recsAsync.isLoading && quickPickTracks.isEmpty && recentTracks.isEmpty,
     snapshot: snapshot,

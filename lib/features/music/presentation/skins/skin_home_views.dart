@@ -228,7 +228,31 @@ class _AppleMusicHomeView extends StatelessWidget {
                   onActivate: onActivate,
                 ),
               ),
-            if (spatialItems.isNotEmpty)
+            if (data.quickPickTracks.length >= 4)
+              SliverToBoxAdapter(
+                child: _AppleTrackColumnShelf(
+                  title: 'Para tu sesión de hoy',
+                  entries: data.quickPickTracks.take(12).toList(growable: false),
+                  onActivate: onActivate,
+                ),
+              ),
+            if (data.artists.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _AppleArtistsShelf(
+                  title: 'Tus artistas',
+                  entries: data.artists.take(12).toList(growable: false),
+                  onActivate: onActivate,
+                ),
+              ),
+            for (final shelf in data.dynamicShelves.take(4))
+              SliverToBoxAdapter(
+                child: _AppleSquareShelf(
+                  title: shelf.title,
+                  entries: shelf.entries,
+                  onActivate: onActivate,
+                ),
+              ),
+            if (spatialItems.isNotEmpty && data.dynamicShelves.isEmpty)
               SliverToBoxAdapter(
                 child: _AppleSquareShelf(
                   title: 'Audio Espacial',
@@ -236,7 +260,7 @@ class _AppleMusicHomeView extends StatelessWidget {
                   onActivate: onActivate,
                 ),
               ),
-            if (collectionItems.isNotEmpty)
+            if (collectionItems.isNotEmpty && data.dynamicShelves.length < 2)
               SliverToBoxAdapter(
                 child: _AppleSquareShelf(
                   title: 'Te recomendamos',
@@ -255,6 +279,229 @@ class _AppleMusicHomeView extends StatelessWidget {
             SliverToBoxAdapter(child: SizedBox(height: bottomPadding + 28)),
           ],
         ),
+      ),
+    );
+  }
+}
+
+class _AppleArtistsShelf extends StatelessWidget {
+  const _AppleArtistsShelf({
+    required this.title,
+    required this.entries,
+    required this.onActivate,
+  });
+
+  final String title;
+  final List<SkinMediaEntry> entries;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppleMusicPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: palette.onSurface,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: palette.secondaryText,
+                  size: 22,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 12),
+          SizedBox(
+            height: 142,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: entries.length,
+              separatorBuilder: (_, _) => const SizedBox(width: 14),
+              itemBuilder: (context, index) {
+                final entry = entries[index];
+                return GestureDetector(
+                  onTap: () => unawaited(onActivate(entry)),
+                  child: SizedBox(
+                    width: 102,
+                    child: Column(
+                      children: [
+                        SkinArtwork(
+                          source: entry.artworkUrl,
+                          fallbackSource: entry.fallbackArtworkUrl,
+                          width: 100,
+                          height: 100,
+                          isCircle: true,
+                          cacheWidth: 260,
+                        ),
+                        const SizedBox(height: 8),
+                        Text(
+                          entry.title,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          textAlign: TextAlign.center,
+                          style: TextStyle(
+                            color: palette.onSurface,
+                            fontSize: 13,
+                            fontWeight: FontWeight.w500,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _AppleTrackColumnShelf extends StatelessWidget {
+  const _AppleTrackColumnShelf({
+    required this.title,
+    required this.entries,
+    required this.onActivate,
+  });
+
+  final String title;
+  final List<SkinMediaEntry> entries;
+  final Future<void> Function(SkinMediaEntry) onActivate;
+
+  @override
+  Widget build(BuildContext context) {
+    final palette = AppleMusicPalette.of(context);
+    return Padding(
+      padding: const EdgeInsets.only(top: 26),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 20),
+            child: Row(
+              children: [
+                Text(
+                  title,
+                  style: TextStyle(
+                    color: palette.onSurface,
+                    fontSize: 21,
+                    fontWeight: FontWeight.w700,
+                    letterSpacing: -0.4,
+                  ),
+                ),
+                const SizedBox(width: 4),
+                Icon(
+                  Icons.chevron_right_rounded,
+                  color: palette.secondaryText,
+                  size: 22,
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 10),
+          SizedBox(
+            height: 256,
+            child: ListView.separated(
+              padding: const EdgeInsets.symmetric(horizontal: 20),
+              scrollDirection: Axis.horizontal,
+              physics: const BouncingScrollPhysics(),
+              itemCount: (entries.length / 4).ceil(),
+              separatorBuilder: (_, _) => const SizedBox(width: 16),
+              itemBuilder: (context, colIndex) {
+                final start = colIndex * 4;
+                final end = (start + 4).clamp(0, entries.length);
+                final col = entries.sublist(start, end);
+                return SizedBox(
+                  width: 312,
+                  child: Column(
+                    children: [
+                      for (var i = 0; i < col.length; i++) ...[
+                        InkWell(
+                          onTap: () => unawaited(onActivate(col[i])),
+                          borderRadius: BorderRadius.circular(8),
+                          child: Padding(
+                            padding: const EdgeInsets.symmetric(vertical: 6),
+                            child: Row(
+                              children: [
+                                SkinArtwork(
+                                  source: col[i].artworkUrl,
+                                  fallbackSource: col[i].fallbackArtworkUrl,
+                                  width: 48,
+                                  height: 48,
+                                  borderRadius: 7,
+                                  cacheWidth: 160,
+                                ),
+                                const SizedBox(width: 12),
+                                Expanded(
+                                  child: Column(
+                                    crossAxisAlignment:
+                                        CrossAxisAlignment.start,
+                                    children: [
+                                      Text(
+                                        col[i].title,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: TextStyle(
+                                          color: palette.onSurface,
+                                          fontSize: 15,
+                                          fontWeight: FontWeight.w500,
+                                          letterSpacing: -0.15,
+                                        ),
+                                      ),
+                                      if (col[i].subtitle.isNotEmpty)
+                                        Text(
+                                          col[i].subtitle,
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: palette.secondaryText,
+                                            fontSize: 13,
+                                          ),
+                                        ),
+                                    ],
+                                  ),
+                                ),
+                                Icon(
+                                  Icons.more_horiz_rounded,
+                                  color: palette.secondaryText,
+                                  size: 20,
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                        if (i < col.length - 1)
+                          Divider(
+                            height: 1,
+                            indent: 60,
+                            color: palette.divider,
+                          ),
+                      ],
+                    ],
+                  ),
+                );
+              },
+            ),
+          ),
+        ],
       ),
     );
   }
@@ -1281,13 +1528,10 @@ class _TidalHomeView extends ConsumerWidget {
                             wordmark: 'Inutix Music',
                           ),
                           const Spacer(),
-                          IconButton(
-                            onPressed: onOpenSettings,
-                            icon: const Icon(
-                              Icons.settings_outlined,
-                              color: Color(0xFFD8D8DF),
-                              size: 22,
-                            ),
+                          AppleProfileAvatarButton(
+                            initial: data.userInitial,
+                            size: 34,
+                            onTap: onOpenSettings,
                           ),
                         ],
                       ),
@@ -1507,6 +1751,34 @@ class _TidalHomeView extends ConsumerWidget {
                   onActivate: onActivate,
                 ),
               ),
+            if (data.artists.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _SpotifyArtistsShelf(
+                  title: 'Tus artistas',
+                  entries: data.artists.take(12).toList(growable: false),
+                  onActivate: onActivate,
+                ),
+              ),
+            for (final shelf in data.dynamicShelves.take(3))
+              SliverToBoxAdapter(
+                child: _TidalShelf(
+                  title: shelf.title,
+                  actionLabel: null,
+                  onAction: null,
+                  entries: shelf.entries,
+                  onActivate: onActivate,
+                ),
+              ),
+            if (data.releases.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _TidalShelf(
+                  title: 'Nuevos lanzamientos',
+                  actionLabel: null,
+                  onAction: null,
+                  entries: data.releases,
+                  onActivate: onActivate,
+                ),
+              ),
             SliverToBoxAdapter(child: SizedBox(height: bottomPadding + 28)),
           ],
         ),
@@ -1711,20 +1983,11 @@ class _SpotifyHomeViewState extends State<_SpotifyHomeView> {
                     scrollDirection: Axis.horizontal,
                     child: Row(
                       children: [
-                        GestureDetector(
+                        AppleProfileAvatarButton(
+                          initial: data.userInitial,
+                          size: 34,
+                          borderColor: const Color(0xFF1ED760),
                           onTap: widget.onOpenSettings,
-                          child: CircleAvatar(
-                            radius: 17,
-                            backgroundColor: const Color(0xFF1ED760),
-                            child: Text(
-                              data.userInitial,
-                              style: const TextStyle(
-                                color: Colors.black,
-                                fontWeight: FontWeight.w800,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ),
                         ),
                         const SizedBox(width: 10),
                         // Marca sutil de Inutix Music en el tema clonado.
@@ -1890,6 +2153,16 @@ class _SpotifyHomeViewState extends State<_SpotifyHomeView> {
                   onActivate: widget.onActivate,
                 ),
               ),
+            if (_filter != _SpotifyHomeFilter.local)
+              for (final shelf in data.dynamicShelves.take(3))
+                SliverToBoxAdapter(
+                  child: _SpotifySquareShelf(
+                    title: shelf.title,
+                    entries: shelf.entries,
+                    cardSize: 148,
+                    onActivate: widget.onActivate,
+                  ),
+                ),
             SliverToBoxAdapter(
               child: SizedBox(height: widget.bottomPadding + 28),
             ),
@@ -2119,15 +2392,30 @@ class _YouTubeMusicHomeViewState extends State<_YouTubeMusicHomeView> {
     'Viaje',
   ];
   int? _selectedMood;
+  late final PageController _quickPicksController = PageController(
+    viewportFraction: 0.90,
+  );
+
+  @override
+  void dispose() {
+    _quickPicksController.dispose();
+    super.dispose();
+  }
 
   @override
   Widget build(BuildContext context) {
     final data = widget.data;
     final glowColor = data.activeCoverAccent ?? const Color(0xFF4A192C);
 
-    final quickPicks = data.quickPickTracks.isNotEmpty
+    final baseQuickPicks = data.quickPickTracks.isNotEmpty
         ? data.quickPickTracks
         : data.recentTracks;
+    final quickPicks = _selectedMood == null || baseQuickPicks.length < 4
+        ? baseQuickPicks
+        : [
+            ...baseQuickPicks.skip((_selectedMood! * 3) % baseQuickPicks.length),
+            ...baseQuickPicks.take((_selectedMood! * 3) % baseQuickPicks.length),
+          ];
     final pageCount = (quickPicks.length / 4).ceil().clamp(0, 5);
     final speedDial = <SkinMediaEntry>[
       ...data.recentTracks.take(5),
@@ -2179,7 +2467,7 @@ class _YouTubeMusicHomeViewState extends State<_YouTubeMusicHomeView> {
                           ),
                           const SizedBox(width: 8),
                           const Text(
-                            'Music',
+                            'Wave',
                             style: TextStyle(
                               color: Colors.white,
                               fontSize: 22,
@@ -2196,24 +2484,12 @@ class _YouTubeMusicHomeViewState extends State<_YouTubeMusicHomeView> {
                               size: 24,
                             ),
                           ),
-                          GestureDetector(
-                            onTap: widget.onOpenSettings,
-                            child: Padding(
-                              padding: const EdgeInsets.symmetric(
-                                horizontal: 6,
-                              ),
-                              child: CircleAvatar(
-                                radius: 14,
-                                backgroundColor: const Color(0xFF3A3A3A),
-                                child: Text(
-                                  data.userInitial,
-                                  style: const TextStyle(
-                                    color: Colors.white,
-                                    fontSize: 12,
-                                    fontWeight: FontWeight.w700,
-                                  ),
-                                ),
-                              ),
+                          Padding(
+                            padding: const EdgeInsets.symmetric(horizontal: 6),
+                            child: AppleProfileAvatarButton(
+                              initial: data.userInitial,
+                              size: 32,
+                              onTap: widget.onOpenSettings,
                             ),
                           ),
                         ],
@@ -2333,7 +2609,7 @@ class _YouTubeMusicHomeViewState extends State<_YouTubeMusicHomeView> {
                 child: SizedBox(
                   height: 268,
                   child: PageView.builder(
-                    controller: PageController(viewportFraction: 0.90),
+                    controller: _quickPicksController,
                     padEnds: false,
                     itemCount: pageCount,
                     itemBuilder: (context, pageIndex) {
@@ -2518,6 +2794,22 @@ class _YouTubeMusicHomeViewState extends State<_YouTubeMusicHomeView> {
                 child: _YtmHorizontalShelf(
                   title: 'Escuchar de nuevo',
                   entries: data.recentTracks,
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            if (data.artists.isNotEmpty)
+              SliverToBoxAdapter(
+                child: _SpotifyArtistsShelf(
+                  title: 'Tus artistas',
+                  entries: data.artists.take(12).toList(growable: false),
+                  onActivate: widget.onActivate,
+                ),
+              ),
+            for (final shelf in data.dynamicShelves.take(3))
+              SliverToBoxAdapter(
+                child: _YtmHorizontalShelf(
+                  title: shelf.title,
+                  entries: shelf.entries,
                   onActivate: widget.onActivate,
                 ),
               ),

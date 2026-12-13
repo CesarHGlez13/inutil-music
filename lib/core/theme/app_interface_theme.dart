@@ -34,28 +34,29 @@ enum AppInterfaceTheme {
   /// Display title shown in the theme selector.
   String get displayName => switch (this) {
     AppInterfaceTheme.original => 'Inutix Music',
-    AppInterfaceTheme.appleMusic => 'Apple Music',
-    AppInterfaceTheme.tidal => 'TIDAL · OpenTune',
-    AppInterfaceTheme.spotify => 'Spotify',
-    AppInterfaceTheme.youtubeMusic => 'YouTube Music',
+    AppInterfaceTheme.appleMusic => 'Glass',
+    AppInterfaceTheme.tidal => 'Studio',
+    AppInterfaceTheme.spotify => 'Pulse',
+    AppInterfaceTheme.youtubeMusic => 'Wave',
   };
 
   /// Short subtitle describing the structural identity of each skin.
   String get subtitle => switch (this) {
     AppInterfaceTheme.original => 'Interfaz original con tus colores y ajustes',
-    AppInterfaceTheme.appleMusic => 'Editorial · Barra translúcida · Crimson',
+    AppInterfaceTheme.appleMusic =>
+      'Cristal líquido · Editorial · Modo Claro y Oscuro',
     AppInterfaceTheme.tidal => 'Hi-Fi · Negro puro · Insignias HiRes FLAC',
-    AppInterfaceTheme.spotify => 'Grid rápido 2×3 · Chips · Verde vibrante',
+    AppInterfaceTheme.spotify => 'Accesos 2×3 · Filtros rápidos · Verde vibrante',
     AppInterfaceTheme.youtubeMusic =>
-      'Selecciones 4 filas · Marcado 3×3 · Rojo',
+      'Selecciones 4 filas · Marcado 3×3 · Atmosférico',
   };
 
   /// Short badge tag for the selector cards.
   String get badgeLabel => switch (this) {
     AppInterfaceTheme.original => 'Predeterminado',
-    AppInterfaceTheme.appleMusic => 'iOS Editorial',
+    AppInterfaceTheme.appleMusic => 'Liquid Glass',
     AppInterfaceTheme.tidal => 'Hi-Fi FLAC',
-    AppInterfaceTheme.spotify => 'Streaming',
+    AppInterfaceTheme.spotify => 'Dinámico',
     AppInterfaceTheme.youtubeMusic => 'Radio & Mix',
   };
 

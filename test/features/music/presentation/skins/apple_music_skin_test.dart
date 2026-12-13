@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/core/theme/app_interface_theme.dart';
 import 'package:inutil_music/features/music/presentation/skins/apple_sf_icons.dart';
@@ -202,5 +203,35 @@ void main() {
     expect(resolved.libraryRowIcon, const Color(0xFF000000));
     expect(find.byType(ApplePauseFillIcon), findsOneWidget);
     expect(find.byType(AppleForwardFillIcon), findsOneWidget);
+  });
+
+  testWidgets('Interface themes expose brand-safe names and profile avatar builds cleanly', (
+    tester,
+  ) async {
+    expect(AppInterfaceTheme.original.displayName, 'Inutix Music');
+    expect(AppInterfaceTheme.appleMusic.displayName, 'Glass');
+    expect(AppInterfaceTheme.tidal.displayName, 'Studio');
+    expect(AppInterfaceTheme.spotify.displayName, 'Pulse');
+    expect(AppInterfaceTheme.youtubeMusic.displayName, 'Wave');
+
+    var tapped = false;
+    await tester.pumpWidget(
+      ProviderScope(
+        child: MaterialApp(
+          home: Scaffold(
+            body: Center(
+              child: AppleProfileAvatarButton(
+                initial: 'C',
+                onTap: () => tapped = true,
+              ),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.text('C'), findsOneWidget);
+    await tester.tap(find.byType(AppleProfileAvatarButton));
+    await tester.pump();
+    expect(tapped, isTrue);
   });
 }

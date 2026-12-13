@@ -739,8 +739,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
               vertical: 12,
             ),
             hintText: strings.choose(
-              'Buscar ajustes (ej. Spotify, letras, ecualizador, caché...)',
-              'Search settings (e.g. Spotify, lyrics, equalizer, cache...)',
+              'Buscar ajustes (ej. interfaz, letras, ecualizador, caché...)',
+              'Search settings (e.g. interface, lyrics, equalizer, cache...)',
             ),
             hintStyle: theme.textTheme.bodyMedium?.copyWith(
               color: colors.onSurfaceVariant.withValues(alpha: 0.78),
@@ -824,7 +824,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     final appearanceItems = <Widget>[
       if (_matchesSettingsQuery(
         query,
-        'interfaz skins apple music tidal spotify youtube music apariencia theme skins interface',
+        'interfaz skins glass studio pulse wave apariencia theme skins interface',
       ))
         _SettingsEntryCard(
           key: const ValueKey('settings-card-interface-theme'),
@@ -832,8 +832,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           title: strings.choose('Interfaz de la app', 'App interface'),
           subtitle: isOriginalInterface
               ? strings.choose(
-                  'Clona Apple Music, TIDAL, Spotify o YouTube Music — o vuelve a la interfaz original',
-                  'Clone Apple Music, TIDAL, Spotify or YouTube Music — or return to the original interface',
+                  'Cambia entre Glass, Studio, Pulse o Wave — o vuelve a la interfaz original',
+                  'Switch between Glass, Studio, Pulse or Wave — or return to the original interface',
                 )
               : '${state.interfaceTheme.displayName} · ${strings.choose('Cambia de interfaz o vuelve a la original', 'Switch interface or return to original')}',
           onTap: () => _openRoute(_SettingsRoute.appearance),

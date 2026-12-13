@@ -566,10 +566,16 @@ class _LyricsPageState extends ConsumerState<LyricsPage>
                       onOpenPlayer: () => Navigator.of(context).pop(),
                     ),
                   )
-                : SkinnedMiniPlayer(
-                    skin:
-                        settings?.interfaceTheme ?? AppInterfaceTheme.original,
-                    onTapOpenPlayer: () => Navigator.of(context).pop(),
+                : Theme(
+                    data: Theme.of(context).copyWith(
+                      brightness: Brightness.dark,
+                    ),
+                    child: SkinnedMiniPlayer(
+                      skin:
+                          settings?.interfaceTheme ??
+                          AppInterfaceTheme.original,
+                      onTapOpenPlayer: () => Navigator.of(context).pop(),
+                    ),
                   ),
           ),
         if (_selectingLines)

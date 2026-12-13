@@ -1,8 +1,12 @@
+import 'dart:io';
 import 'dart:math' as math;
 
 import 'package:flutter/material.dart';
+import 'package:flutter_riverpod/flutter_riverpod.dart';
 
 import '../../../../core/widgets/liquid_glass_surface.dart';
+import '../providers/profile_avatar_provider.dart';
+import '../providers/youtube_music_auth_controller.dart';
 
 /// Official Apple Music iOS 26 adaptive Light/Dark color tokens.
 @immutable
@@ -535,23 +539,101 @@ class _AppleDownloadedPainter extends CustomPainter {
       oldDelegate.color != color;
 }
 
-/// Sleek neutral iOS 26 profile avatar button shared across all 5 Apple Music
-/// tabs (Home, New, Radio, Library, Search).
-class AppleProfileAvatarButton extends StatelessWidget {
+/// Profile avatar button shared across all interface themes (Glass, Studio,
+/// Pulse, Wave). Displays the user's real custom photo, chosen preset avatar,
+/// or signed-in account avatar URL, falling back cleanly to a refined monogram.
+class AppleProfileAvatarButton extends ConsumerWidget {
   const AppleProfileAvatarButton({
     required this.initial,
     required this.onTap,
     this.size = 36,
+    this.borderColor,
     super.key,
   });
 
   final String initial;
   final VoidCallback onTap;
   final double size;
+  final Color? borderColor;
 
   @override
-  Widget build(BuildContext context) {
+  Widget build(BuildContext context, WidgetRef ref) {
     final isDark = Theme.brightnessOf(context) == Brightness.dark;
+    final avatarState =
+        ref.watch(profileAvatarControllerProvider).value ??
+        UserProfileAvatarState.empty;
+    final remoteAvatarUrl = ref.watch(
+      youtubeMusicAuthControllerProvider.select(
+        (state) => state.profile?.avatarUrl?.toString().trim(),
+      ),
+    );
+    final dpr = MediaQuery.devicePixelRatioOf(context).clamp(1.0, 3.0);
+    final decodePx = (size * dpr).round().clamp(64, 256);
+
+    Widget fallbackMonogram() => Container(
+      width: size,
+      height: size,
+      decoration: BoxDecoration(
+        gradient: LinearGradient(
+          begin: Alignment.topLeft,
+          end: Alignment.bottomRight,
+          colors: isDark
+              ? const [Color(0xFF3A3A3E), Color(0xFF232326)]
+              : const [Color(0xFFE8E8ED), Color(0xFFD2D2D8)],
+        ),
+      ),
+      alignment: Alignment.center,
+      child: Text(
+        initial,
+        style: TextStyle(
+          color: isDark
+              ? Colors.white.withValues(alpha: 0.94)
+              : const Color(0xFF1C1C1E),
+          fontWeight: FontWeight.w600,
+          fontSize: size * 0.40,
+          letterSpacing: -0.2,
+        ),
+      ),
+    );
+
+    Widget content;
+    if (avatarState.hasCustomPhoto) {
+      content = Image.file(
+        File(avatarState.customFilePath!),
+        key: ValueKey('skin-avatar-file-${avatarState.customFileName}'),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: decodePx,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => fallbackMonogram(),
+      );
+    } else if (avatarState.hasPreset) {
+      content = Image.asset(
+        avatarState.preset!.assetPath,
+        key: ValueKey('skin-avatar-preset-${avatarState.preset!.id}'),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: decodePx,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => fallbackMonogram(),
+      );
+    } else if (remoteAvatarUrl != null && remoteAvatarUrl.isNotEmpty) {
+      content = Image.network(
+        remoteAvatarUrl,
+        key: ValueKey('skin-avatar-remote-$remoteAvatarUrl'),
+        width: size,
+        height: size,
+        fit: BoxFit.cover,
+        cacheWidth: decodePx,
+        filterQuality: FilterQuality.medium,
+        errorBuilder: (_, _, _) => fallbackMonogram(),
+      );
+    } else {
+      content = fallbackMonogram();
+    }
+
     return GestureDetector(
       behavior: HitTestBehavior.opaque,
       onTap: onTap,
@@ -560,18 +642,13 @@ class AppleProfileAvatarButton extends StatelessWidget {
         height: size,
         decoration: BoxDecoration(
           shape: BoxShape.circle,
-          gradient: LinearGradient(
-            begin: Alignment.topLeft,
-            end: Alignment.bottomRight,
-            colors: isDark
-                ? const [Color(0xFF3A3A3E), Color(0xFF232326)]
-                : const [Color(0xFFE8E8ED), Color(0xFFD2D2D8)],
-          ),
           border: Border.all(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.24)
-                : Colors.black.withValues(alpha: 0.10),
-            width: 0.9,
+            color:
+                borderColor ??
+                (isDark
+                    ? Colors.white.withValues(alpha: 0.24)
+                    : Colors.black.withValues(alpha: 0.12)),
+            width: borderColor != null ? 1.4 : 0.9,
           ),
           boxShadow: [
             BoxShadow(
@@ -581,18 +658,7 @@ class AppleProfileAvatarButton extends StatelessWidget {
             ),
           ],
         ),
-        alignment: Alignment.center,
-        child: Text(
-          initial,
-          style: TextStyle(
-            color: isDark
-                ? Colors.white.withValues(alpha: 0.94)
-                : const Color(0xFF1C1C1E),
-            fontWeight: FontWeight.w600,
-            fontSize: size * 0.40,
-            letterSpacing: -0.2,
-          ),
-        ),
+        child: ClipOval(child: content),
       ),
     );
   }
