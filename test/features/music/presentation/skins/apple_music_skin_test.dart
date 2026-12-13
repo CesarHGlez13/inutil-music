@@ -319,15 +319,41 @@ void main() {
       expect(find.byKey(const ValueKey('studio-interface-youtube_music')), findsOneWidget);
       expect(find.text('TEMA DE INUTIX (PALETAS)'), findsOneWidget);
 
-      // Switching to Glass hides original-only palettes & exposes Glass Light/Dark selector.
+      // Switching to Glass renders its live Liquid Glass preview & Light/Dark selector.
       await tester.tap(find.byKey(const ValueKey('studio-interface-apple_music')));
       await tester.pumpAndSettle();
+      final glassDarkPreview = find.byKey(
+        const ValueKey('studio-interface-live-preview-apple_music-dark'),
+      );
+      expect(glassDarkPreview, findsOneWidget);
+      expect(
+        find.descendant(of: glassDarkPreview, matching: find.text('Liquid Dark')),
+        findsOneWidget,
+      );
       expect(find.text('MODO CLARO / OSCURO (GLASS)'), findsOneWidget);
       expect(find.text('TEMA DE INUTIX (PALETAS)'), findsNothing);
 
-      // Switching to Wave hides both Glass Light/Dark and original-only palettes.
+      // Tapping Claro updates the Glass live preview to Liquid Light immediately.
+      await tester.tap(find.text('Claro'));
+      await tester.pumpAndSettle();
+      final glassLightPreview = find.byKey(
+        const ValueKey('studio-interface-live-preview-apple_music-light'),
+      );
+      expect(glassLightPreview, findsOneWidget);
+      expect(
+        find.descendant(of: glassLightPreview, matching: find.text('Liquid Light')),
+        findsOneWidget,
+      );
+
+      // Switching to Studio renders its Hi-Fi FLAC live preview.
+      await tester.tap(find.byKey(const ValueKey('studio-interface-tidal')));
+      await tester.pumpAndSettle();
+      expect(find.text('MAX · FLAC 24-BIT'), findsOneWidget);
+
+      // Switching to Wave renders its Wave Canción | Video live preview.
       await tester.tap(find.byKey(const ValueKey('studio-interface-youtube_music')));
       await tester.pumpAndSettle();
+      expect(find.text('Canción | Video'), findsOneWidget);
       expect(find.text('MODO CLARO / OSCURO (GLASS)'), findsNothing);
       expect(find.text('TEMA DE INUTIX (PALETAS)'), findsNothing);
     },

@@ -401,83 +401,32 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
               ),
             ),
             // Sticky live preview so the user sees every change immediately
-            if (isOriginalInterface)
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                child: _LiveAppearancePreview(
-                  visualTheme: currentTheme,
-                  surfaceMode: currentSurface,
-                  shapeStyle: currentShape,
-                  miniMode: currentMode,
-                  effectStyle: currentEffect,
-                  seasonalTheme: resolvedSeasonal,
-                  seasonalCountryCode: effectiveRegion,
-                ),
-              )
-            else
-              Padding(
-                padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 12,
-                  ),
-                  decoration: BoxDecoration(
-                    borderRadius: BorderRadius.circular(16),
-                    color: currentInterface.surfaceColor,
-                    border: Border.all(
-                      color: currentInterface.primaryAccent.withValues(
-                        alpha: 0.45,
-                      ),
-                    ),
-                  ),
-                  child: Row(
-                    children: [
-                      Container(
-                        width: 34,
-                        height: 34,
-                        decoration: BoxDecoration(
-                          color: currentInterface.primaryAccent.withValues(
-                            alpha: 0.18,
-                          ),
-                          borderRadius: BorderRadius.circular(10),
+            Padding(
+              padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+              child: AnimatedSwitcher(
+                duration: const Duration(milliseconds: 220),
+                switchInCurve: Curves.easeOutCubic,
+                switchOutCurve: Curves.easeInCubic,
+                child: isOriginalInterface
+                    ? _LiveAppearancePreview(
+                        key: const ValueKey('studio-original-live-preview'),
+                        visualTheme: currentTheme,
+                        surfaceMode: currentSurface,
+                        shapeStyle: currentShape,
+                        miniMode: currentMode,
+                        effectStyle: currentEffect,
+                        seasonalTheme: resolvedSeasonal,
+                        seasonalCountryCode: effectiveRegion,
+                      )
+                    : _InterfaceLivePreview(
+                        key: ValueKey(
+                          'studio-interface-live-preview-${currentInterface.code}-${currentThemeMode.code}',
                         ),
-                        child: Icon(
-                          Icons.auto_awesome_rounded,
-                          color: currentInterface.primaryAccent,
-                          size: 18,
-                        ),
+                        interfaceTheme: currentInterface,
+                        themeMode: currentThemeMode,
                       ),
-                      const SizedBox(width: 12),
-                      Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            Text(
-                              'Interfaz activa: ${currentInterface.displayName}',
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 13.5,
-                                fontWeight: FontWeight.w800,
-                              ),
-                            ),
-                            const SizedBox(height: 2),
-                            Text(
-                              currentInterface.subtitle,
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.68),
-                                fontSize: 11.5,
-                              ),
-                            ),
-                          ],
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
               ),
+            ),
             Divider(
               height: 1,
               color: Colors.white.withValues(alpha: 0.08),
@@ -523,8 +472,8 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                           child: AnimatedContainer(
                             duration: const Duration(milliseconds: 180),
                             padding: const EdgeInsets.symmetric(
-                              horizontal: 12,
-                              vertical: 10,
+                              horizontal: 10,
+                              vertical: 9,
                             ),
                             decoration: BoxDecoration(
                               borderRadius: BorderRadius.circular(14),
@@ -541,26 +490,26 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                             child: Row(
                               children: [
                                 Container(
-                                  width: 30,
-                                  height: 30,
+                                  width: 26,
+                                  height: 26,
                                   decoration: BoxDecoration(
                                     color: option.canvasColor,
-                                    borderRadius: BorderRadius.circular(9),
+                                    borderRadius: BorderRadius.circular(8),
                                     border: Border.all(
                                       color: swatch.withValues(alpha: 0.65),
                                     ),
                                   ),
                                   alignment: Alignment.center,
                                   child: Container(
-                                    width: 11,
-                                    height: 11,
+                                    width: 10,
+                                    height: 10,
                                     decoration: BoxDecoration(
                                       color: swatch,
                                       shape: BoxShape.circle,
                                     ),
                                   ),
                                 ),
-                                const SizedBox(width: 10),
+                                const SizedBox(width: 8),
                                 Expanded(
                                   child: Column(
                                     crossAxisAlignment:
@@ -573,7 +522,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                                         overflow: TextOverflow.ellipsis,
                                         style: const TextStyle(
                                           color: Colors.white,
-                                          fontSize: 13.2,
+                                          fontSize: 12.6,
                                           fontWeight: FontWeight.w800,
                                         ),
                                       ),
@@ -585,18 +534,20 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
                                           color: Colors.white.withValues(
                                             alpha: 0.58,
                                           ),
-                                          fontSize: 11,
+                                          fontSize: 10.6,
                                         ),
                                       ),
                                     ],
                                   ),
                                 ),
-                                if (selected)
+                                if (selected) ...[
+                                  const SizedBox(width: 4),
                                   Icon(
                                     Icons.check_circle_rounded,
                                     color: swatch,
-                                    size: 16,
+                                    size: 15,
                                   ),
+                                ],
                               ],
                             ),
                           ),
@@ -1239,6 +1190,7 @@ class _InutixMiniPlayerStudioSheet extends ConsumerWidget {
 /// global shapes, mini player geometry, and active mini player effect.
 class _LiveAppearancePreview extends StatelessWidget {
   const _LiveAppearancePreview({
+    super.key,
     required this.visualTheme,
     required this.surfaceMode,
     required this.shapeStyle,
@@ -1650,6 +1602,590 @@ class _StudioSectionLabel extends StatelessWidget {
         fontSize: 11.5,
         fontWeight: FontWeight.w700,
         letterSpacing: 0.9,
+      ),
+    );
+  }
+}
+
+/// Live miniature mockup preview for Glass (Light & Dark Liquid Glass),
+/// Studio (Hi-Fi FLAC OLED), and Wave (3×3 Speed Dial + Canción | Video).
+class _InterfaceLivePreview extends StatelessWidget {
+  const _InterfaceLivePreview({
+    super.key,
+    required this.interfaceTheme,
+    required this.themeMode,
+  });
+
+  final AppInterfaceTheme interfaceTheme;
+  final AppThemeMode themeMode;
+
+  @override
+  Widget build(BuildContext context) {
+    return switch (interfaceTheme) {
+      AppInterfaceTheme.appleMusic => _buildGlassPreview(context),
+      AppInterfaceTheme.tidal => _buildStudioPreview(),
+      AppInterfaceTheme.youtubeMusic => _buildWavePreview(),
+      AppInterfaceTheme.original => const SizedBox.shrink(),
+    };
+  }
+
+  Widget _buildGlassPreview(BuildContext context) {
+    final isLight = switch (themeMode) {
+      AppThemeMode.light => true,
+      AppThemeMode.dark => false,
+      AppThemeMode.system =>
+        MediaQuery.platformBrightnessOf(context) == Brightness.light,
+    };
+    final bg = isLight ? const Color(0xFFF5F5F7) : const Color(0xFF000000);
+    final ink = isLight ? const Color(0xFF111114) : Colors.white;
+    final muted = ink.withValues(alpha: 0.55);
+    final glassFill = isLight
+        ? Colors.white.withValues(alpha: 0.82)
+        : const Color(0xFF242428).withValues(alpha: 0.88);
+    final glassBorder = isLight
+        ? Colors.black.withValues(alpha: 0.08)
+        : Colors.white.withValues(alpha: 0.16);
+    const blue = Color(0xFF0A84FF);
+
+    return AnimatedContainer(
+      duration: const Duration(milliseconds: 220),
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: bg,
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(
+          color: isLight
+              ? Colors.black.withValues(alpha: 0.12)
+              : Colors.white.withValues(alpha: 0.14),
+        ),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              Text(
+                'Inicio',
+                style: TextStyle(
+                  color: ink,
+                  fontSize: 13.5,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: -0.3,
+                ),
+              ),
+              const SizedBox(width: 6),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: blue.withValues(alpha: isLight ? 0.14 : 0.22),
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: Text(
+                  isLight ? 'Liquid Light' : 'Liquid Dark',
+                  style: const TextStyle(
+                    color: blue,
+                    fontSize: 8.8,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                width: 18,
+                height: 18,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  gradient: const LinearGradient(
+                    colors: [Color(0xFF0A84FF), Color(0xFF5E5CE6)],
+                  ),
+                  border: Border.all(color: glassBorder),
+                ),
+                alignment: Alignment.center,
+                child: const Text(
+                  'C',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              Expanded(
+                flex: 3,
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF0A84FF), Color(0xFF2E9E8C)],
+                    ),
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: const Text(
+                    'Selección para ti',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.8,
+                      fontWeight: FontWeight.w800,
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 7),
+              Expanded(
+                flex: 2,
+                child: Container(
+                  height: 36,
+                  padding: const EdgeInsets.symmetric(horizontal: 8),
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(10),
+                    gradient: const LinearGradient(
+                      begin: Alignment.topLeft,
+                      end: Alignment.bottomRight,
+                      colors: [Color(0xFF4C3A74), Color(0xFF1F2740)],
+                    ),
+                  ),
+                  alignment: Alignment.centerLeft,
+                  child: const Text(
+                    'Recientes',
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: TextStyle(
+                      color: Colors.white,
+                      fontSize: 9.5,
+                      fontWeight: FontWeight.w700,
+                    ),
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            height: 26,
+            padding: const EdgeInsets.symmetric(horizontal: 8),
+            decoration: BoxDecoration(
+              color: glassFill,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: glassBorder),
+            ),
+            child: Row(
+              children: [
+                Container(
+                  width: 16,
+                  height: 16,
+                  decoration: BoxDecoration(
+                    borderRadius: BorderRadius.circular(4),
+                    gradient: const LinearGradient(
+                      colors: [Color(0xFFFA243C), Color(0xFF591962)],
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 7),
+                Expanded(
+                  child: Container(
+                    height: 5,
+                    decoration: BoxDecoration(
+                      color: ink.withValues(alpha: 0.72),
+                      borderRadius: BorderRadius.circular(99),
+                    ),
+                  ),
+                ),
+                const SizedBox(width: 14),
+                Icon(Icons.play_arrow_rounded, size: 14, color: ink),
+                const SizedBox(width: 4),
+                Icon(Icons.fast_forward_rounded, size: 13, color: muted),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Container(
+            height: 26,
+            padding: const EdgeInsets.symmetric(horizontal: 6),
+            decoration: BoxDecoration(
+              color: glassFill,
+              borderRadius: BorderRadius.circular(999),
+              border: Border.all(color: glassBorder),
+            ),
+            child: Row(
+              mainAxisAlignment: MainAxisAlignment.spaceAround,
+              children: [
+                Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 3,
+                  ),
+                  decoration: BoxDecoration(
+                    color: blue.withValues(alpha: isLight ? 0.14 : 0.24),
+                    borderRadius: BorderRadius.circular(999),
+                  ),
+                  child: const Icon(Icons.home_rounded, size: 12, color: blue),
+                ),
+                Icon(Icons.grid_view_rounded, size: 12, color: muted),
+                Icon(Icons.sensors_rounded, size: 12, color: muted),
+                Icon(Icons.library_music_rounded, size: 12, color: muted),
+                Icon(Icons.search_rounded, size: 12, color: muted),
+              ],
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildStudioPreview() {
+    const emerald = Color(0xFF34D399);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        color: const Color(0xFF000000),
+        borderRadius: BorderRadius.circular(18),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.14)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Studio',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                  letterSpacing: 0.2,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: emerald.withValues(alpha: 0.16),
+                  borderRadius: BorderRadius.circular(4),
+                  border: Border.all(color: emerald.withValues(alpha: 0.55)),
+                ),
+                child: const Text(
+                  'MAX · FLAC 24-BIT',
+                  style: TextStyle(
+                    color: emerald,
+                    fontSize: 8.4,
+                    fontWeight: FontWeight.w800,
+                    letterSpacing: 0.5,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Icon(
+                Icons.high_quality_rounded,
+                size: 15,
+                color: Colors.white.withValues(alpha: 0.65),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          Row(
+            children: [
+              for (final item in const [
+                ('Master', Color(0xFF1F2937)),
+                ('HiRes', Color(0xFF113530)),
+                ('Mix Hi-Fi', Color(0xFF26262C)),
+              ]) ...[
+                if (item.$1 != 'Master') const SizedBox(width: 7),
+                Expanded(
+                  child: Container(
+                    height: 38,
+                    padding: const EdgeInsets.symmetric(horizontal: 7),
+                    decoration: BoxDecoration(
+                      color: item.$2,
+                      borderRadius: BorderRadius.circular(6),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.10),
+                      ),
+                    ),
+                    alignment: Alignment.centerLeft,
+                    child: Text(
+                      item.$1,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 9.2,
+                        fontWeight: FontWeight.w700,
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFF141418),
+              borderRadius: BorderRadius.circular(8),
+              border: Border.all(color: Colors.white.withValues(alpha: 0.10)),
+            ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 16,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: const Color(0xFF27272A),
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: const Icon(
+                          Icons.graphic_eq_rounded,
+                          size: 11,
+                          color: emerald,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Container(
+                          height: 4.5,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.8),
+                            borderRadius: BorderRadius.circular(2),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 18),
+                      const Icon(
+                        Icons.play_arrow_rounded,
+                        size: 15,
+                        color: Colors.white,
+                      ),
+                    ],
+                  ),
+                ),
+                ClipRRect(
+                  borderRadius: const BorderRadius.vertical(
+                    bottom: Radius.circular(8),
+                  ),
+                  child: LinearProgressIndicator(
+                    value: 0.58,
+                    minHeight: 2,
+                    backgroundColor: Colors.white.withValues(alpha: 0.12),
+                    valueColor: const AlwaysStoppedAnimation<Color>(
+                      Colors.white,
+                    ),
+                  ),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: const [
+              Icon(Icons.home_filled, size: 13, color: Colors.white),
+              Icon(Icons.explore_outlined, size: 13, color: Colors.white54),
+              Icon(Icons.search_rounded, size: 13, color: Colors.white54),
+              Icon(Icons.album_outlined, size: 13, color: Colors.white54),
+            ],
+          ),
+        ],
+      ),
+    );
+  }
+
+  Widget _buildWavePreview() {
+    const waveRed = Color(0xFFFF2D55);
+    return Container(
+      padding: const EdgeInsets.fromLTRB(12, 10, 12, 10),
+      decoration: BoxDecoration(
+        borderRadius: BorderRadius.circular(18),
+        gradient: const LinearGradient(
+          begin: Alignment.topCenter,
+          end: Alignment.bottomCenter,
+          colors: [Color(0xFF1A090D), Color(0xFF030303)],
+        ),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.12)),
+      ),
+      child: Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Row(
+            children: [
+              const Text(
+                'Wave',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 13,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(width: 7),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white.withValues(alpha: 0.10),
+                  borderRadius: BorderRadius.circular(999),
+                  border: Border.all(
+                    color: Colors.white.withValues(alpha: 0.16),
+                  ),
+                ),
+                child: const Text(
+                  'Canción | Video',
+                  style: TextStyle(
+                    color: Colors.white,
+                    fontSize: 8.6,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
+              ),
+              const Spacer(),
+              Container(
+                padding: const EdgeInsets.symmetric(horizontal: 6, vertical: 2),
+                decoration: BoxDecoration(
+                  color: Colors.white,
+                  borderRadius: BorderRadius.circular(999),
+                ),
+                child: const Text(
+                  'Energía',
+                  style: TextStyle(
+                    color: Colors.black,
+                    fontSize: 8.5,
+                    fontWeight: FontWeight.w800,
+                  ),
+                ),
+              ),
+            ],
+          ),
+          const SizedBox(height: 8),
+          // Signature Marcado rápido 3×3 row mockup
+          Row(
+            children: [
+              for (final swatch in const [
+                Color(0xFF2B5876),
+                Color(0xFF7B2846),
+                Color(0xFF1F4E3D),
+                Color(0xFF5B3A1D),
+              ]) ...[
+                if (swatch != const Color(0xFF2B5876)) const SizedBox(width: 6),
+                Expanded(
+                  child: Container(
+                    height: 36,
+                    decoration: BoxDecoration(
+                      color: swatch,
+                      borderRadius: BorderRadius.circular(7),
+                      border: Border.all(
+                        color: Colors.white.withValues(alpha: 0.12),
+                      ),
+                    ),
+                    alignment: Alignment.bottomLeft,
+                    padding: const EdgeInsets.all(4),
+                    child: Container(
+                      height: 3.5,
+                      width: 28,
+                      decoration: BoxDecoration(
+                        color: Colors.white.withValues(alpha: 0.85),
+                        borderRadius: BorderRadius.circular(99),
+                      ),
+                    ),
+                  ),
+                ),
+              ],
+            ],
+          ),
+          const SizedBox(height: 8),
+          Container(
+            decoration: BoxDecoration(
+              color: const Color(0xFF212121),
+              borderRadius: BorderRadius.circular(8),
+            ),
+            child: Column(
+              children: [
+                Padding(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 6,
+                  ),
+                  child: Row(
+                    children: [
+                      Container(
+                        width: 16,
+                        height: 16,
+                        decoration: BoxDecoration(
+                          color: waveRed,
+                          borderRadius: BorderRadius.circular(3),
+                        ),
+                        child: const Icon(
+                          Icons.play_arrow_rounded,
+                          size: 11,
+                          color: Colors.white,
+                        ),
+                      ),
+                      const SizedBox(width: 7),
+                      Expanded(
+                        child: Container(
+                          height: 4.5,
+                          decoration: BoxDecoration(
+                            color: Colors.white.withValues(alpha: 0.82),
+                            borderRadius: BorderRadius.circular(99),
+                          ),
+                        ),
+                      ),
+                      const SizedBox(width: 14),
+                      const Icon(
+                        Icons.cast_rounded,
+                        size: 12,
+                        color: Colors.white70,
+                      ),
+                      const SizedBox(width: 6),
+                      const Icon(
+                        Icons.play_arrow_rounded,
+                        size: 14,
+                        color: Colors.white,
+                      ),
+                    ],
+                  ),
+                ),
+                LinearProgressIndicator(
+                  value: 0.42,
+                  minHeight: 1.8,
+                  backgroundColor: Colors.white.withValues(alpha: 0.14),
+                  valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+                ),
+              ],
+            ),
+          ),
+          const SizedBox(height: 6),
+          Row(
+            mainAxisAlignment: MainAxisAlignment.spaceAround,
+            children: const [
+              Icon(Icons.home_filled, size: 13, color: Colors.white),
+              Icon(Icons.explore_outlined, size: 13, color: Colors.white54),
+              Icon(Icons.search_rounded, size: 13, color: Colors.white54),
+              Icon(
+                Icons.library_music_outlined,
+                size: 13,
+                color: Colors.white54,
+              ),
+            ],
+          ),
+        ],
       ),
     );
   }
