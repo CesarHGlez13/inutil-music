@@ -505,6 +505,80 @@ void main() {
     );
 
     test(
+      'resolveOfficialYouTubeVideosForTrack matches label-channel official music video, preserves headers, and ranks above Topic/Audio',
+      () async {
+        final fakePlayback = _FakeVideoOnlyPlaybackService(
+          resolvedVideo: InnerTubeResolvedAudio(
+            videoId: 'foundUOffMV',
+            uri: Uri.parse(
+              'https://rr2---sn-test.googlevideo.com/videoplayback?id=foundUOffMV&itag=136',
+            ),
+            headers: const {'User-Agent': 'com.google.android.youtube/19.29.37'},
+            profile: InnerTubeClientRegistry.androidSdkless,
+            format: InnerTubeAudioFormat(
+              source: InnerTubeFormatSource.adaptiveFormats,
+              itag: 136,
+              uri: Uri.parse(
+                'https://rr2---sn-test.googlevideo.com/videoplayback?id=foundUOffMV&itag=136',
+              ),
+              mimeType: 'video/mp4',
+              container: 'mp4',
+              codecs: const ['avc1.4d401f'],
+              bitrate: 1850000,
+              videoWidth: 1280,
+              videoHeight: 720,
+              qualityLabel: '720p',
+            ),
+            expiresAt: DateTime.now().add(const Duration(hours: 4)),
+            resolutionElapsed: const Duration(milliseconds: 85),
+            probe: const InnerTubeStreamProbe(
+              statusCode: 206,
+              elapsed: Duration(milliseconds: 25),
+              probedOffset: 0,
+              receivedBytes: 32768,
+              contentLength: 18000000,
+            ),
+          ),
+        );
+
+        final fakeCatalog = _FakeVideoCatalog(
+          videos: [
+            InnerTubeSong(
+              videoId: 'topicArt001',
+              title: 'Found U (Official Audio)',
+              artists: const ['DIMMI - Topic'],
+            ),
+            InnerTubeSong(
+              videoId: 'foundUOffMV',
+              title: 'DIMMI & Zeeba - Found U (Official Music Video)',
+              artists: const ['Armada Music TV'],
+            ),
+          ],
+        );
+
+        final resolver = VideoPreviewResolver(
+          fetchJson: (_) async => {'results': []},
+          innerTubePlayback: fakePlayback,
+          catalog: fakeCatalog,
+        );
+
+        final clips = await resolver.resolveOfficialYouTubeVideosForTrack(
+          title: 'Found U',
+          artist: 'Dimmi, Zeeba',
+          videoId: 'topicArt001',
+        );
+
+        expect(clips, isNotEmpty);
+        expect(clips.first.youtubeVideoId, 'foundUOffMV');
+        expect(clips.first.isFullYouTubeVideo, isTrue);
+        expect(
+          clips.first.headers['User-Agent'],
+          'com.google.android.youtube/19.29.37',
+        );
+      },
+    );
+
+    test(
       'orderPreferredInnerTubeVideos picks 720p H.264 adaptive MP4 on Wi-Fi and 480p on slow networks',
       () {
         final f360Muxed = InnerTubeAudioFormat(

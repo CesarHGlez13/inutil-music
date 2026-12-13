@@ -37,6 +37,30 @@ final trackVideoPreviewProvider = FutureProvider.autoDispose
           .resolveForTrack(title: title, artist: artist, videoId: videoId);
     });
 
+/// YouTube-first official music video candidates for Wave's real
+/// `Canción | Video` mode (returns playable stream URIs + exact InnerTube
+/// HTTP headers so playback stays synced with the audio track).
+final waveMusicVideosProvider = FutureProvider.autoDispose
+    .family<List<VideoPreviewClip>, TrackVideoPreviewRequest>((
+      ref,
+      request,
+    ) async {
+      final title = request.title.trim();
+      final artist = request.artist.trim();
+      final videoId = request.videoId?.trim();
+      if (title.isEmpty) return const <VideoPreviewClip>[];
+      final link = ref.keepAlive();
+      final timer = Timer(const Duration(minutes: 10), link.close);
+      ref.onDispose(timer.cancel);
+      return ref
+          .read(videoPreviewResolverProvider)
+          .resolveOfficialYouTubeVideosForTrack(
+            title: title,
+            artist: artist,
+            videoId: videoId,
+          );
+    });
+
 final artistVideoPreviewsProvider = FutureProvider.autoDispose
     .family<List<VideoPreviewClip>, String>((ref, artistName) async {
       final clean = artistName.trim();

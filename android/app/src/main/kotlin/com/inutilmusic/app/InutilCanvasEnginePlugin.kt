@@ -16,6 +16,8 @@ import androidx.media3.common.PlaybackParameters
 import androidx.media3.common.Player
 import androidx.media3.common.VideoSize
 import androidx.media3.common.util.UnstableApi
+import androidx.media3.datasource.DefaultDataSource
+import androidx.media3.datasource.DefaultHttpDataSource
 import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.DefaultRenderersFactory
 import androidx.media3.exoplayer.ExoPlayer
@@ -24,6 +26,7 @@ import androidx.media3.exoplayer.audio.AudioRendererEventListener
 import androidx.media3.exoplayer.audio.AudioSink
 import androidx.media3.exoplayer.mediacodec.MediaCodecSelector
 import androidx.media3.exoplayer.metadata.MetadataOutput
+import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
 import androidx.media3.exoplayer.text.TextOutput
 import io.flutter.embedding.engine.plugins.FlutterPlugin
 import io.flutter.plugin.common.BinaryMessenger
@@ -105,6 +108,8 @@ class InutilCanvasEnginePlugin :
         when (call.method) {
             "create" -> handleCreate(call, result)
             "setPlaying" -> handleSetPlaying(call, result)
+            "seekTo" -> handleSeekTo(call, result)
+            "getPosition" -> handleGetPosition(call, result)
             "dispose" -> handleDispose(call, result)
             else -> result.notImplemented()
         }
@@ -139,6 +144,16 @@ class InutilCanvasEnginePlugin :
         val startOffsetMs = (call.argument<Number>("startOffsetMs")?.toLong() ?: 0L).coerceAtLeast(0L)
         val durationHintMs = (call.argument<Number>("durationHintMs")?.toLong() ?: 0L).coerceAtLeast(0L)
         val shouldPlay = call.argument<Boolean>("playing") ?: true
+        val looping = call.argument<Boolean>("looping") ?: true
+        val allowShortStartOffset = call.argument<Boolean>("allowShortStartOffset") ?: false
+        val rawHeaders = call.argument<Map<*, *>>("headers")
+        val headers = buildMap<String, String> {
+            rawHeaders?.forEach { (k, v) ->
+                if (k is String && v is String && k.isNotBlank() && v.isNotBlank()) {
+                    put(k, v)
+                }
+            }
+        }
 
         val producer = registry.createSurfaceProducer()
         val textureId = producer.id()
@@ -151,9 +166,12 @@ class InutilCanvasEnginePlugin :
             mainHandler = mainHandler,
             surfaceProducer = producer,
             uri = uri,
+            headers = headers,
             startOffsetMs = startOffsetMs,
             durationHintMs = durationHintMs,
             initialPlaying = shouldPlay,
+            looping = looping,
+            allowShortStartOffset = allowShortStartOffset,
             onEvent = { payload -> emitEvent(payload) },
         )
         players.put(playerId, instance)
@@ -176,6 +194,25 @@ class InutilCanvasEnginePlugin :
             players.get(playerId)?.setDesiredPlaying(playing)
         }
         result.success(null)
+    }
+
+    private fun handleSeekTo(call: MethodCall, result: MethodChannel.Result) {
+        val playerId = (call.argument<Number>("playerId"))?.toLong()
+        val positionMs = (call.argument<Number>("positionMs")?.toLong() ?: 0L).coerceAtLeast(0L)
+        if (playerId != null) {
+            players.get(playerId)?.seekTo(positionMs)
+        }
+        result.success(null)
+    }
+
+    private fun handleGetPosition(call: MethodCall, result: MethodChannel.Result) {
+        val playerId = (call.argument<Number>("playerId"))?.toLong()
+        val pos = if (playerId != null) {
+            players.get(playerId)?.currentPositionMs() ?: 0L
+        } else {
+            0L
+        }
+        result.success(pos)
     }
 
     private fun handleDispose(call: MethodCall, result: MethodChannel.Result) {
@@ -285,9 +322,12 @@ private class CanvasPlayerInstance(
     private val mainHandler: Handler,
     private val surfaceProducer: TextureRegistry.SurfaceProducer,
     uri: String,
+    headers: Map<String, String>,
     private val startOffsetMs: Long,
     private val durationHintMs: Long,
     initialPlaying: Boolean,
+    private val looping: Boolean,
+    private val allowShortStartOffset: Boolean,
     private val onEvent: (Map<String, Any?>) -> Unit,
 ) : TextureRegistry.SurfaceProducer.Callback, Player.Listener {
 
@@ -342,14 +382,31 @@ private class CanvasPlayerInstance(
                 .build()
         }
 
-        exoPlayer = ExoPlayer.Builder(context, VideoOnlyRenderersFactory(context))
+        val builder = ExoPlayer.Builder(context, VideoOnlyRenderersFactory(context))
             .setPlaybackLooper(playbackLooper)
             .setLoadControl(loadControl)
             .setAudioAttributes(AudioAttributes.DEFAULT, /* handleAudioFocus = */ false)
             .setHandleAudioBecomingNoisy(false)
             .setWakeMode(C.WAKE_MODE_NONE)
             .setVideoScalingMode(C.VIDEO_SCALING_MODE_SCALE_TO_FIT_WITH_CROPPING)
-            .build()
+
+        if (!isLocalFile && headers.isNotEmpty()) {
+            val userAgent = headers.entries.firstOrNull {
+                it.key.equals("user-agent", ignoreCase = true)
+            }?.value
+            val httpFactory = DefaultHttpDataSource.Factory()
+                .setAllowCrossProtocolRedirects(true)
+                .setConnectTimeoutMs(10_000)
+                .setReadTimeoutMs(15_000)
+                .setDefaultRequestProperties(headers)
+            if (!userAgent.isNullOrBlank()) {
+                httpFactory.setUserAgent(userAgent)
+            }
+            val dataSourceFactory = DefaultDataSource.Factory(context, httpFactory)
+            builder.setMediaSourceFactory(DefaultMediaSourceFactory(dataSourceFactory))
+        }
+
+        exoPlayer = builder.build()
 
         exoPlayer.volume = 0f
         exoPlayer.trackSelectionParameters = exoPlayer.trackSelectionParameters
@@ -359,7 +416,7 @@ private class CanvasPlayerInstance(
             .setTrackTypeDisabled(C.TRACK_TYPE_METADATA, true)
             .build()
 
-        exoPlayer.repeatMode = Player.REPEAT_MODE_ALL
+        exoPlayer.repeatMode = if (looping) Player.REPEAT_MODE_ALL else Player.REPEAT_MODE_OFF
         exoPlayer.addListener(this)
 
         surfaceProducer.setCallback(this)
@@ -402,6 +459,22 @@ private class CanvasPlayerInstance(
         }
     }
 
+    fun seekTo(positionMs: Long) {
+        if (disposed) return
+        val dur = exoPlayer.duration
+        val clamped = if (dur > 1_000L) {
+            positionMs.coerceIn(0L, (dur - 400L).coerceAtLeast(0L))
+        } else {
+            positionMs.coerceAtLeast(0L)
+        }
+        exoPlayer.seekTo(clamped)
+    }
+
+    fun currentPositionMs(): Long {
+        if (disposed) return 0L
+        return exoPlayer.currentPosition.coerceAtLeast(0L)
+    }
+
     override fun onSurfaceAvailable() {
         if (disposed || !needsSurface) return
         val surface = surfaceProducer.surface
@@ -423,6 +496,19 @@ private class CanvasPlayerInstance(
             introSeekDispatched = true
             val rawDuration = exoPlayer.duration
             val effectiveDuration = if (rawDuration > 1L) rawDuration else durationHintMs
+            if (allowShortStartOffset) {
+                val targetMs = if (effectiveDuration > 1_000L) {
+                    startOffsetMs.coerceIn(0L, (effectiveDuration - 500L).coerceAtLeast(0L))
+                } else {
+                    startOffsetMs
+                }
+                if (exoPlayer.isCurrentMediaItemSeekable && targetMs > 0L) {
+                    exoPlayer.seekTo(targetMs)
+                }
+                introSettled = true
+                maybePublishReady()
+                return
+            }
             if (effectiveDuration in 1L..(startOffsetMs + 2_000L)) {
                 emitError("Artwork clip is shorter than its intro")
                 return

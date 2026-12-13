@@ -26,6 +26,8 @@ class VideoPreviewClip {
     this.tags = const <String>[],
     this.duration,
     this.youtubeVideoId,
+    this.headers = const <String, String>{},
+    this.isFullYouTubeVideo = false,
   });
 
   final Uri videoUrl;
@@ -40,6 +42,14 @@ class VideoPreviewClip {
   /// InnerTube (used by `POST /v1/media/contribute` so the server never
   /// receives ephemeral signed `googlevideo.com` URLs).
   final String? youtubeVideoId;
+
+  /// HTTP headers (e.g. InnerTube client `User-Agent`) required by signed
+  /// `googlevideo.com` streams so ExoPlayer never hits HTTP 403.
+  final Map<String, String> headers;
+
+  /// True when [videoUrl] is a full-length YouTube music video (supports
+  /// exact timestamp synchronization with the audio track).
+  final bool isFullYouTubeVideo;
 
   @override
   bool operator ==(Object other) =>
@@ -375,6 +385,8 @@ class VideoPreviewResolver {
                   duration: ytResult.format.approxDuration,
                   tags: const ['#youtube', '#video canvas'],
                   youtubeVideoId: candidateId,
+                  headers: ytResult.headers,
+                  isFullYouTubeVideo: true,
                 );
                 break;
               }
@@ -401,6 +413,220 @@ class VideoPreviewResolver {
       }
       return resolved;
     });
+  }
+
+  final Map<String, _CachedResult<List<VideoPreviewClip>>> _ytVideosCache = {};
+  final Map<String, Future<List<VideoPreviewClip>>> _ytVideosInFlight = {};
+
+  /// Resolves the full-length official YouTube music video(s) for Wave's real
+  /// `Canción | Video` switcher (YouTube-first, returning up to 3 playable
+  /// candidates with their exact InnerTube HTTP headers so playback can
+  /// synchronize timestamps with the audio engine and fail over cleanly).
+  Future<List<VideoPreviewClip>> resolveOfficialYouTubeVideosForTrack({
+    required String title,
+    required String artist,
+    String? videoId,
+  }) async {
+    final cleanTitle = cleanVisualTrackTitle(title);
+    final cleanArtist = primaryVisualArtist(artist);
+    if (cleanTitle.isEmpty) {
+      return const <VideoPreviewClip>[];
+    }
+    final key =
+        'ytvid|${normalVisualText(cleanArtist)}|${normalVisualText(cleanTitle)}|${(videoId ?? '').trim()}';
+    final now = _clock();
+    final cached = _ytVideosCache[key];
+    if (cached != null && cached.expiresAt.isAfter(now)) {
+      return cached.value;
+    }
+    return _ytVideosInFlight.putIfAbsent(key, () async {
+      final results = <VideoPreviewClip>[];
+      try {
+        final playback = innerTubePlayback;
+        final searchCatalog = catalog;
+
+        // Score & collect YouTube video candidates prioritizing real Official
+        // Music Videos over static Topic/Audio art tracks.
+        final scored = <(String id, int score, String ytTitle, String? thumb)>[];
+        final seenIds = <String>{};
+
+        void consider(
+          String? rawId,
+          int score, {
+          String ytTitle = '',
+          String? thumb,
+        }) {
+          final trimmed = rawId?.trim() ?? '';
+          if (trimmed.isEmpty) return;
+          final extracted = InnerTubeVideoId.extract(trimmed)?.value ?? trimmed;
+          if (extracted.isEmpty || !seenIds.add(extracted)) return;
+          scored.add((extracted, score, ytTitle, thumb));
+        }
+
+        if (searchCatalog != null && playback != null) {
+          Future<void> queryYouTube(String query) async {
+            try {
+              final hits = await searchCatalog.searchVideos(query, limit: 8);
+              for (final hit in hits) {
+                final titleMatch = _matchesYouTubeVideoTitle(
+                  requestedTitle: cleanTitle,
+                  requestedArtist: artist,
+                  youtubeTitle: hit.title,
+                );
+                if (!titleMatch) continue;
+
+                final artistInChannel = _matchesYouTubeVideoArtist(
+                  artist,
+                  hit.artists,
+                );
+                // Official music videos are very frequently hosted on record
+                // label channels (Armada Music, Spinnin' Records, VEVO, Sony,
+                // Fonovisa, etc.) where the artist appears in the video title
+                // ("DIMMI & Zeeba - Found U (Official Music Video)").
+                final artistInTitle = _titleMentionsArtist(
+                  youtubeTitle: hit.title,
+                  requestedArtist: artist,
+                );
+                if (cleanArtist.isNotEmpty &&
+                    !artistInChannel &&
+                    !artistInTitle) {
+                  continue;
+                }
+
+                final lower = hit.title.toLowerCase();
+                final chanLower = hit.artists.join(' ').toLowerCase();
+                var score = 50;
+                if (artistInChannel) score += 20;
+                if (artistInTitle) score += 15;
+                if (lower.contains('official music video') ||
+                    lower.contains('video oficial') ||
+                    lower.contains('official video') ||
+                    lower.contains('music video')) {
+                  score += 35;
+                } else if (lower.contains('visualizer') ||
+                    lower.contains('video')) {
+                  score += 12;
+                }
+                if (lower.contains('official audio') ||
+                    lower.contains('audio') ||
+                    lower.contains('lyric') ||
+                    lower.contains('letra')) {
+                  score -= 25;
+                }
+                if (chanLower.contains(' - topic') ||
+                    chanLower.endsWith('topic')) {
+                  score -= 35;
+                }
+                consider(
+                  hit.videoId,
+                  score,
+                  ytTitle: hit.title,
+                  thumb: hit.thumbnailUrl,
+                );
+              }
+            } catch (_) {}
+          }
+
+          final qBase = cleanArtist.isEmpty
+              ? cleanTitle
+              : '$cleanTitle $cleanArtist';
+          await queryYouTube('$qBase official music video');
+          if (scored.isEmpty) {
+            await queryYouTube('$qBase video oficial');
+          }
+          if (scored.isEmpty) {
+            await queryYouTube(qBase);
+          }
+        }
+
+        scored.sort((a, b) => b.$2.compareTo(a.$2));
+
+        // Always include the playing track's own YouTube videoId as final
+        // YouTube candidate (useful when the user already played a YouTube
+        // video directly).
+        consider(videoId, 1, ytTitle: title);
+
+        if (playback != null) {
+          for (final cand in scored.take(4)) {
+            if (results.length >= 3) break;
+            try {
+              InnerTubeResolvedAudio? ytResult;
+              try {
+                ytResult = await playback.resolveVideo(cand.$1);
+              } catch (_) {
+                final fallback = await playback.resolve(
+                  cand.$1,
+                  requireAudioOnly: false,
+                );
+                if (!fallback.format.isAudioOnly) {
+                  ytResult = fallback;
+                }
+              }
+              if (ytResult != null && !ytResult.format.isAudioOnly) {
+                results.add(
+                  VideoPreviewClip(
+                    videoUrl: ytResult.uri,
+                    title: cand.$3.isNotEmpty ? cand.$3 : title,
+                    artist: artist,
+                    artworkUrl: cand.$4,
+                    duration: ytResult.format.approxDuration,
+                    tags: const ['#youtube', '#official video'],
+                    youtubeVideoId: cand.$1,
+                    headers: ytResult.headers,
+                    isFullYouTubeVideo: true,
+                  ),
+                );
+              }
+            } catch (_) {
+              // Move to next candidate.
+            }
+          }
+        }
+
+        // If YouTube returned zero video streams, fall back cleanly to our
+        // iTunes official music video preview clip resolver.
+        if (results.isEmpty && cleanArtist.isNotEmpty) {
+          final fallbackClip = await resolveForTrack(
+            title: title,
+            artist: artist,
+            videoId: videoId,
+          );
+          if (fallbackClip != null) {
+            results.add(fallbackClip);
+          }
+        }
+      } catch (_) {
+      } finally {
+        _ytVideosInFlight.remove(key);
+      }
+
+      final unmodifiable = List<VideoPreviewClip>.unmodifiable(results);
+      _putCache(
+        _ytVideosCache,
+        key,
+        unmodifiable,
+        unmodifiable.isEmpty ? const Duration(seconds: 45) : _cacheTtl,
+      );
+      return unmodifiable;
+    });
+  }
+
+  static bool _titleMentionsArtist({
+    required String youtubeTitle,
+    required String requestedArtist,
+  }) {
+    final normTitle = normalVisualText(youtubeTitle);
+    if (normTitle.isEmpty) return false;
+    for (final artistPart in visualArtists(requestedArtist)) {
+      final normArtist = normalVisualText(artistPart);
+      if (normArtist.length < 3) continue;
+      if (RegExp(
+        '(?:^|\\s)${RegExp.escape(normArtist)}(?:\$|\\s)',
+      ).hasMatch(normTitle)) {
+        return true;
+      }
+    }
+    return false;
   }
 
   /// Resolves a vertical reel of official music-video preview clips for an artist.

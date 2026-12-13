@@ -60,6 +60,9 @@ class InutilCanvasEngine {
     required Duration startOffset,
     required Duration durationHint,
     required bool playing,
+    Map<String, String> headers = const <String, String>{},
+    bool looping = true,
+    bool allowShortStartOffset = false,
   }) async {
     // Subscribe BEFORE invoking native `create` so fast local decoders that
     // emit `ready` / `error` before the method-channel Future settles never
@@ -74,6 +77,9 @@ class InutilCanvasEngine {
         'startOffsetMs': startOffset.inMilliseconds,
         'durationHintMs': durationHint.inMilliseconds,
         'playing': playing,
+        'looping': looping,
+        'allowShortStartOffset': allowShortStartOffset,
+        if (headers.isNotEmpty) 'headers': headers,
       });
       if (result == null) {
         throw PlatformException(
@@ -105,6 +111,26 @@ class InutilCanvasEngine {
         'playing': playing,
       });
     } catch (_) {}
+  }
+
+  static Future<void> seekTo(int playerId, Duration position) async {
+    try {
+      await _method.invokeMethod<void>('seekTo', {
+        'playerId': playerId,
+        'positionMs': position.inMilliseconds.clamp(0, 1 << 30),
+      });
+    } catch (_) {}
+  }
+
+  static Future<Duration> getPosition(int playerId) async {
+    try {
+      final ms = await _method.invokeMethod<num>('getPosition', {
+        'playerId': playerId,
+      });
+      return Duration(milliseconds: (ms?.toInt() ?? 0).clamp(0, 1 << 30));
+    } catch (_) {
+      return Duration.zero;
+    }
   }
 
   static Future<void> disposePlayer(int playerId) async {
@@ -173,6 +199,16 @@ class InutilCanvasController {
   Future<void> setPlaying(bool playing) async {
     if (_disposed) return;
     await InutilCanvasEngine.setPlaying(playerId, playing);
+  }
+
+  Future<void> seekTo(Duration position) async {
+    if (_disposed) return;
+    await InutilCanvasEngine.seekTo(playerId, position);
+  }
+
+  Future<Duration> getPosition() async {
+    if (_disposed) return Duration.zero;
+    return InutilCanvasEngine.getPosition(playerId);
   }
 
   Future<void> dispose() async {

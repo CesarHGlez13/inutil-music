@@ -3,15 +3,18 @@ import 'dart:async';
 import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import 'package:video_player/video_player.dart';
+import 'package:video_player_platform_interface/video_player_platform_interface.dart';
 
 import '../../../../services/player/player_service.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
+import '../../../../services/video_preview/video_preview_resolver.dart';
 import '../../../../services/youtube_music/playback/innertube_video_id.dart';
 import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/music_providers.dart';
 import '../providers/spotify_canvas_provider.dart';
 import '../providers/video_preview_provider.dart';
-import '../widgets/spotify_canvas_video.dart';
+import '../widgets/inutil_canvas_engine.dart';
 import 'skin_data_bridge.dart';
 import 'skin_now_playing.dart';
 
@@ -57,6 +60,18 @@ class _YouTubeMusicNowPlayingState
     extends ConsumerState<YouTubeMusicNowPlaying> {
   _WaveSheetTab _sheetTab = _WaveSheetTab.none;
   bool _videoMode = false;
+  int _seekRevision = 0;
+  Duration _seekTarget = Duration.zero;
+
+  Future<void> _seekAndSync(Duration target) async {
+    if (mounted) {
+      setState(() {
+        _seekTarget = target;
+        _seekRevision++;
+      });
+    }
+    await widget.actions.seek(target);
+  }
 
   @override
   void didUpdateWidget(covariant YouTubeMusicNowPlaying oldWidget) {
@@ -345,6 +360,10 @@ class _YouTubeMusicNowPlayingState
                               artworkFallback: widget.artworkFallback,
                               visible: widget.visible,
                               isPlaying: isPlaying,
+                              seekRevision: _seekRevision,
+                              seekTarget: _seekTarget,
+                              onTogglePlayPause: widget.actions.togglePlayPause,
+                              onSeek: _seekAndSync,
                               onSwitchToSong: () {
                                 HapticFeedback.selectionClick();
                                 setState(() => _videoMode = false);
@@ -553,7 +572,7 @@ class _YouTubeMusicNowPlayingState
                     _WaveExpandableSeekBar(
                       position: position,
                       duration: snap?.duration,
-                      onSeek: widget.actions.seek,
+                      onSeek: _seekAndSync,
                     ),
                     const SizedBox(height: 8),
                     Row(
@@ -761,16 +780,22 @@ class _WaveSongVideoPill extends StatelessWidget {
 }
 
 /// Real 16:9 widescreen music video stage for Wave's `Canción | Video` toggle.
-/// Resolves the track's verified official YouTube music video (via
-/// [trackVideoPreviewProvider]) and falls back cleanly to Apple animated
-/// artwork or Spotify Canvas without ever interrupting audio playback.
-class _WaveVideoStage extends ConsumerWidget {
+/// Resolves YouTube official music videos FIRST (via [waveMusicVideosProvider])
+/// with exact InnerTube HTTP headers, hardware video-only decoding (zero audio
+/// interference), real timestamp synchronization (`position` + `seekTo`),
+/// automatic candidate failover, tap controls (`-10s` / Play / `+10s`), and
+/// landscape fullscreen mode — matching official YouTube Music behavior.
+class _WaveVideoStage extends ConsumerStatefulWidget {
   const _WaveVideoStage({
     required this.snapshot,
     required this.artworkSource,
     required this.artworkFallback,
     required this.visible,
     required this.isPlaying,
+    required this.seekRevision,
+    required this.seekTarget,
+    required this.onTogglePlayPause,
+    required this.onSeek,
     required this.onSwitchToSong,
     super.key,
   });
@@ -780,33 +805,112 @@ class _WaveVideoStage extends ConsumerWidget {
   final String? artworkFallback;
   final bool visible;
   final bool isPlaying;
+  final int seekRevision;
+  final Duration seekTarget;
+  final Future<void> Function() onTogglePlayPause;
+  final Future<void> Function(Duration) onSeek;
   final VoidCallback onSwitchToSong;
 
   @override
-  Widget build(BuildContext context, WidgetRef ref) {
-    final snap = snapshot;
+  ConsumerState<_WaveVideoStage> createState() => _WaveVideoStageState();
+}
+
+class _WaveVideoStageState extends ConsumerState<_WaveVideoStage> {
+  String _lastTrackKey = '';
+  int _candidateIndex = 0;
+  bool _decoderReady = false;
+  bool _overlayVisible = false;
+  Timer? _overlayTimer;
+
+  @override
+  void dispose() {
+    _overlayTimer?.cancel();
+    super.dispose();
+  }
+
+  void _toggleOverlay() {
+    _overlayTimer?.cancel();
+    setState(() => _overlayVisible = !_overlayVisible);
+    if (_overlayVisible) {
+      _overlayTimer = Timer(const Duration(seconds: 3), () {
+        if (mounted) setState(() => _overlayVisible = false);
+      });
+    }
+  }
+
+  void _keepOverlayAlive() {
+    _overlayTimer?.cancel();
+    _overlayTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _overlayVisible = false);
+    });
+  }
+
+  Future<void> _seekBy(Duration delta) async {
+    _keepOverlayAlive();
+    final snap = widget.snapshot;
+    final current = snap?.position ?? Duration.zero;
+    final total = snap?.duration;
+    var next = current + delta;
+    if (next < Duration.zero) next = Duration.zero;
+    if (total != null && total > Duration.zero && next > total) {
+      next = total;
+    }
+    HapticFeedback.selectionClick();
+    await widget.onSeek(next);
+  }
+
+  Future<void> _openFullscreen(VideoPreviewClip clip) async {
+    _overlayTimer?.cancel();
+    if (mounted) setState(() => _overlayVisible = false);
+    await Navigator.of(context).push<void>(
+      MaterialPageRoute<void>(
+        fullscreenDialog: true,
+        builder: (_) => _WaveFullscreenVideoPage(
+          clip: clip,
+          artworkSource: widget.artworkSource,
+          artworkFallback: widget.artworkFallback,
+          onTogglePlayPause: widget.onTogglePlayPause,
+          onSeek: widget.onSeek,
+        ),
+      ),
+    );
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final snap = widget.snapshot;
     final title = (snap?.title ?? '').trim();
     final artist = (snap?.artist ?? '').trim();
     final extractedVideoId =
         InnerTubeVideoId.extract(snap?.trackId ?? '')?.value ??
         InnerTubeVideoId.extract(snap?.sourceUrl ?? '')?.value ??
         snap?.trackId;
+    final trackKey = '${extractedVideoId ?? ''}|$title|$artist';
+    if (trackKey != _lastTrackKey) {
+      _lastTrackKey = trackKey;
+      _candidateIndex = 0;
+      _decoderReady = false;
+    }
 
-    Uri? videoUrl;
+    final candidates = <VideoPreviewClip>[];
     var loading = false;
 
-    if (visible && title.isNotEmpty) {
-      final previewAsync = ref.watch(
-        trackVideoPreviewProvider((
+    if (widget.visible && title.isNotEmpty) {
+      final ytAsync = ref.watch(
+        waveMusicVideosProvider((
           title: title,
           artist: artist,
           videoId: extractedVideoId,
         )),
       );
-      videoUrl = previewAsync.value?.videoUrl;
-      loading = previewAsync.isLoading;
+      final ytList = ytAsync.asData?.value;
+      if (ytList != null && ytList.isNotEmpty) {
+        candidates.addAll(ytList);
+      } else if (ytAsync.isLoading) {
+        loading = true;
+      }
 
-      if (videoUrl == null && !previewAsync.isLoading) {
+      if (candidates.isEmpty && !ytAsync.isLoading) {
         final appleAsync = ref.watch(
           appleAnimatedArtworkUrlProvider((
             title: title,
@@ -815,13 +919,21 @@ class _WaveVideoStage extends ConsumerWidget {
             preferVertical: false,
           )),
         );
-        videoUrl = appleAsync.value;
-        if (appleAsync.isLoading) {
+        final appleUrl = appleAsync.asData?.value;
+        if (appleUrl != null) {
+          candidates.add(
+            VideoPreviewClip(
+              videoUrl: appleUrl,
+              title: title,
+              artist: artist,
+            ),
+          );
+        } else if (appleAsync.isLoading) {
           loading = true;
         }
       }
 
-      if (videoUrl == null && !loading) {
+      if (candidates.isEmpty && !loading) {
         final canvasAsync = ref.watch(
           spotifyCanvasUrlProvider(
             SpotifyCanvasTrack(
@@ -831,100 +943,99 @@ class _WaveVideoStage extends ConsumerWidget {
             ),
           ),
         );
-        videoUrl = canvasAsync.value;
-        if (canvasAsync.isLoading) {
+        final canvasUrl = canvasAsync.asData?.value;
+        if (canvasUrl != null) {
+          candidates.add(
+            VideoPreviewClip(
+              videoUrl: canvasUrl,
+              title: title,
+              artist: artist,
+            ),
+          );
+        } else if (canvasAsync.isLoading) {
           loading = true;
         }
       }
     }
 
+    final activeClip =
+        candidates.isNotEmpty && _candidateIndex < candidates.length
+        ? candidates[_candidateIndex]
+        : null;
+    final showSpinner =
+        loading || (activeClip != null && !_decoderReady && widget.visible);
+    final unavailable = !loading && activeClip == null;
+
     return AspectRatio(
       aspectRatio: 16 / 9,
-      child: Container(
-        color: Colors.black,
-        child: Stack(
-          fit: StackFit.expand,
-          children: [
-            // Soft cover backdrop visible while video buffers or if unavailable
-            Opacity(
-              opacity: videoUrl != null ? 0.25 : 0.45,
-              child: SkinArtwork(
-                source: artworkSource,
-                fallbackSource: artworkFallback,
-                borderRadius: 0,
-                cacheWidth: 960,
-              ),
-            ),
-            if (videoUrl != null)
-              SpotifyCanvasVideo(
-                key: ValueKey('wave-video-${snap?.trackId ?? title}-$videoUrl'),
-                url: videoUrl,
-                isPlaying: isPlaying && visible,
-                identity: 'wave-video:${snap?.trackId ?? title}',
-                coverPath: artworkSource,
-              ),
-            if (loading && videoUrl == null)
-              Center(
-                child: Container(
-                  padding: const EdgeInsets.symmetric(
-                    horizontal: 14,
-                    vertical: 10,
-                  ),
-                  decoration: BoxDecoration(
-                    color: Colors.black.withValues(alpha: 0.62),
-                    borderRadius: BorderRadius.circular(999),
-                  ),
-                  child: const Row(
-                    mainAxisSize: MainAxisSize.min,
-                    children: [
-                      SizedBox(
-                        width: 15,
-                        height: 15,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      ),
-                      SizedBox(width: 9),
-                      Text(
-                        'Cargando video...',
-                        style: TextStyle(
-                          color: Colors.white,
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ],
+      child: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: activeClip != null ? _toggleOverlay : null,
+        child: Container(
+          color: Colors.black,
+          child: Stack(
+            fit: StackFit.expand,
+            children: [
+              // Subtle blurred/dim cover backdrop only until the first video frame renders
+              if (!_decoderReady)
+                Opacity(
+                  opacity: 0.34,
+                  child: SkinArtwork(
+                    source: widget.artworkSource,
+                    fallbackSource: widget.artworkFallback,
+                    borderRadius: 0,
+                    cacheWidth: 720,
                   ),
                 ),
-              )
-            else if (!loading && videoUrl == null)
-              Center(
-                child: GestureDetector(
-                  onTap: onSwitchToSong,
+              if (activeClip != null)
+                _WaveSyncedVideoSurface(
+                  key: ValueKey(
+                    'wave-synced-${activeClip.youtubeVideoId ?? ''}-${activeClip.videoUrl}',
+                  ),
+                  clip: activeClip,
+                  position: snap?.position ?? Duration.zero,
+                  duration: snap?.duration ?? activeClip.duration ?? Duration.zero,
+                  isPlaying: widget.isPlaying && widget.visible,
+                  seekRevision: widget.seekRevision,
+                  seekTarget: widget.seekTarget,
+                  onReadyChanged: (ready) {
+                    if (mounted && _decoderReady != ready) {
+                      setState(() => _decoderReady = ready);
+                    }
+                  },
+                  onError: () {
+                    if (!mounted) return;
+                    setState(() {
+                      _decoderReady = false;
+                      _candidateIndex++;
+                    });
+                  },
+                ),
+              if (showSpinner)
+                Center(
                   child: Container(
                     padding: const EdgeInsets.symmetric(
-                      horizontal: 16,
-                      vertical: 10,
+                      horizontal: 14,
+                      vertical: 9,
                     ),
                     decoration: BoxDecoration(
-                      color: Colors.black.withValues(alpha: 0.68),
+                      color: Colors.black.withValues(alpha: 0.66),
                       borderRadius: BorderRadius.circular(999),
-                      border: Border.all(
-                        color: Colors.white.withValues(alpha: 0.16),
-                      ),
                     ),
                     child: const Row(
                       mainAxisSize: MainAxisSize.min,
                       children: [
-                        Icon(
-                          Icons.videocam_off_outlined,
-                          color: Colors.white70,
-                          size: 18,
+                        SizedBox(
+                          width: 15,
+                          height: 15,
+                          child: CircularProgressIndicator(
+                            strokeWidth: 2,
+                            color: Colors.white,
+                          ),
                         ),
-                        SizedBox(width: 8),
+                        SizedBox(width: 9),
                         Text(
-                          'Sin video disponible · Volver a Canción',
+                          'Cargando video...',
                           style: TextStyle(
                             color: Colors.white,
                             fontSize: 12.5,
@@ -934,8 +1045,619 @@ class _WaveVideoStage extends ConsumerWidget {
                       ],
                     ),
                   ),
+                )
+              else if (unavailable)
+                Center(
+                  child: GestureDetector(
+                    onTap: widget.onSwitchToSong,
+                    child: Container(
+                      padding: const EdgeInsets.symmetric(
+                        horizontal: 16,
+                        vertical: 10,
+                      ),
+                      decoration: BoxDecoration(
+                        color: Colors.black.withValues(alpha: 0.72),
+                        borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.16),
+                        ),
+                      ),
+                      child: const Row(
+                        mainAxisSize: MainAxisSize.min,
+                        children: [
+                          Icon(
+                            Icons.videocam_off_outlined,
+                            color: Colors.white70,
+                            size: 18,
+                          ),
+                          SizedBox(width: 8),
+                          Text(
+                            'Sin video disponible · Volver a Canción',
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+              // Official YouTube Music tap-to-reveal video overlay controls
+              if (activeClip != null && _decoderReady)
+                IgnorePointer(
+                  ignoring: !_overlayVisible,
+                  child: AnimatedOpacity(
+                    opacity: _overlayVisible ? 1.0 : 0.0,
+                    duration: const Duration(milliseconds: 180),
+                    child: Container(
+                      color: Colors.black.withValues(alpha: 0.42),
+                      child: Stack(
+                        children: [
+                          Center(
+                            child: Row(
+                              mainAxisSize: MainAxisSize.min,
+                              children: [
+                                IconButton(
+                                  onPressed: () =>
+                                      unawaited(_seekBy(const Duration(seconds: -10))),
+                                  icon: const Icon(
+                                    Icons.replay_10_rounded,
+                                    color: Colors.white,
+                                    size: 32,
+                                  ),
+                                ),
+                                const SizedBox(width: 18),
+                                Material(
+                                  color: Colors.black.withValues(alpha: 0.52),
+                                  shape: const CircleBorder(),
+                                  child: InkWell(
+                                    customBorder: const CircleBorder(),
+                                    onTap: () {
+                                      _keepOverlayAlive();
+                                      HapticFeedback.lightImpact();
+                                      unawaited(widget.onTogglePlayPause());
+                                    },
+                                    child: SizedBox(
+                                      width: 54,
+                                      height: 54,
+                                      child: Icon(
+                                        widget.isPlaying
+                                            ? Icons.pause_rounded
+                                            : Icons.play_arrow_rounded,
+                                        color: Colors.white,
+                                        size: 34,
+                                      ),
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 18),
+                                IconButton(
+                                  onPressed: () =>
+                                      unawaited(_seekBy(const Duration(seconds: 10))),
+                                  icon: const Icon(
+                                    Icons.forward_10_rounded,
+                                    color: Colors.white,
+                                    size: 32,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                          Positioned(
+                            right: 6,
+                            bottom: 4,
+                            child: IconButton(
+                              tooltip: 'Pantalla completa',
+                              onPressed: () =>
+                                  unawaited(_openFullscreen(activeClip)),
+                              icon: const Icon(
+                                Icons.fullscreen_rounded,
+                                color: Colors.white,
+                                size: 26,
+                              ),
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+                ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Hardware-accelerated video-only texture surface synced to the active audio
+/// track (`startOffset`, `seekTo`, gentle drift correction, and HTTP headers).
+/// Always displays the decoded frame as soon as ready (even while paused).
+class _WaveSyncedVideoSurface extends StatefulWidget {
+  const _WaveSyncedVideoSurface({
+    required this.clip,
+    required this.position,
+    required this.duration,
+    required this.isPlaying,
+    required this.seekRevision,
+    required this.seekTarget,
+    required this.onReadyChanged,
+    required this.onError,
+    super.key,
+  });
+
+  final VideoPreviewClip clip;
+  final Duration position;
+  final Duration duration;
+  final bool isPlaying;
+  final int seekRevision;
+  final Duration seekTarget;
+  final ValueChanged<bool> onReadyChanged;
+  final VoidCallback onError;
+
+  @override
+  State<_WaveSyncedVideoSurface> createState() =>
+      _WaveSyncedVideoSurfaceState();
+}
+
+class _WaveSyncedVideoSurfaceState extends State<_WaveSyncedVideoSurface> {
+  InutilCanvasController? _native;
+  VideoPlayerController? _fallback;
+  Timer? _syncTimer;
+  bool _ready = false;
+  int _generation = 0;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(_open());
+  }
+
+  @override
+  void didUpdateWidget(covariant _WaveSyncedVideoSurface oldWidget) {
+    super.didUpdateWidget(oldWidget);
+    if (oldWidget.clip.videoUrl != widget.clip.videoUrl) {
+      unawaited(_open());
+      return;
+    }
+    if (oldWidget.isPlaying != widget.isPlaying) {
+      unawaited(_setPlaying(widget.isPlaying));
+    }
+    if (oldWidget.seekRevision != widget.seekRevision &&
+        widget.clip.isFullYouTubeVideo) {
+      unawaited(_seekTo(widget.seekTarget));
+    }
+  }
+
+  Future<void> _setPlaying(bool playing) async {
+    final native = _native;
+    if (native != null && !native.isDisposed) {
+      await native.setPlaying(playing);
+      return;
+    }
+    final fb = _fallback;
+    if (fb != null && fb.value.isInitialized) {
+      if (playing) {
+        await fb.play();
+      } else {
+        await fb.pause();
+      }
+    }
+  }
+
+  Future<void> _seekTo(Duration pos) async {
+    final native = _native;
+    if (native != null && !native.isDisposed) {
+      await native.seekTo(pos);
+      return;
+    }
+    final fb = _fallback;
+    if (fb != null && fb.value.isInitialized) {
+      await fb.seekTo(pos);
+    }
+  }
+
+  void _startDriftSync() {
+    _syncTimer?.cancel();
+    if (!widget.clip.isFullYouTubeVideo) return;
+    _syncTimer = Timer.periodic(const Duration(milliseconds: 2500), (_) async {
+      if (!mounted || !_ready || !widget.isPlaying) return;
+      final audioPos = widget.position;
+      if (audioPos <= Duration.zero) return;
+      final native = _native;
+      if (native != null && !native.isDisposed) {
+        final videoPos = await native.getPosition();
+        if (!mounted || native.isDisposed) return;
+        final diffMs = (videoPos - audioPos).inMilliseconds.abs();
+        if (diffMs > 1500) {
+          await native.seekTo(audioPos);
+        }
+        return;
+      }
+      final fb = _fallback;
+      if (fb != null && fb.value.isInitialized) {
+        final diffMs = (fb.value.position - audioPos).inMilliseconds.abs();
+        if (diffMs > 1500) {
+          await fb.seekTo(audioPos);
+        }
+      }
+    });
+  }
+
+  Future<void> _open() async {
+    final gen = ++_generation;
+    _syncTimer?.cancel();
+    final prevNative = _native;
+    final prevFallback = _fallback;
+    _native = null;
+    _fallback = null;
+    if (_ready) {
+      _ready = false;
+      widget.onReadyChanged(false);
+    }
+    if (prevFallback != null) unawaited(prevFallback.dispose());
+    if (prevNative != null) {
+      await prevNative.dispose();
+      if (!mounted || gen != _generation) return;
+    }
+
+    final initialOffset = widget.clip.isFullYouTubeVideo
+        ? widget.position
+        : Duration.zero;
+
+    if (InutilCanvasEngine.shouldUseNativeAndroidEngine(
+      VideoPlayerPlatform.instance,
+    )) {
+      try {
+        final controller = await InutilCanvasEngine.create(
+          uri: widget.clip.videoUrl,
+          headers: widget.clip.headers,
+          startOffset: initialOffset,
+          durationHint: widget.duration,
+          playing: widget.isPlaying,
+          looping: !widget.clip.isFullYouTubeVideo,
+          allowShortStartOffset: true,
+        );
+        if (!mounted || gen != _generation) {
+          await controller.dispose();
+          return;
+        }
+        _native = controller;
+        controller.onReady = () {
+          if (!mounted || gen != _generation) return;
+          setState(() => _ready = true);
+          widget.onReadyChanged(true);
+          _startDriftSync();
+        };
+        controller.onSizeChanged = () {
+          if (mounted && gen == _generation) setState(() {});
+        };
+        controller.onError = () {
+          if (!mounted || gen != _generation) return;
+          widget.onError();
+        };
+        if (controller.isReady) {
+          setState(() => _ready = true);
+          widget.onReadyChanged(true);
+          _startDriftSync();
+        } else if (controller.hasFailed) {
+          widget.onError();
+        }
+      } catch (_) {
+        if (mounted && gen == _generation) widget.onError();
+      }
+      return;
+    }
+
+    // Fallback VideoPlayerController for desktop/tests
+    try {
+      final fb = VideoPlayerController.networkUrl(
+        widget.clip.videoUrl,
+        httpHeaders: widget.clip.headers,
+        videoPlayerOptions: VideoPlayerOptions(mixWithOthers: true),
+      );
+      await fb.initialize();
+      if (!mounted || gen != _generation) {
+        await fb.dispose();
+        return;
+      }
+      await fb.setVolume(0);
+      await fb.setLooping(!widget.clip.isFullYouTubeVideo);
+      if (initialOffset > Duration.zero) {
+        await fb.seekTo(initialOffset);
+      }
+      if (widget.isPlaying) {
+        await fb.play();
+      }
+      _fallback = fb;
+      setState(() => _ready = true);
+      widget.onReadyChanged(true);
+      _startDriftSync();
+    } catch (_) {
+      if (mounted && gen == _generation) widget.onError();
+    }
+  }
+
+  @override
+  void dispose() {
+    _generation++;
+    _syncTimer?.cancel();
+    final native = _native;
+    final fb = _fallback;
+    _native = null;
+    _fallback = null;
+    if (native != null) unawaited(native.dispose());
+    if (fb != null) unawaited(fb.dispose());
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final native = _native;
+    if (native != null && _ready && native.size.width > 0 && native.size.height > 0) {
+      final rot = native.rotationDegrees;
+      final swapped = rot == 90 || rot == 270;
+      final w = swapped ? native.size.height : native.size.width;
+      final h = swapped ? native.size.width : native.size.height;
+      return AnimatedOpacity(
+        opacity: _ready ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 220),
+        child: ClipRect(
+          child: FittedBox(
+            fit: BoxFit.contain,
+            child: SizedBox(
+              width: w,
+              height: h,
+              child: Texture(textureId: native.textureId),
+            ),
+          ),
+        ),
+      );
+    }
+    final fb = _fallback;
+    if (fb != null && _ready && fb.value.isInitialized) {
+      return AnimatedOpacity(
+        opacity: _ready ? 1.0 : 0.0,
+        duration: const Duration(milliseconds: 220),
+        child: FittedBox(
+          fit: BoxFit.contain,
+          child: SizedBox(
+            width: fb.value.size.width,
+            height: fb.value.size.height,
+            child: VideoPlayer(fb),
+          ),
+        ),
+      );
+    }
+    return const SizedBox.shrink();
+  }
+}
+
+/// Fullscreen landscape-capable video viewer opened from Wave's `⛶` button.
+class _WaveFullscreenVideoPage extends ConsumerStatefulWidget {
+  const _WaveFullscreenVideoPage({
+    required this.clip,
+    required this.artworkSource,
+    required this.artworkFallback,
+    required this.onTogglePlayPause,
+    required this.onSeek,
+  });
+
+  final VideoPreviewClip clip;
+  final String? artworkSource;
+  final String? artworkFallback;
+  final Future<void> Function() onTogglePlayPause;
+  final Future<void> Function(Duration) onSeek;
+
+  @override
+  ConsumerState<_WaveFullscreenVideoPage> createState() =>
+      _WaveFullscreenVideoPageState();
+}
+
+class _WaveFullscreenVideoPageState
+    extends ConsumerState<_WaveFullscreenVideoPage> {
+  bool _controlsVisible = true;
+  Timer? _hideTimer;
+  int _seekRevision = 0;
+  Duration _seekTarget = Duration.zero;
+
+  @override
+  void initState() {
+    super.initState();
+    unawaited(
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]),
+    );
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.immersiveSticky));
+    _scheduleHide();
+  }
+
+  @override
+  void dispose() {
+    _hideTimer?.cancel();
+    unawaited(
+      SystemChrome.setPreferredOrientations(const [
+        DeviceOrientation.portraitUp,
+        DeviceOrientation.portraitDown,
+        DeviceOrientation.landscapeLeft,
+        DeviceOrientation.landscapeRight,
+      ]),
+    );
+    unawaited(SystemChrome.setEnabledSystemUIMode(SystemUiMode.edgeToEdge));
+    super.dispose();
+  }
+
+  void _scheduleHide() {
+    _hideTimer?.cancel();
+    _hideTimer = Timer(const Duration(seconds: 3), () {
+      if (mounted) setState(() => _controlsVisible = false);
+    });
+  }
+
+  Future<void> _seek(Duration pos) async {
+    setState(() {
+      _seekTarget = pos;
+      _seekRevision++;
+    });
+    _scheduleHide();
+    await widget.onSeek(pos);
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final snap = ref.watch(playerControllerProvider).asData?.value;
+    final isPlaying = snap?.wantsToPlay ?? false;
+    final position = snap?.position ?? Duration.zero;
+    final duration = snap?.duration ?? widget.clip.duration ?? Duration.zero;
+
+    return Scaffold(
+      backgroundColor: Colors.black,
+      body: GestureDetector(
+        behavior: HitTestBehavior.opaque,
+        onTap: () {
+          setState(() => _controlsVisible = !_controlsVisible);
+          if (_controlsVisible) _scheduleHide();
+        },
+        child: Stack(
+          fit: StackFit.expand,
+          children: [
+            _WaveSyncedVideoSurface(
+              clip: widget.clip,
+              position: position,
+              duration: duration,
+              isPlaying: isPlaying,
+              seekRevision: _seekRevision,
+              seekTarget: _seekTarget,
+              onReadyChanged: (_) {},
+              onError: () {},
+            ),
+            IgnorePointer(
+              ignoring: !_controlsVisible,
+              child: AnimatedOpacity(
+                opacity: _controlsVisible ? 1.0 : 0.0,
+                duration: const Duration(milliseconds: 200),
+                child: Container(
+                  color: Colors.black.withValues(alpha: 0.45),
+                  child: SafeArea(
+                    child: Column(
+                      children: [
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(16, 8, 12, 0),
+                          child: Row(
+                            children: [
+                              Expanded(
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    Text(
+                                      snap?.title ?? widget.clip.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 16,
+                                        fontWeight: FontWeight.w700,
+                                      ),
+                                    ),
+                                    Text(
+                                      snap?.artist ?? widget.clip.artist,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white70,
+                                        fontSize: 13,
+                                      ),
+                                    ),
+                                  ],
+                                ),
+                              ),
+                              IconButton(
+                                onPressed: () => Navigator.of(context).pop(),
+                                icon: const Icon(
+                                  Icons.fullscreen_exit_rounded,
+                                  color: Colors.white,
+                                  size: 28,
+                                ),
+                              ),
+                            ],
+                          ),
+                        ),
+                        const Spacer(),
+                        Row(
+                          mainAxisAlignment: MainAxisAlignment.center,
+                          children: [
+                            IconButton(
+                              onPressed: () {
+                                final next = position - const Duration(seconds: 10);
+                                unawaited(
+                                  _seek(next < Duration.zero ? Duration.zero : next),
+                                );
+                              },
+                              icon: const Icon(
+                                Icons.replay_10_rounded,
+                                color: Colors.white,
+                                size: 38,
+                              ),
+                            ),
+                            const SizedBox(width: 28),
+                            Material(
+                              color: Colors.white.withValues(alpha: 0.20),
+                              shape: const CircleBorder(),
+                              child: InkWell(
+                                customBorder: const CircleBorder(),
+                                onTap: () {
+                                  _scheduleHide();
+                                  unawaited(widget.onTogglePlayPause());
+                                },
+                                child: SizedBox(
+                                  width: 64,
+                                  height: 64,
+                                  child: Icon(
+                                    isPlaying
+                                        ? Icons.pause_rounded
+                                        : Icons.play_arrow_rounded,
+                                    color: Colors.white,
+                                    size: 38,
+                                  ),
+                                ),
+                              ),
+                            ),
+                            const SizedBox(width: 28),
+                            IconButton(
+                              onPressed: () {
+                                var next = position + const Duration(seconds: 10);
+                                if (duration > Duration.zero && next > duration) {
+                                  next = duration;
+                                }
+                                unawaited(_seek(next));
+                              },
+                              icon: const Icon(
+                                Icons.forward_10_rounded,
+                                color: Colors.white,
+                                size: 38,
+                              ),
+                            ),
+                          ],
+                        ),
+                        const Spacer(),
+                        Padding(
+                          padding: const EdgeInsets.fromLTRB(20, 0, 20, 12),
+                          child: _WaveExpandableSeekBar(
+                            position: position,
+                            duration: duration,
+                            onSeek: _seek,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
                 ),
               ),
+            ),
           ],
         ),
       ),
