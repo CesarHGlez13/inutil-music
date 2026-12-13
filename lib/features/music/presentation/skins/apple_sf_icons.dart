@@ -1,5 +1,4 @@
 import 'dart:math' as math;
-import 'dart:ui';
 
 import 'package:flutter/material.dart';
 
@@ -71,73 +70,22 @@ class AppleLiquidGlassSurface extends StatelessWidget {
     final content = padding != null
         ? Padding(padding: padding!, child: child)
         : child;
-    final Widget result;
-    if (isDark) {
-      result = LiquidGlassSurface(
-        borderRadius: BorderRadius.circular(effectiveRadius),
-        blurSigma: 8,
-        intensity: LiquidGlassSurface.chromeIntensity,
-        materialOpacity: LiquidGlassSurface.chromeOpacity,
-        allowContentOverflow: allowContentOverflow,
-        child: content,
-      );
-    } else {
-      // Crisp, luminous iOS 26 Light Mode Liquid Glass: live backdrop blur
-      // with airy translucent white sheen, single hairline specular rim, and
-      // one gentle floating elevation shadow (no double-ring/grey bevel).
-      final radius = BorderRadius.circular(effectiveRadius);
-      final glassBody = ClipRRect(
-        borderRadius: radius,
-        child: BackdropFilter(
-          filter: ImageFilter.blur(sigmaX: 22, sigmaY: 22),
-          child: DecoratedBox(
-            decoration: BoxDecoration(
-              borderRadius: radius,
-              gradient: LinearGradient(
-                begin: Alignment.topCenter,
-                end: Alignment.bottomCenter,
-                colors: [
-                  Colors.white.withValues(alpha: 0.82),
-                  Colors.white.withValues(alpha: 0.72),
-                ],
-              ),
-              border: Border.all(
-                color: Colors.black.withValues(alpha: 0.065),
-                width: 0.75,
-              ),
-            ),
-            child: allowContentOverflow ? const SizedBox.expand() : content,
-          ),
-        ),
-      );
-      result = DecoratedBox(
-        decoration: BoxDecoration(
-          borderRadius: radius,
-          boxShadow: [
-            BoxShadow(
-              color: Colors.black.withValues(alpha: 0.075),
-              blurRadius: 20,
-              spreadRadius: -3,
-              offset: const Offset(0, 6),
-            ),
-          ],
-        ),
-        child: allowContentOverflow
-            ? Stack(
-                fit: StackFit.passthrough,
-                clipBehavior: Clip.none,
-                children: [
-                  Positioned.fill(child: glassBody),
-                  content,
-                ],
-              )
-            : glassBody,
-      );
-    }
+    // Always powered by the real GPU GLSL optical refraction shader
+    // (`LiquidGlassSurface`). Light Mode uses airy materialOpacity (0.50) and
+    // zero extra wrapper shadow so the live perimeter refraction stays crystal
+    // clear without any muddy grey double-ring.
+    final glass = LiquidGlassSurface(
+      borderRadius: BorderRadius.circular(effectiveRadius),
+      blurSigma: isDark ? 8 : 7,
+      intensity: isDark ? LiquidGlassSurface.chromeIntensity : 1.08,
+      materialOpacity: isDark ? LiquidGlassSurface.chromeOpacity : 0.50,
+      allowContentOverflow: allowContentOverflow,
+      child: content,
+    );
     if (width != null || height != null) {
-      return SizedBox(width: width, height: height, child: result);
+      return SizedBox(width: width, height: height, child: glass);
     }
-    return result;
+    return glass;
   }
 }
 
