@@ -2044,20 +2044,13 @@ class _AppleHeroAction extends StatelessWidget {
         opacity: enabled ? 1 : 0.4,
         child: GestureDetector(
           onTap: enabled ? onTap : null,
-          child: Container(
-            width: 46,
-            height: 46,
-            decoration: BoxDecoration(
-              shape: BoxShape.circle,
-              color: Colors.white.withValues(alpha: 0.16),
-              border: Border.all(
-                color: Colors.white.withValues(alpha: 0.22),
-                width: 0.8,
-              ),
-            ),
+          child: AppleLiquidGlassSurface(
+            width: 44,
+            height: 44,
+            isCircle: true,
             child: Icon(
               icon,
-              size: 22,
+              size: 21,
               color: active ? const Color(0xFFFA243C) : Colors.white,
             ),
           ),

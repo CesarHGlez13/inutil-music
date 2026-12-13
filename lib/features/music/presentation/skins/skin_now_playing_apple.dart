@@ -306,11 +306,11 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                         : Center(
                             child: Padding(
                               padding: const EdgeInsets.symmetric(
-                                horizontal: 22,
-                                vertical: 10,
+                                horizontal: 20,
+                                vertical: 8,
                               ),
                               child: AnimatedScale(
-                                scale: isPlaying ? 1.0 : 0.88,
+                                scale: isPlaying ? 1.0 : 0.90,
                                 duration: const Duration(milliseconds: 380),
                                 curve: Curves.easeOutBack,
                                 child: AspectRatio(
@@ -372,8 +372,8 @@ class _AppleMusicNowPlayingState extends ConsumerState<AppleMusicNowPlaying> {
                                 style: const TextStyle(
                                   color: Colors.white,
                                   fontSize: 21,
-                                  fontWeight: FontWeight.w700,
-                                  letterSpacing: -0.4,
+                                  fontWeight: FontWeight.w600,
+                                  letterSpacing: -0.35,
                                   height: 1.15,
                                 ),
                               ),
@@ -582,18 +582,12 @@ class _ApplePlayerActionGlyph extends StatelessWidget {
         HapticFeedback.selectionClick();
         onTap();
       },
-      child: Container(
-        width: 32,
-        height: 32,
-        decoration: BoxDecoration(
-          shape: BoxShape.circle,
-          color: Colors.white.withValues(alpha: 0.12),
-          border: Border.all(
-            color: Colors.white.withValues(alpha: 0.18),
-            width: 0.7,
-          ),
+      child: SizedBox(
+        width: 36,
+        height: 36,
+        child: Center(
+          child: Icon(icon, color: color.withValues(alpha: 0.92), size: 24),
         ),
-        child: Icon(icon, color: color, size: 19),
       ),
     );
   }
