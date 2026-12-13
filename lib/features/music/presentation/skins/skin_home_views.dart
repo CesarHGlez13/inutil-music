@@ -642,13 +642,18 @@ class _AppleMusicNewView extends StatelessWidget {
                               ],
                               const SizedBox(height: 10),
                               Expanded(
-                                child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(13),
-                                  child: SkinArtwork(
-                                    source: entry.artworkUrl,
-                                    fallbackSource: entry.fallbackArtworkUrl,
-                                    borderRadius: 0,
-                                    cacheWidth: 720,
+                                child: SizedBox(
+                                  width: 332,
+                                  child: ClipRRect(
+                                    borderRadius: BorderRadius.circular(13),
+                                    child: SkinArtwork(
+                                      source: entry.artworkUrl,
+                                      fallbackSource: entry.fallbackArtworkUrl,
+                                      width: 332,
+                                      height: 204,
+                                      borderRadius: 0,
+                                      cacheWidth: 720,
+                                    ),
                                   ),
                                 ),
                               ),

@@ -402,7 +402,7 @@ class _RemoteCollectionDetailPageState
                                 ),
                         ),
                 ),
-                if (albumVideoClips.isNotEmpty)
+                if (!isAppleSkin && albumVideoClips.isNotEmpty)
                   SliverToBoxAdapter(
                     child: Center(
                       child: ConstrainedBox(
@@ -604,6 +604,31 @@ class _RemoteCollectionDetailPageState
                     ),
                   ),
                 },
+                if (isAppleSkin && albumVideoClips.isNotEmpty)
+                  SliverToBoxAdapter(
+                    child: Padding(
+                      padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
+                      child: Column(
+                        crossAxisAlignment: CrossAxisAlignment.start,
+                        children: [
+                          Text(
+                            strings.choose('Más para ver', 'More to Watch'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 20,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.35,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          VideoPreviewClipsStrip(
+                            clips: albumVideoClips,
+                            onTapClip: openVideoReel,
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
                 SliverToBoxAdapter(
                   child: SizedBox(
                     key: const ValueKey('remote-collection-bottom-spacer'),
