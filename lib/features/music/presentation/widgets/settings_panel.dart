@@ -434,7 +434,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     }
     setState(() {
       _route = switch (_route) {
-        _SettingsRoute.liveWidget ||
+        _SettingsRoute.liveWidget => _SettingsRoute.live,
         _SettingsRoute.playerStyles => _SettingsRoute.appearance,
         _SettingsRoute.lyricsProviders => _SettingsRoute.lyrics,
         _ => _SettingsRoute.root,
@@ -477,12 +477,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         surfaceBackgroundMode: state.surfaceBackgroundMode,
         appBackgroundPath: state.appBackgroundPath,
         playerFont: state.playerFont,
-        liveWidgetStyle: state.liveWidgetStyle,
-        onOpenLiveWidget:
-            AppPlatform.isDesktop &&
-                !AppPlatform.isMobileTargetPlatform(Theme.of(context).platform)
-            ? () => _openRoute(_SettingsRoute.liveWidget)
-            : null,
         playerStyle: state.playerStyle,
         showAudioQuality: state.showAudioQuality,
         animatedArtworkEnabled: state.animatedArtworkEnabled,
@@ -629,7 +623,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         onBrowse: _pickDownloadDirectory,
         onImportBackup: _importBackup,
         onImportCsv: _importCsv,
-        onImportSpotify: () => showInutilSpotifyImportDialog(context, ref),
         onExportBackup: _exportBackup,
         onExportCsv: _exportCsv,
       ),
@@ -652,6 +645,14 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                       ref
                           .read(tiktokLiveControllerProvider.notifier)
                           .setCommandPermission(audience, command, enabled),
+                  liveWidgetStyle: state.liveWidgetStyle,
+                  onOpenLiveWidget:
+                      AppPlatform.isDesktop &&
+                          !AppPlatform.isMobileTargetPlatform(
+                            Theme.of(context).platform,
+                          )
+                      ? () => _openRoute(_SettingsRoute.liveWidget)
+                      : null,
                 ),
                 loading: () => const Center(child: CircularProgressIndicator()),
                 error: (error, _) => Text(error.toString()),
@@ -924,10 +925,10 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         ),
     ];
 
-    final storageItems = <Widget>[
+    final audioNetworkItems = <Widget>[
       if (_matchesSettingsQuery(
         query,
-        '${strings.storage} inutix smart cache precarga predictiva portadas canvas ahorro datos almacenamiento storage',
+        '${strings.storage} audio red inutix smart cache precarga predictiva portadas canvas ahorro datos almacenamiento storage network',
       ))
         _SettingsEntryCard(
           key: const ValueKey('settings-card-smart-cache'),
@@ -941,7 +942,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         ),
       if (_matchesSettingsQuery(
         query,
-        '${strings.storage} ${strings.dataSaving} ahorro de datos calidad audio wifi movil streaming bitrate data saving quality',
+        '${strings.storage} ${strings.dataSaving} audio red ahorro de datos calidad audio wifi movil streaming bitrate data saving quality network',
       ))
         _SettingsEntryCard(
           key: const ValueKey('storage-data-saving'),
@@ -954,7 +955,21 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         ),
       if (_matchesSettingsQuery(
         query,
-        '${strings.storage} ${strings.backupAndRestore} respaldo copia seguridad restaurar csv exportar importar backup restore storage',
+        '${strings.integrations} ${strings.audioSources} audio red fuentes de audio proveedores streaming youtube jiosaavn hifi audio sources integrations',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-audio-sources'),
+          glyph: InutilGlyph.sources,
+          title: strings.audioSources,
+          subtitle: strings.audioSourcesSummary,
+          onTap: () => _openRoute(_SettingsRoute.audioSources),
+        ),
+    ];
+
+    final storageItems = <Widget>[
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.storage} ${strings.backupAndRestore} respaldo copia seguridad restaurar csv exportar importar descargas carpeta backup restore storage',
       ))
         _SettingsEntryCard(
           key: const ValueKey('settings-card-storage'),
@@ -1000,6 +1015,11 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         ),
       if (_matchesSettingsQuery(
         query,
+        '${strings.privacyAndRecommendations} gustos musicales tendencias generos artistas recomendaciones inicio taste onboarding preferences',
+      ))
+        const _TasteProfileEntryCard(),
+      if (_matchesSettingsQuery(
+        query,
         '${strings.privacyAndRecommendations} ${strings.recommendationHistory} historial recomendaciones privacidad recommendation history privacy',
       ))
         _SettingsEntryCard(
@@ -1025,6 +1045,21 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                       .read(settingsControllerProvider.notifier)
                       .setRecommendationHistoryEnabled,
           ),
+        ),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.privacyAndRecommendations} privacidad confianza permisos seguridad datos offline red debil privacy trust permissions security',
+      ))
+        _SettingsEntryCard(
+          key: const ValueKey('settings-card-trust'),
+          glyph: InutilGlyph.sparkles,
+          title: strings.choose('Privacidad y confianza', 'Privacy & trust'),
+          subtitle: strings.choose(
+            'Cómo cuidamos tus datos, permisos y reproducción en red débil',
+            'How we protect your data, permissions & weak-network playback',
+          ),
+          onTap: () =>
+              InutixTrustOnboardingSheet.show(context, strings: strings),
         ),
       if (_matchesSettingsQuery(
         query,
@@ -1065,22 +1100,17 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         ),
       if (_matchesSettingsQuery(
         query,
-        '${strings.general} privacidad confianza permisos seguridad datos offline privacy trust permissions security',
+        '${strings.general} resumen del ano wrapped estadisticas horas artista cancion year summary stats',
       ))
-        _SettingsEntryCard(
-          key: const ValueKey('settings-card-trust'),
-          glyph: InutilGlyph.sparkles,
-          title: strings.choose('Privacidad y confianza', 'Privacy & trust'),
-          subtitle: strings.choose(
-            'Cómo cuidamos tus datos, permisos y reproducción en red débil',
-            'How we protect your data, permissions & weak-network playback',
-          ),
-          onTap: () =>
-              InutixTrustOnboardingSheet.show(context, strings: strings),
-        ),
+        const _WrappedPreviewEntryCard(),
       if (_matchesSettingsQuery(
         query,
-        '${strings.general} ${strings.aboutApplication} acerca de version actualizaciones licencias inutix about updates',
+        '${strings.general} tutorial guia recorrido interactivo en vivo ayuda consejos tips reiniciar onboarding walkthrough',
+      ))
+        const _LiveGuideEntryCard(),
+      if (_matchesSettingsQuery(
+        query,
+        '${strings.general} ${strings.aboutApplication} acerca de version novedades actualizaciones ota licencias apoyo github inutix about updates',
       ))
         _SettingsEntryCard(
           key: const ValueKey('settings-card-about'),
@@ -1091,10 +1121,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         ),
     ];
 
-    final showAudioSourcesCard = _matchesSettingsQuery(
-      query,
-      '${strings.integrations} ${strings.audioSources} fuentes de audio proveedores streaming youtube tidal deezer audio sources integrations',
-    );
     final showSupportedLinksCard =
         showSupportedLinks &&
         _matchesSettingsQuery(
@@ -1105,17 +1131,16 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         supportsTikTokLive &&
         _matchesSettingsQuery(
           query,
-          '${strings.integrations} ${strings.liveConnection} tiktok live conexion directo peticiones solicitudes requests',
+          '${strings.integrations} ${strings.liveConnection} tiktok live widget overlay conexion directo peticiones solicitudes requests',
         );
-    final hasAnyIntegrationMatch =
-        showAudioSourcesCard || showSupportedLinksCard || showTikTokCards;
+    final hasAnyIntegrationMatch = showSupportedLinksCard || showTikTokCards;
 
     final hasAccountCard =
         ref.watch(inutilAuthProvider).currentUser != null &&
         (!isSearching ||
             _matchesSettingsQuery(
               query,
-              'cuenta perfil sesion sincronizacion nube account profile cloud sync',
+              'cuenta perfil foto avatar sesion sincronizacion respaldo nube account profile photo cloud sync',
             ));
 
     final hasAnyResults =
@@ -1123,6 +1148,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
         servicesItems.isNotEmpty ||
         appearanceItems.isNotEmpty ||
         playbackItems.isNotEmpty ||
+        audioNetworkItems.isNotEmpty ||
         storageItems.isNotEmpty ||
         privacyItems.isNotEmpty ||
         hasAnyIntegrationMatch ||
@@ -1208,7 +1234,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
               ),
             if (generalItems.isNotEmpty)
               _buildFilteredGroup(title: strings.general, items: generalItems),
-            if (storageItems.isNotEmpty ||
+            if (audioNetworkItems.isNotEmpty ||
+                storageItems.isNotEmpty ||
                 privacyItems.isNotEmpty ||
                 hasAnyIntegrationMatch) ...[
               if (!isSearching)
@@ -1257,8 +1284,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                                   const SizedBox(height: 2),
                                   Text(
                                     strings.choose(
-                                      'Caché, calidad de red, algoritmo, fuentes e integraciones',
-                                      'Cache, network quality, algorithm, sources & integrations',
+                                      'Audio, red, almacenamiento, recomendaciones e integraciones',
+                                      'Audio, network, storage, recommendations & integrations',
                                     ),
                                     style: Theme.of(context).textTheme.bodySmall
                                         ?.copyWith(
@@ -1286,6 +1313,14 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                   ),
                 ),
               if (isSearching || _showAdvancedSettings) ...[
+                if (audioNetworkItems.isNotEmpty)
+                  _buildFilteredGroup(
+                    title: strings.choose(
+                      'Audio, caché y red',
+                      'Audio, cache & network',
+                    ),
+                    items: audioNetworkItems,
+                  ),
                 if (storageItems.isNotEmpty)
                   _buildFilteredGroup(
                     title: strings.storage,
@@ -1304,15 +1339,6 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                           : null;
                       final liveState = tiktokLive?.value;
                       final integrationItems = <Widget>[
-                        if (showAudioSourcesCard)
-                          _SettingsEntryCard(
-                            key: const ValueKey('settings-card-audio-sources'),
-                            glyph: InutilGlyph.sources,
-                            title: strings.audioSources,
-                            subtitle: strings.audioSourcesSummary,
-                            onTap: () =>
-                                _openRoute(_SettingsRoute.audioSources),
-                          ),
                         if (showSupportedLinksCard)
                           _SettingsEntryCard(
                             key: const ValueKey(

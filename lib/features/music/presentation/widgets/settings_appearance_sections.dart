@@ -310,10 +310,6 @@ class _AboutApplicationSettings extends StatelessWidget {
           onTap: onSupport,
         ),
         const SizedBox(height: appCardGap),
-        const _WrappedPreviewEntryCard(),
-        const SizedBox(height: appCardGap),
-        const _OnboardingTourEntryCard(),
-        const SizedBox(height: appCardGap),
         _SettingsEntryCard(
           key: const ValueKey('settings-about-creator-popup'),
           glyph: InutilGlyph.sparkles,
@@ -1331,8 +1327,6 @@ class _AppearanceSettings extends ConsumerWidget {
     required this.surfaceBackgroundMode,
     required this.appBackgroundPath,
     required this.playerFont,
-    required this.liveWidgetStyle,
-    this.onOpenLiveWidget,
     required this.playerStyle,
     required this.showAudioQuality,
     required this.animatedArtworkEnabled,
@@ -1374,8 +1368,6 @@ class _AppearanceSettings extends ConsumerWidget {
   final SurfaceBackgroundMode surfaceBackgroundMode;
   final String? appBackgroundPath;
   final PlayerFont playerFont;
-  final LiveWidgetStyle liveWidgetStyle;
-  final VoidCallback? onOpenLiveWidget;
   final PlayerStyle playerStyle;
   final bool showAudioQuality;
   final bool animatedArtworkEnabled;
@@ -1696,21 +1688,6 @@ class _AppearanceSettings extends ConsumerWidget {
               ],
             ],
           ),
-          if (onOpenLiveWidget != null) ...[
-            const SizedBox(height: appSectionGap),
-            _SettingsSectionPanel(
-              title: strings.liveWidget,
-              children: [
-                _SettingsEntryCard(
-                  key: const ValueKey('live-widget-style-selector'),
-                  icon: Icons.live_tv_rounded,
-                  title: strings.liveWidget,
-                  subtitle: strings.liveWidgetStyleLabel(liveWidgetStyle),
-                  onTap: onOpenLiveWidget,
-                ),
-              ],
-            ),
-          ],
         ],
       ),
     );

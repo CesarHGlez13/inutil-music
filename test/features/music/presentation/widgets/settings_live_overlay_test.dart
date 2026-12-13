@@ -3,6 +3,7 @@ import 'dart:io';
 import 'package:inutil_music/core/theme/app_theme.dart';
 import 'package:inutil_music/features/music/presentation/providers/live_overlay_controller.dart';
 import 'package:inutil_music/features/music/presentation/providers/music_providers.dart';
+import 'package:inutil_music/features/music/presentation/providers/youtube_music_auth_controller.dart';
 import 'package:inutil_music/features/music/presentation/widgets/settings_panel.dart';
 import 'package:inutil_music/features/music/presentation/widgets/live_widget_style_settings.dart';
 import 'package:inutil_music/services/live/local_overlay_hosts.dart';
@@ -11,6 +12,32 @@ import 'package:inutil_music/services/player/player_service.dart';
 import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
+
+Future<void> _openLiveSettingsCard(WidgetTester tester) async {
+  final advancedToggle = find.byKey(const ValueKey('settings-advanced-toggle'));
+  if (advancedToggle.evaluate().isEmpty) {
+    await tester.scrollUntilVisible(
+      advancedToggle,
+      240,
+      scrollable: find.byType(Scrollable).first,
+    );
+  }
+  await tester.ensureVisible(advancedToggle);
+  await tester.pumpAndSettle();
+  await tester.tap(advancedToggle);
+  await tester.pumpAndSettle();
+
+  final liveCard = find.byKey(const ValueKey('settings-card-live'));
+  await tester.scrollUntilVisible(
+    liveCard,
+    240,
+    scrollable: find.byType(Scrollable).first,
+  );
+  await tester.ensureVisible(liveCard);
+  await tester.pumpAndSettle();
+  await tester.tap(liveCard);
+  await tester.pumpAndSettle();
+}
 
 void main() {
   for (final platform in [
@@ -36,6 +63,12 @@ void main() {
           ProviderScope(
             overrides: [
               settingsControllerProvider.overrideWith(() => settings),
+              tiktokLiveControllerProvider.overrideWith(
+                () => _FakeTikTokLiveController(connected: false),
+              ),
+              youtubeMusicAuthControllerProvider.overrideWith(
+                _FakeYouTubeMusicAuthController.new,
+              ),
               appStringsProvider.overrideWithValue(
                 const AppStrings(AppLanguage.spanish),
               ),
@@ -49,10 +82,7 @@ void main() {
           ),
         );
         await tester.pumpAndSettle();
-        await tester.tap(
-          find.byKey(const ValueKey('settings-card-appearance')),
-        );
-        await tester.pumpAndSettle();
+        await _openLiveSettingsCard(tester);
         final selector = find.byKey(
           const ValueKey('live-widget-style-selector'),
         );
@@ -97,7 +127,7 @@ void main() {
         expect(navigation.maybePop(), isTrue);
         await tester.pumpAndSettle();
         expect(
-          find.byKey(const ValueKey('settings-detail-appearance')),
+          find.byKey(const ValueKey('settings-detail-live')),
           findsOneWidget,
         );
         await tester.tap(find.byKey(const ValueKey('settings-detail-back')));
@@ -116,6 +146,9 @@ void main() {
           overrides: [
             settingsControllerProvider.overrideWith(
               _FakeSettingsController.new,
+            ),
+            youtubeMusicAuthControllerProvider.overrideWith(
+              _FakeYouTubeMusicAuthController.new,
             ),
             appStringsProvider.overrideWithValue(
               const AppStrings(AppLanguage.spanish),
@@ -168,6 +201,9 @@ void main() {
       ProviderScope(
         overrides: [
           settingsControllerProvider.overrideWith(_FakeSettingsController.new),
+          youtubeMusicAuthControllerProvider.overrideWith(
+            _FakeYouTubeMusicAuthController.new,
+          ),
           tiktokLiveControllerProvider.overrideWith(
             () => _FakeTikTokLiveController(connected: true),
           ),
@@ -187,17 +223,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-
-    final liveCard = find.byKey(const ValueKey('settings-card-live'));
-    await tester.scrollUntilVisible(
-      liveCard,
-      240,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await Scrollable.ensureVisible(tester.element(liveCard), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(liveCard);
-    await tester.pumpAndSettle();
+    await _openLiveSettingsCard(tester);
 
     final connect = find.byKey(const ValueKey('tiktok-live-disconnect'));
     final sessionDetails = find.byKey(
@@ -271,6 +297,9 @@ void main() {
       ProviderScope(
         overrides: [
           settingsControllerProvider.overrideWith(_FakeSettingsController.new),
+          youtubeMusicAuthControllerProvider.overrideWith(
+            _FakeYouTubeMusicAuthController.new,
+          ),
           tiktokLiveControllerProvider.overrideWith(
             () => _FakeTikTokLiveController(connected: false),
           ),
@@ -289,17 +318,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-
-    final liveCard = find.byKey(const ValueKey('settings-card-live'));
-    await tester.scrollUntilVisible(
-      liveCard,
-      240,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await Scrollable.ensureVisible(tester.element(liveCard), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(liveCard);
-    await tester.pumpAndSettle();
+    await _openLiveSettingsCard(tester);
 
     final overlaySwitch = find.byKey(
       const ValueKey('tiktok-live-overlay-switch'),
@@ -344,6 +363,9 @@ void main() {
       ProviderScope(
         overrides: [
           settingsControllerProvider.overrideWith(_FakeSettingsController.new),
+          youtubeMusicAuthControllerProvider.overrideWith(
+            _FakeYouTubeMusicAuthController.new,
+          ),
           tiktokLiveControllerProvider.overrideWith(
             () => _FakeTikTokLiveController(connected: true),
           ),
@@ -363,17 +385,7 @@ void main() {
       ),
     );
     await tester.pumpAndSettle();
-
-    final liveCard = find.byKey(const ValueKey('settings-card-live'));
-    await tester.scrollUntilVisible(
-      liveCard,
-      240,
-      scrollable: find.byType(Scrollable).first,
-    );
-    await Scrollable.ensureVisible(tester.element(liveCard), alignment: 0.5);
-    await tester.pumpAndSettle();
-    await tester.tap(liveCard);
-    await tester.pumpAndSettle();
+    await _openLiveSettingsCard(tester);
     await tester.tap(find.byKey(const ValueKey('tiktok-live-overlay-switch')));
     await tester.pumpAndSettle();
 
@@ -428,6 +440,17 @@ class _FakePlayerController extends PlayerController {
   @override
   Future<PlayerSnapshot> build() async =>
       const PlayerSnapshot(status: PlayerStatus.idle);
+}
+
+class _FakeYouTubeMusicAuthController extends YouTubeMusicAuthController {
+  @override
+  YouTubeMusicAuthState build() => const YouTubeMusicAuthState(
+    phase: YouTubeMusicAuthPhase.anonymous,
+    generation: 0,
+  );
+
+  @override
+  Future<void> refreshProfile({bool force = false}) async {}
 }
 
 class _FakeOverlayClient implements LiveOverlayClient {

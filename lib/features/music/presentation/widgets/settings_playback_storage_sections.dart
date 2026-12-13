@@ -1066,7 +1066,6 @@ class _StorageSettings extends StatelessWidget {
     required this.onBrowse,
     required this.onImportBackup,
     required this.onImportCsv,
-    required this.onImportSpotify,
     required this.onExportBackup,
     required this.onExportCsv,
   });
@@ -1079,7 +1078,6 @@ class _StorageSettings extends StatelessWidget {
   final VoidCallback onBrowse;
   final VoidCallback onImportBackup;
   final VoidCallback onImportCsv;
-  final VoidCallback onImportSpotify;
   final VoidCallback onExportBackup;
   final VoidCallback onExportCsv;
 
@@ -1124,14 +1122,6 @@ class _StorageSettings extends StatelessWidget {
               title: strings.importFromCsv,
               subtitle: strings.importCsvSummary,
               onTap: busy ? null : onImportCsv,
-            ),
-            const SizedBox(height: appCardGap),
-            _SettingsEntryCard(
-              key: const ValueKey('storage-import-spotify'),
-              icon: Icons.queue_music_rounded,
-              title: 'Importar desde Spotify',
-              subtitle: 'Playlists públicas, álbumes o listas en texto',
-              onTap: busy ? null : onImportSpotify,
             ),
           ],
         ),
@@ -1385,6 +1375,8 @@ class _TikTokLiveSettings extends StatelessWidget {
     required this.onConnect,
     required this.onDisconnect,
     required this.onCommandPermissionChanged,
+    this.liveWidgetStyle,
+    this.onOpenLiveWidget,
   });
 
   final TextEditingController controller;
@@ -1394,6 +1386,8 @@ class _TikTokLiveSettings extends StatelessWidget {
   final VoidCallback onConnect;
   final VoidCallback onDisconnect;
   final _TikTokCommandPermissionChanged onCommandPermissionChanged;
+  final LiveWidgetStyle? liveWidgetStyle;
+  final VoidCallback? onOpenLiveWidget;
 
   @override
   Widget build(BuildContext context) {
@@ -1517,6 +1511,16 @@ class _TikTokLiveSettings extends StatelessWidget {
             ],
           ),
           const _LiveOverlayServerControl(),
+          if (onOpenLiveWidget != null && liveWidgetStyle != null) ...[
+            const SizedBox(height: 10),
+            _SettingsEntryCard(
+              key: const ValueKey('live-widget-style-selector'),
+              icon: Icons.live_tv_rounded,
+              title: strings.liveWidget,
+              subtitle: strings.liveWidgetStyleLabel(liveWidgetStyle!),
+              onTap: onOpenLiveWidget,
+            ),
+          ],
           const SizedBox(height: 12),
           Text(
             strings.commandPermissions,
@@ -2041,50 +2045,48 @@ class _WrappedPreviewEntryCard extends ConsumerWidget {
   }
 }
 
-class _OnboardingTourEntryCard extends ConsumerWidget {
-  const _OnboardingTourEntryCard();
+class _TasteProfileEntryCard extends StatelessWidget {
+  const _TasteProfileEntryCard();
+
+  @override
+  Widget build(BuildContext context) {
+    return _SettingsEntryCard(
+      key: const ValueKey('settings-about-taste-profile'),
+      glyph: InutilGlyph.equalizer,
+      title: 'Gustos musicales y tendencias',
+      subtitle:
+          'Elige tus géneros y artistas favoritos para personalizar Inicio y precargar tendencias en Wi-Fi',
+      onTap: () async {
+        final saved = await TasteOnboardingSheet.show(
+          context,
+          isEditingExisting: true,
+        );
+        if (saved && context.mounted) {
+          await ExperiencePersonalizingScreen.show(context);
+        }
+      },
+    );
+  }
+}
+
+class _LiveGuideEntryCard extends ConsumerWidget {
+  const _LiveGuideEntryCard();
 
   @override
   Widget build(BuildContext context, WidgetRef ref) {
-    return Column(
-      mainAxisSize: MainAxisSize.min,
-      children: [
-        _SettingsEntryCard(
-          key: const ValueKey('settings-about-taste-profile'),
-          glyph: InutilGlyph.equalizer,
-          title: 'Gustos musicales y tendencias',
-          subtitle:
-              'Elige tus géneros y artistas favoritos para personalizar Inicio y precargar tendencias en Wi-Fi',
-          onTap: () async {
-            final saved = await TasteOnboardingSheet.show(
-              context,
-              isEditingExisting: true,
-            );
-            if (saved && context.mounted) {
-              await ExperiencePersonalizingScreen.show(context);
-            }
-          },
-        ),
-        const SizedBox(height: appCardGap),
-        _SettingsEntryCard(
-          key: const ValueKey('settings-about-onboarding-tour'),
-          glyph: InutilGlyph.sparkles,
-          title: 'Recorrido interactivo en vivo',
-          subtitle:
-              'Guía cinemática con foco luminoso sobre Inutix Connect, Compartir Momento, Máquina del Tiempo, Echo Memory, Algoritmo y Salas',
-          onTap: () async {
-            final days = ref.read(inutilAuthProvider).inactivityPolicyDays;
-            await InutilOnboardingTour.show(context, inactivityDays: days);
-          },
-        ),
-        const SizedBox(height: appCardGap),
-        _SettingsEntryCard(
+    return _SettingsEntryCard(
+      key: const ValueKey('settings-about-onboarding-tour'),
+      glyph: InutilGlyph.sparkles,
+      title: 'Recorrido interactivo en vivo',
+      subtitle:
+          'Guía interactiva sobre las 4 interfaces, modo Video 16:9, respaldo en la nube y funciones clave',
+      trailing: Tooltip(
+        message: 'Reiniciar consejos en tiempo real',
+        child: IconButton(
           key: const ValueKey('settings-about-reset-live-tips'),
-          glyph: InutilGlyph.info,
-          title: 'Reiniciar consejos en tiempo real',
-          subtitle:
-              'Vuelve a activar los tips contextuales al navegar por Buscar, Local, Biblioteca y Reproductor',
-          onTap: () async {
+          icon: const Icon(Icons.refresh_rounded, size: 20),
+          visualDensity: VisualDensity.compact,
+          onPressed: () async {
             await InutixLiveGuideController.instance.resetContextualTips();
             if (!context.mounted) return;
             ScaffoldMessenger.of(context)
@@ -2098,7 +2100,11 @@ class _OnboardingTourEntryCard extends ConsumerWidget {
               );
           },
         ),
-      ],
+      ),
+      onTap: () async {
+        final days = ref.read(inutilAuthProvider).inactivityPolicyDays;
+        await InutilOnboardingTour.show(context, inactivityDays: days);
+      },
     );
   }
 }

@@ -96,6 +96,23 @@ void main() {
       find.byKey(const ValueKey('settings-card-appearance')),
       findsOneWidget,
     );
+
+    // Search for Tutorial -> finds Recorrido interactivo en vivo directly.
+    await tester.enterText(searchField, 'tutorial');
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('settings-about-onboarding-tour')),
+      findsOneWidget,
+    );
+
+    // Search for Gustos -> expands advanced and finds Gustos musicales under Recommendations.
+    await tester.enterText(searchField, 'gustos');
+    await tester.pumpAndSettle();
+    expect(
+      find.byKey(const ValueKey('settings-about-taste-profile')),
+      findsOneWidget,
+    );
+
     expect(tester.takeException(), isNull);
   });
 }
