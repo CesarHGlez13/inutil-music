@@ -45,7 +45,6 @@ class SkinnedBottomNav extends StatelessWidget {
     // Floating Liquid Glass capsule (62) + bottom margin (10) + gap (8).
     AppInterfaceTheme.appleMusic => 80,
     AppInterfaceTheme.tidal => 62,
-    AppInterfaceTheme.spotify => 60,
     AppInterfaceTheme.youtubeMusic => 58,
     AppInterfaceTheme.original => 68,
   };
@@ -87,7 +86,6 @@ class SkinnedBottomNav extends StatelessWidget {
     return switch (skin) {
       AppInterfaceTheme.appleMusic => _buildAppleMusic(context),
       AppInterfaceTheme.tidal => _buildTidal(context),
-      AppInterfaceTheme.spotify => _buildSpotify(context),
       AppInterfaceTheme.youtubeMusic => _buildYouTubeMusic(context),
       AppInterfaceTheme.original => const SizedBox.shrink(),
     };
@@ -223,10 +221,12 @@ class SkinnedBottomNav extends StatelessWidget {
     );
   }
 
-  // Spotify gradient-fade bottom bar
-  Widget _buildSpotify(BuildContext context) {
+  // Official 2026 YouTube Music Mobile docked 4-tab bottom bar:
+  // Inicio | Explorar | Buscar | Biblioteca (Settings opens from top-right avatar).
+  Widget _buildYouTubeMusic(BuildContext context) {
     final items = <(int, IconData, IconData, String)>[
-      (homeIndex, Icons.home_outlined, Icons.home_filled, 'Inicio'),
+      (homeIndex, Icons.home_outlined, Icons.home_rounded, 'Inicio'),
+      (localIndex, Icons.explore_outlined, Icons.explore_rounded, 'Explorar'),
       (searchIndex, Icons.search_rounded, Icons.search_rounded, 'Buscar'),
       (
         libraryIndex,
@@ -234,86 +234,14 @@ class SkinnedBottomNav extends StatelessWidget {
         Icons.library_music_rounded,
         'Biblioteca',
       ),
-      (settingsIndex, Icons.tune_outlined, Icons.tune_rounded, 'Ajustes'),
-    ];
-    return Container(
-      key: const ValueKey('skin-nav-spotify'),
-      padding: EdgeInsets.only(bottom: systemBottomInset),
-      decoration: BoxDecoration(
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: [
-            const Color(0xFF121212).withValues(alpha: 0.90),
-            const Color(0xFF0A0A0A),
-          ],
-        ),
-      ),
-      child: SizedBox(
-        height: barHeightFor(AppInterfaceTheme.spotify),
-        child: Row(
-          children: [
-            for (final item in items)
-              Expanded(
-                child: InkWell(
-                  onTap: () => _tap(item.$1),
-                  child: Column(
-                    mainAxisAlignment: MainAxisAlignment.center,
-                    children: [
-                      Icon(
-                        selectedIndex == item.$1 ? item.$3 : item.$2,
-                        size: 24,
-                        color: selectedIndex == item.$1
-                            ? Colors.white
-                            : const Color(0xFFB3B3B3),
-                      ),
-                      const SizedBox(height: 3),
-                      Text(
-                        item.$4,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: TextStyle(
-                          color: selectedIndex == item.$1
-                              ? Colors.white
-                              : const Color(0xFFB3B3B3),
-                          fontSize: 10.5,
-                          fontWeight: selectedIndex == item.$1
-                              ? FontWeight.w700
-                              : FontWeight.w400,
-                        ),
-                      ),
-                    ],
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
-    );
-  }
-
-  // YouTube Music docked #212121 bottom bar
-  Widget _buildYouTubeMusic(BuildContext context) {
-    final items = <(int, IconData, IconData, String)>[
-      (homeIndex, Icons.home_outlined, Icons.home_rounded, 'Inicio'),
-      (localIndex, Icons.explore_outlined, Icons.explore_rounded, 'Local'),
-      (
-        libraryIndex,
-        Icons.library_music_outlined,
-        Icons.library_music_rounded,
-        'Biblioteca',
-      ),
-      (
-        settingsIndex,
-        Icons.settings_outlined,
-        Icons.settings_rounded,
-        'Ajustes',
-      ),
     ];
     return Container(
       key: const ValueKey('skin-nav-youtube-music'),
       padding: EdgeInsets.only(bottom: systemBottomInset),
-      color: const Color(0xFF212121),
+      decoration: const BoxDecoration(
+        color: Color(0xFF1D1D1D),
+        border: Border(top: BorderSide(color: Color(0x18FFFFFF), width: 0.5)),
+      ),
       child: SizedBox(
         height: barHeightFor(AppInterfaceTheme.youtubeMusic),
         child: Row(
@@ -327,7 +255,7 @@ class SkinnedBottomNav extends StatelessWidget {
                     children: [
                       Icon(
                         selectedIndex == item.$1 ? item.$3 : item.$2,
-                        size: 23,
+                        size: 24,
                         color: selectedIndex == item.$1
                             ? Colors.white
                             : const Color(0xFFAAAAAA),

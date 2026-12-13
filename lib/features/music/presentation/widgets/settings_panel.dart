@@ -824,7 +824,7 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     final appearanceItems = <Widget>[
       if (_matchesSettingsQuery(
         query,
-        'interfaz skins glass studio pulse wave apariencia theme skins interface',
+        'interfaz skins glass studio wave apariencia theme skins interface',
       ))
         _SettingsEntryCard(
           key: const ValueKey('settings-card-interface-theme'),
@@ -832,8 +832,8 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
           title: strings.choose('Interfaz de la app', 'App interface'),
           subtitle: isOriginalInterface
               ? strings.choose(
-                  'Cambia entre Glass, Studio, Pulse o Wave — o vuelve a la interfaz original',
-                  'Switch between Glass, Studio, Pulse or Wave — or return to the original interface',
+                  'Cambia entre Glass, Studio o Wave — o vuelve a la interfaz original',
+                  'Switch between Glass, Studio or Wave — or return to the original interface',
                 )
               : '${state.interfaceTheme.displayName} · ${strings.choose('Cambia de interfaz o vuelve a la original', 'Switch interface or return to original')}',
           onTap: () => _openRoute(_SettingsRoute.appearance),

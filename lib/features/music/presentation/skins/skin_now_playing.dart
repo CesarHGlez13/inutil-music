@@ -108,15 +108,6 @@ class SkinnedNowPlaying extends ConsumerWidget {
         visible: visible,
         onCollapse: onCollapse,
       ),
-      AppInterfaceTheme.spotify => SpotifyNowPlaying(
-        snapshot: snapshot,
-        artworkSource: artwork.source,
-        artworkFallback: artwork.fallback,
-        actions: actions,
-        visible: visible,
-        onCollapse: onCollapse,
-        backdropColor: artworkColor,
-      ),
       AppInterfaceTheme.youtubeMusic => YouTubeMusicNowPlaying(
         snapshot: snapshot,
         artworkSource: artwork.source,
@@ -124,6 +115,7 @@ class SkinnedNowPlaying extends ConsumerWidget {
         actions: actions,
         visible: visible,
         onCollapse: onCollapse,
+        backdropColor: artworkColor,
       ),
       AppInterfaceTheme.original => const SizedBox.shrink(),
     };
@@ -163,7 +155,6 @@ class SkinnedPlayerActions {
   Color get accentColor => switch (skin) {
     AppInterfaceTheme.appleMusic => const Color(0xFFFA243C),
     AppInterfaceTheme.tidal => Colors.white,
-    AppInterfaceTheme.spotify => const Color(0xFF1ED760),
     AppInterfaceTheme.youtubeMusic => const Color(0xFFFF0000),
     AppInterfaceTheme.original => const Color(0xFFFFFFFF),
   };
@@ -173,7 +164,6 @@ class SkinnedPlayerActions {
   MomentVisualStyle get _fallbackVisualStyle => switch (skin) {
     AppInterfaceTheme.appleMusic => MomentVisualStyle.hdCover,
     AppInterfaceTheme.tidal => MomentVisualStyle.hdCover,
-    AppInterfaceTheme.spotify => MomentVisualStyle.canvas,
     AppInterfaceTheme.youtubeMusic => MomentVisualStyle.hdCover,
     AppInterfaceTheme.original => MomentVisualStyle.hdCover,
   };

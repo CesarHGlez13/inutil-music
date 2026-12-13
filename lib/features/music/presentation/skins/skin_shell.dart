@@ -12,6 +12,7 @@ import 'skin_data_bridge.dart';
 import 'skin_home_views.dart';
 import 'skin_mini_players.dart';
 import 'skin_now_playing.dart';
+import 'wave_views.dart';
 
 /// Complete cloned-interface shell: renders the active skin's Home, faithful
 /// bottom navigation, faithful mini-player, and faithful full-screen player
@@ -326,6 +327,15 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell> {
               navigationController: widget.localMusicNavigationController,
             ),
           ),
+        );
+      }
+      if (widget.skin == AppInterfaceTheme.youtubeMusic) {
+        return WaveExploreView(
+          bottomContentPadding: bottomPadding,
+          onOpenPlayer: widget.onOpenPlayer,
+          onOpenSearch: widget.onOpenSearch,
+          onOpenSettings: () => widget.onSelectIndex(widget.settingsIndex),
+          onAddRemoteTracksToPlaylist: widget.onAddRemoteTracksToPlaylist,
         );
       }
       return SafeArea(

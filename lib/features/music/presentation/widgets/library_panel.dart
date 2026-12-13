@@ -35,6 +35,7 @@ import '../providers/subscribed_artists_controller.dart';
 import '../providers/youtube_music_auth_controller.dart';
 import '../pages/artist_profile_page.dart';
 import '../skins/apple_library_view.dart';
+import '../skins/wave_views.dart';
 import 'favorite_star_badge.dart';
 import 'artwork_gradient_header_background.dart';
 import 'gradient_progress_bar.dart';
@@ -346,29 +347,40 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
         key: currentRouteKey,
         child: KeyedSubtree(
           child: switch (_route.type) {
-            _LibraryRouteType.root =>
-              ref.watch(
-                        settingsControllerProvider.select(
-                          (s) => s.value?.interfaceTheme,
-                        ),
-                      ) ==
-                      AppInterfaceTheme.appleMusic
-                  ? AppleLibraryRootView(
-                      bottomContentPadding: widget.bottomContentPadding,
-                      tracks: tracks,
-                      playlists: playlists,
-                      catalogPlaylists: catalogPlaylists,
-                      subscribedArtists: subscribedArtists,
-                      supportsTikTokLive: _supportsTikTokLive,
-                      onOpenDownloads: _openDownloads,
-                      onOpenLive: _openLive,
-                      onOpenPlaylist: _openPlaylist,
-                      onCreatePlaylist: () => _showCreateDialog(context),
-                      onOpenArtist: _openSubscribedArtist,
-                      onOpenPlayer: widget.onOpenPlayer,
-                      onOpenSettings: widget.onOpenSettings,
-                    )
-                  : _LibraryRootView(
+            _LibraryRouteType.root => switch (ref.watch(
+              settingsControllerProvider.select(
+                (s) => s.value?.interfaceTheme,
+              ),
+            )) {
+              AppInterfaceTheme.appleMusic => AppleLibraryRootView(
+                bottomContentPadding: widget.bottomContentPadding,
+                tracks: tracks,
+                playlists: playlists,
+                catalogPlaylists: catalogPlaylists,
+                subscribedArtists: subscribedArtists,
+                supportsTikTokLive: _supportsTikTokLive,
+                onOpenDownloads: _openDownloads,
+                onOpenLive: _openLive,
+                onOpenPlaylist: _openPlaylist,
+                onCreatePlaylist: () => _showCreateDialog(context),
+                onOpenArtist: _openSubscribedArtist,
+                onOpenPlayer: widget.onOpenPlayer,
+                onOpenSettings: widget.onOpenSettings,
+              ),
+              AppInterfaceTheme.youtubeMusic => WaveLibraryRootView(
+                bottomContentPadding: widget.bottomContentPadding,
+                tracks: tracks,
+                playlists: playlists,
+                catalogPlaylists: catalogPlaylists,
+                subscribedArtists: subscribedArtists,
+                onOpenDownloads: _openDownloads,
+                onOpenPlaylist: _openPlaylist,
+                onCreatePlaylist: () => _showCreateDialog(context),
+                onOpenArtist: _openSubscribedArtist,
+                onOpenPlayer: widget.onOpenPlayer,
+                onOpenSettings: widget.onOpenSettings,
+              ),
+              _ => _LibraryRootView(
                       artworkRotationSeed: _artworkRotationSeed,
                       bottomContentPadding: widget.bottomContentPadding,
                       tracks: tracks,
@@ -383,6 +395,7 @@ class _LibraryPanelState extends ConsumerState<LibraryPanel> {
                       onCreatePlaylist: () => _showCreateDialog(context),
                       onOpenArtist: _openSubscribedArtist,
                     ),
+            },
             _LibraryRouteType.downloads => tracks.when(
               data: (items) => _TrackListView(
                 bottomContentPadding: widget.bottomContentPadding,

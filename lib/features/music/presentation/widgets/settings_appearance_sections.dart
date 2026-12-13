@@ -2532,9 +2532,8 @@ class _InterfaceThemePhonePreview extends StatelessWidget {
         ? 'IM'
         : switch (option) {
             AppInterfaceTheme.appleMusic => 'Inicio',
-            AppInterfaceTheme.tidal => 'Home',
-            AppInterfaceTheme.spotify => 'Inicio',
-            AppInterfaceTheme.youtubeMusic => 'Music',
+            AppInterfaceTheme.tidal => 'Studio',
+            AppInterfaceTheme.youtubeMusic => 'Wave',
             AppInterfaceTheme.original => 'IM',
           };
     return Container(

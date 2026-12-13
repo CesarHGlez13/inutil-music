@@ -36,8 +36,7 @@ class SkinnedMiniPlayer extends ConsumerWidget {
   static double heightFor(AppInterfaceTheme skin) => switch (skin) {
     AppInterfaceTheme.appleMusic => 52,
     AppInterfaceTheme.tidal => 64,
-    AppInterfaceTheme.spotify => 58,
-    AppInterfaceTheme.youtubeMusic => 58,
+    AppInterfaceTheme.youtubeMusic => 62,
     AppInterfaceTheme.original => 68,
   };
 
@@ -52,14 +51,6 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     final coverAccent = coverSource != null && coverSource.trim().isNotEmpty
         ? ref.watch(artworkProgressColorProvider(coverSource)).asData?.value
         : null;
-    final savedTrack = ref.watch(playbackLocalTrackProvider);
-    final isFavorite = ref.watch(
-      favoriteTrackIdsProvider.select(
-        (ids) =>
-            (snapshot.trackId != null && ids.contains(snapshot.trackId)) ||
-            (savedTrack != null && ids.contains(savedTrack.id)),
-      ),
-    );
     final durationMs = snapshot.duration?.inMilliseconds ?? 0;
     final positionMs = snapshot.position.inMilliseconds;
     final progress = durationMs > 0
@@ -105,7 +96,8 @@ class SkinnedMiniPlayer extends ConsumerWidget {
           unawaited(player.playNext());
         },
       ),
-      AppInterfaceTheme.spotify => _buildSpotify(
+      AppInterfaceTheme.youtubeMusic => _buildYouTubeMusic(
+        context: context,
         coverSource: coverSource,
         fallback: artwork.fallback,
         coverAccent: coverAccent,
@@ -113,27 +105,17 @@ class SkinnedMiniPlayer extends ConsumerWidget {
         artist: artist,
         progress: progress,
         isPlaying: isPlaying,
-        isFavorite: isFavorite,
-        onToggleFavorite: () {
+        onToggle: () {
+          HapticFeedback.lightImpact();
+          unawaited(player.togglePlayPause());
+        },
+        onNext: () {
           HapticFeedback.selectionClick();
-          unawaited(player.toggleCurrentFavorite());
+          unawaited(player.playNext());
         },
-        onToggle: () {
-          HapticFeedback.lightImpact();
-          unawaited(player.togglePlayPause());
-        },
-      ),
-      AppInterfaceTheme.youtubeMusic => _buildYouTubeMusic(
-        context: context,
-        coverSource: coverSource,
-        fallback: artwork.fallback,
-        title: title,
-        artist: artist,
-        progress: progress,
-        isPlaying: isPlaying,
-        onToggle: () {
-          HapticFeedback.lightImpact();
-          unawaited(player.togglePlayPause());
+        onPrevious: () {
+          HapticFeedback.selectionClick();
+          unawaited(player.playPrevious());
         },
       ),
       AppInterfaceTheme.original => const SizedBox.shrink(),
@@ -371,8 +353,11 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     );
   }
 
-  // Spotify color-tinted compact floating bar
-  Widget _buildSpotify({
+  // Official 2026 YouTube Music full-width artwork-tinted mini-player:
+  // subtle dynamic tint from the active cover, horizontal swipe to skip track,
+  // Cast/Effects + Play/Pause controls, and 2dp white bottom progress hairline.
+  Widget _buildYouTubeMusic({
+    required BuildContext context,
     required String? coverSource,
     required String? fallback,
     required Color? coverAccent,
@@ -380,140 +365,30 @@ class SkinnedMiniPlayer extends ConsumerWidget {
     required String artist,
     required double progress,
     required bool isPlaying,
-    required bool isFavorite,
-    required VoidCallback onToggleFavorite,
     required VoidCallback onToggle,
+    required VoidCallback onNext,
+    required VoidCallback onPrevious,
   }) {
-    final tint = Color.lerp(
-      const Color(0xFF2A2A2A),
-      coverAccent ?? const Color(0xFF1E3A2F),
-      0.48,
-    )!;
-    return Padding(
-      key: const ValueKey('skin-mini-spotify'),
-      padding: const EdgeInsets.fromLTRB(8, 0, 8, 6),
-      child: GestureDetector(
-        onTap: onTapOpenPlayer,
-        child: ClipRRect(
-          borderRadius: BorderRadius.circular(8),
-          child: Container(
-            height: heightFor(AppInterfaceTheme.spotify),
-            color: tint,
-            child: Column(
-              children: [
-                Expanded(
-                  child: Padding(
-                    padding: const EdgeInsets.symmetric(horizontal: 8),
-                    child: Row(
-                      children: [
-                        SkinArtwork(
-                          source: coverSource,
-                          fallbackSource: fallback,
-                          width: 42,
-                          height: 42,
-                          borderRadius: 5,
-                          cacheWidth: 160,
-                        ),
-                        const SizedBox(width: 10),
-                        Expanded(
-                          child: Column(
-                            mainAxisAlignment: MainAxisAlignment.center,
-                            crossAxisAlignment: CrossAxisAlignment.start,
-                            children: [
-                              Text(
-                                title,
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  color: Colors.white,
-                                  fontSize: 13.5,
-                                  fontWeight: FontWeight.w700,
-                                ),
-                              ),
-                              if (artist.isNotEmpty)
-                                Text(
-                                  artist,
-                                  maxLines: 1,
-                                  overflow: TextOverflow.ellipsis,
-                                  style: const TextStyle(
-                                    color: Color(0xFFD0D0D0),
-                                    fontSize: 12,
-                                  ),
-                                ),
-                            ],
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: onToggleFavorite,
-                          icon: Icon(
-                            isFavorite
-                                ? Icons.check_circle_rounded
-                                : Icons.add_circle_outline_rounded,
-                            color: isFavorite
-                                ? const Color(0xFF1ED760)
-                                : Colors.white70,
-                            size: 22,
-                          ),
-                        ),
-                        IconButton(
-                          onPressed: onToggle,
-                          icon: Icon(
-                            isPlaying
-                                ? Icons.pause_rounded
-                                : Icons.play_arrow_rounded,
-                            color: Colors.white,
-                            size: 28,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-                Padding(
-                  padding: const EdgeInsets.symmetric(horizontal: 8),
-                  child: ClipRRect(
-                    borderRadius: BorderRadius.circular(99),
-                    child: LinearProgressIndicator(
-                      value: progress,
-                      minHeight: 2,
-                      backgroundColor: Colors.white24,
-                      valueColor: const AlwaysStoppedAnimation(Colors.white),
-                    ),
-                  ),
-                ),
-              ],
-            ),
-          ),
-        ),
-      ),
-    );
-  }
-
-  // YouTube Music full-width docked bar
-  Widget _buildYouTubeMusic({
-    required BuildContext context,
-    required String? coverSource,
-    required String? fallback,
-    required String title,
-    required String artist,
-    required double progress,
-    required bool isPlaying,
-    required VoidCallback onToggle,
-  }) {
+    final bgTint = coverAccent != null
+        ? Color.lerp(const Color(0xFF212121), coverAccent, 0.24)!
+        : const Color(0xFF212121);
     return GestureDetector(
       key: const ValueKey('skin-mini-youtube-music'),
       onTap: onTapOpenPlayer,
-      child: Container(
+      onHorizontalDragEnd: (details) {
+        final v = details.primaryVelocity ?? 0;
+        if (v < -220) {
+          onNext();
+        } else if (v > 220) {
+          onPrevious();
+        }
+      },
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 320),
         height: heightFor(AppInterfaceTheme.youtubeMusic),
-        color: const Color(0xFF212121),
+        color: bgTint,
         child: Column(
           children: [
-            LinearProgressIndicator(
-              value: progress,
-              minHeight: 2,
-              backgroundColor: Colors.white12,
-              valueColor: const AlwaysStoppedAnimation(Colors.white),
-            ),
             Expanded(
               child: Padding(
                 padding: const EdgeInsets.symmetric(horizontal: 12),
@@ -522,8 +397,8 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                     SkinArtwork(
                       source: coverSource,
                       fallbackSource: fallback,
-                      width: 42,
-                      height: 42,
+                      width: 44,
+                      height: 44,
                       borderRadius: 4,
                       cacheWidth: 160,
                     ),
@@ -549,18 +424,20 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                               maxLines: 1,
                               overflow: TextOverflow.ellipsis,
                               style: const TextStyle(
-                                color: Color(0xFFAAAAAA),
-                                fontSize: 12,
+                                color: Color(0xFFB3B3B3),
+                                fontSize: 12.5,
                               ),
                             ),
                         ],
                       ),
                     ),
                     IconButton(
-                      onPressed: () =>
-                          unawaited(InutilAudioEffectsSheet.show(context)),
+                      onPressed: () {
+                        HapticFeedback.selectionClick();
+                        unawaited(InutilAudioEffectsSheet.show(context));
+                      },
                       icon: const Icon(
-                        Icons.equalizer_rounded,
+                        Icons.cast_rounded,
                         color: Colors.white,
                         size: 22,
                       ),
@@ -578,6 +455,12 @@ class SkinnedMiniPlayer extends ConsumerWidget {
                   ],
                 ),
               ),
+            ),
+            LinearProgressIndicator(
+              value: progress,
+              minHeight: 2,
+              backgroundColor: Colors.white12,
+              valueColor: const AlwaysStoppedAnimation(Colors.white),
             ),
           ],
         ),

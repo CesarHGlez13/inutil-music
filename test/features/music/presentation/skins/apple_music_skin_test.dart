@@ -211,8 +211,39 @@ void main() {
     expect(AppInterfaceTheme.original.displayName, 'Inutix Music');
     expect(AppInterfaceTheme.appleMusic.displayName, 'Glass');
     expect(AppInterfaceTheme.tidal.displayName, 'Studio');
-    expect(AppInterfaceTheme.spotify.displayName, 'Pulse');
     expect(AppInterfaceTheme.youtubeMusic.displayName, 'Wave');
+    expect(AppInterfaceTheme.fromCode('spotify'), AppInterfaceTheme.original);
+    expect(AppInterfaceTheme.values.length, 4);
+
+    // Wave 2026 bottom bar exposes Inicio | Explorar | Buscar | Biblioteca.
+    var waveSelected = 0;
+    await tester.pumpWidget(
+      MaterialApp(
+        home: Scaffold(
+          bottomNavigationBar: StatefulBuilder(
+            builder: (context, setState) => SkinnedBottomNav(
+              skin: AppInterfaceTheme.youtubeMusic,
+              selectedIndex: waveSelected,
+              homeIndex: 0,
+              searchIndex: 1,
+              localIndex: 2,
+              libraryIndex: 3,
+              settingsIndex: 4,
+              systemBottomInset: 0,
+              onSelectIndex: (idx) => setState(() => waveSelected = idx),
+            ),
+          ),
+        ),
+      ),
+    );
+    expect(find.byKey(const ValueKey('skin-nav-youtube-music')), findsOneWidget);
+    expect(find.text('Inicio'), findsOneWidget);
+    expect(find.text('Explorar'), findsOneWidget);
+    expect(find.text('Buscar'), findsOneWidget);
+    expect(find.text('Biblioteca'), findsOneWidget);
+    await tester.tap(find.text('Explorar'));
+    await tester.pump();
+    expect(waveSelected, 2);
 
     var tapped = false;
     await tester.pumpWidget(

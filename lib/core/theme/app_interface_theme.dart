@@ -14,7 +14,6 @@ enum AppInterfaceTheme {
   original('original'),
   appleMusic('apple_music'),
   tidal('tidal'),
-  spotify('spotify'),
   youtubeMusic('youtube_music');
 
   const AppInterfaceTheme(this.code);
@@ -26,7 +25,6 @@ enum AppInterfaceTheme {
   static AppInterfaceTheme fromCode(String? code) => switch (code) {
     'apple_music' => AppInterfaceTheme.appleMusic,
     'tidal' => AppInterfaceTheme.tidal,
-    'spotify' => AppInterfaceTheme.spotify,
     'youtube_music' => AppInterfaceTheme.youtubeMusic,
     _ => AppInterfaceTheme.original,
   };
@@ -36,7 +34,6 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => 'Inutix Music',
     AppInterfaceTheme.appleMusic => 'Glass',
     AppInterfaceTheme.tidal => 'Studio',
-    AppInterfaceTheme.spotify => 'Pulse',
     AppInterfaceTheme.youtubeMusic => 'Wave',
   };
 
@@ -46,9 +43,8 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.appleMusic =>
       'Cristal líquido · Editorial · Modo Claro y Oscuro',
     AppInterfaceTheme.tidal => 'Hi-Fi · Negro puro · Insignias HiRes FLAC',
-    AppInterfaceTheme.spotify => 'Accesos 2×3 · Filtros rápidos · Verde vibrante',
     AppInterfaceTheme.youtubeMusic =>
-      'Selecciones 4 filas · Marcado 3×3 · Atmosférico',
+      'Marcado 3×3 · Explorar · Reproductor dual 2026',
   };
 
   /// Short badge tag for the selector cards.
@@ -56,7 +52,6 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => 'Predeterminado',
     AppInterfaceTheme.appleMusic => 'Liquid Glass',
     AppInterfaceTheme.tidal => 'Hi-Fi FLAC',
-    AppInterfaceTheme.spotify => 'Dinámico',
     AppInterfaceTheme.youtubeMusic => 'Radio & Mix',
   };
 
@@ -65,7 +60,6 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => const Color(0xFFF5F7F5),
     AppInterfaceTheme.appleMusic => const Color(0xFFFA243C),
     AppInterfaceTheme.tidal => const Color(0xFFFFFFFF),
-    AppInterfaceTheme.spotify => const Color(0xFF1ED760),
     AppInterfaceTheme.youtubeMusic => const Color(0xFFFF0000),
   };
 
@@ -74,7 +68,6 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => const Color(0xFF3D8BFF),
     AppInterfaceTheme.appleMusic => const Color(0xFFFF4DC3),
     AppInterfaceTheme.tidal => const Color(0xFFFFFFFF),
-    AppInterfaceTheme.spotify => const Color(0xFF1DB954),
     AppInterfaceTheme.youtubeMusic => const Color(0xFFFFFFFF),
   };
 
@@ -94,7 +87,6 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => const Color(0xFF0A0D0B),
     AppInterfaceTheme.appleMusic => const Color(0xFF000000),
     AppInterfaceTheme.tidal => const Color(0xFF000000),
-    AppInterfaceTheme.spotify => const Color(0xFF121212),
     AppInterfaceTheme.youtubeMusic => const Color(0xFF030303),
   };
 
@@ -103,7 +95,6 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => const Color(0xFF161B18),
     AppInterfaceTheme.appleMusic => const Color(0xFF1C1C1E),
     AppInterfaceTheme.tidal => const Color(0xFF141418),
-    AppInterfaceTheme.spotify => const Color(0xFF181818),
     AppInterfaceTheme.youtubeMusic => const Color(0xFF1D1D1D),
   };
 
@@ -113,7 +104,6 @@ enum AppInterfaceTheme {
     // Official Apple Music 7.0.3 `apple_material_background_dark` token.
     AppInterfaceTheme.appleMusic => const Color(0xFF262628),
     AppInterfaceTheme.tidal => const Color(0xFF0E0E12),
-    AppInterfaceTheme.spotify => const Color(0xFF282828),
     AppInterfaceTheme.youtubeMusic => const Color(0xFF212121),
   };
 
@@ -122,7 +112,6 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => const Color(0x26FFFFFF),
     AppInterfaceTheme.appleMusic => const Color(0x1FFFFFFF),
     AppInterfaceTheme.tidal => const Color(0xFF26262C),
-    AppInterfaceTheme.spotify => const Color(0x1AFFFFFF),
     AppInterfaceTheme.youtubeMusic => const Color(0x22FFFFFF),
   };
 
@@ -130,15 +119,12 @@ enum AppInterfaceTheme {
   Color get onSurfaceColor => const Color(0xFFF6F6F7);
 
   /// Brand typeface used across the cloned interface so each skin reads with
-  /// the same typographic personality as the real app (Apple: SF-Pro-like
-  /// Inter; Spotify: Circular-like Montserrat; YTM: Roboto/Google Sans;
-  /// TIDAL: neutral grotesque Inter per the official redesign).
+  /// the same typographic personality as the target style.
   String? get brandFontFamily => switch (this) {
     AppInterfaceTheme.original => null,
     // Genuine SF Pro extracted from the real Apple Music 7.0.3 APK.
     AppInterfaceTheme.appleMusic => 'SF Pro',
     AppInterfaceTheme.tidal => 'Inter',
-    AppInterfaceTheme.spotify => 'Montserrat',
     AppInterfaceTheme.youtubeMusic => 'Roboto',
   };
 
@@ -147,7 +133,6 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => const Color(0xFFA0ABA4),
     AppInterfaceTheme.appleMusic => const Color(0xFF98989F),
     AppInterfaceTheme.tidal => const Color(0xFF8C8D96),
-    AppInterfaceTheme.spotify => const Color(0xFFB3B3B3),
     AppInterfaceTheme.youtubeMusic => const Color(0xFFAAAAAA),
   };
 
@@ -156,7 +141,6 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => 16.0,
     AppInterfaceTheme.appleMusic => 14.0,
     AppInterfaceTheme.tidal => 12.0,
-    AppInterfaceTheme.spotify => 6.0,
     AppInterfaceTheme.youtubeMusic => 8.0,
   };
 
@@ -282,14 +266,12 @@ ThemeData applyInterfaceThemeOverride(ThemeData base, AppInterfaceTheme skin) {
   final mappedAccent = switch (skin) {
     AppInterfaceTheme.appleMusic => AppAccent.red,
     AppInterfaceTheme.tidal => AppAccent.blue,
-    AppInterfaceTheme.spotify => AppAccent.green,
     AppInterfaceTheme.youtubeMusic => AppAccent.red,
     AppInterfaceTheme.original => AppAccent.white,
   };
   final mappedShape = switch (skin) {
     AppInterfaceTheme.appleMusic => AppShapeStyle.organic,
     AppInterfaceTheme.tidal => AppShapeStyle.studio,
-    AppInterfaceTheme.spotify => AppShapeStyle.editorial,
     AppInterfaceTheme.youtubeMusic => AppShapeStyle.editorial,
     AppInterfaceTheme.original => AppShapeStyle.organic,
   };
@@ -339,9 +321,7 @@ ThemeData applyInterfaceThemeOverride(ThemeData base, AppInterfaceTheme skin) {
       filled: true,
       fillColor: chrome,
       border: OutlineInputBorder(
-        borderRadius: BorderRadius.circular(
-          skin == AppInterfaceTheme.spotify ? 8 : 12,
-        ),
+        borderRadius: BorderRadius.circular(12),
         borderSide: BorderSide.none,
       ),
     ),
