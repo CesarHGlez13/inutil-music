@@ -59,11 +59,11 @@ class AppleLiquidGlassSurface extends StatelessWidget {
                   begin: Alignment.topCenter,
                   end: Alignment.bottomCenter,
                   colors: [
-                    const Color(0xFF3A3A40).withValues(alpha: 0.58),
-                    const Color(0xFF1E1E22).withValues(alpha: 0.68),
-                    const Color(0xFF141418).withValues(alpha: 0.74),
+                    const Color(0xFF52525A).withValues(alpha: 0.42),
+                    const Color(0xFF242428).withValues(alpha: 0.50),
+                    const Color(0xFF16161A).withValues(alpha: 0.58),
                   ],
-                  stops: const [0.0, 0.45, 1.0],
+                  stops: const [0.0, 0.42, 1.0],
                 ),
               ),
               child: child,
@@ -94,10 +94,10 @@ class _LiquidGlassRimPainter extends CustomPainter {
         begin: Alignment.topLeft,
         end: Alignment.bottomRight,
         colors: [
-          Colors.white.withValues(alpha: 0.36),
-          Colors.white.withValues(alpha: 0.14),
-          Colors.white.withValues(alpha: 0.06),
+          Colors.white.withValues(alpha: 0.48),
           Colors.white.withValues(alpha: 0.18),
+          Colors.white.withValues(alpha: 0.08),
+          Colors.white.withValues(alpha: 0.24),
         ],
         stops: const [0.0, 0.35, 0.72, 1.0],
       ).createShader(rect);
@@ -552,5 +552,138 @@ class _AppleDownloadedPainter extends CustomPainter {
 
   @override
   bool shouldRepaint(covariant _AppleDownloadedPainter oldDelegate) =>
+      oldDelegate.color != color;
+}
+
+/// Sleek neutral iOS 26 profile avatar button shared across all 5 Apple Music
+/// tabs (Home, New, Radio, Library, Search).
+class AppleProfileAvatarButton extends StatelessWidget {
+  const AppleProfileAvatarButton({
+    required this.initial,
+    required this.onTap,
+    this.size = 36,
+    super.key,
+  });
+
+  final String initial;
+  final VoidCallback onTap;
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    return GestureDetector(
+      behavior: HitTestBehavior.opaque,
+      onTap: onTap,
+      child: Container(
+        width: size,
+        height: size,
+        decoration: BoxDecoration(
+          shape: BoxShape.circle,
+          gradient: const LinearGradient(
+            begin: Alignment.topLeft,
+            end: Alignment.bottomRight,
+            colors: [Color(0xFF3A3A3E), Color(0xFF232326)],
+          ),
+          border: Border.all(
+            color: Colors.white.withValues(alpha: 0.24),
+            width: 0.9,
+          ),
+          boxShadow: [
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.30),
+              blurRadius: 10,
+              offset: const Offset(0, 3),
+            ),
+          ],
+        ),
+        alignment: Alignment.center,
+        child: Text(
+          initial,
+          style: TextStyle(
+            color: Colors.white.withValues(alpha: 0.94),
+            fontWeight: FontWeight.w600,
+            fontSize: size * 0.40,
+            letterSpacing: -0.2,
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Official Apple Music `Lossless` subtle twin-wave badge pill shown under the
+/// seekbar on Now Playing and in Album metadata.
+class AppleLosslessBadge extends StatelessWidget {
+  const AppleLosslessBadge({this.label = 'Lossless', super.key});
+
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 7, vertical: 2.5),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(5),
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.14),
+          width: 0.5,
+        ),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          CustomPaint(
+            size: const Size(13, 9),
+            painter: _LosslessWavesPainter(
+              color: Colors.white.withValues(alpha: 0.78),
+            ),
+          ),
+          const SizedBox(width: 4),
+          Text(
+            label,
+            style: TextStyle(
+              color: Colors.white.withValues(alpha: 0.78),
+              fontSize: 10,
+              fontWeight: FontWeight.w600,
+              letterSpacing: -0.1,
+            ),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _LosslessWavesPainter extends CustomPainter {
+  const _LosslessWavesPainter({required this.color});
+
+  final Color color;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final w = size.width;
+    final h = size.height;
+    final paint = Paint()
+      ..color = color
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 1.25
+      ..strokeCap = StrokeCap.round;
+
+    final p1 = Path()
+      ..moveTo(0, h * 0.55)
+      ..cubicTo(w * 0.25, 0, w * 0.45, h, w * 0.70, h * 0.45)
+      ..quadraticBezierTo(w * 0.85, h * 0.15, w, h * 0.55);
+    final p2 = Path()
+      ..moveTo(0, h * 0.45)
+      ..cubicTo(w * 0.25, h, w * 0.45, 0, w * 0.70, h * 0.55)
+      ..quadraticBezierTo(w * 0.85, h * 0.85, w, h * 0.45);
+
+    canvas.drawPath(p1, paint);
+    canvas.drawPath(p2, paint);
+  }
+
+  @override
+  bool shouldRepaint(covariant _LosslessWavesPainter oldDelegate) =>
       oldDelegate.color != color;
 }

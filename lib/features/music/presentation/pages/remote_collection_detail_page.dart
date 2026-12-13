@@ -19,6 +19,7 @@ import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/music_providers.dart';
 import '../providers/track_selection_controller.dart';
 import '../providers/video_preview_provider.dart';
+import '../skins/apple_sf_icons.dart';
 import '../skins/skin_data_bridge.dart';
 import '../widgets/artwork_detail_scaffold.dart';
 import '../widgets/artwork_gradient_header_background.dart';
@@ -447,42 +448,92 @@ class _RemoteCollectionDetailPageState
                   ),
                   AsyncData() =>
                     isAppleSkin && !selection.active
-                        ? SliverPadding(
-                            padding: const EdgeInsets.fromLTRB(0, 6, 0, 0),
-                            sliver: SliverList.separated(
-                              itemCount: visibleTracks.length,
-                              separatorBuilder: (_, _) => Divider(
-                                height: 1,
-                                indent: widget.preferCollectionArtworkForTracks
-                                    ? 48
-                                    : 74,
-                                endIndent: 20,
-                                color: Colors.white.withValues(alpha: 0.12),
+                        ? () {
+                            final lowerSub = resolvedSubtitle.toLowerCase();
+                            final lowerMeta = widget.metadata
+                                .join(' ')
+                                .toLowerCase();
+                            final isAlbumLike =
+                                widget.preferCollectionArtworkForTracks ||
+                                lowerSub.contains('álbum') ||
+                                lowerSub.contains('album') ||
+                                lowerSub.contains('sencillo') ||
+                                lowerSub.contains('single') ||
+                                lowerSub.contains('ep') ||
+                                lowerMeta.contains('álbum') ||
+                                lowerMeta.contains('album') ||
+                                lowerMeta.contains('sencillo') ||
+                                lowerMeta.contains('single');
+                            final totalMinutes =
+                                visibleTracks.fold<int>(
+                                  0,
+                                  (sum, t) =>
+                                      sum + (t.duration?.inSeconds ?? 0),
+                                ) ~/
+                                60;
+                            return SliverPadding(
+                              padding: const EdgeInsets.fromLTRB(0, 6, 0, 0),
+                              sliver: SliverList.separated(
+                                itemCount: visibleTracks.length + 1,
+                                separatorBuilder: (_, idx) =>
+                                    idx < visibleTracks.length - 1
+                                    ? Divider(
+                                        height: 1,
+                                        indent: isAlbumLike ? 50 : 74,
+                                        endIndent: 20,
+                                        color: Colors.white.withValues(
+                                          alpha: 0.12,
+                                        ),
+                                      )
+                                    : const SizedBox.shrink(),
+                                itemBuilder: (context, index) {
+                                  if (index == visibleTracks.length) {
+                                    return Padding(
+                                      padding: const EdgeInsets.fromLTRB(
+                                        20,
+                                        18,
+                                        20,
+                                        8,
+                                      ),
+                                      child: Text(
+                                        totalMinutes > 0
+                                            ? '${strings.collectionSongCount(visibleTracks.length)} · $totalMinutes min'
+                                            : strings.collectionSongCount(
+                                                visibleTracks.length,
+                                              ),
+                                        style: TextStyle(
+                                          color: Colors.white.withValues(
+                                            alpha: 0.46,
+                                          ),
+                                          fontSize: 13,
+                                          fontWeight: FontWeight.w500,
+                                        ),
+                                      ),
+                                    );
+                                  }
+                                  final track = visibleTracks[index];
+                                  final identity = track.id.trim().isEmpty
+                                      ? track.url
+                                      : track.id;
+                                  return KeyedSubtree(
+                                    key: ValueKey(
+                                      'remote-collection-track-$identity',
+                                    ),
+                                    child: _AppleCollectionTrackRow(
+                                      index: index + 1,
+                                      track: track,
+                                      showArtwork: !isAlbumLike,
+                                      onTap: () =>
+                                          _play(context, track, visibleTracks),
+                                      onMore: () => _addToPlaylist(<TrackInfo>[
+                                        track,
+                                      ], track.title),
+                                    ),
+                                  );
+                                },
                               ),
-                              itemBuilder: (context, index) {
-                                final track = visibleTracks[index];
-                                final identity = track.id.trim().isEmpty
-                                    ? track.url
-                                    : track.id;
-                                return KeyedSubtree(
-                                  key: ValueKey(
-                                    'remote-collection-track-$identity',
-                                  ),
-                                  child: _AppleCollectionTrackRow(
-                                    index: index + 1,
-                                    track: track,
-                                    showArtwork: !widget
-                                        .preferCollectionArtworkForTracks,
-                                    onTap: () =>
-                                        _play(context, track, visibleTracks),
-                                    onMore: () => _addToPlaylist(<TrackInfo>[
-                                      track,
-                                    ], track.title),
-                                  ),
-                                );
-                              },
-                            ),
-                          )
+                            );
+                          }()
                         : SliverPadding(
                             padding: const EdgeInsets.fromLTRB(6, 6, 6, 0),
                             sliver: SliverList.separated(
@@ -1284,55 +1335,61 @@ class _AppleCollectionHeader extends StatelessWidget {
 
     return Stack(
       children: [
-        // Top-right quick add-to-playlist pill aligned horizontally with the
-        // floating `<` back button from ArtworkDetailScaffold.
-        if (onAddToPlaylist != null)
+        // Official Apple Music iOS 26 top-right circular Liquid Glass buttons
+        // (`[+]` and `[•••]`), symmetrically aligned with the circular `<` button.
+        if (onAddToPlaylist != null || onOpenVideoPreview != null)
           Positioned(
-            top: topInset + 12,
+            top: topInset + 10,
             right: 14,
-            child: GestureDetector(
-              onTap: addingToPlaylist ? null : onAddToPlaylist,
-              child: Container(
-                height: 38,
-                padding: const EdgeInsets.symmetric(horizontal: 13),
-                decoration: BoxDecoration(
-                  color: Colors.white.withValues(alpha: 0.14),
-                  borderRadius: BorderRadius.circular(20),
-                  border: Border.all(
-                    color: Colors.white.withValues(alpha: 0.20),
-                    width: 0.8,
-                  ),
-                ),
-                child: Row(
-                  mainAxisSize: MainAxisSize.min,
-                  children: [
-                    if (addingToPlaylist)
-                      const SizedBox(
-                        width: 14,
-                        height: 14,
-                        child: CircularProgressIndicator(
-                          strokeWidth: 2,
-                          color: Colors.white,
-                        ),
-                      )
-                    else
-                      const Icon(
-                        Icons.add_rounded,
-                        color: Colors.white,
-                        size: 19,
-                      ),
-                    const SizedBox(width: 4),
-                    Text(
-                      addToPlaylistLabel,
-                      style: const TextStyle(
-                        color: Colors.white,
-                        fontSize: 12.5,
-                        fontWeight: FontWeight.w600,
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                if (onAddToPlaylist != null)
+                  Tooltip(
+                    message: addToPlaylistLabel,
+                    child: GestureDetector(
+                      key: const ValueKey('remote-collection-add-to-playlist'),
+                      behavior: HitTestBehavior.opaque,
+                      onTap: addingToPlaylist ? null : onAddToPlaylist,
+                      child: AppleLiquidGlassSurface(
+                        width: 38,
+                        height: 38,
+                        isCircle: true,
+                        child: addingToPlaylist
+                            ? const SizedBox(
+                                width: 15,
+                                height: 15,
+                                child: CircularProgressIndicator(
+                                  strokeWidth: 2,
+                                  color: Colors.white,
+                                ),
+                              )
+                            : const Icon(
+                                Icons.add_rounded,
+                                color: Colors.white,
+                                size: 22,
+                              ),
                       ),
                     ),
-                  ],
+                  ),
+                const SizedBox(width: 8),
+                GestureDetector(
+                  behavior: HitTestBehavior.opaque,
+                  onTap:
+                      onOpenVideoPreview ??
+                      (addingToPlaylist ? null : onAddToPlaylist),
+                  child: const AppleLiquidGlassSurface(
+                    width: 38,
+                    height: 38,
+                    isCircle: true,
+                    child: Icon(
+                      Icons.more_horiz_rounded,
+                      color: Colors.white,
+                      size: 20,
+                    ),
+                  ),
                 ),
-              ),
+              ],
             ),
           ),
         Padding(
@@ -1445,6 +1502,8 @@ class _AppleCollectionHeader extends StatelessWidget {
                   ),
                 ),
               ],
+              const SizedBox(height: 8),
+              const AppleLosslessBadge(),
               const SizedBox(height: 18),
               // Official Apple Music twin rounded-rectangle translucent buttons.
               Row(

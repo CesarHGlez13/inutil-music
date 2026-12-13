@@ -30,6 +30,7 @@ import '../widgets/source_image.dart';
 import '../widgets/track_result_tile.dart';
 import '../widgets/track_selection_toolbar.dart';
 import '../../../../core/theme/app_interface_theme.dart';
+import '../skins/apple_sf_icons.dart';
 import '../skins/skin_data_bridge.dart';
 import 'artist_profile_page.dart';
 import 'remote_collection_detail_page.dart';
@@ -426,36 +427,15 @@ class _SearchViewState extends ConsumerState<SearchView> {
                       ),
                     ),
                     if (appleSkin && widget.onOpenSettings != null)
-                      GestureDetector(
-                        onTap: () {
-                          FocusManager.instance.primaryFocus?.unfocus();
-                          widget.onOpenSettings!();
-                        },
-                        child: Container(
-                          width: 34,
-                          height: 34,
-                          margin: const EdgeInsets.only(right: 4),
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: SweepGradient(
-                              colors: [
-                                ...AppInterfaceTheme.appleMusic.heroGradient,
-                                AppInterfaceTheme.appleMusic.heroGradient.first,
-                              ],
-                            ),
-                          ),
-                          padding: const EdgeInsets.all(2),
-                          child: CircleAvatar(
-                            backgroundColor: const Color(0xFF1C1C1E),
-                            child: Text(
-                              watchSkinUserInitial(ref),
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 13,
-                              ),
-                            ),
-                          ),
+                      Padding(
+                        padding: const EdgeInsets.only(right: 4),
+                        child: AppleProfileAvatarButton(
+                          initial: watchSkinUserInitial(ref),
+                          size: 36,
+                          onTap: () {
+                            FocusManager.instance.primaryFocus?.unfocus();
+                            widget.onOpenSettings!();
+                          },
                         ),
                       ),
                   ],

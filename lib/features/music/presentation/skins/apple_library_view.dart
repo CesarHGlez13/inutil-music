@@ -10,6 +10,7 @@ import '../../domain/entities/catalog_playlist.dart';
 import '../../domain/entities/local_track.dart';
 import '../../domain/entities/playlist.dart';
 import '../providers/music_providers.dart';
+import '../widgets/mini_player.dart';
 import '../widgets/playlist_artwork.dart';
 import '../widgets/playlist_artwork_mosaic.dart';
 import 'apple_sf_icons.dart';
@@ -95,90 +96,29 @@ class AppleLibraryRootView extends ConsumerWidget {
     BuildContext context,
     List<RemoteSubscribedArtist> artists,
   ) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF1C1C1E),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(99),
-              ),
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _AppleLibrarySubPage<RemoteSubscribedArtist>(
+          title: 'Artistas',
+          searchHint: 'Buscar en artistas',
+          emptyMessage: 'Aún no sigues artistas',
+          items: artists,
+          filterMatcher: (artist, query) =>
+              artist.name.toLowerCase().contains(query),
+          rowBuilder: (ctx, artist, _) => _AppleSubPageRow(
+            leading: SkinArtwork(
+              source: artist.thumbnailUrl,
+              width: 48,
+              height: 48,
+              isCircle: true,
+              cacheWidth: 160,
             ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 14, 20, 10),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Artistas',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
-                  ),
-                ),
-              ),
-            ),
-            if (artists.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(28),
-                child: Text(
-                  'Aún no sigues artistas',
-                  style: TextStyle(color: Color(0xFF8E8E93), fontSize: 15),
-                ),
-              )
-            else
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: artists.length,
-                  separatorBuilder: (_, _) => const Divider(
-                    height: 1,
-                    indent: 72,
-                    color: Color(0x1FFFFFFF),
-                  ),
-                  itemBuilder: (ctx, i) {
-                    final artist = artists[i];
-                    return ListTile(
-                      leading: SkinArtwork(
-                        source: artist.thumbnailUrl,
-                        width: 44,
-                        height: 44,
-                        isCircle: true,
-                        cacheWidth: 160,
-                      ),
-                      title: Text(
-                        artist.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      trailing: const Icon(
-                        Icons.chevron_right_rounded,
-                        color: Color(0xFF636366),
-                      ),
-                      onTap: () {
-                        Navigator.of(sheetCtx).pop();
-                        onOpenArtist(artist);
-                      },
-                    );
-                  },
-                ),
-              ),
-          ],
+            title: artist.name,
+            onTap: () {
+              Navigator.of(ctx).pop();
+              onOpenArtist(artist);
+            },
+          ),
         ),
       ),
     );
@@ -191,125 +131,45 @@ class AppleLibraryRootView extends ConsumerWidget {
     Map<String, LocalTrack> tracksById,
     Map<String, CatalogPlaylist> catalogsById,
   ) {
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF1C1C1E),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(99),
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) => _AppleLibrarySubPage<Playlist>(
+          title: 'Playlists',
+          searchHint: 'Buscar en playlists',
+          emptyMessage: 'Todavía no tienes playlists',
+          items: allPlaylists,
+          trailingActionIcon: Icons.add_rounded,
+          onTrailingAction: () {
+            Navigator.of(context).pop();
+            onCreatePlaylist();
+          },
+          filterMatcher: (pl, query) => pl.name.toLowerCase().contains(query),
+          rowBuilder: (ctx, pl, index) {
+            final sources = _sourcesForPlaylist(
+              ref,
+              pl,
+              tracksById,
+              catalogsById,
+            );
+            final count =
+                catalogsById[pl.id]?.entries.length ?? pl.trackIds.length;
+            final isStarred =
+                index == 0 || pl.name.toLowerCase().contains('favorit');
+            return _AppleSubPageRow(
+              starred: isStarred,
+              leading: PlaylistArtworkMosaic(
+                sources: sources,
+                size: 56,
+                borderRadius: 9,
               ),
-            ),
-            Padding(
-              padding: const EdgeInsets.fromLTRB(20, 14, 12, 10),
-              child: Row(
-                children: [
-                  const Expanded(
-                    child: Text(
-                      'Playlists',
-                      style: TextStyle(
-                        color: Colors.white,
-                        fontSize: 20,
-                        fontWeight: FontWeight.w700,
-                      ),
-                    ),
-                  ),
-                  TextButton.icon(
-                    onPressed: () {
-                      Navigator.of(sheetCtx).pop();
-                      onCreatePlaylist();
-                    },
-                    icon: const Icon(
-                      Icons.add_rounded,
-                      color: Color(0xFFFA243C),
-                      size: 20,
-                    ),
-                    label: const Text(
-                      'Nueva',
-                      style: TextStyle(
-                        color: Color(0xFFFA243C),
-                        fontWeight: FontWeight.w600,
-                      ),
-                    ),
-                  ),
-                ],
-              ),
-            ),
-            if (allPlaylists.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(28),
-                child: Text(
-                  'Todavía no tienes playlists',
-                  style: TextStyle(color: Color(0xFF8E8E93), fontSize: 15),
-                ),
-              )
-            else
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: allPlaylists.length,
-                  separatorBuilder: (_, _) => const Divider(
-                    height: 1,
-                    indent: 76,
-                    color: Color(0x1FFFFFFF),
-                  ),
-                  itemBuilder: (ctx, i) {
-                    final pl = allPlaylists[i];
-                    final sources = _sourcesForPlaylist(
-                      ref,
-                      pl,
-                      tracksById,
-                      catalogsById,
-                    );
-                    final count =
-                        catalogsById[pl.id]?.entries.length ??
-                        pl.trackIds.length;
-                    return ListTile(
-                      leading: PlaylistArtworkMosaic(
-                        sources: sources,
-                        size: 48,
-                        borderRadius: 8,
-                      ),
-                      title: Text(
-                        pl.name,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '$count canciones',
-                        style: const TextStyle(
-                          color: Color(0xFF8E8E93),
-                          fontSize: 13,
-                        ),
-                      ),
-                      trailing: const Icon(
-                        Icons.chevron_right_rounded,
-                        color: Color(0xFF636366),
-                      ),
-                      onTap: () {
-                        Navigator.of(sheetCtx).pop();
-                        onOpenPlaylist(pl.id);
-                      },
-                    );
-                  },
-                ),
-              ),
-          ],
+              title: pl.name,
+              subtitle: '$count canciones',
+              onTap: () {
+                Navigator.of(ctx).pop();
+                onOpenPlaylist(pl.id);
+              },
+            );
+          },
         ),
       ),
     );
@@ -328,110 +188,45 @@ class AppleLibraryRootView extends ConsumerWidget {
     }
     final albums = grouped.entries.toList(growable: false);
 
-    showModalBottomSheet<void>(
-      context: context,
-      backgroundColor: const Color(0xFF1C1C1E),
-      shape: const RoundedRectangleBorder(
-        borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
-      ),
-      builder: (sheetCtx) => SafeArea(
-        child: Column(
-          mainAxisSize: MainAxisSize.min,
-          children: [
-            const SizedBox(height: 10),
-            Container(
-              width: 38,
-              height: 4,
-              decoration: BoxDecoration(
-                color: Colors.white24,
-                borderRadius: BorderRadius.circular(99),
-              ),
-            ),
-            const Padding(
-              padding: EdgeInsets.fromLTRB(20, 14, 20, 10),
-              child: Align(
-                alignment: Alignment.centerLeft,
-                child: Text(
-                  'Álbumes',
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: 20,
-                    fontWeight: FontWeight.w700,
+    Navigator.of(context).push<void>(
+      MaterialPageRoute(
+        builder: (_) =>
+            _AppleLibrarySubPage<MapEntry<String, List<LocalTrack>>>(
+              title: 'Álbumes',
+              searchHint: 'Buscar en álbumes',
+              emptyMessage: 'Aún no tienes álbumes guardados',
+              items: albums,
+              filterMatcher: (entry, query) =>
+                  entry.key.toLowerCase().contains(query) ||
+                  entry.value.first.artist.toLowerCase().contains(query),
+              rowBuilder: (ctx, entry, _) {
+                final first = entry.value.first;
+                final cover = first.thumbnailPath?.trim().isNotEmpty == true
+                    ? first.thumbnailPath
+                    : first.thumbnailUrl;
+                return _AppleSubPageRow(
+                  leading: SkinArtwork(
+                    source: cover,
+                    fallbackSource: first.thumbnailUrl,
+                    width: 56,
+                    height: 56,
+                    borderRadius: 9,
+                    cacheWidth: 160,
                   ),
-                ),
-              ),
-            ),
-            if (albums.isEmpty)
-              const Padding(
-                padding: EdgeInsets.all(28),
-                child: Text(
-                  'Aún no tienes álbumes guardados',
-                  style: TextStyle(color: Color(0xFF8E8E93), fontSize: 15),
-                ),
-              )
-            else
-              Flexible(
-                child: ListView.separated(
-                  shrinkWrap: true,
-                  itemCount: albums.length,
-                  separatorBuilder: (_, _) => const Divider(
-                    height: 1,
-                    indent: 76,
-                    color: Color(0x1FFFFFFF),
-                  ),
-                  itemBuilder: (ctx, i) {
-                    final entry = albums[i];
-                    final first = entry.value.first;
-                    final cover = first.thumbnailPath?.trim().isNotEmpty == true
-                        ? first.thumbnailPath
-                        : first.thumbnailUrl;
-                    return ListTile(
-                      leading: SkinArtwork(
-                        source: cover,
-                        fallbackSource: first.thumbnailUrl,
-                        width: 48,
-                        height: 48,
-                        borderRadius: 8,
-                        cacheWidth: 160,
-                      ),
-                      title: Text(
-                        entry.key,
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Colors.white,
-                          fontSize: 16,
-                          fontWeight: FontWeight.w500,
-                        ),
-                      ),
-                      subtitle: Text(
-                        '${first.artist} · ${entry.value.length} canciones',
-                        maxLines: 1,
-                        overflow: TextOverflow.ellipsis,
-                        style: const TextStyle(
-                          color: Color(0xFF8E8E93),
-                          fontSize: 13,
-                        ),
-                      ),
-                      trailing: const Icon(
-                        Icons.chevron_right_rounded,
-                        color: Color(0xFF636366),
-                      ),
-                      onTap: () {
-                        Navigator.of(sheetCtx).pop();
-                        unawaited(
-                          ref
-                              .read(playerControllerProvider.notifier)
-                              .playLocal(first, queue: entry.value),
-                        );
-                        onOpenPlayer();
-                      },
+                  title: entry.key,
+                  subtitle: '${first.artist} · ${entry.value.length} canciones',
+                  onTap: () {
+                    Navigator.of(ctx).pop();
+                    unawaited(
+                      ref
+                          .read(playerControllerProvider.notifier)
+                          .playLocal(first, queue: entry.value),
                     );
+                    onOpenPlayer();
                   },
-                ),
-              ),
-          ],
-        ),
+                );
+              },
+            ),
       ),
     );
   }
@@ -600,33 +395,9 @@ class AppleLibraryRootView extends ConsumerWidget {
                     ),
                     if (onOpenSettings != null) ...[
                       const SizedBox(width: 10),
-                      GestureDetector(
-                        onTap: onOpenSettings,
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: SweepGradient(
-                              colors: [
-                                ...AppInterfaceTheme.appleMusic.heroGradient,
-                                AppInterfaceTheme.appleMusic.heroGradient.first,
-                              ],
-                            ),
-                          ),
-                          padding: const EdgeInsets.all(2),
-                          child: CircleAvatar(
-                            backgroundColor: const Color(0xFF1C1C1E),
-                            child: Text(
-                              userInitial,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ),
-                        ),
+                      AppleProfileAvatarButton(
+                        initial: userInitial,
+                        onTap: onOpenSettings!,
                       ),
                     ],
                   ],
@@ -943,6 +714,322 @@ class _AppleLibraryRow extends StatelessWidget {
             color: Color(0x1FFFFFFF),
           ),
       ],
+    );
+  }
+}
+
+/// Native Apple Music iOS 26 full-screen Library subpage (`Playlists`,
+/// `Artistas`, `Álbumes`) matching the official iOS 26 Playlists layout:
+/// - Floating Liquid Glass `[<]` back button & optional `[+]` / `[•••]` button
+/// - Large bold header title
+/// - Rounded inline search bar (`Buscar en ...`) with instant live filtering
+/// - Persistent Apple Music Liquid Glass MiniPlayer & 5-tab dock with 1-swipe
+///   scroll collapse.
+class _AppleLibrarySubPage<T> extends ConsumerStatefulWidget {
+  const _AppleLibrarySubPage({
+    required this.title,
+    required this.searchHint,
+    required this.emptyMessage,
+    required this.items,
+    required this.filterMatcher,
+    required this.rowBuilder,
+    this.trailingActionIcon,
+    this.onTrailingAction,
+  });
+
+  final String title;
+  final String searchHint;
+  final String emptyMessage;
+  final List<T> items;
+  final bool Function(T item, String normalizedQuery) filterMatcher;
+  final Widget Function(BuildContext context, T item, int index) rowBuilder;
+  final IconData? trailingActionIcon;
+  final VoidCallback? onTrailingAction;
+
+  @override
+  ConsumerState<_AppleLibrarySubPage<T>> createState() =>
+      _AppleLibrarySubPageState<T>();
+}
+
+class _AppleLibrarySubPageState<T>
+    extends ConsumerState<_AppleLibrarySubPage<T>> {
+  final TextEditingController _searchController = TextEditingController();
+  final AppleDockScrollTracker _dockScroll = AppleDockScrollTracker();
+  String _query = '';
+
+  @override
+  void dispose() {
+    _searchController.dispose();
+    _dockScroll.dispose();
+    super.dispose();
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final hasActivePlayback = ref.watch(
+      playerControllerProvider.select(
+        (player) => hasMiniPlayerPlayback(player.value),
+      ),
+    );
+    final bottomReserve = skinnedDetailBottomPadding(
+      skin: AppInterfaceTheme.appleMusic,
+      hasActivePlayback: hasActivePlayback,
+      systemBottomInset: MediaQuery.viewPaddingOf(context).bottom,
+    );
+    final trimmed = _query.trim().toLowerCase();
+    final filtered = trimmed.isEmpty
+        ? widget.items
+        : widget.items
+              .where((item) => widget.filterMatcher(item, trimmed))
+              .toList(growable: false);
+
+    return NotificationListener<ScrollNotification>(
+      onNotification: _dockScroll.handleNotification,
+      child: Scaffold(
+        backgroundColor: AppInterfaceTheme.appleMusic.canvasColor,
+        extendBody: true,
+        body: CustomScrollView(
+          physics: const AlwaysScrollableScrollPhysics(
+            parent: BouncingScrollPhysics(),
+          ),
+          slivers: [
+            SliverToBoxAdapter(
+              child: SafeArea(
+                bottom: false,
+                child: Padding(
+                  padding: const EdgeInsets.fromLTRB(16, 10, 16, 6),
+                  child: Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                    children: [
+                      GestureDetector(
+                        behavior: HitTestBehavior.opaque,
+                        onTap: () {
+                          HapticFeedback.selectionClick();
+                          Navigator.of(context).maybePop();
+                        },
+                        child: const AppleLiquidGlassSurface(
+                          width: 40,
+                          height: 40,
+                          isCircle: true,
+                          child: Icon(
+                            Icons.chevron_left_rounded,
+                            color: Colors.white,
+                            size: 26,
+                          ),
+                        ),
+                      ),
+                      if (widget.trailingActionIcon != null &&
+                          widget.onTrailingAction != null)
+                        GestureDetector(
+                          behavior: HitTestBehavior.opaque,
+                          onTap: () {
+                            HapticFeedback.selectionClick();
+                            widget.onTrailingAction!();
+                          },
+                          child: AppleLiquidGlassSurface(
+                            width: 40,
+                            height: 40,
+                            isCircle: true,
+                            child: Icon(
+                              widget.trailingActionIcon,
+                              color: Colors.white,
+                              size: 22,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ),
+              ),
+            ),
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.fromLTRB(20, 6, 20, 12),
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Text(
+                      widget.title,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 34,
+                        fontWeight: FontWeight.w800,
+                        letterSpacing: -0.9,
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                    Container(
+                      height: 40,
+                      decoration: BoxDecoration(
+                        color: const Color(0xFF1C1C1E),
+                        borderRadius: BorderRadius.circular(12),
+                      ),
+                      padding: const EdgeInsets.symmetric(horizontal: 12),
+                      child: Row(
+                        children: [
+                          const Icon(
+                            Icons.search_rounded,
+                            color: Color(0xFF8E8E93),
+                            size: 20,
+                          ),
+                          const SizedBox(width: 8),
+                          Expanded(
+                            child: TextField(
+                              controller: _searchController,
+                              onChanged: (v) => setState(() => _query = v),
+                              style: const TextStyle(
+                                color: Colors.white,
+                                fontSize: 15.5,
+                              ),
+                              cursorColor: const Color(0xFFFA243C),
+                              decoration: InputDecoration(
+                                hintText: widget.searchHint,
+                                hintStyle: const TextStyle(
+                                  color: Color(0xFF8E8E93),
+                                  fontSize: 15.5,
+                                ),
+                                border: InputBorder.none,
+                                isCollapsed: true,
+                              ),
+                            ),
+                          ),
+                          if (_query.isNotEmpty)
+                            GestureDetector(
+                              onTap: () {
+                                _searchController.clear();
+                                setState(() => _query = '');
+                              },
+                              child: const Icon(
+                                Icons.cancel_rounded,
+                                color: Color(0xFF8E8E93),
+                                size: 18,
+                              ),
+                            ),
+                        ],
+                      ),
+                    ),
+                  ],
+                ),
+              ),
+            ),
+            if (filtered.isEmpty)
+              SliverFillRemaining(
+                hasScrollBody: false,
+                child: Center(
+                  child: Padding(
+                    padding: EdgeInsets.only(bottom: bottomReserve),
+                    child: Text(
+                      trimmed.isEmpty
+                          ? widget.emptyMessage
+                          : 'Sin resultados para «$_query»',
+                      style: const TextStyle(
+                        color: Color(0xFF8E8E93),
+                        fontSize: 15.5,
+                      ),
+                    ),
+                  ),
+                ),
+              )
+            else
+              SliverList.separated(
+                itemCount: filtered.length,
+                separatorBuilder: (_, _) => const Divider(
+                  height: 1,
+                  indent: 88,
+                  color: Color(0x1FFFFFFF),
+                ),
+                itemBuilder: (ctx, i) => widget.rowBuilder(ctx, filtered[i], i),
+              ),
+            SliverToBoxAdapter(child: SizedBox(height: bottomReserve + 24)),
+          ],
+        ),
+        bottomNavigationBar: skinnedDetailBottomChrome(
+          ref: ref,
+          context: context,
+          skin: AppInterfaceTheme.appleMusic,
+          hasActivePlayback: hasActivePlayback,
+          collapsedListenable: _dockScroll.collapsed,
+          onExpandDock: _dockScroll.expand,
+        ),
+      ),
+    );
+  }
+}
+
+class _AppleSubPageRow extends StatelessWidget {
+  const _AppleSubPageRow({
+    required this.leading,
+    required this.title,
+    required this.onTap,
+    this.subtitle,
+    this.starred = false,
+  });
+
+  final Widget leading;
+  final String title;
+  final String? subtitle;
+  final VoidCallback onTap;
+  final bool starred;
+
+  @override
+  Widget build(BuildContext context) {
+    return InkWell(
+      onTap: onTap,
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(12, 9, 18, 9),
+        child: Row(
+          children: [
+            SizedBox(
+              width: 14,
+              child: starred
+                  ? const Icon(
+                      Icons.star_rounded,
+                      color: Color(0xFFFA243C),
+                      size: 11,
+                    )
+                  : null,
+            ),
+            const SizedBox(width: 4),
+            leading,
+            const SizedBox(width: 14),
+            Expanded(
+              child: Column(
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    title,
+                    maxLines: 1,
+                    overflow: TextOverflow.ellipsis,
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 16.5,
+                      fontWeight: FontWeight.w500,
+                      letterSpacing: -0.2,
+                    ),
+                  ),
+                  if (subtitle != null && subtitle!.isNotEmpty) ...[
+                    const SizedBox(height: 2),
+                    Text(
+                      subtitle!,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Color(0xFF8E8E93),
+                        fontSize: 13.5,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+            const Icon(
+              Icons.chevron_right_rounded,
+              color: Color(0xFF636366),
+              size: 20,
+            ),
+          ],
+        ),
+      ),
     );
   }
 }

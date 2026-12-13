@@ -93,10 +93,9 @@ class SkinnedBottomNav extends StatelessWidget {
   }
 
   // Official Apple Music iOS 26 Liquid Glass floating 5-tab capsule:
-  // Inicio, Nuevo, Radio, Biblioteca, Buscar — with a soft full-height glass
-  // pill behind the active tab and crimson (#FA243C) highlight.
+  // Inicio, Nuevo, Radio, Biblioteca, Buscar — with a gliding luminous glass
+  // lens behind the active tab, drag-to-switch thumb gesture, and crimson highlight.
   Widget _buildAppleMusic(BuildContext context) {
-    const activeCrimson = Color(0xFFFA243C);
     final items =
         <
           ({
@@ -157,69 +156,9 @@ class SkinnedBottomNav extends StatelessWidget {
           ),
         ];
 
-    return Padding(
-      key: const ValueKey('skin-nav-apple-music'),
-      padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + systemBottomInset),
-      child: AppleLiquidGlassSurface(
-        height: 60,
-        borderRadius: 30,
-        padding: const EdgeInsets.all(4),
-        child: Row(
-          children: [
-            for (final item in items)
-              Expanded(
-                child: GestureDetector(
-                  behavior: HitTestBehavior.opaque,
-                  onTap: item.onTap,
-                  child: AnimatedContainer(
-                    duration: const Duration(milliseconds: 220),
-                    curve: Curves.easeOutCubic,
-                    decoration: BoxDecoration(
-                      // Soft borderless frosted glass lens behind active tab.
-                      color: item.selected
-                          ? Colors.white.withValues(alpha: 0.16)
-                          : Colors.transparent,
-                      borderRadius: BorderRadius.circular(26),
-                    ),
-                    child: Column(
-                      mainAxisAlignment: MainAxisAlignment.center,
-                      children: [
-                        AnimatedScale(
-                          scale: item.selected ? 1.06 : 1.0,
-                          duration: const Duration(milliseconds: 240),
-                          curve: Curves.easeOutBack,
-                          child: Icon(
-                            item.selected ? item.filled : item.outlined,
-                            size: 21,
-                            color: item.selected
-                                ? activeCrimson
-                                : Colors.white.withValues(alpha: 0.88),
-                          ),
-                        ),
-                        const SizedBox(height: 2),
-                        Text(
-                          item.label,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: item.selected
-                                ? activeCrimson
-                                : Colors.white.withValues(alpha: 0.78),
-                            fontSize: 9.5,
-                            fontWeight: item.selected
-                                ? FontWeight.w600
-                                : FontWeight.w500,
-                            letterSpacing: -0.1,
-                          ),
-                        ),
-                      ],
-                    ),
-                  ),
-                ),
-              ),
-          ],
-        ),
-      ),
+    return _AppleLiquidTabBar(
+      systemBottomInset: systemBottomInset,
+      items: items,
     );
   }
 
@@ -500,6 +439,199 @@ class _AppleLiquidCircleButton extends StatelessWidget {
         height: 52,
         isCircle: true,
         child: Icon(icon, color: iconColor, size: 22),
+      ),
+    );
+  }
+}
+
+typedef _AppleTabItem = ({
+  String key,
+  IconData filled,
+  IconData outlined,
+  String label,
+  bool selected,
+  VoidCallback onTap,
+});
+
+/// Interactive Apple Music iOS 26 Liquid Glass 5-tab capsule with gliding
+/// frosted lens and horizontal thumb drag-to-switch (scrub across tabs).
+class _AppleLiquidTabBar extends StatefulWidget {
+  const _AppleLiquidTabBar({
+    required this.systemBottomInset,
+    required this.items,
+  });
+
+  final double systemBottomInset;
+  final List<_AppleTabItem> items;
+
+  @override
+  State<_AppleLiquidTabBar> createState() => _AppleLiquidTabBarState();
+}
+
+class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
+  static const _activeCrimson = Color(0xFFFA243C);
+
+  double? _dragFraction;
+  int? _dragHoveredIndex;
+
+  int get _selectedIndex {
+    final idx = widget.items.indexWhere((e) => e.selected);
+    return idx < 0 ? 0 : idx;
+  }
+
+  void _updateDrag(double localX, double trackWidth) {
+    final count = widget.items.length;
+    if (count == 0 || trackWidth <= 0) return;
+    final slotWidth = trackWidth / count;
+    final rawIndex = ((localX - slotWidth / 2) / (trackWidth - slotWidth))
+        .clamp(0.0, 1.0);
+    final hovered = (localX / slotWidth).floor().clamp(0, count - 1);
+    if (_dragHoveredIndex != hovered) {
+      HapticFeedback.selectionClick();
+    }
+    setState(() {
+      _dragFraction = rawIndex;
+      _dragHoveredIndex = hovered;
+    });
+  }
+
+  void _finishDrag() {
+    final target = _dragHoveredIndex;
+    setState(() {
+      _dragFraction = null;
+      _dragHoveredIndex = null;
+    });
+    if (target != null &&
+        target >= 0 &&
+        target < widget.items.length &&
+        target != _selectedIndex) {
+      widget.items[target].onTap();
+    }
+  }
+
+  @override
+  Widget build(BuildContext context) {
+    final count = widget.items.length;
+    final activeIdx = _dragHoveredIndex ?? _selectedIndex;
+    final dragging = _dragFraction != null;
+    final alignmentX = dragging
+        ? (_dragFraction! * 2.0 - 1.0)
+        : (count <= 1 ? 0.0 : (_selectedIndex / (count - 1)) * 2.0 - 1.0);
+
+    return Padding(
+      key: const ValueKey('skin-nav-apple-music'),
+      padding: EdgeInsets.fromLTRB(14, 0, 14, 10 + widget.systemBottomInset),
+      child: AppleLiquidGlassSurface(
+        height: 60,
+        borderRadius: 30,
+        padding: const EdgeInsets.all(4),
+        child: LayoutBuilder(
+          builder: (context, constraints) {
+            final trackWidth = constraints.maxWidth;
+            final slotWidth = count > 0 ? trackWidth / count : trackWidth;
+            return GestureDetector(
+              behavior: HitTestBehavior.translucent,
+              onHorizontalDragStart: (d) =>
+                  _updateDrag(d.localPosition.dx, trackWidth),
+              onHorizontalDragUpdate: (d) =>
+                  _updateDrag(d.localPosition.dx, trackWidth),
+              onHorizontalDragEnd: (_) => _finishDrag(),
+              onHorizontalDragCancel: () => setState(() {
+                _dragFraction = null;
+                _dragHoveredIndex = null;
+              }),
+              child: Stack(
+                fit: StackFit.expand,
+                children: [
+                  // Luminous gliding Liquid Glass lens behind active/scrubbed tab.
+                  AnimatedAlign(
+                    alignment: Alignment(alignmentX, 0),
+                    duration: dragging
+                        ? const Duration(milliseconds: 40)
+                        : const Duration(milliseconds: 260),
+                    curve: Curves.easeOutCubic,
+                    child: AnimatedScale(
+                      scale: dragging ? 1.05 : 1.0,
+                      duration: const Duration(milliseconds: 160),
+                      curve: Curves.easeOutBack,
+                      child: Container(
+                        width: slotWidth,
+                        height: double.infinity,
+                        decoration: BoxDecoration(
+                          borderRadius: BorderRadius.circular(26),
+                          gradient: LinearGradient(
+                            begin: Alignment.topCenter,
+                            end: Alignment.bottomCenter,
+                            colors: [
+                              Colors.white.withValues(
+                                alpha: dragging ? 0.28 : 0.20,
+                              ),
+                              Colors.white.withValues(
+                                alpha: dragging ? 0.14 : 0.10,
+                              ),
+                            ],
+                          ),
+                          border: Border.all(
+                            color: Colors.white.withValues(
+                              alpha: dragging ? 0.36 : 0.16,
+                            ),
+                            width: 0.75,
+                          ),
+                        ),
+                      ),
+                    ),
+                  ),
+                  Row(
+                    children: [
+                      for (var i = 0; i < count; i++)
+                        Expanded(
+                          child: GestureDetector(
+                            behavior: HitTestBehavior.opaque,
+                            onTap: widget.items[i].onTap,
+                            child: Column(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: [
+                                AnimatedScale(
+                                  scale: activeIdx == i ? 1.06 : 1.0,
+                                  duration: const Duration(milliseconds: 220),
+                                  curve: Curves.easeOutBack,
+                                  child: Icon(
+                                    activeIdx == i
+                                        ? widget.items[i].filled
+                                        : widget.items[i].outlined,
+                                    size: 21,
+                                    color: activeIdx == i
+                                        ? _activeCrimson
+                                        : Colors.white.withValues(alpha: 0.90),
+                                  ),
+                                ),
+                                const SizedBox(height: 2),
+                                Text(
+                                  widget.items[i].label,
+                                  maxLines: 1,
+                                  overflow: TextOverflow.ellipsis,
+                                  style: TextStyle(
+                                    color: activeIdx == i
+                                        ? _activeCrimson
+                                        : Colors.white.withValues(alpha: 0.80),
+                                    fontSize: 9.5,
+                                    fontWeight: activeIdx == i
+                                        ? FontWeight.w600
+                                        : FontWeight.w500,
+                                    letterSpacing: -0.1,
+                                  ),
+                                ),
+                              ],
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+                ],
+              ),
+            );
+          },
+        ),
       ),
     );
   }

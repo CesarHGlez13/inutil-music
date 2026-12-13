@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_interface_theme.dart';
 import '../pages/remote_collection_detail_page.dart';
 import '../providers/music_providers.dart';
+import 'apple_sf_icons.dart';
 import 'skin_data_bridge.dart';
 
 /// Renders the active cloned music-app Home screen connected to Inutix Music's
@@ -153,60 +154,21 @@ class _AppleMusicHomeView extends StatelessWidget {
                   child: Row(
                     children: [
                       const Expanded(
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            // Marca Inutix Music arriba del título (como el
-                            // tema original), sin sacrificar ancho de 'Inicio'.
-                            InutixBrandMark(
-                              logoSize: 16,
-                              textColor: Colors.white,
-                              opacity: 0.9,
-                            ),
-                            SizedBox(height: 6),
-                            Text(
-                              'Inicio',
-                              maxLines: 1,
-                              overflow: TextOverflow.ellipsis,
-                              style: TextStyle(
-                                color: Colors.white,
-                                fontSize: 34,
-                                fontWeight: FontWeight.w800,
-                                letterSpacing: -0.8,
-                              ),
-                            ),
-                          ],
+                        child: Text(
+                          'Inicio',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: TextStyle(
+                            color: Colors.white,
+                            fontSize: 34,
+                            fontWeight: FontWeight.w800,
+                            letterSpacing: -0.8,
+                          ),
                         ),
                       ),
-                      GestureDetector(
+                      AppleProfileAvatarButton(
+                        initial: data.userInitial,
                         onTap: onOpenSettings,
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            // Firma Apple Music: rojo→magenta→aubergine, con el
-                            // loop cerrado para evitar el corte duro en 0°.
-                            gradient: SweepGradient(
-                              colors: [
-                                ...AppInterfaceTheme.appleMusic.heroGradient,
-                                AppInterfaceTheme.appleMusic.heroGradient.first,
-                              ],
-                            ),
-                          ),
-                          padding: const EdgeInsets.all(2),
-                          child: CircleAvatar(
-                            backgroundColor: const Color(0xFF1C1C1E),
-                            child: Text(
-                              data.userInitial,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ),
-                        ),
                       ),
                     ],
                   ),
@@ -350,15 +312,29 @@ class _AppleEditorialTallCard extends StatelessWidget {
                   ),
                 ),
               ),
-              const Positioned(
-                top: 12,
-                right: 12,
-                child: InutixBrandMark(
-                  logoSize: 13,
-                  textColor: Colors.white,
-                  fontSize: 11.5,
-                  fontWeight: FontWeight.w700,
-                  opacity: 0.92,
+              Positioned(
+                top: 10,
+                right: 10,
+                child: Container(
+                  padding: const EdgeInsets.symmetric(
+                    horizontal: 8,
+                    vertical: 4,
+                  ),
+                  decoration: BoxDecoration(
+                    color: Colors.black.withValues(alpha: 0.48),
+                    borderRadius: BorderRadius.circular(99),
+                    border: Border.all(
+                      color: Colors.white.withValues(alpha: 0.14),
+                      width: 0.6,
+                    ),
+                  ),
+                  child: const InutixBrandMark(
+                    logoSize: 12,
+                    textColor: Colors.white,
+                    fontSize: 10.5,
+                    fontWeight: FontWeight.w700,
+                    opacity: 0.94,
+                  ),
                 ),
               ),
               // Soft seamless editorial fade (no hard dark rectangular box).
@@ -588,43 +564,20 @@ class _AppleMusicNewView extends StatelessWidget {
                           ),
                         ),
                       ),
-                      GestureDetector(
+                      AppleProfileAvatarButton(
+                        initial: data.userInitial,
                         onTap: onOpenSettings,
-                        child: Container(
-                          width: 36,
-                          height: 36,
-                          decoration: BoxDecoration(
-                            shape: BoxShape.circle,
-                            gradient: SweepGradient(
-                              colors: [
-                                ...AppInterfaceTheme.appleMusic.heroGradient,
-                                AppInterfaceTheme.appleMusic.heroGradient.first,
-                              ],
-                            ),
-                          ),
-                          padding: const EdgeInsets.all(2),
-                          child: CircleAvatar(
-                            backgroundColor: const Color(0xFF1C1C1E),
-                            child: Text(
-                              data.userInitial,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontWeight: FontWeight.w700,
-                                fontSize: 14,
-                              ),
-                            ),
-                          ),
-                        ),
                       ),
                     ],
                   ),
                 ),
               ),
             ),
+            // 1. Official Apple Music iOS 26 panoramic 16:10 editorial hero cards.
             if (featured.isNotEmpty)
               SliverToBoxAdapter(
                 child: SizedBox(
-                  height: 318,
+                  height: 300,
                   child: ListView.separated(
                     padding: const EdgeInsets.symmetric(horizontal: 20),
                     scrollDirection: Axis.horizontal,
@@ -633,55 +586,69 @@ class _AppleMusicNewView extends StatelessWidget {
                     separatorBuilder: (_, _) => const SizedBox(width: 14),
                     itemBuilder: (context, index) {
                       final entry = featured[index];
+                      final rawEyebrow = (entry.eyebrow ?? '').trim();
+                      final eyebrow =
+                          rawEyebrow.isEmpty ||
+                              RegExp(r'^\d{4}$').hasMatch(rawEyebrow)
+                          ? const [
+                              'NUEVO LANZAMIENTO',
+                              'DESTACADO',
+                              'ACTUALIZADO',
+                              'ESENCIAL',
+                            ][index % 4]
+                          : rawEyebrow.toUpperCase();
                       return GestureDetector(
                         onTap: () => unawaited(onActivate(entry)),
                         child: SizedBox(
-                          width: 312,
+                          width: 332,
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
                               Text(
-                                (entry.eyebrow ?? 'DESTACADO').toUpperCase(),
+                                eyebrow,
                                 maxLines: 1,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: Color(0xFF8E8E93),
                                   fontSize: 11,
                                   fontWeight: FontWeight.w600,
-                                  letterSpacing: 0.4,
+                                  letterSpacing: 0.45,
                                 ),
                               ),
                               const SizedBox(height: 2),
                               Text(
                                 entry.title,
-                                maxLines: 1,
+                                maxLines: 2,
                                 overflow: TextOverflow.ellipsis,
                                 style: const TextStyle(
                                   color: Colors.white,
-                                  fontSize: 20,
+                                  fontSize: 19.5,
                                   fontWeight: FontWeight.w500,
-                                  letterSpacing: -0.3,
+                                  letterSpacing: -0.35,
+                                  height: 1.15,
                                 ),
                               ),
-                              if (entry.subtitle.isNotEmpty)
+                              if (entry.subtitle.isNotEmpty) ...[
+                                const SizedBox(height: 1),
                                 Text(
                                   entry.subtitle,
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
                                   style: const TextStyle(
                                     color: Color(0xFF8E8E93),
-                                    fontSize: 15,
+                                    fontSize: 14.5,
                                   ),
                                 ),
+                              ],
                               const SizedBox(height: 10),
                               Expanded(
                                 child: ClipRRect(
-                                  borderRadius: BorderRadius.circular(14),
+                                  borderRadius: BorderRadius.circular(13),
                                   child: SkinArtwork(
                                     source: entry.artworkUrl,
                                     fallbackSource: entry.fallbackArtworkUrl,
                                     borderRadius: 0,
-                                    cacheWidth: 640,
+                                    cacheWidth: 720,
                                   ),
                                 ),
                               ),
@@ -693,18 +660,102 @@ class _AppleMusicNewView extends StatelessWidget {
                   ),
                 ),
               ),
+            // 2. Official Apple Music iOS 26 wide 16:9 spotlight cards shelf.
             if (spotlight.isNotEmpty)
-              SliverToBoxAdapter(
-                child: _AppleSquareShelf(
-                  title: 'Nuevos lanzamientos',
-                  entries: spotlight,
-                  onActivate: onActivate,
-                ),
-              ),
-            if (songs.isNotEmpty)
               SliverToBoxAdapter(
                 child: Padding(
                   padding: const EdgeInsets.only(top: 26),
+                  child: Column(
+                    crossAxisAlignment: CrossAxisAlignment.start,
+                    children: [
+                      const Padding(
+                        padding: EdgeInsets.symmetric(horizontal: 20),
+                        child: Row(
+                          children: [
+                            Text(
+                              'Destacados',
+                              style: TextStyle(
+                                color: Colors.white,
+                                fontSize: 21,
+                                fontWeight: FontWeight.w700,
+                                letterSpacing: -0.4,
+                              ),
+                            ),
+                            SizedBox(width: 4),
+                            Icon(
+                              Icons.chevron_right_rounded,
+                              color: Color(0xFF8E8E93),
+                              size: 22,
+                            ),
+                          ],
+                        ),
+                      ),
+                      const SizedBox(height: 12),
+                      SizedBox(
+                        height: 176,
+                        child: ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: spotlight.length,
+                          separatorBuilder: (_, _) => const SizedBox(width: 14),
+                          itemBuilder: (context, index) {
+                            final entry = spotlight[index];
+                            return GestureDetector(
+                              onTap: () => unawaited(onActivate(entry)),
+                              child: SizedBox(
+                                width: 216,
+                                child: Column(
+                                  crossAxisAlignment: CrossAxisAlignment.start,
+                                  children: [
+                                    SkinArtwork(
+                                      source: entry.artworkUrl,
+                                      fallbackSource: entry.fallbackArtworkUrl,
+                                      width: 216,
+                                      height: 124,
+                                      borderRadius: 11,
+                                      cacheWidth: 480,
+                                    ),
+                                    const SizedBox(height: 7),
+                                    Text(
+                                      entry.title,
+                                      maxLines: 1,
+                                      overflow: TextOverflow.ellipsis,
+                                      style: const TextStyle(
+                                        color: Colors.white,
+                                        fontSize: 13.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
+                                    ),
+                                    if (entry.subtitle.isNotEmpty) ...[
+                                      const SizedBox(height: 1),
+                                      Text(
+                                        entry.subtitle,
+                                        maxLines: 1,
+                                        overflow: TextOverflow.ellipsis,
+                                        style: const TextStyle(
+                                          color: Color(0xFF8E8E93),
+                                          fontSize: 12.5,
+                                        ),
+                                      ),
+                                    ],
+                                  ],
+                                ),
+                              ),
+                            );
+                          },
+                        ),
+                      ),
+                    ],
+                  ),
+                ),
+              ),
+            // 3. Official Apple Music iOS 26 "Mejores canciones nuevas >" in
+            //    horizontal 4-row paged column grid.
+            if (songs.isNotEmpty)
+              SliverToBoxAdapter(
+                child: Padding(
+                  padding: const EdgeInsets.only(top: 24),
                   child: Column(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
@@ -731,70 +782,105 @@ class _AppleMusicNewView extends StatelessWidget {
                         ),
                       ),
                       const SizedBox(height: 10),
-                      for (var i = 0; i < songs.length; i++) ...[
-                        InkWell(
-                          onTap: () => unawaited(onActivate(songs[i])),
-                          child: Padding(
-                            padding: const EdgeInsets.symmetric(
-                              horizontal: 20,
-                              vertical: 7,
-                            ),
-                            child: Row(
-                              children: [
-                                SkinArtwork(
-                                  source: songs[i].artworkUrl,
-                                  fallbackSource: songs[i].fallbackArtworkUrl,
-                                  width: 48,
-                                  height: 48,
-                                  borderRadius: 8,
-                                  cacheWidth: 160,
-                                ),
-                                const SizedBox(width: 12),
-                                Expanded(
-                                  child: Column(
-                                    crossAxisAlignment:
-                                        CrossAxisAlignment.start,
-                                    children: [
-                                      Text(
-                                        songs[i].title,
-                                        maxLines: 1,
-                                        overflow: TextOverflow.ellipsis,
-                                        style: const TextStyle(
-                                          color: Colors.white,
-                                          fontSize: 15.5,
-                                          fontWeight: FontWeight.w500,
+                      SizedBox(
+                        height: 256,
+                        child: ListView.separated(
+                          padding: const EdgeInsets.symmetric(horizontal: 20),
+                          scrollDirection: Axis.horizontal,
+                          physics: const BouncingScrollPhysics(),
+                          itemCount: (songs.length / 4).ceil(),
+                          separatorBuilder: (_, _) => const SizedBox(width: 16),
+                          itemBuilder: (context, colIndex) {
+                            final start = colIndex * 4;
+                            final end = (start + 4).clamp(0, songs.length);
+                            final columnSongs = songs.sublist(start, end);
+                            return SizedBox(
+                              width: 316,
+                              child: Column(
+                                children: [
+                                  for (
+                                    var i = 0;
+                                    i < columnSongs.length;
+                                    i++
+                                  ) ...[
+                                    InkWell(
+                                      onTap: () =>
+                                          unawaited(onActivate(columnSongs[i])),
+                                      borderRadius: BorderRadius.circular(8),
+                                      child: Padding(
+                                        padding: const EdgeInsets.symmetric(
+                                          vertical: 6,
+                                        ),
+                                        child: Row(
+                                          children: [
+                                            SkinArtwork(
+                                              source: columnSongs[i].artworkUrl,
+                                              fallbackSource: columnSongs[i]
+                                                  .fallbackArtworkUrl,
+                                              width: 48,
+                                              height: 48,
+                                              borderRadius: 7,
+                                              cacheWidth: 160,
+                                            ),
+                                            const SizedBox(width: 12),
+                                            Expanded(
+                                              child: Column(
+                                                crossAxisAlignment:
+                                                    CrossAxisAlignment.start,
+                                                children: [
+                                                  Text(
+                                                    columnSongs[i].title,
+                                                    maxLines: 1,
+                                                    overflow:
+                                                        TextOverflow.ellipsis,
+                                                    style: const TextStyle(
+                                                      color: Colors.white,
+                                                      fontSize: 15.5,
+                                                      fontWeight:
+                                                          FontWeight.w500,
+                                                      letterSpacing: -0.15,
+                                                    ),
+                                                  ),
+                                                  if (columnSongs[i]
+                                                      .subtitle
+                                                      .isNotEmpty)
+                                                    Text(
+                                                      columnSongs[i].subtitle,
+                                                      maxLines: 1,
+                                                      overflow:
+                                                          TextOverflow.ellipsis,
+                                                      style: const TextStyle(
+                                                        color: Color(
+                                                          0xFF8E8E93,
+                                                        ),
+                                                        fontSize: 13,
+                                                      ),
+                                                    ),
+                                                ],
+                                              ),
+                                            ),
+                                            const Icon(
+                                              Icons.more_horiz_rounded,
+                                              color: Color(0xFF8E8E93),
+                                              size: 20,
+                                            ),
+                                          ],
                                         ),
                                       ),
-                                      if (songs[i].subtitle.isNotEmpty)
-                                        Text(
-                                          songs[i].subtitle,
-                                          maxLines: 1,
-                                          overflow: TextOverflow.ellipsis,
-                                          style: const TextStyle(
-                                            color: Color(0xFF8E8E93),
-                                            fontSize: 13.5,
-                                          ),
-                                        ),
-                                    ],
-                                  ),
-                                ),
-                                const Icon(
-                                  Icons.more_horiz_rounded,
-                                  color: Color(0xFF8E8E93),
-                                  size: 20,
-                                ),
-                              ],
-                            ),
-                          ),
+                                    ),
+                                    if (i < columnSongs.length - 1)
+                                      const Divider(
+                                        height: 1,
+                                        indent: 60,
+                                        color: Color(0x1FFFFFFF),
+                                      ),
+                                  ],
+                                ],
+                              ),
+                            );
+                          },
                         ),
-                        if (i < songs.length - 1)
-                          const Divider(
-                            height: 1,
-                            indent: 80,
-                            endIndent: 20,
-                            color: Color(0x1FFFFFFF),
-                          ),
-                      ],
+                      ),
                     ],
                   ),
                 ),
@@ -961,33 +1047,9 @@ class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
                         ),
                       ),
                     ),
-                    GestureDetector(
+                    AppleProfileAvatarButton(
+                      initial: data.userInitial,
                       onTap: widget.onOpenSettings,
-                      child: Container(
-                        width: 36,
-                        height: 36,
-                        decoration: BoxDecoration(
-                          shape: BoxShape.circle,
-                          gradient: SweepGradient(
-                            colors: [
-                              ...AppInterfaceTheme.appleMusic.heroGradient,
-                              AppInterfaceTheme.appleMusic.heroGradient.first,
-                            ],
-                          ),
-                        ),
-                        padding: const EdgeInsets.all(2),
-                        child: CircleAvatar(
-                          backgroundColor: const Color(0xFF1C1C1E),
-                          child: Text(
-                            data.userInitial,
-                            style: const TextStyle(
-                              color: Colors.white,
-                              fontWeight: FontWeight.w700,
-                              fontSize: 14,
-                            ),
-                          ),
-                        ),
-                      ),
                     ),
                   ],
                 ),

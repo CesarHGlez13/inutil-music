@@ -548,7 +548,24 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                 ),
               )
             else if (tracks.isNotEmpty) ...[
-              if (videoClips.isNotEmpty) ...[
+              if (appleHero &&
+                  (profile.singles.isNotEmpty || profile.albums.isNotEmpty))
+                SliverToBoxAdapter(
+                  child: _AppleLatestReleaseCard(
+                    release: profile.singles.isNotEmpty
+                        ? profile.singles.first
+                        : profile.albums.first,
+                    kindLabel: profile.singles.isNotEmpty
+                        ? 'Sencillo'
+                        : 'Álbum',
+                    onOpen: () => _openRelease(
+                      profile.singles.isNotEmpty
+                          ? profile.singles.first
+                          : profile.albums.first,
+                    ),
+                  ),
+                ),
+              if (!appleHero && videoClips.isNotEmpty) ...[
                 SliverToBoxAdapter(
                   child: _SectionTitle(
                     key: const ValueKey('artist-video-previews-title'),
@@ -567,112 +584,192 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                   ),
                 ),
               ],
-              SliverToBoxAdapter(
-                child: _SectionTitle(
-                  key: const ValueKey('artist-popular-title'),
-                  title: strings.popularSongs,
-                ),
-              ),
-              if (appleHero)
-                SliverList.separated(
-                  itemCount: tracks.length,
-                  separatorBuilder: (_, _) => Divider(
-                    height: 1,
-                    indent: 76,
-                    endIndent: 20,
-                    color: Colors.white.withValues(alpha: 0.12),
+              if (appleHero) ...[
+                SliverToBoxAdapter(
+                  child: Padding(
+                    padding: const EdgeInsets.fromLTRB(18, 18, 18, 8),
+                    child: GestureDetector(
+                      key: profile.songsBrowseTarget != null
+                          ? const ValueKey('artist-view-all-songs')
+                          : null,
+                      behavior: HitTestBehavior.opaque,
+                      onTap: profile.songsBrowseTarget != null
+                          ? () => _openAllSongs(profile)
+                          : null,
+                      child: Row(
+                        children: [
+                          Text(
+                            key: const ValueKey('artist-popular-title'),
+                            strings.choose('Top canciones', 'Top Songs'),
+                            style: const TextStyle(
+                              color: Colors.white,
+                              fontSize: 21,
+                              fontWeight: FontWeight.w700,
+                              letterSpacing: -0.4,
+                            ),
+                          ),
+                          const SizedBox(width: 4),
+                          Icon(
+                            Icons.chevron_right_rounded,
+                            color: Colors.white.withValues(alpha: 0.56),
+                            size: 22,
+                          ),
+                        ],
+                      ),
+                    ),
                   ),
-                  itemBuilder: (context, index) {
-                    final track = tracks[index];
-                    return InkWell(
-                      key: ValueKey('artist-popular-${track.id}'),
-                      onTap: () {
-                        final queue = tracks
-                            .map((t) => RecommendationPlaybackItem(track: t))
-                            .toList(growable: false);
-                        unawaited(
-                          ref
-                              .read(playerControllerProvider.notifier)
-                              .playRecommendation(
-                                queue[index],
-                                queue: queue,
-                                queueSourceId:
-                                    'artist:${widget.artistBrowseId}:popular',
-                              ),
-                        );
-                        _returnToPlayer();
-                      },
-                      child: Padding(
-                        padding: const EdgeInsets.fromLTRB(18, 8, 12, 8),
-                        child: Row(
-                          children: [
-                            ClipRRect(
-                              borderRadius: BorderRadius.circular(7),
-                              child: SizedBox(
-                                width: 46,
-                                height: 46,
-                                child: ProportionalArtwork(
-                                  source: track.thumbnailUrl,
-                                  cacheWidth: 160,
-                                  fallback: const ColoredBox(
-                                    color: Color(0xFF242426),
-                                    child: Icon(
-                                      Icons.music_note_rounded,
-                                      color: Colors.white38,
-                                      size: 20,
+                ),
+                SliverToBoxAdapter(
+                  child: SizedBox(
+                    height: 258,
+                    child: ListView.separated(
+                      padding: const EdgeInsets.symmetric(horizontal: 18),
+                      scrollDirection: Axis.horizontal,
+                      physics: const BouncingScrollPhysics(),
+                      itemCount: (tracks.length / 4).ceil(),
+                      separatorBuilder: (_, _) => const SizedBox(width: 14),
+                      itemBuilder: (context, colIndex) {
+                        final start = colIndex * 4;
+                        final end = (start + 4).clamp(0, tracks.length);
+                        final colTracks = tracks.sublist(start, end);
+                        return SizedBox(
+                          width: 318,
+                          child: Column(
+                            children: [
+                              for (var i = 0; i < colTracks.length; i++) ...[
+                                InkWell(
+                                  key: ValueKey(
+                                    'artist-popular-${colTracks[i].id}',
+                                  ),
+                                  borderRadius: BorderRadius.circular(8),
+                                  onTap: () {
+                                    final queue = tracks
+                                        .map(
+                                          (t) => RecommendationPlaybackItem(
+                                            track: t,
+                                          ),
+                                        )
+                                        .toList(growable: false);
+                                    unawaited(
+                                      ref
+                                          .read(
+                                            playerControllerProvider.notifier,
+                                          )
+                                          .playRecommendation(
+                                            queue[start + i],
+                                            queue: queue,
+                                            queueSourceId:
+                                                'artist:${widget.artistBrowseId}:popular',
+                                          ),
+                                    );
+                                    _returnToPlayer();
+                                  },
+                                  child: Padding(
+                                    padding: const EdgeInsets.symmetric(
+                                      vertical: 6,
+                                    ),
+                                    child: Row(
+                                      children: [
+                                        ClipRRect(
+                                          borderRadius: BorderRadius.circular(
+                                            7,
+                                          ),
+                                          child: SizedBox(
+                                            width: 48,
+                                            height: 48,
+                                            child: ProportionalArtwork(
+                                              source: colTracks[i].thumbnailUrl,
+                                              cacheWidth: 160,
+                                              fallback: const ColoredBox(
+                                                color: Color(0xFF242426),
+                                                child: Icon(
+                                                  Icons.music_note_rounded,
+                                                  color: Colors.white38,
+                                                  size: 20,
+                                                ),
+                                              ),
+                                            ),
+                                          ),
+                                        ),
+                                        const SizedBox(width: 12),
+                                        Expanded(
+                                          child: Column(
+                                            crossAxisAlignment:
+                                                CrossAxisAlignment.start,
+                                            children: [
+                                              Text(
+                                                colTracks[i].title,
+                                                maxLines: 1,
+                                                overflow: TextOverflow.ellipsis,
+                                                style: const TextStyle(
+                                                  color: Colors.white,
+                                                  fontSize: 15.5,
+                                                  fontWeight: FontWeight.w500,
+                                                  letterSpacing: -0.15,
+                                                ),
+                                              ),
+                                              if (colTracks[i].album
+                                                          ?.trim()
+                                                          .isNotEmpty ==
+                                                      true ||
+                                                  colTracks[i].artist
+                                                      .trim()
+                                                      .isNotEmpty) ...[
+                                                const SizedBox(height: 1),
+                                                Text(
+                                                  colTracks[i].album
+                                                              ?.trim()
+                                                              .isNotEmpty ==
+                                                          true
+                                                      ? colTracks[i].album!
+                                                      : colTracks[i].artist,
+                                                  maxLines: 1,
+                                                  overflow:
+                                                      TextOverflow.ellipsis,
+                                                  style: TextStyle(
+                                                    color: Colors.white
+                                                        .withValues(
+                                                          alpha: 0.56,
+                                                        ),
+                                                    fontSize: 13,
+                                                  ),
+                                                ),
+                                              ],
+                                            ],
+                                          ),
+                                        ),
+                                        Icon(
+                                          Icons.more_horiz_rounded,
+                                          color: Colors.white.withValues(
+                                            alpha: 0.60,
+                                          ),
+                                          size: 20,
+                                        ),
+                                      ],
                                     ),
                                   ),
                                 ),
-                              ),
-                            ),
-                            const SizedBox(width: 12),
-                            Expanded(
-                              child: Column(
-                                crossAxisAlignment: CrossAxisAlignment.start,
-                                children: [
-                                  Text(
-                                    track.title,
-                                    maxLines: 1,
-                                    overflow: TextOverflow.ellipsis,
-                                    style: const TextStyle(
-                                      color: Colors.white,
-                                      fontSize: 15.5,
-                                      fontWeight: FontWeight.w500,
-                                      letterSpacing: -0.15,
-                                    ),
+                                if (i < colTracks.length - 1)
+                                  Divider(
+                                    height: 1,
+                                    indent: 60,
+                                    color: Colors.white.withValues(alpha: 0.12),
                                   ),
-                                  if (track.album?.trim().isNotEmpty == true ||
-                                      track.artist.trim().isNotEmpty) ...[
-                                    const SizedBox(height: 1),
-                                    Text(
-                                      track.album?.trim().isNotEmpty == true
-                                          ? track.album!
-                                          : track.artist,
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.56,
-                                        ),
-                                        fontSize: 13,
-                                      ),
-                                    ),
-                                  ],
-                                ],
-                              ),
-                            ),
-                            Icon(
-                              Icons.more_horiz_rounded,
-                              color: Colors.white.withValues(alpha: 0.60),
-                              size: 20,
-                            ),
-                          ],
-                        ),
-                      ),
-                    );
-                  },
-                )
-              else
+                              ],
+                            ],
+                          ),
+                        );
+                      },
+                    ),
+                  ),
+                ),
+              ] else ...[
+                SliverToBoxAdapter(
+                  child: _SectionTitle(
+                    key: const ValueKey('artist-popular-title'),
+                    title: strings.popularSongs,
+                  ),
+                ),
                 SliverPadding(
                   padding: const EdgeInsets.fromLTRB(
                     _artistContentHorizontalInset,
@@ -705,16 +802,17 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                     },
                   ),
                 ),
-              if (profile.songsBrowseTarget != null)
-                SliverToBoxAdapter(
-                  child: Center(
-                    child: TextButton(
-                      key: const ValueKey('artist-view-all-songs'),
-                      onPressed: () => _openAllSongs(profile),
-                      child: Text(strings.viewAll),
+                if (profile.songsBrowseTarget != null)
+                  SliverToBoxAdapter(
+                    child: Center(
+                      child: TextButton(
+                        key: const ValueKey('artist-view-all-songs'),
+                        onPressed: () => _openAllSongs(profile),
+                        child: Text(strings.viewAll),
+                      ),
                     ),
                   ),
-                ),
+              ],
             ],
             if (profile.albums.isNotEmpty)
               SliverToBoxAdapter(
@@ -748,6 +846,25 @@ class _ArtistProfilePageState extends ConsumerState<ArtistProfilePage> {
                   ),
                 ),
               ),
+            if (appleHero && videoClips.isNotEmpty) ...[
+              SliverToBoxAdapter(
+                child: _SectionTitle(
+                  key: const ValueKey('artist-video-previews-title'),
+                  title: strings.choose('Más para ver', 'More to Watch'),
+                ),
+              ),
+              SliverToBoxAdapter(
+                child: _ArtistContent(
+                  child: Padding(
+                    padding: const EdgeInsets.only(bottom: 12),
+                    child: VideoPreviewClipsStrip(
+                      clips: videoClips,
+                      onTapClip: openVideoReel,
+                    ),
+                  ),
+                ),
+              ),
+            ],
             SliverToBoxAdapter(
               child: SizedBox(
                 key: const ValueKey('artist-profile-bottom-spacer'),
@@ -2053,6 +2170,126 @@ class _AppleHeroAction extends StatelessWidget {
               size: 21,
               color: active ? const Color(0xFFFA243C) : Colors.white,
             ),
+          ),
+        ),
+      ),
+    );
+  }
+}
+
+/// Official Apple Music iOS 26 Artist "Latest Release" translucent glass card
+/// shown directly under the hero action buttons (`[Cover] Date · Title · Meta [+]`).
+class _AppleLatestReleaseCard extends StatelessWidget {
+  const _AppleLatestReleaseCard({
+    required this.release,
+    required this.kindLabel,
+    required this.onOpen,
+  });
+
+  final InnerTubeAlbum release;
+  final String kindLabel;
+  final VoidCallback onOpen;
+
+  @override
+  Widget build(BuildContext context) {
+    final yearText = release.year?.trim() ?? '';
+    final subtitleText = kindLabel;
+    return Padding(
+      padding: const EdgeInsets.fromLTRB(18, 4, 18, 6),
+      child: GestureDetector(
+        onTap: onOpen,
+        child: Container(
+          padding: const EdgeInsets.all(12),
+          decoration: BoxDecoration(
+            color: Colors.white.withValues(alpha: 0.11),
+            borderRadius: BorderRadius.circular(18),
+            border: Border.all(
+              color: Colors.white.withValues(alpha: 0.16),
+              width: 0.7,
+            ),
+          ),
+          child: Row(
+            children: [
+              ClipRRect(
+                borderRadius: BorderRadius.circular(10),
+                child: SizedBox.square(
+                  dimension: 72,
+                  child: ProportionalArtwork(
+                    source: release.thumbnailUrl,
+                    cacheWidth: 220,
+                    fallback: const ColoredBox(
+                      color: Color(0xFF242426),
+                      child: Icon(
+                        Icons.album_rounded,
+                        color: Colors.white38,
+                        size: 28,
+                      ),
+                    ),
+                  ),
+                ),
+              ),
+              const SizedBox(width: 14),
+              Expanded(
+                child: Column(
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  mainAxisSize: MainAxisSize.min,
+                  children: [
+                    Text(
+                      yearText.isNotEmpty
+                          ? yearText.toUpperCase()
+                          : 'ÚLTIMO LANZAMIENTO',
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: TextStyle(
+                        color: Colors.white.withValues(alpha: 0.68),
+                        fontSize: 11,
+                        fontWeight: FontWeight.w600,
+                        letterSpacing: 0.3,
+                      ),
+                    ),
+                    const SizedBox(height: 3),
+                    Text(
+                      release.title,
+                      maxLines: 2,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(
+                        color: Colors.white,
+                        fontSize: 15.5,
+                        fontWeight: FontWeight.w700,
+                        letterSpacing: -0.2,
+                        height: 1.18,
+                      ),
+                    ),
+                    if (subtitleText.isNotEmpty) ...[
+                      const SizedBox(height: 2),
+                      Text(
+                        subtitleText,
+                        maxLines: 1,
+                        overflow: TextOverflow.ellipsis,
+                        style: TextStyle(
+                          color: Colors.white.withValues(alpha: 0.62),
+                          fontSize: 12.5,
+                        ),
+                      ),
+                    ],
+                  ],
+                ),
+              ),
+              const SizedBox(width: 10),
+              Container(
+                width: 30,
+                height: 30,
+                decoration: BoxDecoration(
+                  shape: BoxShape.circle,
+                  color: Colors.white.withValues(alpha: 0.16),
+                ),
+                child: const Icon(
+                  Icons.add_rounded,
+                  color: Colors.white,
+                  size: 19,
+                ),
+              ),
+            ],
           ),
         ),
       ),
