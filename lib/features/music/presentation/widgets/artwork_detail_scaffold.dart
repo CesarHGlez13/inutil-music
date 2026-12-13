@@ -6,6 +6,7 @@ import '../../../../core/theme/app_interface_theme.dart';
 import '../../../../core/theme/app_theme.dart';
 import '../../../../core/widgets/app_shared_widgets.dart';
 import '../../../../core/widgets/painted_glass_button_style.dart';
+import '../skins/apple_sf_icons.dart';
 
 /// Artwork fills the route, including the system status area. Only navigation
 /// controls respect the top safe inset, keeping the photo free of a title bar.
@@ -52,36 +53,57 @@ class _ArtworkDetailScaffoldState extends State<ArtworkDetailScaffold> {
     final accent =
         AppColors.surfaceBackgroundModeFor(context) ==
         SurfaceBackgroundMode.accent;
-    final backButton = IconButton.filledTonal(
-      key: widget.backButtonKey,
-      tooltip:
-          widget.backTooltip ??
-          MaterialLocalizations.of(context).backButtonTooltip,
-      onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
-      style: accent
-          ? paintedGlassButtonStyle(
-              context,
-              circular: true,
-            ).copyWith(fixedSize: const WidgetStatePropertyAll(Size.square(48)))
-          : IconButton.styleFrom(
-              fixedSize: const Size.square(48),
-              backgroundColor: Colors.transparent,
-              foregroundColor: colors.onSurface,
-              shape: const CircleBorder(),
+    final isApple =
+        appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic;
+    final backButton = isApple && !widget.closeButton
+        ? Tooltip(
+            message:
+                widget.backTooltip ??
+                MaterialLocalizations.of(context).backButtonTooltip,
+            child: GestureDetector(
+              key: widget.backButtonKey,
+              behavior: HitTestBehavior.opaque,
+              onTap: widget.onBack ?? () => Navigator.of(context).maybePop(),
+              child: AppleLiquidGlassSurface(
+                width: 38,
+                height: 38,
+                isCircle: true,
+                child: Icon(
+                  Icons.chevron_left_rounded,
+                  size: 26,
+                  color: AppleMusicPalette.of(context).onSurface,
+                ),
+              ),
             ),
-      icon: Icon(
-        widget.closeButton
-            ? Icons.close_rounded
-            : appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic
-            ? Icons.chevron_left_rounded
-            : Icons.arrow_back_rounded,
-        size:
-            !widget.closeButton &&
-                appInterfaceThemeFor(context) == AppInterfaceTheme.appleMusic
-            ? 28
-            : null,
-      ),
-    );
+          )
+        : IconButton.filledTonal(
+            key: widget.backButtonKey,
+            tooltip:
+                widget.backTooltip ??
+                MaterialLocalizations.of(context).backButtonTooltip,
+            onPressed: widget.onBack ?? () => Navigator.of(context).maybePop(),
+            style: accent
+                ? paintedGlassButtonStyle(
+                    context,
+                    circular: true,
+                  ).copyWith(
+                    fixedSize: const WidgetStatePropertyAll(Size.square(48)),
+                  )
+                : IconButton.styleFrom(
+                    fixedSize: const Size.square(48),
+                    backgroundColor: Colors.transparent,
+                    foregroundColor: colors.onSurface,
+                    shape: const CircleBorder(),
+                  ),
+            icon: Icon(
+              widget.closeButton
+                  ? Icons.close_rounded
+                  : isApple
+                  ? Icons.chevron_left_rounded
+                  : Icons.arrow_back_rounded,
+              size: !widget.closeButton && isApple ? 28 : null,
+            ),
+          );
     return AnnotatedRegion<SystemUiOverlayStyle>(
       value: SystemUiOverlayStyle(
         statusBarColor: Colors.transparent,
@@ -129,7 +151,7 @@ class _ArtworkDetailScaffoldState extends State<ArtworkDetailScaffold> {
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.start,
                     children: [
-                      if (accent)
+                      if (accent || (isApple && !widget.closeButton))
                         backButton
                       else
                         AppInsetHeaderSurface(

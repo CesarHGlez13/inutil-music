@@ -564,7 +564,7 @@ class _AppleLiquidTabBarState extends State<_AppleLiquidTabBar> {
                 : const Color(0xFF000000);
             final lensColor = isDark
                 ? Colors.white.withValues(alpha: dragging ? 0.16 : 0.12)
-                : Colors.black.withValues(alpha: dragging ? 0.10 : 0.065);
+                : Colors.black.withValues(alpha: dragging ? 0.09 : 0.055);
             const activeScale = 1.18;
 
             return GestureDetector(

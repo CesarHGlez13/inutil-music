@@ -305,10 +305,14 @@ class _RemoteCollectionDetailPageState
         children: [
           RepaintBoundary(
             key: const ValueKey('remote-collection-artwork-underlay'),
-            child: ArtworkColorPageBackground(
-              artworkSource: resolvedArtworkSource,
-              keyPrefix: 'remote-collection',
-            ),
+            child:
+                isAppleSkin &&
+                    Theme.brightnessOf(context) == Brightness.light
+                ? const ColoredBox(color: Color(0xFFFFFFFF))
+                : ArtworkColorPageBackground(
+                    artworkSource: resolvedArtworkSource,
+                    keyPrefix: 'remote-collection',
+                  ),
           ),
           NotificationListener<ScrollNotification>(
             onNotification: (notification) {
@@ -1594,7 +1598,7 @@ class _AppleCollectionActionButton extends StatelessWidget {
       child: Material(
         color: palette.isDark
             ? Colors.white.withValues(alpha: 0.13)
-            : const Color(0xFFF2F2F7),
+            : const Color(0xFFEEEEF0),
         borderRadius: BorderRadius.circular(12),
         clipBehavior: Clip.antiAlias,
         child: InkWell(
