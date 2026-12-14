@@ -734,7 +734,7 @@ void main() {
   });
 
   test(
-    'recovers with a fresh resolution when an in-flight prefetch is superseded',
+    'promotes an in-flight prefetch when the user selects that track without duplicating work',
     () async {
       final controllable = _ControllableAudioResolver();
       final container = ProviderContainer(
@@ -771,6 +771,55 @@ void main() {
         const AudioStreamResolution(
           source: AudioStreamSource.innerTube,
           streamUrl: 'https://media.example/prefetch.m4a',
+        ),
+      );
+
+      await expectLater(
+        prefetchFuture,
+        throwsA(isA<AudioStreamResolverException>()),
+      );
+
+      final resolved = await selectionFuture;
+      expect(resolved.streamUrl, 'https://media.example/prefetch.m4a');
+      expect(controllable.resolveCalls, 1);
+    },
+  );
+
+  test(
+    'recovers with a fresh resolution when an in-flight prefetch already threw cancellation',
+    () async {
+      final controllable = _ControllableAudioResolver();
+      final container = ProviderContainer(
+        overrides: [
+          audioStreamResolverProvider.overrideWithValue(controllable),
+        ],
+      );
+      addTearDown(container.dispose);
+
+      const track = TrackInfo(
+        id: 'video-id-2',
+        title: 'Because Of You',
+        artist: 'LIZOT',
+        url: 'https://www.youtube.com/watch?v=video-id-2',
+      );
+      final resolver = container.read(remoteTrackResolverProvider);
+
+      var prefetchStillActive = true;
+      final prefetchFuture = resolver.resolve(
+        track,
+        shouldContinue: () => prefetchStillActive,
+      );
+      await controllable.waitForCalls(1);
+
+      prefetchStillActive = false;
+      final selectionFuture = resolver.resolve(
+        track,
+        shouldContinue: () => true,
+      );
+
+      controllable.requests[0].completeError(
+        const AudioStreamResolverException(
+          'Audio stream resolution was superseded.',
         ),
       );
 

@@ -15,9 +15,16 @@ extension _PlayerAudioQualityUpgrade on PlayerController {
     required bool Function() shouldContinue,
     Duration? budgetOverride,
   }) async {
-    final budget =
+    final rawBudget =
         budgetOverride ??
         _audioSourceRef.read(audioQualityPreResolveTimeoutProvider);
+    final budget =
+        (rawBudget != null &&
+            budgetOverride == null &&
+            PlaybackNetworkPressure.instance.isMobileData &&
+            rawBudget > const Duration(milliseconds: 700))
+        ? const Duration(milliseconds: 700)
+        : rawBudget;
     if (budget == null || budget <= Duration.zero || _disposed) {
       final yt = await resolveYoutube();
       return (playable: yt, youtubeFallback: yt);

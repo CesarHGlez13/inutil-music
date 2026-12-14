@@ -70,15 +70,16 @@ class JustAudioPlayerService
   static const _interruptedLoadErrorCode = 10000000;
   static const _androidAudioLoadConfiguration = AudioLoadConfiguration(
     androidLoadControl: AndroidLoadControl(
-      // Ultra-fast initial start (500 ms) + smooth dip recovery (2.2 s) paired
-      // with a deep 35 s–120 s steady cushion so weak Wi-Fi / 3G / tunnels and
-      // Wi-Fi <-> Mobile antenna handoffs glide through with zero audible cuts.
-      minBufferDuration: Duration(seconds: 35),
-      maxBufferDuration: Duration(seconds: 120),
+      // Fast initial start (500 ms) + snappy rebuffer recovery (1.5 s) paired
+      // with a balanced 15 s–30 s cushion. Avoids multi-megabyte 120 s bursts
+      // that trigger multi-second cellular LTE bufferbloat and starve DNS /
+      // InnerTube requests when switching tracks on mobile data.
+      minBufferDuration: Duration(seconds: 15),
+      maxBufferDuration: Duration(seconds: 30),
       bufferForPlaybackDuration: Duration(milliseconds: 500),
-      bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 2200),
+      bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 1500),
       prioritizeTimeOverSizeThresholds: true,
-      backBufferDuration: Duration(seconds: 15),
+      backBufferDuration: Duration(seconds: 10),
     ),
     darwinLoadControl: DarwinLoadControl(
       automaticallyWaitsToMinimizeStalling: true,
@@ -170,6 +171,7 @@ class JustAudioPlayerService
             }
             // The crossfade must still use every 250-500 ms source-clock
             // sample, including while the screen is off or silence is skipped.
+            _maybePrepareDeferredCrossfade(positionOverride: position);
             _maybeStartCrossfade(positionOverride: position);
           }),
       player.durationStream.listen((duration) {
@@ -192,6 +194,7 @@ class JustAudioPlayerService
           return;
         }
         _emit(_snapshot.copyWith(duration: _usableDuration(duration)));
+        _maybePrepareDeferredCrossfade();
         _maybeStartCrossfade();
       }),
       player.volumeStream.listen((volume) {
@@ -700,6 +703,7 @@ class JustAudioPlayerService
   Duration _crossfadeDuration = const Duration(seconds: 5);
   int _crossfadeGeneration = 0;
   CrossfadePlaybackSource? _preparedCrossfadeSource;
+  CrossfadePlaybackSource? _deferredCrossfadeSource;
   _JustAudioCrossfadeLoadPlan? _preparedCrossfadePlan;
   Future<void>? _crossfadePreparation;
   CrossfadeRamp? _crossfadeRamp;
@@ -1438,6 +1442,16 @@ class JustAudioPlayerService
     }
 
     final effectiveSource = _effectiveCrossfadeSource(source);
+    // On cellular data, avoid spawning a second HTTP ExoPlayer standby deck
+    // (and buffering 35s of audio + a second Opus decoder) at 0:00 of a song
+    // while the user may still skip tracks. Defer until the final 30 seconds
+    // of the current song so cellular skips stay fast and crossfade still
+    // engages seamlessly when listening through.
+    if (_shouldDeferRemoteCrossfade(effectiveSource)) {
+      _deferredCrossfadeSource = effectiveSource;
+      return;
+    }
+    _deferredCrossfadeSource = null;
     // Capture the physical successor before the first await. This preserves a
     // duplicate occurrence selected by just_audio's native shuffle order.
     final loadPlan = _crossfadeLoadPlan(effectiveSource);
@@ -1653,6 +1667,7 @@ class JustAudioPlayerService
         );
       },
       label: 'updateRemoteQueue',
+      isCancellableBackground: true,
       onTimeout: () {
         if (generation == _playbackGeneration &&
             revision == _remoteQueueRevision) {
@@ -1757,6 +1772,7 @@ class JustAudioPlayerService
   Future<void> _enqueueQueueMutation(
     Future<void> Function() mutation, {
     bool isSourceLoad = false,
+    bool isCancellableBackground = false,
     required String label,
     void Function()? onTimeout,
   }) {
@@ -1764,7 +1780,10 @@ class JustAudioPlayerService
       if (_disposed) {
         return;
       }
-      final lease = _JustAudioOperationLease(isSourceLoad: isSourceLoad);
+      final lease = _JustAudioOperationLease(
+        isSourceLoad: isSourceLoad,
+        isCancellableBackground: isCancellableBackground,
+      );
       _activeQueueOperation = lease;
       try {
         await _runWithDeadline(
@@ -1810,12 +1829,21 @@ class JustAudioPlayerService
         result.complete();
       }
     });
-    final effectiveTimeout =
-        (_operationDeadline == null &&
-            lease.isSourceLoad &&
-            label == 'setAudioSources' &&
-            _operationTimeout > const Duration(seconds: 15))
-        ? const Duration(seconds: 15)
+    final isMobileOrSlow =
+        PlaybackNetworkPressure.instance.isMobileData ||
+        PlaybackNetworkPressure.instance.preferLowBandwidth;
+    final sourceLoadCap = isMobileOrSlow
+        ? const Duration(seconds: 9)
+        : const Duration(seconds: 15);
+    final effectiveTimeout = _operationDeadline == null
+        ? (lease.isSourceLoad &&
+                  label == 'setAudioSources' &&
+                  _operationTimeout > sourceLoadCap
+              ? sourceLoadCap
+              : (label == 'updateRemoteQueue' &&
+                        _operationTimeout > const Duration(seconds: 8)
+                    ? const Duration(seconds: 8)
+                    : _operationTimeout))
         : _operationTimeout;
     void completeTimeout() {
       if (result.isCompleted || lease.isCancelled) {
@@ -1867,8 +1895,9 @@ class JustAudioPlayerService
 
   void _cancelActiveSourceLoad() {
     final operation = _activeQueueOperation;
-    if (operation?.isSourceLoad == true) {
-      operation!.cancel();
+    if (operation != null &&
+        (operation.isSourceLoad || operation.isCancellableBackground)) {
+      operation.cancel();
     }
   }
 

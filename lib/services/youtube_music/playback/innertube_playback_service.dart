@@ -201,6 +201,7 @@ class InnerTubePlaybackService {
     this.disposeChallengeDependencies = true,
     this.audioFormatPredicate,
     this.reportNetworkPressure = true,
+    this.onDiagnostic,
     bool? bootstrapVisitorData,
     DateTime Function()? clock,
   }) : _transport = transport ?? IoInnerTubeTransport(),
@@ -302,6 +303,7 @@ class InnerTubePlaybackService {
   final bool disposeChallengeDependencies;
   final InnerTubeAudioFormatPredicate? audioFormatPredicate;
   final bool reportNetworkPressure;
+  final void Function(String message)? onDiagnostic;
 
   final Map<(String, bool, bool, bool, String), Future<InnerTubeResolvedAudio>>
   _inFlight = {};
@@ -616,6 +618,10 @@ class InnerTubePlaybackService {
           name: 'InutilInnerTube',
           error: error,
         );
+        onDiagnostic?.call(
+          '[InnerTube] client=${profile.key} video=${videoId.value} '
+          'failed in ${attemptStopwatch.elapsedMilliseconds}ms ($failureKind): $error',
+        );
       } finally {
         attemptStopwatch.stop();
       }
@@ -648,7 +654,7 @@ class InnerTubePlaybackService {
       embeddedPlayerEncryptedContext: prepared.embeddedPlayerEncryptedContext,
       shouldContinue: shouldContinue,
     );
-    if (_isBotChallenge(response)) {
+    if (_isBotChallenge(response) && _canRefreshBotChallenge(profile)) {
       prepared = await _preparePlayerRequest(
         videoId,
         profile,
@@ -832,12 +838,39 @@ class InnerTubePlaybackService {
           await _poTokenProvider?.invalidate();
           break;
         }
+        // A network timeout or socket failure during the deep range probe
+        // means the CDN connection itself stalled (not that this specific itag
+        // was rejected). Break immediately instead of burning 4×8s sequentially
+        // against the same stalled cellular/NAT route.
+        if (_isTransientProbeNetworkFailure(error)) {
+          final transport = _transport;
+          if (transport is IoInnerTubeTransport) {
+            transport.resetConnections();
+          }
+          break;
+        }
       }
     }
     throw InnerTubeClientResponseException(
       'Every direct audio format was rejected.',
       cause: lastError,
     );
+  }
+
+  static bool _isTransientProbeNetworkFailure(Object error) {
+    if (error is TimeoutException ||
+        error is SocketException ||
+        error is HandshakeException) {
+      return true;
+    }
+    if (error is InnerTubeStreamValidationException &&
+        error.statusCode == null) {
+      final cause = error.cause;
+      if (cause != null && !identical(cause, error)) {
+        return _isTransientProbeNetworkFailure(cause);
+      }
+    }
+    return false;
   }
 
   Future<_PreparedPlayerRequest> _preparePlayerRequest(
@@ -1017,12 +1050,10 @@ class InnerTubePlaybackService {
           profile.playerEndpoint,
           headers: headers,
           body: body,
-          // On healthy connections the first attempt fails fast; on slow
-          // networks give the first attempt the full requestTimeout budget so
-          // weak 3G/4G links succeed cleanly without thrashing clients.
-          timeout: (attempt == 0 && !isSlowConnectionDetected)
-              ? firstAttemptTimeout
-              : requestTimeout,
+          // Always enforce firstAttemptTimeout on attempt 0 so a blackholed
+          // cellular/NAT socket fails fast, flushes connections, and retries on
+          // a fresh socket with the full requestTimeout budget.
+          timeout: attempt == 0 ? firstAttemptTimeout : requestTimeout,
         );
         _ensureCurrent(shouldContinue);
         if (raw.statusCode < 200 || raw.statusCode >= 300) {
@@ -1042,10 +1073,18 @@ class InnerTubePlaybackService {
       } catch (error) {
         lastError = error;
         if (error is TimeoutException ||
+            error is SocketException ||
             error.toString().toLowerCase().contains('timed out')) {
-          _slowConnectionMode = true;
-          if (reportNetworkPressure) {
-            PlaybackNetworkPressure.instance.setSlowNetwork(true);
+          final transport = _transport;
+          if (transport is IoInnerTubeTransport) {
+            transport.resetConnections();
+          }
+          if (error is TimeoutException ||
+              error.toString().toLowerCase().contains('timed out')) {
+            _slowConnectionMode = true;
+            if (reportNetworkPressure) {
+              PlaybackNetworkPressure.instance.setSlowNetwork(true);
+            }
           }
         }
         if (attempt + 1 >= maxRequestAttempts || !_isRetryable(error)) rethrow;
@@ -1431,6 +1470,14 @@ class InnerTubePlaybackService {
       const Duration(seconds: 30),
     );
     return safe.isAfter(now) ? safe : now;
+  }
+
+  bool _canRefreshBotChallenge(InnerTubeClientProfile profile) {
+    return profile.capabilities.playerPoToken !=
+            InnerTubePoTokenRequirement.notRequired ||
+        profile.capabilities.requiresPlayerJavaScript ||
+        profile.isEmbedded ||
+        _bootstrapVisitorData;
   }
 
   bool _isBotChallenge(InnerTubeParsedPlayerResponse response) {

@@ -193,8 +193,42 @@ class RemoteTrackResolver {
     await _loadPersistentCache();
     _trimMemoryEntries();
 
+    Future<TrackInfo> attachCaller(
+      _TrackResolutionEntry entry, {
+      Future<TrackInfo> Function()? retryOnCancellation,
+    }) {
+      return entry.future.then(
+        (resolved) {
+          if (shouldContinue != null && !shouldContinue()) {
+            throw const AudioStreamResolverException(
+              'Audio stream resolution was superseded.',
+            );
+          }
+          return identical(resolved, track)
+              ? resolved
+              : _mergeTrackInfo(track, resolved);
+        },
+        onError: (Object error, StackTrace stackTrace) {
+          // A prefetch or earlier request for this same track may have been
+          // superseded when the user selected the track. If THIS caller is
+          // still active, start a fresh resolution instead of propagating the
+          // obsolete caller's cancellation error.
+          if (retryOnCancellation != null &&
+              RemotePlaybackFailureClassifier.isCancellation(error) &&
+              (shouldContinue == null || shouldContinue())) {
+            if (identical(_entries[key], entry)) {
+              _entries.remove(key);
+            }
+            return retryOnCancellation();
+          }
+          Error.throwWithStackTrace(error, stackTrace);
+        },
+      );
+    }
+
     Future<TrackInfo> startFreshResolution() {
       final generation = Object();
+      final liveness = _ResolutionLiveness(initialContinuation: shouldContinue);
       final future = _resolveAndCache(
         track,
         key,
@@ -203,12 +237,17 @@ class RemoteTrackResolver {
         allowStaleStreamFallback: allowStaleStreamFallback,
         mode: mode,
         onResolverFailure: onResolverFailure,
-        shouldContinue: shouldContinue,
+        shouldContinue: liveness.isStillWanted,
       );
 
-      _entries[key] = _TrackResolutionEntry(future, generation: generation);
+      final entry = _TrackResolutionEntry(
+        future,
+        generation: generation,
+        liveness: liveness,
+      );
+      _entries[key] = entry;
       _trimMemoryEntries(preserveKey: key);
-      return future;
+      return attachCaller(entry);
     }
 
     final cached = _entries[key];
@@ -216,23 +255,12 @@ class RemoteTrackResolver {
         mode == AudioResolutionMode.primaryThenFallback &&
         cached != null &&
         !cached.isExpired) {
-      return cached.future.then(
-        (resolved) => _mergeTrackInfo(track, resolved),
-        onError: (Object error, StackTrace stackTrace) {
-          // A prefetch or earlier request for this same track may have been
-          // superseded when the user selected the track. If THIS caller is
-          // still active, start a fresh resolution instead of propagating the
-          // obsolete caller's cancellation error.
-          if (RemotePlaybackFailureClassifier.isCancellation(error) &&
-              (shouldContinue == null || shouldContinue())) {
-            if (identical(_entries[key], cached)) {
-              _entries.remove(key);
-            }
-            return startFreshResolution();
-          }
-          Error.throwWithStackTrace(error, stackTrace);
-        },
-      );
+      // Promote an in-flight background prefetch to foreground liveness so
+      // tapping Next onto a track already being resolved inherits the live
+      // HTTP request instead of letting the invalidated prefetch cancel it and
+      // restart resolution from scratch.
+      cached.addCaller(shouldContinue);
+      return attachCaller(cached, retryOnCancellation: startFreshResolution);
     }
 
     return startFreshResolution();
@@ -625,19 +653,55 @@ class RemoteTrackResolver {
   }
 }
 
+class _ResolutionLiveness {
+  _ResolutionLiveness({AudioResolverContinuationCallback? initialContinuation}) {
+    addCaller(initialContinuation);
+  }
+
+  final List<AudioResolverContinuationCallback> _continuations =
+      <AudioResolverContinuationCallback>[];
+  bool _hasUnboundedCaller = false;
+
+  void addCaller(AudioResolverContinuationCallback? shouldContinue) {
+    if (shouldContinue == null) {
+      _hasUnboundedCaller = true;
+    } else {
+      _continuations.add(shouldContinue);
+    }
+  }
+
+  bool isStillWanted() {
+    if (_hasUnboundedCaller || _continuations.isEmpty) {
+      return true;
+    }
+    for (final continuation in _continuations) {
+      if (continuation()) {
+        return true;
+      }
+    }
+    return false;
+  }
+}
+
 class _TrackResolutionEntry {
   _TrackResolutionEntry(
     this.future, {
     Object? generation,
     DateTime? createdAt,
     this.streamExpiresAt,
+    _ResolutionLiveness? liveness,
   }) : generation = generation ?? Object(),
-       createdAt = createdAt ?? DateTime.now();
+       createdAt = createdAt ?? DateTime.now(),
+       _liveness = liveness ?? _ResolutionLiveness();
 
   final Future<TrackInfo> future;
   final Object generation;
   final DateTime createdAt;
   DateTime? streamExpiresAt;
+  final _ResolutionLiveness _liveness;
+
+  void addCaller(AudioResolverContinuationCallback? shouldContinue) =>
+      _liveness.addCaller(shouldContinue);
 
   bool get isExpired {
     final now = DateTime.now();

@@ -505,6 +505,8 @@ extension _PlayerRemotePlaybackExtension on PlayerController {
     final pendingSnapshot = _remoteLoadingSnapshot(track);
     _pendingRemoteSnapshot = pendingSnapshot;
     _ctrlState = AsyncData(pendingSnapshot);
+    final timingWatch = Stopwatch()..start();
+    var pauseMs = 0;
 
     try {
       final service = _ctrlRef.read(playerServiceProvider);
@@ -524,6 +526,7 @@ extension _PlayerRemotePlaybackExtension on PlayerController {
         // outgoing track never leak a paused/hybrid snapshot.
         _remoteSelectionPauseRequestId = requestId;
         await service.pause();
+        pauseMs = timingWatch.elapsedMilliseconds;
         if (!_isCurrentPlayRequest(requestId)) return;
       }
       await _syncNativePlaybackOptions();
@@ -681,6 +684,7 @@ extension _PlayerRemotePlaybackExtension on PlayerController {
         requestId,
         pendingSnapshot.queueEntryId,
       );
+      final resolveStartMs = timingWatch.elapsedMilliseconds;
       final resolution = await _resolveTrackWithPreResolvedHighQuality(
         track,
         resolveYoutube: () => _resolveRemoteTrack(
@@ -699,6 +703,7 @@ extension _PlayerRemotePlaybackExtension on PlayerController {
         ),
         shouldContinue: stillCurrentSelection,
       );
+      final resolveMs = timingWatch.elapsedMilliseconds - resolveStartMs;
       var playableTrack = resolution.playable;
       var youtubeFallbackTrack = resolution.youtubeFallback;
       if (!_isCurrentPlayRequest(requestId)) {
@@ -768,8 +773,22 @@ extension _PlayerRemotePlaybackExtension on PlayerController {
         }
         final loadAttemptId = _beginRemoteLoadAttempt();
         try {
+          final loadStartMs = timingWatch.elapsedMilliseconds;
           final networkSource = _networkRemotePlaybackSource(playableTrack);
           await nativeRemoteService.playRemoteSource(networkSource);
+          final loadMs = timingWatch.elapsedMilliseconds - loadStartMs;
+          if (!AppPlatform.isFlutterTest) {
+            debugPrint(
+              '[PlayerTiming] "${playableTrack.title}" '
+              'net=${PlaybackNetworkPressure.instance.currentTransport.name} '
+              'tier=${PlaybackNetworkPressure.instance.currentTier.name} '
+              'pause=${pauseMs}ms resolve=${resolveMs}ms load=${loadMs}ms '
+              'total=${timingWatch.elapsedMilliseconds}ms '
+              'src=${playableTrack.streamSource ?? "?"}/'
+              '${playableTrack.streamClientProfileKey ?? "?"} '
+              'kbps=${(playableTrack.streamBitrate ?? 0) ~/ 1000}',
+            );
+          }
           if (_wasRemoteLoadFailureHandled(loadAttemptId) ||
               !_isCurrentRemoteSelection(
                 playableTrack,

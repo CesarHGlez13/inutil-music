@@ -1362,6 +1362,72 @@ void main() {
     expect(solverCalls, 2);
     expect(transport.postCount, 2);
   });
+
+  test(
+    'breaks out of the per-client format loop on a transient probe timeout instead of burning all 4 formats',
+    () async {
+      final transport = _FakeTransport((_, _) {
+        return <String, dynamic>{
+          'playabilityStatus': <String, dynamic>{'status': 'OK'},
+          'videoDetails': <String, dynamic>{
+            'videoId': 'dQw4w9WgXcQ',
+            'title': 'Test',
+            'author': 'Inutil',
+            'lengthSeconds': '180',
+          },
+          'streamingData': <String, dynamic>{
+            'expiresInSeconds': '3600',
+            'adaptiveFormats': <Map<String, dynamic>>[
+              <String, dynamic>{
+                'itag': 251,
+                'mimeType': 'audio/webm; codecs="opus"',
+                'bitrate': 160000,
+                'contentLength': '3000000',
+                'url': 'https://rr1.googlevideo.com/audio-251',
+              },
+              <String, dynamic>{
+                'itag': 250,
+                'mimeType': 'audio/webm; codecs="opus"',
+                'bitrate': 70000,
+                'contentLength': '1500000',
+                'url': 'https://rr1.googlevideo.com/audio-250',
+              },
+              <String, dynamic>{
+                'itag': 140,
+                'mimeType': 'audio/mp4; codecs="mp4a.40.2"',
+                'bitrate': 129000,
+                'contentLength': '2500000',
+                'url': 'https://rr1.googlevideo.com/audio-140',
+              },
+            ],
+          },
+        };
+      });
+      final validator = _FakeValidator((_) {
+        throw InnerTubeStreamValidationException(
+          'The media probe timed out.',
+          cause: TimeoutException('Media probe timed out.'),
+        );
+      });
+      final service = InnerTubePlaybackService(
+        transport: transport,
+        validator: validator,
+        router: InnerTubeClientRouter(
+          profiles: const [InnerTubeClientRegistry.visionOS],
+          primaryKey: 'visionOS',
+        ),
+        retryDelay: (_) async {},
+        reportNetworkPressure: false,
+      );
+      addTearDown(service.dispose);
+
+      await expectLater(
+        service.resolve('dQw4w9WgXcQ'),
+        throwsA(isA<InnerTubePlaybackException>()),
+      );
+      expect(validator.uris, hasLength(1));
+    },
+  );
 }
 
 InnerTubeClientProfile _profile({

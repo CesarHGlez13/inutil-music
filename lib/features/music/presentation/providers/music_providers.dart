@@ -339,7 +339,37 @@ final innerTubePlaybackServiceProvider = Provider<InnerTubePlaybackService>((
   final platform = AppPlatform.current;
   final supportsChallenges =
       HeadlessInAppWebViewJavaScriptRuntime.supportsPlatform(platform);
+  final isMobile = AppPlatform.isMobile;
+  final mobileTransport = isMobile
+      ? IoInnerTubeTransport(connectionTimeout: const Duration(seconds: 4))
+      : null;
   final service = InnerTubePlaybackService(
+    transport: mobileTransport,
+    validator: isMobile
+        ? IoInnerTubeStreamValidator(timeout: const Duration(seconds: 4))
+        : null,
+    router: isMobile
+        ? InnerTubeClientRouter(
+            profiles: const <InnerTubeClientProfile>[
+              InnerTubeClientRegistry.visionOS,
+              InnerTubeClientRegistry.visionOS01,
+              InnerTubeClientRegistry.webEmbedded,
+              InnerTubeClientRegistry.mweb,
+              InnerTubeClientRegistry.webMusic,
+              InnerTubeClientRegistry.androidSdkless,
+            ],
+            primaryKey: InnerTubeClientRegistry.visionOS.key,
+            failuresBeforeCooldown: 1,
+            baseCooldown: const Duration(minutes: 5),
+          )
+        : null,
+    firstAttemptTimeout: isMobile
+        ? const Duration(milliseconds: 3500)
+        : const Duration(seconds: 6),
+    requestTimeout: isMobile
+        ? const Duration(seconds: 6)
+        : const Duration(seconds: 12),
+    onDiagnostic: AppPlatform.isFlutterTest ? null : debugPrint,
     visitorDataStore: const SharedPreferencesInnerTubeVisitorDataStore(),
     ejsSolver: supportsChallenges
         ? EjsSolver(runtime: HeadlessInAppWebViewJavaScriptRuntime())
@@ -352,7 +382,10 @@ final innerTubePlaybackServiceProvider = Provider<InnerTubePlaybackService>((
     region: _innerTubeDeviceRegion(),
     bootstrapVisitorData: false,
   );
-  ref.onDispose(() => unawaited(service.dispose()));
+  ref.onDispose(() {
+    mobileTransport?.close();
+    unawaited(service.dispose());
+  });
   return service;
 });
 

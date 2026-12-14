@@ -677,11 +677,18 @@ extension _PlayerLocalShuffleAndPrefetchExtension on PlayerController {
     _preparedRemoteAudioSources.removeWhere(
       (entryId, _) => !retainedEntryIds.contains(entryId),
     );
+    final conserveCellular =
+        !AppPlatform.isFlutterTest &&
+        (PlaybackNetworkPressure.instance.isMobileData ||
+            PlaybackNetworkPressure.instance.preferLowBandwidth);
     final upcomingTracks = plan.upcoming
         .take(2)
         .map((entry) => entry.track)
         .toList(growable: false);
-    if (upcomingTracks.isNotEmpty) {
+    // On cellular or constrained links, skip the duplicate N+1/N+2 preloader:
+    // `_remotePrefetch.prepare` already resolves N+1's lightweight stream URL
+    // without launching parallel HTTP requests or full-file downloads over LTE.
+    if (upcomingTracks.isNotEmpty && !conserveCellular) {
       unawaited(
         _playbackPreloader.scheduleQueuePreload(
           upcomingTracks: upcomingTracks,
@@ -704,7 +711,7 @@ extension _PlayerLocalShuffleAndPrefetchExtension on PlayerController {
     }
     await _remotePrefetch.prepare(
       plan: plan,
-      cacheEnabled: cache.isEnabled,
+      cacheEnabled: cache.isEnabled && !conserveCellular,
       isCurrent: () =>
           _isRemotePrefetchCurrent(requestId, plan.currentQueueEntryId),
       retainOnlyTracks: (tracks) => cache.retainOnlyTracks(tracks),

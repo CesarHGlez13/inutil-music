@@ -183,12 +183,54 @@ extension _JustAudioCrossfadeAndDiagnostics on JustAudioPlayerService {
     await _resetCrossfadeState(restorePrimaryVolume: true);
   }
 
+  static const _deferredCrossfadeLeadWindow = Duration(seconds: 30);
+
+  bool _shouldDeferRemoteCrossfade(CrossfadePlaybackSource source) {
+    if (source is! RemoteCrossfadePlaybackSource) return false;
+    final scheme = source.source.uri.scheme.toLowerCase();
+    if (scheme != 'http' && scheme != 'https') return false;
+    if (!PlaybackNetworkPressure.instance.isMobileData) {
+      return false;
+    }
+    final duration = _usableDuration(_snapshot.duration ?? _player.duration);
+    final position = _player.position;
+    if (duration == null) {
+      return position < const Duration(seconds: 15);
+    }
+    final triggerLead = _crossfadeDuration + _deferredCrossfadeLeadWindow;
+    return (duration - position) > triggerLead;
+  }
+
+  void _maybePrepareDeferredCrossfade({Duration? positionOverride}) {
+    final deferred = _deferredCrossfadeSource;
+    if (deferred == null ||
+        _disposed ||
+        !_crossfadeEnabled ||
+        _sourceUpgradeActive ||
+        _crossfadeRamp != null ||
+        _crossfadePreparation != null) {
+      return;
+    }
+    final duration = _usableDuration(_snapshot.duration ?? _player.duration);
+    final position = positionOverride ?? _player.position;
+    if (duration == null) {
+      return;
+    }
+    final triggerLead = _crossfadeDuration + _deferredCrossfadeLeadWindow;
+    if ((duration - position) > triggerLead) {
+      return;
+    }
+    _deferredCrossfadeSource = null;
+    unawaited(prepareCrossfade(deferred));
+  }
+
   Future<void> _resetCrossfadeState({
     required bool restorePrimaryVolume,
     bool preserveStandby = false,
     bool preserveSourceUpgrade = false,
   }) async {
     if (!preserveSourceUpgrade) _sourceUpgradeActive = false;
+    _deferredCrossfadeSource = null;
     _crossfadeRamp?.cancel();
     _crossfadeRamp = null;
     _crossfadeStartGeneration = null;
@@ -225,15 +267,22 @@ extension _JustAudioCrossfadeAndDiagnostics on JustAudioPlayerService {
       _timedOutSkipSilenceWriteTokens.remove(incoming);
       _crossfadePlayLeases.remove(incoming);
       try {
-        await incoming.stop().timeout(const Duration(seconds: 2));
+        await incoming.stop().timeout(const Duration(milliseconds: 350));
       } catch (_) {
         // A stale standby must never block the logical player.
       }
-      try {
-        await incoming.dispose().timeout(const Duration(seconds: 2));
-      } catch (_) {
-        // Native teardown is best effort after an interrupted preload.
-      }
+      late final Future<void> disposal;
+      disposal = () async {
+        try {
+          await incoming.dispose().timeout(const Duration(seconds: 2));
+        } catch (_) {
+          // Native teardown is best effort after an interrupted preload.
+        } finally {
+          _crossfadeRetirements.remove(disposal);
+        }
+      }();
+      _crossfadeRetirements.add(disposal);
+      unawaited(disposal);
     }
     if (restorePrimaryVolume && !_disposed) {
       try {
@@ -1447,9 +1496,13 @@ class _FixedShuffleOrder extends ShuffleOrder {
 }
 
 class _JustAudioOperationLease {
-  _JustAudioOperationLease({required this.isSourceLoad});
+  _JustAudioOperationLease({
+    required this.isSourceLoad,
+    this.isCancellableBackground = false,
+  });
 
   final bool isSourceLoad;
+  final bool isCancellableBackground;
   final Completer<void> _cancellation = Completer<void>();
   bool _isCancelled = false;
 

@@ -55,6 +55,7 @@ class PlaybackNetworkPressure {
   double? _throughputKBpsEma;
 
   AudioNetworkKind get currentTransport => _transport;
+  bool get isMobileData => _transport == AudioNetworkKind.mobile;
   bool get isSlowNetwork => slowNetwork.value;
   bool get isAudioLoading => audioLoading.value;
   bool get isAudioBufferLow => audioBufferLow.value;
@@ -105,9 +106,12 @@ class PlaybackNetworkPressure {
       preferLowBandwidth || audioLoading.value || audioBufferLow.value;
 
   /// True when background Smart Cache disk downloads must pause so 100% of
-  /// constrained bandwidth goes to active ExoPlayer playback.
+  /// constrained or cellular bandwidth goes to active ExoPlayer playback.
   bool get shouldDeferBackgroundCache =>
-      audioLoading.value || audioBufferLow.value || preferLowBandwidth;
+      audioLoading.value ||
+      audioBufferLow.value ||
+      preferLowBandwidth ||
+      isMobileData;
 
   /// Reacts automatically to platform connectivity changes (`Wi-Fi <-> Mobile <-> Offline`).
   void recordTransportChange(AudioNetworkKind nextKind) {

@@ -135,8 +135,12 @@ void main() {
         // Cambio Wi-Fi -> Datos móviles -> paso limpio a standard tras recuperación
         pressure.reportHealthyPlayback();
         pressure.recordTransportChange(AudioNetworkKind.mobile);
+        expect(pressure.isMobileData, isTrue);
         expect(pressure.currentTier, AdaptiveAudioTier.standard);
         expect(pressure.adaptiveBitrateCapBps, 160000);
+        // En datos móviles se difieren descargas completas de caché de fondo
+        // para dedicar 100% del enlace LTE al audio activo y cambios de pista.
+        expect(pressure.shouldDeferBackgroundCache, isTrue);
       },
     );
 
