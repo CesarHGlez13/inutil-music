@@ -90,7 +90,10 @@ void main() {
 
       favorites.replace({'another-track', 'queue-transition-track'});
       await tester.pump();
-      for (final key in ['player-favorite-control', 'queue-favorite-toggle']) {
+      for (final key in [
+        'player-direct-favorite-heart',
+        'queue-favorite-toggle',
+      ]) {
         expect(
           find.descendant(
             of: find.byKey(ValueKey(key)),
@@ -102,7 +105,10 @@ void main() {
 
       favorites.replace({'another-track'});
       await tester.pump();
-      for (final key in ['player-favorite-control', 'queue-favorite-toggle']) {
+      for (final key in [
+        'player-direct-favorite-heart',
+        'queue-favorite-toggle',
+      ]) {
         expect(
           find.descendant(
             of: find.byKey(ValueKey(key)),

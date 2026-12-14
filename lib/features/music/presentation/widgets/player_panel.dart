@@ -1097,43 +1097,15 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
             PlayerVisualTransitionStyle.blurMorph,
       ),
     );
-    final queueLookahead = ref.watch(
-      playbackQueueProvider.select((q) {
-        final window = <PlaybackQueueEntry>[];
-        final seen = <int>{};
-        if (q.currentIndex >= 0) {
-          seen.add(q.currentIndex);
-          final nextIndices = q.upcomingIndices.isNotEmpty
-              ? q.upcomingIndices
-              : <int>[
-                  for (var offset = 1; offset <= 6; offset++)
-                    if (q.currentIndex + offset < q.entries.length)
-                      q.currentIndex + offset,
-                ];
-          for (final idx in nextIndices) {
-            if (idx >= 0 && idx < q.entries.length && seen.add(idx)) {
-              window.add(q.entries[idx]);
-              if (window.length >= 6) break;
-            }
-          }
-          final prevIdx = q.previousIndex >= 0
-              ? q.previousIndex
-              : (q.currentIndex - 1);
-          if (prevIdx >= 0 &&
-              prevIdx < q.entries.length &&
-              seen.add(prevIdx)) {
-            window.add(q.entries[prevIdx]);
-          }
-        }
-        return (index: q.currentIndex, window: window);
-      }),
+    final queueCurrentIndex = ref.watch(
+      playbackQueueProvider.select((q) => q.currentIndex),
     );
-    if (queueLookahead.index >= 0) {
+    if (queueCurrentIndex >= 0) {
       final prevIdx = _lastQueueIndex;
-      if (prevIdx != null && prevIdx != queueLookahead.index) {
-        _trackTransitionDirection = queueLookahead.index > prevIdx ? 1 : -1;
+      if (prevIdx != null && prevIdx != queueCurrentIndex) {
+        _trackTransitionDirection = queueCurrentIndex > prevIdx ? 1 : -1;
       }
-      _lastQueueIndex = queueLookahead.index;
+      _lastQueueIndex = queueCurrentIndex;
     }
     final visualEngineKind = widget.spotifyCanvasEnabled
         ? PlayerVisualEngineKind.canvas
@@ -1413,8 +1385,35 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     if (visualActive &&
         snapshot.status == PlayerStatus.playing &&
         !audioBufferLowNow) {
+      final q = ref.read(playbackQueueProvider);
+      final lookaheadEntries = <PlaybackQueueEntry>[];
+      final seenLookahead = <int>{};
+      if (q.currentIndex >= 0) {
+        seenLookahead.add(q.currentIndex);
+        final nextIndices = q.upcomingIndices.isNotEmpty
+            ? q.upcomingIndices
+            : <int>[
+                for (var offset = 1; offset <= 6; offset++)
+                  if (q.currentIndex + offset < q.entries.length)
+                    q.currentIndex + offset,
+              ];
+        for (final idx in nextIndices) {
+          if (idx >= 0 && idx < q.entries.length && seenLookahead.add(idx)) {
+            lookaheadEntries.add(q.entries[idx]);
+            if (lookaheadEntries.length >= 6) break;
+          }
+        }
+        final prevIdx = q.previousIndex >= 0
+            ? q.previousIndex
+            : (q.currentIndex - 1);
+        if (prevIdx >= 0 &&
+            prevIdx < q.entries.length &&
+            seenLookahead.add(prevIdx)) {
+          lookaheadEntries.add(q.entries[prevIdx]);
+        }
+      }
       _scheduleNextTrackVisualLookahead(
-        lookaheadEntries: queueLookahead.window,
+        lookaheadEntries: lookaheadEntries,
         engineKind: visualEngineKind,
         allowUncachedVideoLookup: prefetchAllowsUncachedVideo,
       );

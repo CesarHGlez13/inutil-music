@@ -298,7 +298,7 @@ class _SkinnedInterfaceShellState extends State<SkinnedInterfaceShell> {
         SkinnedMiniPlayer.heightFor(widget.skin) +
         SkinnedBottomNav.barHeightFor(widget.skin) +
         widget.systemBottomInset +
-        12;
+        (widget.skin == AppInterfaceTheme.appleMusic ? 36 : 16);
 
     if (index == widget.searchIndex) {
       return SafeArea(

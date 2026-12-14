@@ -42,7 +42,7 @@ enum AppInterfaceTheme {
     AppInterfaceTheme.original => 'Interfaz original con tus colores y ajustes',
     AppInterfaceTheme.appleMusic =>
       'Cristal líquido · Editorial · Modo Claro y Oscuro',
-    AppInterfaceTheme.tidal => 'Hi-Fi · Negro puro · Insignias HiRes FLAC',
+    AppInterfaceTheme.tidal => 'OLED puro · Insignias de códec real',
     AppInterfaceTheme.youtubeMusic =>
       'Marcado 3×3 · Explorar · Reproductor dual 2026',
   };
@@ -51,7 +51,7 @@ enum AppInterfaceTheme {
   String get badgeLabel => switch (this) {
     AppInterfaceTheme.original => 'Predeterminado',
     AppInterfaceTheme.appleMusic => 'Liquid Glass',
-    AppInterfaceTheme.tidal => 'Hi-Fi FLAC',
+    AppInterfaceTheme.tidal => 'Studio OLED',
     AppInterfaceTheme.youtubeMusic => 'Radio & Mix',
   };
 

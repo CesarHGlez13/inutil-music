@@ -2,11 +2,14 @@ import 'package:flutter/material.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 import 'package:flutter_test/flutter_test.dart';
 import 'package:inutil_music/core/theme/app_interface_theme.dart';
+import 'package:inutil_music/features/music/domain/entities/local_track.dart';
 import 'package:inutil_music/features/music/presentation/providers/music_providers.dart';
 import 'package:inutil_music/features/music/presentation/skins/apple_sf_icons.dart';
 import 'package:inutil_music/features/music/presentation/skins/skin_bottom_navs.dart';
 import 'package:inutil_music/features/music/presentation/skins/skin_data_bridge.dart';
 import 'package:inutil_music/features/music/presentation/widgets/mini_player.dart';
+import 'package:inutil_music/services/audio_sources/audio_format_details.dart';
+import 'package:inutil_music/services/player/player_service.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 class _TestStudioSettingsController extends SettingsController {
@@ -15,6 +18,20 @@ class _TestStudioSettingsController extends SettingsController {
     downloadDirectory: '/tmp',
     language: AppLanguage.spanish,
   );
+}
+
+class _QualityStubPlayerController extends PlayerController {
+  _QualityStubPlayerController({this.local});
+  final LocalTrack? local;
+
+  @override
+  Future<PlayerSnapshot> build() async => const PlayerSnapshot(
+    status: PlayerStatus.paused,
+  );
+
+  @override
+  LocalTrack? currentLocalTrackFor(String? trackId) =>
+      local != null && local!.id == trackId ? local : null;
 }
 
 void main() {
@@ -358,4 +375,94 @@ void main() {
       expect(find.text('TEMA DE INUTIX (PALETAS)'), findsNothing);
     },
   );
+
+  testWidgets('Skins localize navigation tabs dynamically in English', (
+    tester,
+  ) async {
+    for (final entry in <(AppInterfaceTheme, List<String>)>[
+      (AppInterfaceTheme.appleMusic, ['Home', 'New', 'Radio', 'Library', 'Search']),
+      (AppInterfaceTheme.youtubeMusic, ['Home', 'Explore', 'Search', 'Library']),
+      (AppInterfaceTheme.tidal, ['Home', 'Search', 'Library', 'Device']),
+    ]) {
+      await tester.pumpWidget(
+        ProviderScope(
+          overrides: [
+            appStringsProvider.overrideWithValue(
+              const AppStrings(AppLanguage.english),
+            ),
+          ],
+          child: MaterialApp(
+            home: Scaffold(
+              bottomNavigationBar: SkinnedBottomNav(
+                skin: entry.$1,
+                selectedIndex: 0,
+                homeIndex: 0,
+                searchIndex: 1,
+                localIndex: 2,
+                libraryIndex: 3,
+                settingsIndex: 4,
+                systemBottomInset: 0,
+                onSelectIndex: (_) {},
+              ),
+            ),
+          ),
+        ),
+      );
+      for (final label in entry.$2) {
+        expect(find.text(label), findsOneWidget);
+      }
+      expect(find.text('Inicio'), findsNothing);
+      expect(find.text('Biblioteca'), findsNothing);
+    }
+  });
+
+  test('resolveSkinAudioQuality never fakes Lossless on YouTube Opus and detects genuine FLAC', () async {
+    final flacTrack = LocalTrack(
+      id: 'local-flac-1',
+      title: 'Studio Master',
+      artist: 'Audiophile',
+      filePath: '/music/master.flac',
+      addedAt: DateTime.utc(2026),
+      audioFormat: const AudioFormatDetails(
+        codec: 'flac',
+        bitrate: 1024000,
+        sampleRate: 44100,
+      ),
+    );
+    final container = ProviderContainer(
+      overrides: [
+        playerControllerProvider.overrideWith(
+          () => _QualityStubPlayerController(local: flacTrack),
+        ),
+      ],
+    );
+    addTearDown(container.dispose);
+    final controller = container.read(playerControllerProvider.notifier);
+
+    final remoteOpus = resolveSkinAudioQuality(
+      controller: controller,
+      snapshot: const PlayerSnapshot(
+        status: PlayerStatus.playing,
+        trackId: 'yt-vid-1',
+        sourceUrl: 'https://music.youtube.com/watch?v=yt-vid-1',
+        isRemote: true,
+      ),
+    );
+    expect(remoteOpus.isLossless, isFalse);
+    expect(remoteOpus.studioBadge, isNot(contains('LOSSLESS')));
+    expect(remoteOpus.studioBadge, isNot(contains('HI-FI')));
+    expect(remoteOpus.appleSubtitle, 'HD · OPUS');
+
+    final genuineFlac = resolveSkinAudioQuality(
+      controller: controller,
+      snapshot: const PlayerSnapshot(
+        status: PlayerStatus.playing,
+        trackId: 'local-flac-1',
+        isRemote: false,
+      ),
+    );
+    expect(genuineFlac.isLossless, isTrue);
+    expect(genuineFlac.studioBadge, contains('FLAC'));
+    expect(genuineFlac.appleSubtitle, isNull);
+  });
 }

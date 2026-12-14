@@ -1495,42 +1495,46 @@ class _AppearanceSettings extends ConsumerWidget {
               children: [
                 Padding(
                   padding: const EdgeInsets.fromLTRB(12, 6, 12, 12),
-                  child: SegmentedButton<AppThemeMode>(
-                    selected: {themeMode},
-                    style: ButtonStyle(
-                      minimumSize: WidgetStateProperty.all(const Size(0, 50)),
-                      padding: WidgetStateProperty.all(
-                        const EdgeInsets.symmetric(
-                          horizontal: 14,
-                          vertical: 12,
+                  child: FittedBox(
+                    fit: BoxFit.scaleDown,
+                    alignment: Alignment.centerLeft,
+                    child: SegmentedButton<AppThemeMode>(
+                      selected: {themeMode},
+                      style: ButtonStyle(
+                        minimumSize: WidgetStateProperty.all(const Size(0, 50)),
+                        padding: WidgetStateProperty.all(
+                          const EdgeInsets.symmetric(
+                            horizontal: 14,
+                            vertical: 12,
+                          ),
                         ),
-                      ),
-                      textStyle: WidgetStateProperty.all(
-                        Theme.of(context).textTheme.labelLarge?.copyWith(
-                          fontWeight: FontWeight.w800,
+                        textStyle: WidgetStateProperty.all(
+                          Theme.of(context).textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w800,
+                          ),
                         ),
+                        iconSize: WidgetStateProperty.all(22),
                       ),
-                      iconSize: WidgetStateProperty.all(22),
+                      segments: [
+                        ButtonSegment(
+                          value: AppThemeMode.system,
+                          icon: const Icon(Icons.settings_suggest_rounded),
+                          label: Text(strings.themeSystem),
+                        ),
+                        ButtonSegment(
+                          value: AppThemeMode.light,
+                          icon: const Icon(Icons.light_mode_rounded),
+                          label: Text(strings.themeLight),
+                        ),
+                        ButtonSegment(
+                          value: AppThemeMode.dark,
+                          icon: const Icon(Icons.dark_mode_rounded),
+                          label: Text(strings.themeDark),
+                        ),
+                      ],
+                      onSelectionChanged: (selection) =>
+                          onThemeModeChanged(selection.first),
                     ),
-                    segments: [
-                      ButtonSegment(
-                        value: AppThemeMode.system,
-                        icon: const Icon(Icons.settings_suggest_rounded),
-                        label: Text(strings.themeSystem),
-                      ),
-                      ButtonSegment(
-                        value: AppThemeMode.light,
-                        icon: const Icon(Icons.light_mode_rounded),
-                        label: Text(strings.themeLight),
-                      ),
-                      ButtonSegment(
-                        value: AppThemeMode.dark,
-                        icon: const Icon(Icons.dark_mode_rounded),
-                        label: Text(strings.themeDark),
-                      ),
-                    ],
-                    onSelectionChanged: (selection) =>
-                        onThemeModeChanged(selection.first),
                   ),
                 ),
               ],
@@ -2425,20 +2429,20 @@ class _InterfaceThemeOptionCard extends StatelessWidget {
                 child: Column(
                   crossAxisAlignment: CrossAxisAlignment.start,
                   children: [
-                    Row(
+                    Wrap(
+                      spacing: 6,
+                      runSpacing: 4,
+                      crossAxisAlignment: WrapCrossAlignment.center,
                       children: [
-                        Flexible(
-                          child: Text(
-                            option.displayName,
-                            maxLines: 1,
-                            overflow: TextOverflow.ellipsis,
-                            style: const TextStyle(
-                              fontWeight: FontWeight.w800,
-                              fontSize: 15,
-                            ),
+                        Text(
+                          option.displayName,
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: const TextStyle(
+                            fontWeight: FontWeight.w800,
+                            fontSize: 15,
                           ),
                         ),
-                        const SizedBox(width: 6),
                         Container(
                           padding: const EdgeInsets.symmetric(
                             horizontal: 6,

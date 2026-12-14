@@ -17,7 +17,10 @@ Future<T?> showAppMenuBottomSheet<T>({
   isScrollControlled: true,
   useSafeArea: true,
   showDragHandle: false,
-  constraints: const BoxConstraints(maxWidth: 480),
+  constraints: BoxConstraints(
+    maxWidth: 480,
+    maxHeight: (MediaQuery.sizeOf(context).height * 0.86).clamp(320.0, 760.0),
+  ),
   backgroundColor: Colors.transparent,
   elevation: 0,
   clipBehavior: Clip.none,

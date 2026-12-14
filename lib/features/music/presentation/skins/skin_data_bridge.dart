@@ -922,10 +922,13 @@ Future<void> showSkinQueueSheet(
   BuildContext context, {
   required AppInterfaceTheme skin,
 }) async {
+  final isLight =
+      skin == AppInterfaceTheme.appleMusic &&
+      Theme.brightnessOf(context) == Brightness.light;
   await showModalBottomSheet<void>(
     context: context,
     isScrollControlled: true,
-    backgroundColor: skin.surfaceColor,
+    backgroundColor: isLight ? const Color(0xFFF2F2F7) : skin.surfaceColor,
     shape: const RoundedRectangleBorder(
       borderRadius: BorderRadius.vertical(top: Radius.circular(20)),
     ),
@@ -943,6 +946,15 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
     final queue = ref.watch(playbackQueueProvider);
     final entries = queue.entries;
     final currentIdx = queue.currentIndex;
+    final isLight =
+        skin == AppInterfaceTheme.appleMusic &&
+        Theme.brightnessOf(context) == Brightness.light;
+    final onSurface = isLight ? const Color(0xFF111116) : skin.onSurfaceColor;
+    final mutedText = isLight ? const Color(0xFF5C5C66) : skin.mutedTextColor;
+    final borderCol = isLight
+        ? Colors.black.withValues(alpha: 0.08)
+        : skin.borderColor;
+    final handleCol = isLight ? Colors.black26 : Colors.white24;
 
     return DraggableScrollableSheet(
       initialChildSize: 0.62,
@@ -956,7 +968,7 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
             width: 38,
             height: 4,
             decoration: BoxDecoration(
-              color: Colors.white24,
+              color: handleCol,
               borderRadius: BorderRadius.circular(99),
             ),
           ),
@@ -970,7 +982,7 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
                     'Playing Queue',
                   ),
                   style: TextStyle(
-                    color: skin.onSurfaceColor,
+                    color: onSurface,
                     fontSize: 18,
                     fontWeight: FontWeight.w700,
                     fontFamily: skin.displayFontFamily,
@@ -982,12 +994,12 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
                     '${entries.length} pistas',
                     '${entries.length} tracks',
                   ),
-                  style: TextStyle(color: skin.mutedTextColor, fontSize: 13),
+                  style: TextStyle(color: mutedText, fontSize: 13),
                 ),
               ],
             ),
           ),
-          Divider(height: 1, color: skin.borderColor),
+          Divider(height: 1, color: borderCol),
           Expanded(
             child: entries.isEmpty
                 ? Center(
@@ -996,7 +1008,7 @@ class _SkinQueueBottomSheet extends ConsumerWidget {
                         'No hay canciones en la cola',
                         'No songs in queue',
                       ),
-                      style: TextStyle(color: skin.mutedTextColor),
+                      style: TextStyle(color: mutedText),
                     ),
                   )
                 : ListView.builder(

@@ -47,22 +47,37 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     final liveCard = find.byKey(const ValueKey('settings-card-live'));
     final supportedLinksCard = find.byKey(
       const ValueKey('settings-card-supported-links'),
     );
+    final verticalScrollable = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    );
+    final advancedToggle = find.byKey(
+      const ValueKey('settings-advanced-toggle'),
+    );
+    await tester.scrollUntilVisible(
+      advancedToggle,
+      240,
+      scrollable: verticalScrollable.first,
+    );
+    await tester.ensureVisible(advancedToggle);
+    await tester.pump();
+    await tester.tap(advancedToggle);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.scrollUntilVisible(
       supportedLinksCard,
       240,
-      scrollable: find.descendant(
-        of: find.byKey(const ValueKey('settings-root')),
-        matching: find.byType(Scrollable),
-      ),
+      scrollable: verticalScrollable.first,
     );
     await tester.ensureVisible(supportedLinksCard);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(supportedLinksCard, findsOneWidget);
     expect(find.text('Abrir enlaces compatibles'), findsOneWidget);
     await tester.tap(supportedLinksCard);
@@ -72,12 +87,10 @@ void main() {
     await tester.scrollUntilVisible(
       liveCard,
       240,
-      scrollable: find.descendant(
-        of: find.byKey(const ValueKey('settings-root')),
-        matching: find.byType(Scrollable),
-      ),
+      scrollable: verticalScrollable.first,
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     expect(liveCard, findsOneWidget);
     final saveRequestsSwitch = find.byKey(
       const ValueKey('tiktok-live-save-requests-to-library'),
@@ -105,7 +118,8 @@ void main() {
         matching: find.byType(Scrollable),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(saveRequestsSwitch);
     await tester.pump();
     expect(liveController.saveRequestsToLibraryCalls, 1);
@@ -117,9 +131,11 @@ void main() {
       scrollable: find.byType(Scrollable).first,
     );
     await tester.ensureVisible(liveCard);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(liveCard);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     expect(find.byKey(const ValueKey('settings-detail-live')), findsOneWidget);
     final userField = find.byKey(const ValueKey('tiktok-live-user-field'));
@@ -213,7 +229,8 @@ void main() {
       240,
       scrollable: detailScrollable,
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(followerSkip);
     await tester.pump();
     expect(liveController.commandPermissionCalls.last, (
@@ -227,7 +244,8 @@ void main() {
       240,
       scrollable: detailScrollable,
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(moderatorRevoke);
     await tester.pump();
     expect(liveController.commandPermissionCalls.last, (
@@ -245,7 +263,8 @@ void main() {
       240,
       scrollable: detailScrollable,
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(moderatorStop);
     await tester.pump();
     expect(liveController.commandPermissionCalls.last, (
@@ -263,7 +282,8 @@ void main() {
       240,
       scrollable: detailScrollable,
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(subscriberSkip);
     await tester.pump();
     expect(liveController.commandPermissionCalls.last, (
@@ -309,18 +329,37 @@ void main() {
         ),
       ),
     );
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     final liveCard = find.byKey(const ValueKey('settings-card-live'));
+    final verticalScrollable = find.byWidgetPredicate(
+      (w) => w is Scrollable && w.axisDirection == AxisDirection.down,
+    );
+    final advancedToggle = find.byKey(
+      const ValueKey('settings-advanced-toggle'),
+    );
+    await tester.scrollUntilVisible(
+      advancedToggle,
+      240,
+      scrollable: verticalScrollable.first,
+    );
+    await tester.ensureVisible(advancedToggle);
+    await tester.pump();
+    await tester.tap(advancedToggle);
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 300));
     await tester.scrollUntilVisible(
       liveCard,
       240,
-      scrollable: find.byType(Scrollable).first,
+      scrollable: verticalScrollable.first,
     );
     await tester.ensureVisible(liveCard);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
     await tester.tap(liveCard);
-    await tester.pumpAndSettle();
+    await tester.pump();
+    await tester.pump(const Duration(milliseconds: 400));
 
     final disconnectButton = find.byKey(
       const ValueKey('tiktok-live-disconnect'),

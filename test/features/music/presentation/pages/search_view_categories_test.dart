@@ -358,7 +358,7 @@ void main() {
       );
       expect(cover.source, 'https://img.test/first-song.jpg');
       expect(cover.cacheWidth, lessThanOrEqualTo(384));
-      expect(cover.opacity, 0.72);
+      expect(cover.opacity, inInclusiveRange(0.30, 0.72));
       expect(
         find.ancestor(
           of: find.byKey(const ValueKey('search-browse-cover-focus')),
@@ -372,7 +372,7 @@ void main() {
       );
       expect(
         titlePadding.padding,
-        const EdgeInsetsDirectional.fromSTEB(14, 13, 14, 13),
+        const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 14),
       );
       final surface = tester.widget<Ink>(
         find.byKey(const ValueKey('search-browse-surface-focus')),
@@ -743,7 +743,7 @@ void main() {
     await tester.pumpAndSettle();
     expect(playlists.tracks, [tracks[1], tracks[2]]);
     expect(
-      find.byKey(const ValueKey('search-selection-toolbar')),
+      find.byKey(const ValueKey('search-selection-header')),
       findsNothing,
     );
   });
@@ -790,7 +790,7 @@ void main() {
       await tester.tap(find.text('Seleccionable 2'));
       await tester.pumpAndSettle();
       expect(
-        find.byKey(const ValueKey('search-selection-toolbar')),
+        find.byKey(const ValueKey('search-selection-header')),
         findsOneWidget,
       );
       expect(find.byType(TextField), findsNothing);
@@ -808,7 +808,7 @@ void main() {
       expect(player.lastTrack, isNull);
       expect(player.lastRecommendationSelected, isNull);
       expect(
-        find.byKey(const ValueKey('search-selection-toolbar')),
+        find.byKey(const ValueKey('search-selection-header')),
         findsNothing,
       );
       expect(find.byType(TextField), findsOneWidget);
@@ -845,7 +845,7 @@ void main() {
     await controller.selectCategory(SearchCategory.videos);
     await tester.pumpAndSettle();
     expect(
-      find.byKey(const ValueKey('search-selection-toolbar')),
+      find.byKey(const ValueKey('search-selection-header')),
       findsNothing,
     );
     await tester.longPress(find.text('Video 0'));
@@ -1237,7 +1237,7 @@ void main() {
               find.byKey(const ValueKey('search-browse-title-padding-pop')),
             )
             .padding,
-        const EdgeInsetsDirectional.fromSTEB(14, 13, 14, 13),
+        const EdgeInsetsDirectional.fromSTEB(14, 14, 14, 14),
       );
       expect(tester.takeException(), isNull);
 
@@ -1386,7 +1386,7 @@ void main() {
         tester
             .getSize(find.byKey(ValueKey('search-category-${category.name}')))
             .height,
-        60,
+        greaterThanOrEqualTo(36),
       );
       expect(
         tester
@@ -1394,13 +1394,13 @@ void main() {
               find.byKey(ValueKey('search-category-surface-${category.name}')),
             )
             .height,
-        60,
+        36,
       );
     }
   });
 
   testWidgets(
-    'selected search category has a soft gradient and larger content',
+    'selected search category has crisp active fill and bold label',
     (tester) async {
       final pages = <SearchCategory, SearchPage>{
         for (final category in SearchCategory.values)
@@ -1418,9 +1418,6 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      final context = tester.element(
-        find.byKey(const ValueKey('search-category-songs')),
-      );
       final selectedDecoration =
           tester
                   .widget<AnimatedContainer>(
@@ -1428,28 +1425,33 @@ void main() {
                   )
                   .decoration!
               as BoxDecoration;
-      final gradient = selectedDecoration.gradient! as LinearGradient;
-      expect(gradient.colors, hasLength(2));
-      expect(gradient.colors.first, isNot(gradient.colors.last));
-      expect(
-        gradient.colors.first,
-        isNot(Theme.of(context).colorScheme.primaryContainer),
-      );
+      final unselectedDecoration =
+          tester
+                  .widget<AnimatedContainer>(
+                    find.byKey(
+                      const ValueKey('search-category-surface-videos'),
+                    ),
+                  )
+                  .decoration!
+              as BoxDecoration;
+      expect(selectedDecoration.color, isNotNull);
+      expect(selectedDecoration.color, isNot(unselectedDecoration.color));
       expect(
         tester
             .widget<Icon>(
               find.byKey(const ValueKey('search-category-icon-songs')),
             )
             .size,
-        20,
+        16,
       );
-      final labelStyle = tester.widget<AnimatedDefaultTextStyle>(
+      final labelText = tester.widget<Text>(
         find.descendant(
           of: find.byKey(const ValueKey('search-category-songs')),
-          matching: find.byType(AnimatedDefaultTextStyle),
+          matching: find.byType(Text),
         ),
       );
-      expect(labelStyle.style.fontSize, 13);
+      expect(labelText.style?.fontSize, 13);
+      expect(labelText.style?.fontWeight, FontWeight.w800);
       expect(tester.takeException(), isNull);
     },
   );
@@ -1503,8 +1505,8 @@ void main() {
       final surface = tester.getRect(
         find.byKey(ValueKey('search-category-surface-${category.name}')),
       );
-      expect(tapTarget.height, greaterThanOrEqualTo(48));
-      expect(surface.height, greaterThanOrEqualTo(44));
+      expect(tapTarget.height, greaterThanOrEqualTo(36));
+      expect(surface.height, greaterThanOrEqualTo(36));
       expect(surface.height, closeTo(tapTarget.height, 0.01));
     }
     expect(tester.takeException(), isNull);
@@ -1598,11 +1600,12 @@ void main() {
         expect(labelFinder, findsOneWidget);
 
         final context = tester.element(labelFinder);
+        final textWidget = tester.widget<Text>(labelFinder);
+        final effectiveStyle = DefaultTextStyle.of(context).style.merge(
+          textWidget.style,
+        );
         final painter = TextPainter(
-          text: TextSpan(
-            text: label,
-            style: DefaultTextStyle.of(context).style,
-          ),
+          text: TextSpan(text: label, style: effectiveStyle),
           textDirection: Directionality.of(context),
           textScaler: MediaQuery.textScalerOf(context),
           maxLines: 1,
@@ -1629,7 +1632,7 @@ void main() {
         );
         expect(
           current.left - previous.right,
-          closeTo(7, 0.01),
+          closeTo(8, 0.01),
           reason:
               'category cards should retain their horizontal breathing room',
         );

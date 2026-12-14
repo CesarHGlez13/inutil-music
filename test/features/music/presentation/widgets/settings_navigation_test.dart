@@ -276,11 +276,11 @@ void main() {
     expect(MiniPlayerMode.fromCode('capsule'), MiniPlayerMode.capsule);
     expect(
       MiniPlayerBackgroundMode.fromCode(null),
-      MiniPlayerBackgroundMode.accent,
+      MiniPlayerBackgroundMode.artwork,
     );
     expect(
       MiniPlayerBackgroundMode.fromCode('unknown'),
-      MiniPlayerBackgroundMode.accent,
+      MiniPlayerBackgroundMode.artwork,
     );
     expect(
       MiniPlayerBackgroundMode.fromCode('artwork'),
@@ -307,7 +307,10 @@ void main() {
     final initial = await container.read(settingsControllerProvider.future);
     expect(initial.surfaceBackgroundMode, SurfaceBackgroundMode.accent);
     expect(initial.miniPlayerMode, MiniPlayerMode.capsule);
-    expect(initial.miniPlayerBackgroundMode, MiniPlayerBackgroundMode.accent);
+    expect(
+      initial.miniPlayerBackgroundMode,
+      MiniPlayerBackgroundMode.artwork,
+    );
 
     await container
         .read(settingsControllerProvider.notifier)
@@ -606,23 +609,27 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('settings-card-appearance')));
       await tester.pumpAndSettle();
 
-      final style = find.byKey(const ValueKey('player-style-selector'));
+      final coverMode = find.byKey(
+        const ValueKey('player-cover-mode-selector'),
+      );
       final quality = find.byKey(const ValueKey('show-audio-quality-toggle'));
       final qualitySwitch = find.byKey(
         const ValueKey('show-audio-quality-switch'),
       );
-      final artwork = find.byKey(const ValueKey('animated-artwork-toggle'));
+      final saveButtonAction = find.byKey(
+        const ValueKey('player-save-button-action-selector'),
+      );
       if (width >= 1200) {
         expect(tester.getSize(quality).width, greaterThan(1200));
       }
       expect(tester.widget<Switch>(qualitySwitch).value, isFalse);
       expect(
         tester.getTopLeft(quality).dy,
-        greaterThan(tester.getBottomLeft(style).dy),
+        greaterThan(tester.getBottomLeft(coverMode).dy),
       );
       expect(
-        tester.getBottomLeft(quality).dy,
-        lessThan(tester.getTopLeft(artwork).dy),
+        tester.getTopLeft(quality).dy,
+        greaterThan(tester.getBottomLeft(saveButtonAction).dy),
       );
 
       await tester.ensureVisible(quality);
@@ -657,11 +664,13 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-card-appearance')));
     await tester.pumpAndSettle();
 
-    final surfaceSelector = find.byKey(
-      const ValueKey('surface-background-selector'),
+    final studioSelector = find.byKey(
+      const ValueKey('appearance-themes-studio-selector'),
     );
     final fontSelector = find.byKey(const ValueKey('player-font-selector'));
-    final styleSelector = find.byKey(const ValueKey('player-style-selector'));
+    final coverModeSelector = find.byKey(
+      const ValueKey('player-cover-mode-selector'),
+    );
     expect(fontSelector, findsOneWidget);
     expect(
       find.descendant(
@@ -681,14 +690,15 @@ void main() {
     );
     expect(
       tester.getTopLeft(fontSelector).dy,
-      greaterThan(tester.getTopLeft(surfaceSelector).dy),
+      greaterThan(tester.getTopLeft(studioSelector).dy),
     );
     expect(
       tester.getTopLeft(fontSelector).dy,
-      lessThan(tester.getTopLeft(styleSelector).dy),
+      lessThan(tester.getTopLeft(coverModeSelector).dy),
     );
 
     await tester.ensureVisible(fontSelector);
+    await tester.pumpAndSettle();
     await tester.tap(fontSelector);
     await tester.pumpAndSettle();
 
@@ -765,6 +775,7 @@ void main() {
       findsOneWidget,
     );
     await tester.ensureVisible(selector);
+    await tester.pumpAndSettle();
     await tester.tap(selector);
     await tester.pumpAndSettle();
     expect(
@@ -805,7 +816,7 @@ void main() {
     expect(tester.takeException(), isNull);
   });
 
-  testWidgets('appearance selects player, surface, and mini player modes', (
+  testWidgets('appearance selects interface, studio, and player visual modes', (
     tester,
   ) async {
     _configureView(tester, const Size(430, 1000));
@@ -819,442 +830,55 @@ void main() {
     await tester.tap(find.byKey(const ValueKey('settings-card-appearance')));
     await tester.pumpAndSettle();
 
-    final selector = find.byKey(const ValueKey('mini-player-mode-selector'));
-    final playerStyleSelector = find.byKey(
-      const ValueKey('player-style-selector'),
+    final interfaceSection = find.byKey(
+      const ValueKey('interface-theme-selector-section'),
     );
-    final animatedArtworkToggle = find.byKey(
-      const ValueKey('animated-artwork-toggle'),
+    final studioSelector = find.byKey(
+      const ValueKey('appearance-themes-studio-selector'),
     );
-    final animatedArtworkSwitch = find.byKey(
-      const ValueKey('animated-artwork-switch'),
+    final coverModeSelector = find.byKey(
+      const ValueKey('player-cover-mode-selector'),
     );
-    final playerArtworkStyleSelector = find.byKey(
-      const ValueKey('player-artwork-style-selector'),
+    final transitionSelector = find.byKey(
+      const ValueKey('player-visual-transition-selector'),
     );
-    final spotifyCanvasToggle = find.byKey(
-      const ValueKey('spotify-canvas-toggle'),
+    final dynamicAccentToggle = find.byKey(
+      const ValueKey('dynamic-player-accent-toggle'),
     );
-    final appleAnimatedArtworkToggle = find.byKey(
-      const ValueKey('apple-animated-artwork-toggle'),
+    final dynamicAccentSwitch = find.byKey(
+      const ValueKey('dynamic-player-accent-switch'),
     );
-    final surfaceBackgroundSelector = find.byKey(
-      const ValueKey('surface-background-selector'),
-    );
-    final backgroundSelector = find.byKey(
-      const ValueKey('mini-player-background-selector'),
-    );
-    expect(selector, findsOneWidget);
-    expect(playerStyleSelector, findsOneWidget);
-    expect(animatedArtworkToggle, findsOneWidget);
-    expect(animatedArtworkSwitch, findsOneWidget);
-    expect(playerArtworkStyleSelector, findsOneWidget);
-    expect(spotifyCanvasToggle, findsOneWidget);
-    expect(appleAnimatedArtworkToggle, findsOneWidget);
-    expect(
-      tester
-          .widget<Switch>(find.byKey(const ValueKey('spotify-canvas-switch')))
-          .value,
-      isFalse,
-    );
-    expect(surfaceBackgroundSelector, findsOneWidget);
-    expect(backgroundSelector, findsOneWidget);
-    expect(find.text('Efectos de superficie'), findsOneWidget);
+    expect(interfaceSection, findsOneWidget);
+    expect(studioSelector, findsOneWidget);
+    expect(coverModeSelector, findsOneWidget);
+    expect(transitionSelector, findsOneWidget);
+    expect(dynamicAccentToggle, findsOneWidget);
+    expect(dynamicAccentSwitch, findsOneWidget);
+    expect(find.text('Apariencia y superficies'), findsOneWidget);
     expect(find.text('Reproductor'), findsOneWidget);
-    expect(find.text('Mini reproductor'), findsOneWidget);
     expect(
-      find.descendant(
-        of: playerStyleSelector,
-        matching: find.text('Inútil Music'),
-      ),
-      findsOneWidget,
+      tester.getTopLeft(studioSelector).dy,
+      greaterThan(tester.getTopLeft(interfaceSection).dy),
     );
     expect(
-      find.descendant(
-        of: animatedArtworkToggle,
-        matching: find.text('Portadas en Movimiento'),
-      ),
-      findsOneWidget,
-    );
-    expect(tester.widget<Switch>(animatedArtworkSwitch).value, isTrue);
-    expect(
-      find.descendant(
-        of: playerArtworkStyleSelector,
-        matching: find.text('Estilo de las portadas'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: playerArtworkStyleSelector,
-        matching: find.text('Clásico'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: selector, matching: find.text('Estilo')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: selector, matching: find.text('Flotante')),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: surfaceBackgroundSelector,
-        matching: find.text('Estilo de las superficies'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: surfaceBackgroundSelector,
-        matching: find.text('Acento'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(
-        of: backgroundSelector,
-        matching: find.text('Fondo del Mini reproductor'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.descendant(of: backgroundSelector, matching: find.text('Acento')),
-      findsOneWidget,
-    );
-    expect(
-      tester.getTopLeft(playerStyleSelector).dy,
-      greaterThan(tester.getTopLeft(surfaceBackgroundSelector).dy),
-    );
-    expect(
-      tester.getTopLeft(selector).dy,
-      greaterThan(tester.getTopLeft(playerArtworkStyleSelector).dy),
-    );
-    expect(
-      tester.getTopLeft(spotifyCanvasToggle).dy,
-      greaterThan(tester.getTopLeft(appleAnimatedArtworkToggle).dy),
-    );
-    expect(
-      tester.getTopLeft(animatedArtworkToggle).dy,
-      greaterThan(tester.getTopLeft(playerStyleSelector).dy),
-    );
-    expect(
-      tester.getTopLeft(playerArtworkStyleSelector).dy,
-      greaterThan(tester.getTopLeft(animatedArtworkToggle).dy),
-    );
-    expect(
-      tester.getTopLeft(backgroundSelector).dy,
-      greaterThan(tester.getTopLeft(selector).dy),
+      tester.getTopLeft(coverModeSelector).dy,
+      greaterThan(tester.getTopLeft(studioSelector).dy),
     );
 
-    await tester.ensureVisible(surfaceBackgroundSelector);
+    final initialDynamic = tester.widget<Switch>(dynamicAccentSwitch).value;
+    await tester.ensureVisible(dynamicAccentToggle);
     await tester.pumpAndSettle();
-    await tester.tap(surfaceBackgroundSelector);
+    await tester.tap(dynamicAccentToggle);
     await tester.pumpAndSettle();
+    expect(tester.widget<Switch>(dynamicAccentSwitch).value, !initialDynamic);
 
-    expect(
-      find.byKey(const ValueKey('settings-surface-background-dialog')),
-      findsOneWidget,
-    );
-    expect(find.text('Estilo de las superficies'), findsWidgets);
-    expect(
-      find.byKey(const ValueKey('settings-surface-background-option-accent')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('settings-surface-background-option-transparent'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('settings-surface-background-option-liquid-glass'),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(
-      find.byKey(
-        const ValueKey('settings-surface-background-option-transparent'),
-      ),
-    );
+    await tester.ensureVisible(studioSelector);
     await tester.pumpAndSettle();
-
-    expect(
-      find.descendant(
-        of: surfaceBackgroundSelector,
-        matching: find.text('Transparente'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(surfaceBackgroundSelector);
+    await tester.tap(studioSelector);
     await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(
-        const ValueKey('settings-surface-background-option-liquid-glass'),
-      ),
-    );
-    await tester.pumpAndSettle();
-
+    expect(find.text('INTERFAZ DE LA APP'), findsOneWidget);
     expect(
-      find.descendant(
-        of: surfaceBackgroundSelector,
-        matching: find.text('Liquid Glass Style'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.ensureVisible(playerStyleSelector);
-    await tester.pumpAndSettle();
-    await tester.tap(playerStyleSelector);
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('settings-player-style-gallery')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('settings-player-style-option-inutil-music')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('settings-player-style-option-apple-music')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('settings-player-style-option-classic-vinyl')),
-      findsOneWidget,
-    );
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('settings-player-style-option-apple-music')),
-    );
-    await tester.pumpAndSettle();
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('settings-player-style-option-apple-music')),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('settings-player-style-apply')),
-      findsNothing,
-    );
-    await tester.tap(find.byKey(const ValueKey('settings-detail-back')));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.descendant(
-        of: playerStyleSelector,
-        matching: find.text('Apple Music Style'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(playerStyleSelector);
-    await tester.pumpAndSettle();
-    await tester.ensureVisible(
-      find.byKey(const ValueKey('settings-player-style-option-classic-vinyl')),
-    );
-    await tester.pumpAndSettle();
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(const ValueKey('settings-player-style-option-classic-vinyl')),
-    );
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('settings-player-style-apply')),
-      findsNothing,
-    );
-    await tester.tap(find.byKey(const ValueKey('settings-detail-back')));
-    await tester.pumpAndSettle();
-
-    expect(
-      find.descendant(
-        of: playerStyleSelector,
-        matching: find.text('Vinilo Clásico'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(playerStyleSelector);
-    await tester.pumpAndSettle();
-    final spotifyStyle = find.byKey(
-      const ValueKey('settings-player-style-option-spotify-music'),
-    );
-    await tester.ensureVisible(spotifyStyle);
-    await tester.pumpAndSettle();
-    await tester.pumpAndSettle();
-    await tester.tap(spotifyStyle);
-    await tester.pumpAndSettle();
-    expect(
-      find.byKey(const ValueKey('settings-player-style-apply')),
-      findsNothing,
-    );
-    await tester.tap(find.byKey(const ValueKey('settings-detail-back')));
-    await tester.pumpAndSettle();
-    expect(
-      find.descendant(
-        of: playerStyleSelector,
-        matching: find.text('Spotify Style'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.ensureVisible(animatedArtworkToggle);
-    await tester.pumpAndSettle();
-    await tester.tap(animatedArtworkToggle);
-    await tester.pumpAndSettle();
-
-    expect(tester.widget<Switch>(animatedArtworkSwitch).value, isFalse);
-
-    await tester.ensureVisible(playerArtworkStyleSelector);
-    await tester.pumpAndSettle();
-    await tester.tap(playerArtworkStyleSelector);
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('settings-player-artwork-style-dialog')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('settings-player-artwork-style-option-classic'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('settings-player-artwork-style-option-expanded'),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(
-      find.byKey(
-        const ValueKey('settings-player-artwork-style-option-expanded'),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('settings-player-artwork-style-dialog')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: playerArtworkStyleSelector,
-        matching: find.text('Expandido'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.ensureVisible(selector);
-    await tester.pumpAndSettle();
-    await tester.tap(selector);
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('settings-mini-player-dialog')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('settings-mini-player-option-default')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('settings-mini-player-icon-default')),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(const ValueKey('settings-mini-player-icon-capsule')),
-      findsOneWidget,
-    );
-    await tester.tap(
-      find.byKey(const ValueKey('settings-mini-player-option-capsule')),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('settings-mini-player-dialog')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(of: selector, matching: find.text('Flotante')),
-      findsOneWidget,
-    );
-
-    await tester.ensureVisible(backgroundSelector);
-    await tester.pumpAndSettle();
-    await tester.tap(backgroundSelector);
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('settings-mini-player-background-dialog')),
-      findsOneWidget,
-    );
-    expect(find.text('Fondo del Mini reproductor'), findsWidgets);
-    expect(
-      find.byKey(
-        const ValueKey('settings-mini-player-background-option-accent'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('settings-mini-player-background-option-artwork'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('settings-mini-player-background-option-transparent'),
-      ),
-      findsOneWidget,
-    );
-    expect(
-      find.byKey(
-        const ValueKey('settings-mini-player-background-option-liquid-glass'),
-      ),
-      findsOneWidget,
-    );
-    await tester.tap(
-      find.byKey(
-        const ValueKey('settings-mini-player-background-option-transparent'),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('settings-mini-player-background-dialog')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: backgroundSelector,
-        matching: find.text('Transparente'),
-      ),
-      findsOneWidget,
-    );
-
-    await tester.tap(backgroundSelector);
-    await tester.pumpAndSettle();
-    await tester.tap(
-      find.byKey(
-        const ValueKey('settings-mini-player-background-option-liquid-glass'),
-      ),
-    );
-    await tester.pumpAndSettle();
-
-    expect(
-      find.byKey(const ValueKey('settings-mini-player-background-dialog')),
-      findsNothing,
-    );
-    expect(
-      find.descendant(
-        of: backgroundSelector,
-        matching: find.text('Liquid Glass Style'),
-      ),
+      find.byKey(const ValueKey('studio-interface-original')),
       findsOneWidget,
     );
     expect(tester.takeException(), isNull);
@@ -1529,25 +1153,21 @@ void main() {
       );
       await tester.pumpAndSettle();
 
-      // La raíz de Ajustes sumó la tarjeta de cuenta y el hero de Spotify
-      // (commits 9c38523 y 2f715bb), así que la tarjeta LIVE de guardar
-      // peticiones ya no se construye en la primera pantalla de un lienzo
-      // de 1100x1600: se revela en el scroll antes de medir su geometría.
-      await _ensureSettingsVisible(
-        tester,
-        find.byKey(const ValueKey('settings-card-live-request-storage')),
-      );
       final crossfadeRect = tester.getRect(
         find.byKey(const ValueKey('settings-inline-crossfade')),
-      );
-      final liveStorageRect = tester.getRect(
-        find.byKey(const ValueKey('settings-card-live-request-storage')),
       );
       final languageRect = tester.getRect(
         find.byKey(const ValueKey('settings-card-language')),
       );
       final timerRect = tester.getRect(
         find.byKey(const ValueKey('settings-inline-timer')),
+      );
+      await _ensureSettingsVisible(
+        tester,
+        find.byKey(const ValueKey('settings-card-live-request-storage')),
+      );
+      final liveStorageRect = tester.getRect(
+        find.byKey(const ValueKey('settings-card-live-request-storage')),
       );
 
       expect(languageRect.width, greaterThan(760));
@@ -2281,10 +1901,10 @@ void main() {
     expect(find.byKey(const ValueKey('settings-card-timer')), findsNothing);
     expect(find.byKey(const ValueKey('storage-import-backup')), findsNothing);
     expect(navigationController.canPop, isFalse);
-    await tester.ensureVisible(
+    await _ensureSettingsVisible(
+      tester,
       find.byKey(const ValueKey('settings-card-storage')),
     );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-card-storage')));
     await tester.pumpAndSettle();
 
@@ -2782,17 +2402,10 @@ void main() {
     );
     expect(tester.takeException(), isNull);
 
-    await tester.scrollUntilVisible(
+    await _ensureSettingsVisible(
+      tester,
       find.byKey(const ValueKey('settings-card-storage')),
-      240,
-      scrollable: find
-          .descendant(
-            of: find.byKey(const ValueKey('settings-root')),
-            matching: find.byType(Scrollable),
-          )
-          .first,
     );
-    await tester.pumpAndSettle();
     await tester.tap(find.byKey(const ValueKey('settings-card-storage')));
     await tester.pumpAndSettle();
 
@@ -2901,7 +2514,7 @@ void main() {
         findsOneWidget,
       );
       for (final profile in const <(String, String)>[
-        ('inutil', 'Inútil Music'),
+        ('inutil', 'Inutix Music'),
         ('metroList', 'MetroList'),
         ('harmony', 'Harmony / RiMusic'),
         ('soundiiz', 'Soundiiz'),
@@ -3107,12 +2720,7 @@ void main() {
       );
       await tester.pumpAndSettle();
       final storageCard = find.byKey(const ValueKey('settings-card-storage'));
-      await tester.scrollUntilVisible(
-        storageCard,
-        240,
-        scrollable: find.byType(Scrollable).first,
-      );
-      await tester.pumpAndSettle();
+      await _ensureSettingsVisible(tester, storageCard);
       await tester.tap(storageCard);
       await tester.pumpAndSettle();
 
@@ -3251,21 +2859,28 @@ void main() {
     await tester.pumpWidget(_homeHarness(disableAnimations: true));
     await tester.pumpAndSettle();
 
-    AnimatedOpacity slotOpacity(Finder slot) => tester.widget<AnimatedOpacity>(
-      find.descendant(of: slot, matching: find.byType(AnimatedOpacity)).first,
-    );
+    double slotOpacity(Key key) => tester
+        .widget<Opacity>(
+          find
+              .descendant(
+                of: find.byKey(key, skipOffstage: false),
+                matching: find.byType(Opacity, skipOffstage: false),
+                skipOffstage: false,
+              )
+              .first,
+        )
+        .opacity;
 
-    final home = find.byKey(const ValueKey('home-view'));
-    expect(slotOpacity(home).duration, Duration.zero);
-    expect(slotOpacity(home).opacity, 1);
+    const homeKey = ValueKey('home-view');
+    const settingsKey = ValueKey('settings-view');
+    expect(slotOpacity(homeKey), 1);
 
     await tester.tap(find.text('Ajustes').last);
     await tester.pump();
 
-    final settings = find.byKey(const ValueKey('settings-view'));
-    expect(settings, findsOneWidget);
-    expect(slotOpacity(settings).duration, Duration.zero);
-    expect(slotOpacity(settings).opacity, 1);
+    expect(find.byKey(settingsKey), findsOneWidget);
+    expect(slotOpacity(settingsKey), 1);
+    expect(slotOpacity(homeKey), 0);
     expect(tester.takeException(), isNull);
   });
 
@@ -3317,7 +2932,25 @@ Future<void> _ensureSettingsVisible(WidgetTester tester, Finder target) async {
       )
       .first;
   if (target.evaluate().isEmpty) {
-    await tester.scrollUntilVisible(target, 220, scrollable: scrollable);
+    try {
+      await tester.scrollUntilVisible(target, 220, scrollable: scrollable);
+    } on StateError {
+      final advancedToggle = find.byKey(
+        const ValueKey('settings-advanced-toggle'),
+      );
+      if (advancedToggle.evaluate().isEmpty) {
+        await tester.scrollUntilVisible(
+          advancedToggle,
+          220,
+          scrollable: scrollable,
+        );
+      }
+      await tester.ensureVisible(advancedToggle);
+      await tester.pumpAndSettle();
+      await tester.tap(advancedToggle);
+      await tester.pumpAndSettle();
+      await tester.scrollUntilVisible(target, 220, scrollable: scrollable);
+    }
   }
   await tester.ensureVisible(target);
   await tester.pumpAndSettle();

@@ -417,7 +417,7 @@ class _SearchViewState extends ConsumerState<SearchView> {
                     Expanded(
                       child: Text(
                         key: const ValueKey('search-tab-title'),
-                        appleSkin ? 'Buscar' : strings.searchTitle,
+                        strings.searchTitle,
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: appleSkin
@@ -879,15 +879,19 @@ enum _SearchBrowsePalette {
 }
 
 final class _SearchBrowseVisual {
-  const _SearchBrowseVisual({required this.icon, required this.palette});
+  const _SearchBrowseVisual({
+    required this.icon,
+    required this.palette,
+    required this.pattern,
+  });
 
   final IconData icon;
   final _SearchBrowsePalette palette;
+  final _SearchBrowsePattern pattern;
 
   Color get startColor => palette.startColor;
   Color get endColor => palette.endColor;
   Color get highlightColor => palette.highlightColor;
-  _SearchBrowsePattern get pattern => palette.pattern;
 
   static const _iconPool = <IconData>[
     Icons.music_note_rounded,
@@ -966,7 +970,14 @@ final class _SearchBrowseVisual {
       }
     }
     usedIconCodePoints?.add(icon.codePoint);
-    return _SearchBrowseVisual(icon: icon, palette: palette);
+    final patterns = _SearchBrowsePattern.values;
+    final rotatedPattern =
+        patterns[(palette.pattern.index + position) % patterns.length];
+    return _SearchBrowseVisual(
+      icon: icon,
+      palette: palette,
+      pattern: rotatedPattern,
+    );
   }
 
   static IconData _iconFor(String identity) {
@@ -1943,6 +1954,7 @@ class _SearchCategoryResultsBody extends ConsumerWidget {
             ),
             track: tracks[0],
             strings: strings,
+            selectionScope: searchTrackSelectionScope,
             onPlay: () {
               unawaited(_playSearchResult(ref, tracks[0]));
               onOpenPlayer();
@@ -2013,11 +2025,13 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
     required this.track,
     required this.strings,
     required this.onPlay,
+    this.selectionScope,
   });
 
   final TrackInfo track;
   final AppStrings strings;
   final VoidCallback onPlay;
+  final Object? selectionScope;
 
   Future<void> _addToRoomQueue(BuildContext context, WidgetRef ref) async {
     HapticFeedback.mediumImpact();
@@ -2059,14 +2073,28 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
       playerControllerProvider.select((p) => p.value?.trackId),
     );
     final canQueueToRoom = ref.watch(listeningRoomCanQueueProvider);
+    final scope = selectionScope;
+    final selection = scope == null
+        ? null
+        : ref.watch(trackSelectionProvider(scope));
+    final selecting = selection?.active == true;
+    final selected = selection?.contains(track) == true;
     final isCurrent =
         activeTrackId != null &&
         activeTrackId.isNotEmpty &&
         (activeTrackId == track.id || activeTrackId == track.url);
-    final surfaceColor = isAppleSkin
+    final baseSurfaceColor = isAppleSkin
         ? (isDark ? const Color(0xFF1C1C1E) : const Color(0xFFF2F2F7))
         : (isDark ? visual.surfaceDark : colors.surfaceContainerLow);
-    final borderColor = isAppleSkin
+    final surfaceColor = selected
+        ? Color.alphaBlend(
+            colors.primary.withValues(alpha: 0.14),
+            baseSurfaceColor,
+          )
+        : baseSurfaceColor;
+    final borderColor = selected
+        ? colors.primary.withValues(alpha: 0.65)
+        : isAppleSkin
         ? (isDark ? Colors.white : Colors.black).withValues(
             alpha: isCurrent ? 0.28 : 0.08,
           )
@@ -2093,7 +2121,18 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
       borderRadius: borderRadius,
       clipBehavior: Clip.antiAlias,
       child: InkWell(
-        onTap: onPlay,
+        key: ValueKey('track-result-surface-$identity'),
+        onLongPress: selection == null || selection.busy
+            ? null
+            : () {
+                FocusManager.instance.primaryFocus?.unfocus();
+                selection.select(track);
+              },
+        onTap: selecting
+            ? selection!.busy
+                  ? null
+                  : () => selection.toggle(track)
+            : onPlay,
         borderRadius: borderRadius,
         child: Container(
           padding: const EdgeInsets.fromLTRB(14, 14, 8, 14),
@@ -2103,6 +2142,16 @@ class _SearchTopResultHeroCard extends ConsumerWidget {
           ),
           child: Row(
             children: [
+              if (selecting) ...[
+                Checkbox(
+                  key: ValueKey('track-result-selection-$identity'),
+                  value: selected,
+                  onChanged: selection!.busy
+                      ? null
+                      : (_) => selection.toggle(track),
+                ),
+                const SizedBox(width: 4),
+              ],
               ClipRRect(
                 borderRadius: BorderRadius.circular(14),
                 child: SizedBox.square(

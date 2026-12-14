@@ -26,7 +26,7 @@ import '../widgets/spotify_canvas_video.dart';
 import '../widgets/track_library_quick_sheet.dart';
 import 'skin_data_bridge.dart';
 import 'skin_now_playing_apple.dart';
-import 'skin_now_playing_spotify.dart';
+import 'skin_now_playing_wave.dart';
 
 /// Full-screen Now Playing host for cloned app skins. Renders the faithful
 /// per-app layout wired to the same [playerControllerProvider] state and
@@ -380,64 +380,75 @@ class SkinnedPlayerActions {
         !snapshot!.isExternal &&
         ((snapshot!.title ?? '').trim().isNotEmpty ||
             (snapshot!.album ?? '').trim().isNotEmpty);
+    final s = skinStringsOf(context, ref);
     final entries = <(IconData, String, Future<void> Function())>[
-      (Icons.playlist_add_rounded, 'Añadir a una playlist', openSave),
-      if (hasArtist) (Icons.person_rounded, skinStringsOf(context).choose('Ir al artista', 'Go to artist'), openArtist),
-      if (hasAlbumCandidate) (Icons.album_rounded, skinStringsOf(context).choose('Ir al álbum', 'Go to album'), openAlbum),
-      (Icons.ios_share_rounded, skinStringsOf(context).choose('Compartir momento', 'Share moment'), openShare),
-      (Icons.wallpaper_rounded, 'Estilo de portada', openArtworkStyleSheet),
-      (Icons.lyrics_rounded, skinStringsOf(context).choose('Letras', 'Lyrics'), openLyrics),
-      (Icons.queue_music_rounded, skinStringsOf(context).choose('Cola', 'Queue'), openQueue),
-      (Icons.equalizer_rounded, skinStringsOf(context).choose('Efectos y ecualizador', 'Effects & Equalizer'), openEffects),
-      (Icons.timelapse_rounded, skinStringsOf(context).choose('Temporizador', 'Sleep Timer'), openSleepTimer),
+      (Icons.playlist_add_rounded, s.choose('Añadir a una playlist', 'Add to playlist'), openSave),
+      if (hasArtist) (Icons.person_rounded, s.choose('Ir al artista', 'Go to artist'), openArtist),
+      if (hasAlbumCandidate) (Icons.album_rounded, s.choose('Ir al álbum', 'Go to album'), openAlbum),
+      (Icons.ios_share_rounded, s.choose('Compartir momento', 'Share moment'), openShare),
+      (Icons.wallpaper_rounded, s.choose('Estilo de portada', 'Artwork style'), openArtworkStyleSheet),
+      (Icons.lyrics_rounded, s.choose('Letras', 'Lyrics'), openLyrics),
+      (Icons.queue_music_rounded, s.choose('Cola', 'Queue'), openQueue),
+      (Icons.equalizer_rounded, s.choose('Efectos y ecualizador', 'Effects & Equalizer'), openEffects),
+      (Icons.timelapse_rounded, s.choose('Temporizador', 'Sleep Timer'), openSleepTimer),
       // The compact Apple player keeps only three bottom glyphs, so the
       // playback modifiers live here exactly like the native overflow.
-      (Icons.shuffle_rounded, skinStringsOf(context).choose('Aleatorio', 'Shuffle'), () async => toggleShuffle()),
-      (Icons.repeat_rounded, 'Repetir', () async => cycleRepeat()),
+      (Icons.shuffle_rounded, s.choose('Aleatorio', 'Shuffle'), () async => toggleShuffle()),
+      (Icons.repeat_rounded, s.choose('Repetir', 'Repeat'), () async => cycleRepeat()),
     ];
     await showModalBottomSheet<void>(
       context: context,
       isScrollControlled: true,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => SafeArea(
-        child: Container(
-          margin: const EdgeInsets.all(12),
-          constraints: BoxConstraints(
-            maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
-          ),
-          decoration: BoxDecoration(
-            color: skin.surfaceColor,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: skin.borderColor),
-          ),
-          child: SingleChildScrollView(
-            padding: const EdgeInsets.symmetric(vertical: 6),
-            child: Column(
-              mainAxisSize: MainAxisSize.min,
-              children: [
-                for (final (icon, label, run) in entries)
-                  ListTile(
-                    dense: true,
-                    visualDensity: const VisualDensity(vertical: -1),
-                    leading: Icon(icon, color: accentColor, size: 22),
-                    title: Text(
-                      label,
-                      style: TextStyle(
-                        color: skin.onSurfaceColor,
-                        fontSize: 14.5,
-                        fontWeight: FontWeight.w600,
+      builder: (sheetContext) {
+        final isLight =
+            skin == AppInterfaceTheme.appleMusic &&
+            Theme.brightnessOf(sheetContext) == Brightness.light;
+        final bg = isLight ? const Color(0xFFF7F7FA) : skin.surfaceColor;
+        final fg = isLight ? const Color(0xFF111116) : skin.onSurfaceColor;
+        final border = isLight
+            ? Colors.black.withValues(alpha: 0.08)
+            : skin.borderColor;
+        return SafeArea(
+          child: Container(
+            margin: const EdgeInsets.all(12),
+            constraints: BoxConstraints(
+              maxHeight: MediaQuery.sizeOf(sheetContext).height * 0.78,
+            ),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: border),
+            ),
+            child: SingleChildScrollView(
+              padding: const EdgeInsets.symmetric(vertical: 6),
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  for (final (icon, label, run) in entries)
+                    ListTile(
+                      dense: true,
+                      visualDensity: const VisualDensity(vertical: -1),
+                      leading: Icon(icon, color: accentColor, size: 22),
+                      title: Text(
+                        label,
+                        style: TextStyle(
+                          color: fg,
+                          fontSize: 14.5,
+                          fontWeight: FontWeight.w600,
+                        ),
                       ),
+                      onTap: () {
+                        Navigator.of(sheetContext).pop();
+                        unawaited(run());
+                      },
                     ),
-                    onTap: () {
-                      Navigator.of(sheetContext).pop();
-                      unawaited(run());
-                    },
-                  ),
-              ],
+                ],
+              ),
             ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 
@@ -447,92 +458,116 @@ class SkinnedPlayerActions {
     final settings = ref.read(settingsControllerProvider).asData?.value;
     final canvasOn = settings?.spotifyCanvasEnabled ?? false;
     final animatedOn = settings?.appleAnimatedArtworkEnabled ?? false;
+    final s = skinStringsOf(context, ref);
     await showModalBottomSheet<void>(
       context: context,
       backgroundColor: Colors.transparent,
-      builder: (sheetContext) => SafeArea(
-        child: Container(
-          margin: const EdgeInsets.all(12),
-          padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
-          decoration: BoxDecoration(
-            color: skin.surfaceColor,
-            borderRadius: BorderRadius.circular(18),
-            border: Border.all(color: skin.borderColor),
-          ),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.start,
-            children: [
-              Row(
-                children: [
-                  const InutilLogo(size: 16),
-                  const SizedBox(width: 8),
-                  Text(
-                    skinStringsOf(context).choose('Portada del reproductor', 'Player artwork'),
-                    style: TextStyle(
-                      color: skin.onSurfaceColor,
-                      fontSize: 15,
-                      fontWeight: FontWeight.w800,
+      builder: (sheetContext) {
+        final isLight =
+            skin == AppInterfaceTheme.appleMusic &&
+            Theme.brightnessOf(sheetContext) == Brightness.light;
+        final bg = isLight ? const Color(0xFFF7F7FA) : skin.surfaceColor;
+        final fg = isLight ? const Color(0xFF111116) : skin.onSurfaceColor;
+        final muted = isLight ? const Color(0xFF5C5C66) : skin.mutedTextColor;
+        final border = isLight
+            ? Colors.black.withValues(alpha: 0.08)
+            : skin.borderColor;
+        return SafeArea(
+          child: Container(
+            margin: const EdgeInsets.all(12),
+            padding: const EdgeInsets.fromLTRB(16, 16, 16, 12),
+            decoration: BoxDecoration(
+              color: bg,
+              borderRadius: BorderRadius.circular(18),
+              border: Border.all(color: border),
+            ),
+            child: Column(
+              mainAxisSize: MainAxisSize.min,
+              crossAxisAlignment: CrossAxisAlignment.start,
+              children: [
+                Row(
+                  children: [
+                    const InutilLogo(size: 16),
+                    const SizedBox(width: 8),
+                    Text(
+                      s.choose('Portada del reproductor', 'Player artwork'),
+                      style: TextStyle(
+                        color: fg,
+                        fontSize: 15,
+                        fontWeight: FontWeight.w800,
+                      ),
                     ),
-                  ),
-                ],
-              ),
-              const SizedBox(height: 4),
-              Text(
-                'Elige cómo aparece el arte: portada fija, video en bucle o portada animada.',
-                style: TextStyle(
-                  color: skin.mutedTextColor,
-                  fontSize: 12,
-                  height: 1.3,
+                  ],
                 ),
-              ),
-              const SizedBox(height: 12),
-              _ArtworkStyleOption(
-                icon: Icons.hd_rounded,
-                label: 'Portada',
-                description: skinStringsOf(context).choose('Imagen fija del álbum', 'Static album cover'),
-                selected: !canvasOn && !animatedOn,
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  final notifier = ref.read(
-                    settingsControllerProvider.notifier,
-                  );
-                  unawaited(notifier.setSpotifyCanvasEnabled(false));
-                  unawaited(notifier.setAppleAnimatedArtworkEnabled(false));
-                },
-              ),
-              _ArtworkStyleOption(
-                icon: Icons.auto_awesome_motion_rounded,
-                label: skinStringsOf(context).choose('Video en bucle', 'Looping video'),
-                description: 'Clip corto en bucle del tema',
-                selected: canvasOn,
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  unawaited(
-                    ref
-                        .read(settingsControllerProvider.notifier)
-                        .setSpotifyCanvasEnabled(true),
-                  );
-                },
-              ),
-              _ArtworkStyleOption(
-                icon: Icons.auto_awesome_rounded,
-                label: 'Portada animada',
-                description: 'Arte con movimiento dinámico',
-                selected: animatedOn,
-                onTap: () {
-                  Navigator.of(sheetContext).pop();
-                  unawaited(
-                    ref
-                        .read(settingsControllerProvider.notifier)
-                        .setAppleAnimatedArtworkEnabled(true),
-                  );
-                },
-              ),
-            ],
+                const SizedBox(height: 4),
+                Text(
+                  s.choose(
+                    'Elige cómo aparece el arte: portada fija, video en bucle o portada animada.',
+                    'Choose how artwork appears: static cover, looping video, or animated cover.',
+                  ),
+                  style: TextStyle(
+                    color: muted,
+                    fontSize: 12,
+                    height: 1.3,
+                  ),
+                ),
+                const SizedBox(height: 12),
+                _ArtworkStyleOption(
+                  icon: Icons.hd_rounded,
+                  label: s.choose('Portada', 'Cover'),
+                  description: s.choose(
+                    'Imagen fija del álbum',
+                    'Static album cover',
+                  ),
+                  selected: !canvasOn && !animatedOn,
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    final notifier = ref.read(
+                      settingsControllerProvider.notifier,
+                    );
+                    unawaited(notifier.setSpotifyCanvasEnabled(false));
+                    unawaited(notifier.setAppleAnimatedArtworkEnabled(false));
+                  },
+                ),
+                _ArtworkStyleOption(
+                  icon: Icons.auto_awesome_motion_rounded,
+                  label: s.choose('Video en bucle', 'Looping video'),
+                  description: s.choose(
+                    'Clip corto en bucle del tema',
+                    'Short looping clip for this track',
+                  ),
+                  selected: canvasOn,
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(
+                      ref
+                          .read(settingsControllerProvider.notifier)
+                          .setSpotifyCanvasEnabled(true),
+                    );
+                  },
+                ),
+                _ArtworkStyleOption(
+                  icon: Icons.auto_awesome_rounded,
+                  label: s.choose('Portada animada', 'Animated cover'),
+                  description: s.choose(
+                    'Arte con movimiento dinámico',
+                    'Dynamic motion artwork',
+                  ),
+                  selected: animatedOn,
+                  onTap: () {
+                    Navigator.of(sheetContext).pop();
+                    unawaited(
+                      ref
+                          .read(settingsControllerProvider.notifier)
+                          .setAppleAnimatedArtworkEnabled(true),
+                    );
+                  },
+                ),
+              ],
+            ),
           ),
-        ),
-      ),
+        );
+      },
     );
   }
 }

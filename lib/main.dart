@@ -154,9 +154,12 @@ AppStartupCoordinator launchInutilMusicApp({
   unawaited(_startLicenceServices());
   // Keep artwork thumbnails cached cleanly across Home, Search, Library, and
   // Local tabs without hitting Flutter's default 100 MiB / 1,000-entry limit.
+  // Use a leaner mobile ceiling (36 MiB / 140 entries) to keep PSS friendly on
+  // 4-6 GB Android devices while desktop keeps 64 MiB.
   final imageCache = PaintingBinding.instance.imageCache;
-  imageCache.maximumSize = 240;
-  imageCache.maximumSizeBytes = 64 * 1024 * 1024;
+  final isMobile = AppPlatform.isAndroid || AppPlatform.isIOS;
+  imageCache.maximumSize = isMobile ? 140 : 240;
+  imageCache.maximumSizeBytes = (isMobile ? 36 : 64) * 1024 * 1024;
   // Begin compiling the optional Impeller lens before Liquid Glass surfaces
   // mount. Unsupported desktop renderers keep the portable fallback.
   unawaited(LiquidGlassSurface.warmUp());

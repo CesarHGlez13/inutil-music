@@ -250,13 +250,17 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('player-menu-control')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
-      expect(
-        find.byKey(const ValueKey('player-menu-visual-mode-strip')),
-        findsOneWidget,
+      final visualStrip = find.byKey(
+        const ValueKey('player-menu-visual-mode-strip'),
       );
+      expect(visualStrip, findsOneWidget);
+      await tester.ensureVisible(visualStrip);
+      await tester.pump();
       await tester.tap(
-        find.byKey(const ValueKey('player-menu-visual-mode-strip')),
+        find.descendant(of: visualStrip, matching: find.byType(Text)).first,
       );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
       expect(find.byKey(const ValueKey('player-menu-visual-canvas')), findsOneWidget);
@@ -284,6 +288,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('player-menu-control')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
+      await tester.ensureVisible(visualStrip);
+      await tester.pump();
+      await tester.tap(
+        find.descendant(of: visualStrip, matching: find.byType(Text)).first,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.tap(find.byKey(const ValueKey('player-menu-visual-hd')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
@@ -301,6 +314,15 @@ void main() {
       await tester.tap(find.byKey(const ValueKey('player-menu-control')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
+      await tester.ensureVisible(visualStrip);
+      await tester.pump();
+      await tester.tap(
+        find.descendant(of: visualStrip, matching: find.byType(Text)).first,
+      );
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
+      await tester.pump();
+      await tester.pump(const Duration(milliseconds: 350));
       await tester.tap(find.byKey(const ValueKey('player-menu-visual-canvas')));
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 350));
@@ -314,10 +336,10 @@ void main() {
         PlayerVisualBackdropMode.videoCanvas,
       );
 
-      // Transition style preference switches cleanly between Dissolve & Slide.
+      // Transition style preference switches cleanly from default Deck Lift to Directional Slide.
       expect(
         afterCanvas.playerVisualTransitionStyle,
-        PlayerVisualTransitionStyle.blurMorph,
+        PlayerVisualTransitionStyle.deckLift,
       );
       await container
           .read(settingsControllerProvider.notifier)

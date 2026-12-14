@@ -486,6 +486,7 @@ class MediaKitPlayerService
   bool _disableCrossfadeAfterHandoff = false;
   bool _crossfadePaused = false;
   Future<void> _crossfadeVolumeWriteTail = Future<void>.value();
+  int _pendingCrossfadeVolumeWrites = 0;
   Future<void> _seekTail = Future<void>.value();
   int _seekRevision = 0;
   Duration? _armedInitialPosition;
@@ -1557,6 +1558,7 @@ class MediaKitPlayerService
     required double outgoingVolume,
     required double incomingVolume,
   }) {
+    _pendingCrossfadeVolumeWrites++;
     final write = _crossfadeVolumeWriteTail.then((_) async {
       if (_disposed) {
         return;
@@ -1566,10 +1568,13 @@ class MediaKitPlayerService
         incoming.setVolume(incomingVolume.clamp(0, 1).toDouble() * 100),
       ]);
     });
-    _crossfadeVolumeWriteTail = write.then<void>(
-      (_) {},
-      onError: (Object _, StackTrace _) {},
-    );
+    _crossfadeVolumeWriteTail = write
+        .then<void>((_) {}, onError: (Object _, StackTrace _) {})
+        .whenComplete(() {
+          if (_pendingCrossfadeVolumeWrites > 0) {
+            _pendingCrossfadeVolumeWrites--;
+          }
+        });
     return write;
   }
 
@@ -1584,6 +1589,9 @@ class MediaKitPlayerService
 
   Future<bool> _awaitCrossfadeShutdownBarrier() async {
     final promotion = _crossfadePromotionCompletion;
+    if (promotion == null && _pendingCrossfadeVolumeWrites == 0) {
+      return true;
+    }
     final timeout = _operationTimeout < _crossfadeShutdownGrace
         ? _operationTimeout
         : _crossfadeShutdownGrace;

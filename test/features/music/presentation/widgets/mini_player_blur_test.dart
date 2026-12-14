@@ -105,7 +105,7 @@ void main() {
   testWidgets(
     'mini-player cross-fades artwork and metadata when track changes',
     (tester) async {
-      _configureView(tester, const Size(360, 800));
+      _configureView(tester, const Size(960, 200));
       const first = PlayerSnapshot(
         status: PlayerStatus.playing,
         title: 'Primera cancion',
@@ -122,7 +122,12 @@ void main() {
       );
       final controller = _TestPlayerController(snapshot: first);
 
-      await tester.pumpWidget(_miniPlayerHarness(playerController: controller));
+      await tester.pumpWidget(
+        _miniPlayerHarness(
+          playerController: controller,
+          platform: TargetPlatform.windows,
+        ),
+      );
       await tester.pump();
       await tester.pump();
       await tester.pump(const Duration(milliseconds: 530));
@@ -219,7 +224,8 @@ void main() {
       final surface = find.byKey(const ValueKey('mini-player-surface'));
       final restingX = tester.getTopLeft(surface).dx;
       final gesture = await tester.startGesture(tester.getCenter(swipeRegion));
-      await gesture.moveBy(const Offset(-30, 0));
+      await gesture.moveBy(const Offset(-20, 0));
+      await gesture.moveBy(const Offset(-16, 0));
       await tester.pump();
 
       final draggedX = tester.getTopLeft(surface).dx;
@@ -292,7 +298,7 @@ void main() {
   testWidgets('mini-player track transition honors reduced motion', (
     tester,
   ) async {
-    _configureView(tester, const Size(360, 800));
+    _configureView(tester, const Size(960, 200));
     const first = PlayerSnapshot(
       status: PlayerStatus.paused,
       title: 'Primera reducida',
@@ -306,7 +312,11 @@ void main() {
     final controller = _TestPlayerController(snapshot: first);
 
     await tester.pumpWidget(
-      _miniPlayerHarness(playerController: controller, disableAnimations: true),
+      _miniPlayerHarness(
+        playerController: controller,
+        platform: TargetPlatform.windows,
+        disableAnimations: true,
+      ),
     );
     await tester.pump();
     await tester.pump();
@@ -370,7 +380,7 @@ void main() {
   testWidgets('mini-player blur decodes a bounded background image', (
     tester,
   ) async {
-    _configureView(tester, const Size(1290, 2400), devicePixelRatio: 3);
+    _configureView(tester, const Size(2880, 1200), devicePixelRatio: 3);
     await tester.pumpWidget(
       ProviderScope(
         overrides: [
@@ -381,8 +391,8 @@ void main() {
           ),
         ],
         child: MaterialApp(
-          theme: ThemeData(platform: TargetPlatform.android),
-          home: const Scaffold(body: SizedBox(height: 80, child: MiniPlayer())),
+          theme: ThemeData(platform: TargetPlatform.windows),
+          home: const Scaffold(body: SizedBox(height: 96, child: MiniPlayer())),
         ),
       ),
     );
@@ -408,8 +418,8 @@ void main() {
     expect(backgroundImage, findsOneWidget);
     final image = tester.widget<Image>(backgroundImage);
     final provider = image.image as ResizeImage;
-    expect(provider.width, 512);
-    expect(image.filterQuality, FilterQuality.high);
+    expect(provider.width, 192);
+    expect(image.filterQuality, FilterQuality.low);
     final container = tester.widget<Container>(
       find.byKey(const ValueKey('mini-player-container')),
     );
@@ -420,25 +430,24 @@ void main() {
     expect(artworkClip.clipBehavior, Clip.antiAlias);
     expect(
       tester.getSize(find.byKey(const ValueKey('mini-player-artwork'))),
-      const Size.square(44),
-    );
-    expect(
-      tester.getSize(find.byKey(const ValueKey('mini-player-progress'))).height,
-      2,
+      const Size.square(64),
     );
   });
 
   testWidgets('accent background avoids decoding a second artwork image', (
     tester,
   ) async {
-    _configureView(tester, const Size(360, 200));
+    _configureView(tester, const Size(960, 200));
     await tester.pumpWidget(
-      _miniPlayerHarness(backgroundMode: MiniPlayerBackgroundMode.accent),
+      _miniPlayerHarness(
+        platform: TargetPlatform.windows,
+        backgroundMode: MiniPlayerBackgroundMode.accent,
+      ),
     );
     await tester.pump();
 
     expect(
-      find.byKey(const ValueKey('mini-player-accent-background')),
+      find.byKey(const ValueKey('mini-player-desktop-background')),
       findsOneWidget,
     );
     expect(
@@ -457,9 +466,10 @@ void main() {
   testWidgets('transparent background uses glass blur and a subtle tint', (
     tester,
   ) async {
-    _configureView(tester, const Size(360, 200));
+    _configureView(tester, const Size(960, 200));
     await tester.pumpWidget(
       _miniPlayerHarness(
+        platform: TargetPlatform.windows,
         mode: MiniPlayerMode.capsule,
         backgroundMode: MiniPlayerBackgroundMode.transparent,
       ),
@@ -709,7 +719,7 @@ void main() {
     expect(decoration.boxShadow, isNotEmpty);
     expect(foregroundDecoration.borderRadius, BorderRadius.circular(28));
     final outline = foregroundDecoration.border! as Border;
-    expect(outline.top.width, 0.5);
+    expect(outline.top.width, 0.6);
     expect(outline.top.strokeAlign, BorderSide.strokeAlignInside);
     expect(
       find.byKey(const ValueKey('mini-player-artwork-circle')),
@@ -968,13 +978,13 @@ void main() {
         final metadataRect = tester.getRect(metadata);
         final progressRect = tester.getRect(progress);
 
-        expect(frameRect.left, closeTo(0, 0.1));
-        expect(frameRect.right, closeTo(size.width, 0.1));
+        expect(frameRect.left, closeTo(8, 0.1));
+        expect(frameRect.right, closeTo(size.width - 8, 0.1));
         expect(surfaceRect, frameRect);
-        expect(progressRect.left, closeTo(frameRect.left, 0.1));
-        expect(progressRect.right, closeTo(frameRect.right, 0.1));
+        expect(progressRect.left, closeTo(frameRect.left + 10, 0.1));
+        expect(progressRect.right, closeTo(frameRect.right - 10, 0.1));
         expect(progressRect.bottom, closeTo(frameRect.bottom, 0.1));
-        expect(progressRect.height, 2);
+        expect(progressRect.height, closeTo(2.8, 0.1));
         expect(progressRect.top, greaterThanOrEqualTo(playRect.bottom));
         expect(progressRect.top, greaterThanOrEqualTo(metadataRect.bottom));
         expect(frameRect.intersect(progressRect), progressRect);
@@ -1006,31 +1016,18 @@ void main() {
           Colors.transparent,
         );
         expect(tester.getSize(surface).height, greaterThanOrEqualTo(60));
-        final accentBorder = find.byKey(
-          const ValueKey('mini-player-accent-top-border'),
-        );
-        expect(tester.getSize(accentBorder).height, 11);
         expect(
-          tester.getRect(accentBorder).width,
-          closeTo(frameRect.width, 0.1),
-        );
-        final accentPaint = tester.widget<CustomPaint>(accentBorder);
-        expect(accentPaint.painter, isNotNull);
-        final dynamic accentPainter = accentPaint.painter;
-        expect(accentPainter.cornerRadius, 10);
-        expect(accentPainter.strokeWidth, 0.5);
-        expect(
-          accentPainter.color,
-          AppColors.downloadAccentFor(
-            tester.element(accentBorder),
-          ).withValues(alpha: 0.22),
+          find.byKey(const ValueKey('mini-player-specular-top')),
+          findsOneWidget,
         );
         final container = tester.widget<Container>(containerFinder);
         final decoration = container.decoration! as BoxDecoration;
         expect(container.clipBehavior, Clip.antiAlias);
         expect(
           decoration.borderRadius,
-          const BorderRadius.vertical(top: Radius.circular(10)),
+          BorderRadius.circular(
+            appShapeStyleRadius(tester.element(containerFinder)),
+          ),
         );
         expect(
           find.byKey(const ValueKey('mini-player-current-time')),

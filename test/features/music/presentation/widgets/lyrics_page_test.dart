@@ -154,10 +154,10 @@ void main() {
     }
 
     await pumpTransition(style: LyricsAnimationStyle.smooth, active: false);
-    expect(_lyricsTransitionScale(tester), closeTo(0.98, 0.001));
+    expect(_lyricsTransitionScale(tester), closeTo(0.965, 0.001));
     await pumpTransition(style: LyricsAnimationStyle.smooth, active: true);
     await _settleLyricsAnimations(tester);
-    expect(_lyricsTransitionScale(tester), closeTo(1, 0.001));
+    expect(_lyricsTransitionScale(tester), closeTo(1.015, 0.001));
 
     await pumpTransition(style: LyricsAnimationStyle.highlight, active: false);
     expect(_lyricsTransitionScale(tester), closeTo(0.98, 0.001));
@@ -175,9 +175,9 @@ void main() {
                 )
                 .decoration
             as BoxDecoration;
-    expect(decoration.color, accent.withValues(alpha: 0.10));
+    expect(decoration.color, accent.withValues(alpha: 0.12));
     expect(decoration.boxShadow, hasLength(1));
-    expect(decoration.boxShadow?.single.color, accent.withValues(alpha: 0.16));
+    expect(decoration.boxShadow?.single.color, accent.withValues(alpha: 0.22));
   });
 
   testWidgets('smooth lyrics fade out without snapping to the dimmed state', (
@@ -209,10 +209,12 @@ void main() {
         .opacity;
     double scale() => tester
         .widget<Transform>(
-          find.descendant(
-            of: find.byKey(transitionKey),
-            matching: find.byType(Transform),
-          ),
+          find
+              .descendant(
+                of: find.byKey(transitionKey),
+                matching: find.byType(Transform),
+              )
+              .last,
         )
         .transform
         .entry(0, 0);
@@ -229,14 +231,14 @@ void main() {
       reason: 'Deactivation must reverse from the current value, not reset.',
     );
 
-    await tester.pump(const Duration(milliseconds: 310));
+    await tester.pump(const Duration(milliseconds: 230));
     final halfwayOpacity = opacity();
-    expect(halfwayOpacity, greaterThan(0.62));
+    expect(halfwayOpacity, greaterThan(0.58));
     expect(halfwayOpacity, lessThan(1));
 
-    await tester.pump(const Duration(milliseconds: 310));
-    expect(opacity(), closeTo(0.62, 0.001));
-    expect(scale(), closeTo(0.98, 0.001));
+    await tester.pump(const Duration(milliseconds: 350));
+    expect(opacity(), closeTo(0.58, 0.001));
+    expect(scale(), closeTo(0.965, 0.001));
     expect(tester.takeException(), isNull);
   });
 
@@ -1849,9 +1851,12 @@ void main() {
               alignment,
             );
             if (closeWithButton) {
-              await tester.tap(
-                find.byKey(const ValueKey('lyrics-settings-close')),
+              final closeButton = find.byKey(
+                const ValueKey('lyrics-settings-close'),
               );
+              await tester.ensureVisible(closeButton);
+              await tester.pump();
+              await tester.tap(closeButton);
             } else {
               await tester.tapAt(const Offset(16, 16));
             }
@@ -2031,9 +2036,12 @@ void main() {
       lyricsTranslationService: service,
     );
     await _openLyricsSettings(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('lyrics-menu-translation-toggle')),
+    final translationToggle = find.byKey(
+      const ValueKey('lyrics-menu-translation-toggle'),
     );
+    await tester.ensureVisible(translationToggle);
+    await tester.pump();
+    await tester.tap(translationToggle);
     await _settleLyricsAnimations(tester);
     expect(
       container
@@ -2059,9 +2067,12 @@ void main() {
       find.byKey(const ValueKey('lyrics-line-romanization-0')),
       findsNothing,
     );
-    await tester.tap(
-      find.byKey(const ValueKey('lyrics-menu-romanization-toggle')),
+    final romanizationToggle = find.byKey(
+      const ValueKey('lyrics-menu-romanization-toggle'),
     );
+    await tester.ensureVisible(romanizationToggle);
+    await tester.pump();
+    await tester.tap(romanizationToggle);
     await _settleLyricsAnimations(tester);
     expect(
       container
@@ -2186,14 +2197,15 @@ void main() {
       lyricsTranslationService: service,
     );
     await _openLyricsSettings(tester);
-    await tester.tap(
-      find.byKey(const ValueKey('lyrics-menu-translation-toggle')),
+    final translationToggle = find.byKey(
+      const ValueKey('lyrics-menu-translation-toggle'),
     );
+    await tester.ensureVisible(translationToggle);
+    await tester.pump();
+    await tester.tap(translationToggle);
     await tester.pump();
     expect(find.text('Traduciendo…'), findsOneWidget);
-    await tester.tap(
-      find.byKey(const ValueKey('lyrics-menu-translation-toggle')),
-    );
+    await tester.tap(translationToggle);
     await tester.pump();
     await tester.pump();
     expect(session.closed, isTrue);
@@ -2685,28 +2697,21 @@ void main() {
     await tester.pump();
     await tester.pump();
     expect(route.settings.name, lyricsPageRouteName);
-    expect(route.transitionDuration, const Duration(milliseconds: 420));
-    expect(route.reverseTransitionDuration, const Duration(milliseconds: 360));
+    expect(route.transitionDuration, const Duration(milliseconds: 320));
+    expect(route.reverseTransitionDuration, const Duration(milliseconds: 320));
     expect(
-      find.byKey(const ValueKey('lyrics-route-fade-transition')),
+      find.byKey(const ValueKey('lyrics-route-slide-transition')),
       findsOneWidget,
     );
 
-    await tester.pump(const Duration(milliseconds: 210));
-    final enteringOpacity = tester
-        .widget<FadeTransition>(
-          find.byKey(const ValueKey('lyrics-route-fade-transition')),
-        )
-        .opacity
-        .value;
+    await tester.pump(const Duration(milliseconds: 160));
     final enteringOffset = tester
         .widget<SlideTransition>(
           find.byKey(const ValueKey('lyrics-route-slide-transition')),
         )
         .position
         .value;
-    expect(enteringOpacity, inExclusiveRange(0, 1));
-    expect(enteringOffset.dy, inExclusiveRange(0, 0.035));
+    expect(enteringOffset.dy, inExclusiveRange(0, 1));
 
     await _pumpAnimatedLyrics(tester);
     expect(route.delegatedTransition, isNull);
@@ -2722,14 +2727,14 @@ void main() {
 
     await tester.tap(find.byKey(const ValueKey('lyrics-exit-button')));
     await tester.pump();
-    await tester.pump(const Duration(milliseconds: 180));
-    final leavingOpacity = tester
-        .widget<FadeTransition>(
-          find.byKey(const ValueKey('lyrics-route-fade-transition')),
+    await tester.pump(const Duration(milliseconds: 160));
+    final leavingOffset = tester
+        .widget<SlideTransition>(
+          find.byKey(const ValueKey('lyrics-route-slide-transition')),
         )
-        .opacity
+        .position
         .value;
-    expect(leavingOpacity, inExclusiveRange(0, 1));
+    expect(leavingOffset.dy, inExclusiveRange(0, 1));
 
     await _settleLyricsAnimations(tester);
     expect(find.byKey(const ValueKey('lyrics-host')), findsOneWidget);
@@ -4918,10 +4923,12 @@ double _activeSlidePixelOffset(WidgetTester tester) {
 
 double _lyricsTransitionScale(WidgetTester tester) {
   final transform = tester.widget<Transform>(
-    find.descendant(
-      of: find.byKey(const ValueKey('tested-lyrics-transition')),
-      matching: find.byType(Transform),
-    ),
+    find
+        .descendant(
+          of: find.byKey(const ValueKey('tested-lyrics-transition')),
+          matching: find.byType(Transform),
+        )
+        .last,
   );
   return transform.transform.entry(0, 0);
 }

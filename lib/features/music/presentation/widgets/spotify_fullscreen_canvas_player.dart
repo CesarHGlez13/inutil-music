@@ -529,7 +529,11 @@ class _SpotifyFullscreenCanvasPlayerState
                   ),
 
                   // Open center window showcasing full-bleed HD animated artwork / video.
-                  const Expanded(child: SizedBox.expand()),
+                  const Expanded(
+                    child: _ArtworkAudioQualityOverlay(
+                      child: SizedBox.expand(),
+                    ),
+                  ),
                   Center(
                     child: Padding(
                       padding: const EdgeInsets.symmetric(horizontal: 48),
@@ -609,17 +613,23 @@ class _SpotifyFullscreenCanvasPlayerState
                                                   travel: const Duration(
                                                     milliseconds: 6200,
                                                   ),
-                                                  style: const TextStyle(
-                                                    fontSize: 16,
-                                                    fontWeight: FontWeight.w800,
-                                                    color: Colors.white,
-                                                    shadows: [
-                                                      Shadow(
-                                                        color: Color(0xAA000000),
-                                                        blurRadius: 8,
+                                                  style: Theme.of(context)
+                                                      .textTheme
+                                                      .titleMedium
+                                                      ?.copyWith(
+                                                        fontSize: 16,
+                                                        fontWeight:
+                                                            FontWeight.w800,
+                                                        color: Colors.white,
+                                                        shadows: const [
+                                                          Shadow(
+                                                            color: Color(
+                                                              0xAA000000,
+                                                            ),
+                                                            blurRadius: 8,
+                                                          ),
+                                                        ],
                                                       ),
-                                                    ],
-                                                  ),
                                                 ),
                                               ),
                                               const SizedBox(height: 3),
@@ -667,20 +677,26 @@ class _SpotifyFullscreenCanvasPlayerState
                                                     maxLines: 1,
                                                     overflow:
                                                         TextOverflow.ellipsis,
-                                                    style: TextStyle(
-                                                      fontSize: 13,
-                                                      color: Colors.white
-                                                          .withValues(
-                                                            alpha: 0.78,
-                                                          ),
-                                                      fontWeight: FontWeight.w500,
-                                                      shadows: const [
-                                                        Shadow(
-                                                          color: Color(0x99000000),
-                                                          blurRadius: 7,
+                                                    style: Theme.of(context)
+                                                        .textTheme
+                                                        .bodySmall
+                                                        ?.copyWith(
+                                                          fontSize: 13,
+                                                          color: Colors.white
+                                                              .withValues(
+                                                                alpha: 0.78,
+                                                              ),
+                                                          fontWeight:
+                                                              FontWeight.w500,
+                                                          shadows: const [
+                                                            Shadow(
+                                                              color: Color(
+                                                                0x99000000,
+                                                              ),
+                                                              blurRadius: 7,
+                                                            ),
+                                                          ],
                                                         ),
-                                                      ],
-                                                    ),
                                                   ),
                                                 ),
                                             ],
@@ -866,17 +882,14 @@ class _SpotifyFullscreenCanvasPlayerState
                                               ),
                                             ],
                                           ),
-                                          SizedBox(
-                                            height: 24,
-                                            child: _AppleMusicTimeline(
-                                              strings: strings,
-                                              compact: true,
-                                              trackHeight: 3,
-                                              sliderHeight: 18,
-                                              showThumb: true,
-                                              sliderKey: const ValueKey(
-                                                'spotify-player-linear-seek',
-                                              ),
+                                          _AppleMusicTimeline(
+                                            strings: strings,
+                                            compact: true,
+                                            trackHeight: 3,
+                                            sliderHeight: 18,
+                                            showThumb: true,
+                                            sliderKey: const ValueKey(
+                                              'spotify-player-linear-seek',
                                             ),
                                           ),
                                         ],
@@ -889,8 +902,12 @@ class _SpotifyFullscreenCanvasPlayerState
                                   // Right section: Utility controls + volume
                                   Expanded(
                                     flex: 3,
-                                    child: Row(
-                                      mainAxisAlignment: MainAxisAlignment.end,
+                                    child: FittedBox(
+                                      fit: BoxFit.scaleDown,
+                                      alignment: Alignment.centerRight,
+                                      child: Row(
+                                        mainAxisAlignment:
+                                            MainAxisAlignment.end,
                                       children: [
                                         IconButton(
                                           tooltip: strings.lyrics,
@@ -943,6 +960,9 @@ class _SpotifyFullscreenCanvasPlayerState
                                           ),
                                         ),
                                         IconButton(
+                                          key: const ValueKey(
+                                            'player-queue-toggle',
+                                          ),
                                           tooltip: 'Cola de reproducción',
                                           onPressed: onToggleQueue,
                                           icon: InutilIcon(
@@ -974,12 +994,11 @@ class _SpotifyFullscreenCanvasPlayerState
                                           ),
                                         ),
                                         const SizedBox(width: 4),
-                                        Flexible(
-                                          child: _CanvasVolumeControl(
-                                            volume: snapshot.volume,
-                                          ),
+                                        _CanvasVolumeControl(
+                                          volume: snapshot.volume,
                                         ),
                                       ],
+                                    ),
                                     ),
                                   ),
                                 ],
@@ -994,16 +1013,12 @@ class _SpotifyFullscreenCanvasPlayerState
               );
             } else {
               final isCompactHeight = constraints.maxHeight < 640;
-              final foreground = Padding(
-                padding: EdgeInsets.fromLTRB(
-                  isWideCanvas ? 28 : 20,
-                  topInset + (isCompactHeight ? 2 : (isWideCanvas ? 12 : 4)),
-                  isWideCanvas ? 28 : 20,
-                  bottomInset +
-                      (isCompactHeight ? 4 : (isWideCanvas ? 18 : 10)),
-                ),
-                child: Column(
+              final isUltraShort = constraints.maxHeight < 460;
+              final mobileColumn = Column(
                   crossAxisAlignment: CrossAxisAlignment.stretch,
+                  mainAxisSize: isUltraShort
+                      ? MainAxisSize.min
+                      : MainAxisSize.max,
                   children: [
                     // Top bar: Collapse, "Reproduciendo desde Artista", Menu.
                   Row(
@@ -1111,7 +1126,19 @@ class _SpotifyFullscreenCanvasPlayerState
                   ),
 
                   // Open center window showcasing full-bleed HD animated artwork / video.
-                  const Expanded(child: SizedBox.expand()),
+                  if (isUltraShort)
+                    const SizedBox(
+                      height: 20,
+                      child: _ArtworkAudioQualityOverlay(
+                        child: SizedBox.expand(),
+                      ),
+                    )
+                  else
+                    const Expanded(
+                      child: _ArtworkAudioQualityOverlay(
+                        child: SizedBox.expand(),
+                      ),
+                    ),
 
                   // Live floating synced lyric line right over the video.
                   _CanvasFloatingLyricLine(onTap: openLyricsDrawer),
@@ -1142,12 +1169,13 @@ class _SpotifyFullscreenCanvasPlayerState
                                 child: MarqueeText(
                                   key: const ValueKey('player-track-title'),
                                   snapshot.title ?? strings.noPlayback,
-                                  style: TextStyle(
-                                    color: Colors.white,
-                                    fontSize: isCompactHeight ? 18 : 21,
-                                    fontWeight: FontWeight.w800,
-                                    letterSpacing: -0.3,
-                                  ),
+                                  style: Theme.of(context).textTheme.titleLarge
+                                      ?.copyWith(
+                                        color: Colors.white,
+                                        fontSize: isCompactHeight ? 18 : 21,
+                                        fontWeight: FontWeight.w800,
+                                        letterSpacing: -0.3,
+                                      ),
                                 ),
                               ),
                               const SizedBox(height: 2),
@@ -1161,11 +1189,14 @@ class _SpotifyFullscreenCanvasPlayerState
                                   key: const ValueKey('player-track-artist'),
                                   maxLines: 1,
                                   overflow: TextOverflow.ellipsis,
-                                  style: TextStyle(
-                                    color: Colors.white.withValues(alpha: 0.78),
-                                    fontSize: isCompactHeight ? 13 : 14.5,
-                                    fontWeight: FontWeight.w500,
-                                  ),
+                                  style: Theme.of(context).textTheme.bodyMedium
+                                      ?.copyWith(
+                                        color: Colors.white.withValues(
+                                          alpha: 0.78,
+                                        ),
+                                        fontSize: isCompactHeight ? 13 : 14.5,
+                                        fontWeight: FontWeight.w500,
+                                      ),
                                 ),
                               ),
                             ],
@@ -1464,6 +1495,7 @@ class _SpotifyFullscreenCanvasPlayerState
                           ),
                         ),
                       _CanvasLabeledUtilityButton(
+                        key: const ValueKey('player-queue-toggle'),
                         tooltip: 'Cola de reproducción',
                         label: strings.choose('Cola', 'Queue'),
                         active: queueVisible,
@@ -1486,6 +1518,7 @@ class _SpotifyFullscreenCanvasPlayerState
                   if (hasError) ...[
                     const SizedBox(height: 6),
                     PlayerErrorMessage(
+                      key: const ValueKey('player-error-message'),
                       message: errorText ?? strings.playbackError,
                     ),
                   ],
@@ -1495,6 +1528,7 @@ class _SpotifyFullscreenCanvasPlayerState
                   // Sleek compact "Letras" peek pill so the Canvas/cover breathes.
                   Center(
                     child: GestureDetector(
+                      key: const ValueKey('player-lyrics-control'),
                       behavior: HitTestBehavior.opaque,
                       onTap: openLyricsDrawer,
                       onVerticalDragUpdate: (details) {
@@ -1551,8 +1585,22 @@ class _SpotifyFullscreenCanvasPlayerState
                     ),
                   ),
                 ],
-              ),
-            );
+              );
+              final foreground = Padding(
+                padding: EdgeInsets.fromLTRB(
+                  isWideCanvas ? 28 : 20,
+                  topInset + (isCompactHeight ? 2 : (isWideCanvas ? 12 : 4)),
+                  isWideCanvas ? 28 : 20,
+                  bottomInset +
+                      (isCompactHeight ? 4 : (isWideCanvas ? 18 : 10)),
+                ),
+                child: isUltraShort
+                    ? SingleChildScrollView(
+                        key: const ValueKey('player-content-scroll'),
+                        child: mobileColumn,
+                      )
+                    : mobileColumn,
+              );
 
             final mobileFramed = !isWideCanvas
                 ? foreground
@@ -1734,23 +1782,30 @@ class _CanvasFloatingLyricLine extends ConsumerWidget {
           child: Align(
             key: ValueKey(activeText),
             alignment: isDesktop ? Alignment.center : Alignment.centerLeft,
-            child: Text(
-              activeText,
-              maxLines: 2,
-              textAlign: isDesktop ? TextAlign.center : TextAlign.left,
-              overflow: TextOverflow.ellipsis,
-              style: TextStyle(
-                color: Colors.white,
-                fontSize: isDesktop ? 26 : 18,
-                fontWeight: FontWeight.w800,
-                height: 1.28,
-                shadows: const [
-                  Shadow(
-                    color: Color(0xEE000000),
-                    blurRadius: 16,
-                    offset: Offset(0, 2),
-                  ),
-                ],
+            child: Container(
+              padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
+              decoration: BoxDecoration(
+                color: Colors.black.withValues(alpha: 0.34),
+                borderRadius: BorderRadius.circular(10),
+              ),
+              child: Text(
+                activeText,
+                maxLines: 2,
+                textAlign: isDesktop ? TextAlign.center : TextAlign.left,
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: isDesktop ? 26 : 18,
+                  fontWeight: FontWeight.w800,
+                  height: 1.28,
+                  shadows: const [
+                    Shadow(
+                      color: Color(0xEE000000),
+                      blurRadius: 16,
+                      offset: Offset(0, 2),
+                    ),
+                  ],
+                ),
               ),
             ),
           ),
