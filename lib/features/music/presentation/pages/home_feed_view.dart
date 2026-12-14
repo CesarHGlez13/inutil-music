@@ -558,6 +558,17 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 onOpenPlayer: widget.onOpenPlayer,
               ),
             ),
+          if (_filter == _HomeFeedFilter.all && !AppPlatform.isFlutterTest)
+            SliverToBoxAdapter(
+              child: Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: FreeHiResFlacRadioShelf(
+                  onOpenPlayer: widget.onOpenPlayer,
+                  isLight: !isDark,
+                  accentColor: effectiveBrandAccent,
+                ),
+              ),
+            ),
           if (showLegacyHistory && !showQuickGrid)
             SliverToBoxAdapter(
               child: _HomeRecentSection(

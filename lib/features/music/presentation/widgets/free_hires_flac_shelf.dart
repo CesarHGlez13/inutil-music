@@ -86,8 +86,8 @@ class _FreeHiResFlacRadioShelfState
                   children: [
                     Text(
                       strings.choose(
-                        'Audio Lossless FLAC Gratis',
-                        'Free Lossless FLAC Audio',
+                        'Lossless FLAC Gratis',
+                        'Free Lossless FLAC',
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,
@@ -101,8 +101,8 @@ class _FreeHiResFlacRadioShelfState
                     const SizedBox(height: 2),
                     Text(
                       strings.choose(
-                        'Streams FLAC verificados 16/44.1 y archivo abierto 24-bit',
-                        'Verified 16/44.1 FLAC streams & open 24-bit archive',
+                        'Radio 16/44.1 y archivo 24-bit',
+                        '16/44.1 radio & 24-bit archive',
                       ),
                       maxLines: 1,
                       overflow: TextOverflow.ellipsis,

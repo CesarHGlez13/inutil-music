@@ -43,6 +43,7 @@ import '../../domain/usecases/get_track_info.dart';
 import '../providers/apple_animated_artwork_provider.dart';
 import '../providers/artwork_progress_color_provider.dart';
 import '../providers/listening_room_providers.dart';
+import '../widgets/free_hires_flac_shelf.dart';
 import '../providers/music_providers.dart';
 import '../providers/local_track_index_provider.dart';
 import '../providers/personalized_releases_provider.dart';

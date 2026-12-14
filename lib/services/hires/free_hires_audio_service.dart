@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:io';
 
+import '../../core/constants/app_constants.dart';
 import '../../features/music/domain/entities/track_info.dart';
 
 /// A verified, free, legal lossless FLAC live radio channel.
@@ -285,7 +286,10 @@ class FreeHiResAudioService {
     try {
       final request = await client.getUrl(uri).timeout(_timeout);
       request.headers.set(HttpHeaders.acceptHeader, 'application/json');
-      request.headers.set(HttpHeaders.userAgentHeader, 'InutixMusic/2.6.6');
+      request.headers.set(
+        HttpHeaders.userAgentHeader,
+        'InutixMusic/${AppConstants.appVersion}',
+      );
       final response = await request.close().timeout(_timeout);
       if (response.statusCode != HttpStatus.ok) return null;
       final body = await response
