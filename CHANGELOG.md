@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.8+10475 — 2026-12-13
+- Reproducción ultra estable con datos móviles: cambia de canción todas las veces seguidas que quieras en 4G/LTE sin cortes, bloqueos ni esperas largas.
+- Cambio inteligente automático entre Wi-Fi y datos móviles: la app ajusta su modo de red al instante al alternar entre Wi-Fi y celular sin detener la canción en curso, optimizando velocidad y consumo de datos.
+- Menor saturación en segundo plano al usar datos móviles: sincronización, portadas animadas, visuales y letras priorizan siempre que tu música arranque primero y sin interrupciones.
+
 ## 2.6.7+10474 — 2026-12-13
 - Nuevas interfaces completas de la app: ahora puedes elegir entre 4 estilos con vista previa en vivo desde el botón de paleta en Inicio o en Ajustes → Apariencia → Interfaz de la app (Inutix Music, Glass con Modo Claro y Oscuro completos, Studio OLED minimalista y Wave con reproductor dual Canción / Video).
 - Nueva sección Lossless FLAC gratis: escucha emisoras en calidad FLAC y explora grabaciones públicas en alta resolución directamente desde Inicio, Studio y Radio, además de detección automática de calidad en tus archivos locales.
