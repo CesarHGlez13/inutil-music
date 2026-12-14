@@ -1079,15 +1079,19 @@ Future<void> openSkinLyrics(BuildContext context) async {
 
 /// Honest audio quality descriptor derived from the active [PlayerSnapshot]
 /// and its real underlying [LocalTrack] or [TrackInfo] source. Never claims
-/// `Lossless` or `HI-FI` when playing standard lossy Opus/AAC streams.
+/// `Lossless`, `Hi-Res`, or `Dolby Atmos` when playing standard lossy streams.
 class SkinAudioQualityInfo {
   const SkinAudioQualityInfo({
     required this.isLossless,
     required this.studioBadge,
     required this.appleSubtitle,
+    this.isHiRes = false,
+    this.isDolbyAtmos = false,
   });
 
   final bool isLossless;
+  final bool isHiRes;
+  final bool isDolbyAtmos;
   final String studioBadge;
   final String? appleSubtitle;
 }
@@ -1122,8 +1126,20 @@ SkinAudioQualityInfo resolveSkinAudioQuality({
     final local = controller.currentLocalTrackFor(snapshot.trackId);
     final fmt = local?.audioFormat;
     if (fmt != null) {
+      if (fmt.hasVerifiedDolbyAtmos) {
+        return const SkinAudioQualityInfo(
+          isLossless: true,
+          isDolbyAtmos: true,
+          studioBadge: 'DOLBY ATMOS',
+          appleSubtitle: 'Dolby Atmos',
+        );
+      }
       final codec = (fmt.codec ?? '').trim().toUpperCase();
       final isLossless = _kLosslessAudioCodecs.contains(codec);
+      final isHiRes = fmt.isHiRes;
+      final bitStr = fmt.bitDepth != null && fmt.bitDepth! > 0
+          ? '${fmt.bitDepth}-bit'
+          : null;
       final srKhz = fmt.sampleRate != null && fmt.sampleRate! > 0
           ? '${(fmt.sampleRate! / 1000).toStringAsFixed(fmt.sampleRate! % 1000 == 0 ? 0 : 1)} kHz'
           : null;
@@ -1131,18 +1147,23 @@ SkinAudioQualityInfo resolveSkinAudioQuality({
           ? '${(fmt.bitrate! / 1000).round()} kbps'
           : null;
       final parts = <String>[
+        if (isHiRes) 'HI-RES',
         if (codec.isNotEmpty) codec,
-        ?kbps,
+        ?bitStr,
+        if (bitStr == null) ?kbps,
         ?srKhz,
       ];
       final badge = parts.isNotEmpty ? parts.join(' · ') : 'AUDIO LOCAL';
-      final appleSub = isLossless
-          ? null
-          : (codec.isNotEmpty && kbps != null
-                ? '$codec · $kbps'
-                : (codec.isNotEmpty ? codec : 'LOCAL'));
+      final appleSub = isHiRes
+          ? 'Hi-Res Lossless'
+          : (isLossless
+                ? null
+                : (codec.isNotEmpty && kbps != null
+                      ? '$codec · $kbps'
+                      : (codec.isNotEmpty ? codec : 'LOCAL')));
       return SkinAudioQualityInfo(
         isLossless: isLossless,
+        isHiRes: isHiRes,
         studioBadge: badge,
         appleSubtitle: appleSub,
       );
@@ -1159,6 +1180,23 @@ SkinAudioQualityInfo resolveSkinAudioQuality({
       ? controller.currentRemoteTrackFor(sourceUrl)
       : null;
   final streamSrc = (remote?.streamSource ?? '').trim().toLowerCase();
+  if (streamSrc == 'hires_radio') {
+    return const SkinAudioQualityInfo(
+      isLossless: true,
+      studioBadge: 'LOSSLESS · FLAC 16/44.1',
+      appleSubtitle: null,
+    );
+  }
+  if (streamSrc == 'archive_flac') {
+    final profile = (remote?.streamClientProfileKey ?? '').toLowerCase();
+    final is24Bit = profile.contains('24bit') || profile.contains('24-bit');
+    return SkinAudioQualityInfo(
+      isLossless: true,
+      isHiRes: is24Bit,
+      studioBadge: is24Bit ? 'HI-RES · FLAC 24-bit' : 'LOSSLESS · FLAC',
+      appleSubtitle: is24Bit ? 'Hi-Res Lossless' : null,
+    );
+  }
   if (streamSrc == 'hifi') {
     return const SkinAudioQualityInfo(
       isLossless: true,

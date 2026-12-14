@@ -6,8 +6,10 @@ import android.database.ContentObserver
 import android.media.AudioAttributes
 import android.media.AudioDeviceCallback
 import android.media.AudioDeviceInfo
+import android.media.AudioFormat
 import android.media.AudioManager
 import android.media.MediaRouter
+import android.media.Spatializer
 import android.os.Build
 import android.os.Handler
 import android.os.Looper
@@ -110,6 +112,29 @@ class AudioOutputPlugin(private val activity: Activity, messenger: BinaryMesseng
             ?: anticipated.takeIf { it.isNotEmpty() }
             ?: fallback?.let { setOf(it.id) }.orEmpty()
         val max = audio.getStreamMaxVolume(AudioManager.STREAM_MUSIC)
+        var spatialSupported = false
+        var spatialEnabled = false
+        var spatialAvailable = false
+        var headTrackerAvailable = false
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S_V2) {
+            runCatching {
+                val spatializer = audio.spatializer
+                spatialSupported =
+                    spatializer.immersiveAudioLevel != Spatializer.SPATIALIZER_IMMERSIVE_LEVEL_NONE
+                spatialEnabled = spatializer.isEnabled
+                spatialAvailable = spatializer.isAvailable
+                headTrackerAvailable = spatializer.isHeadTrackerAvailable
+            }
+        }
+        val selectedDevices = outputs.filter { it.id in selectedIds }
+        val dolbyAtmosOutputSupported = selectedDevices.any { device ->
+            val encodings = runCatching { device.encodings }.getOrNull() ?: IntArray(0)
+            encodings.any { enc ->
+                enc == AudioFormat.ENCODING_E_AC3_JOC ||
+                    enc == AudioFormat.ENCODING_AC4 ||
+                    enc == AudioFormat.ENCODING_DOLBY_TRUEHD
+            }
+        }
         return mapOf(
             "supported" to true,
             "routes" to outputs.map { device -> mapOf(
@@ -125,6 +150,12 @@ class AudioOutputPlugin(private val activity: Activity, messenger: BinaryMesseng
             "volume" to if (max > 0) audio.getStreamVolume(AudioManager.STREAM_MUSIC).toDouble() / max else 0.0,
             "volumeAdjustable" to (!audio.isVolumeFixed && max > 0),
             "hasSystemPicker" to (Build.VERSION.SDK_INT >= 30),
+            "spatialSupported" to spatialSupported,
+            "spatialEnabled" to spatialEnabled,
+            "spatialAvailable" to spatialAvailable,
+            "spatialActive" to (spatialSupported && spatialEnabled && spatialAvailable),
+            "headTrackerAvailable" to headTrackerAvailable,
+            "dolbyAtmosOutputSupported" to dolbyAtmosOutputSupported,
         )
     }
 

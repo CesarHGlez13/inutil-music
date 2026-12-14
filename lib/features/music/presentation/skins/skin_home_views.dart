@@ -8,6 +8,7 @@ import 'package:flutter_riverpod/flutter_riverpod.dart';
 import '../../../../core/theme/app_interface_theme.dart';
 import '../pages/remote_collection_detail_page.dart';
 import '../providers/music_providers.dart';
+import '../widgets/free_hires_flac_shelf.dart';
 import 'apple_sf_icons.dart';
 import 'skin_data_bridge.dart';
 import 'wave_views.dart';
@@ -1427,6 +1428,13 @@ class _AppleMusicRadioViewState extends ConsumerState<AppleMusicRadioView> {
                 ),
               ),
             ),
+          SliverToBoxAdapter(
+            child: FreeHiResFlacRadioShelf(
+              onOpenPlayer: widget.onOpenPlayer,
+              isLight: !palette.isDark,
+              accentColor: const Color(0xFF0A84FF),
+            ),
+          ),
           if (mixes.isNotEmpty)
             SliverToBoxAdapter(
               child: _AppleSquareShelf(
@@ -1778,10 +1786,17 @@ class _TidalHomeView extends ConsumerWidget {
                   onActivate: onActivate,
                 ),
               ),
+            SliverToBoxAdapter(
+              child: FreeHiResFlacRadioShelf(
+                onOpenPlayer: onOpenPlayer,
+                isLight: false,
+                accentColor: const Color(0xFF00D1B2),
+              ),
+            ),
             if (hifiTracks.isNotEmpty)
               SliverToBoxAdapter(
                 child: _TidalShelf(
-                  title: skinStringsOf(context).choose('Master Hi-Fi para ti', 'Studio Picks for You'),
+                  title: skinStringsOf(context).choose('Selección Studio para ti', 'Studio Picks for You'),
                   actionLabel: null,
                   onAction: null,
                   entries: hifiTracks,

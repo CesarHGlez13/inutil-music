@@ -27,9 +27,26 @@ internal object LocalAudioQualityPolicy {
         "audio/alac", "audio/x-alac" -> "ALAC"
         "audio/vorbis" -> "Vorbis"
         "audio/ac3" -> "AC-3"
-        "audio/eac3", "audio/eac3-joc" -> "E-AC-3"
+        "audio/eac3" -> "E-AC-3"
+        "audio/eac3-joc" -> "Dolby Atmos"
+        "audio/ac4" -> "Dolby AC-4"
         "audio/3gpp", "audio/amr", "audio/amr-nb" -> "AMR"
         "audio/amr-wb" -> "AMR-WB"
+        else -> null
+    }
+
+    fun isDolbyAtmosMime(mimeType: String): Boolean = when (mimeType.lowercase(Locale.ROOT)) {
+        "audio/eac3-joc", "audio/ac4" -> true
+        else -> false
+    }
+
+    // Android AudioFormat ENCODING_PCM_* constants mapped to bit depth without
+    // requiring Android framework classes inside pure JVM unit tests.
+    fun bitDepthForPcmEncoding(encoding: Int): Int? = when (encoding) {
+        3 -> 8   // AudioFormat.ENCODING_PCM_8BIT
+        2 -> 16  // AudioFormat.ENCODING_PCM_16BIT
+        21 -> 24 // AudioFormat.ENCODING_PCM_24BIT_PACKED
+        4, 22 -> 32 // AudioFormat.ENCODING_PCM_FLOAT / ENCODING_PCM_32BIT
         else -> null
     }
 

@@ -5,6 +5,7 @@ import android.media.MediaExtractor
 import android.media.MediaFormat
 import android.media.MediaMetadataRetriever
 import android.net.Uri
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import io.flutter.plugin.common.BinaryMessenger
@@ -84,8 +85,17 @@ class LocalAudioQualityPlugin(context: Context, messenger: BinaryMessenger) {
             val values = LinkedHashMap<String, Any>()
             values["mimeType"] = mime
             LocalAudioQualityPolicy.codecForMime(mime)?.let { values["codec"] = it }
+            if (LocalAudioQualityPolicy.isDolbyAtmosMime(mime)) {
+                values["dolbyAtmos"] = true
+            }
             positiveNumber(format, MediaFormat.KEY_SAMPLE_RATE)?.let { values["sampleRate"] = it }
             positiveNumber(format, MediaFormat.KEY_CHANNEL_COUNT)?.let { values["channels"] = it }
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.N) {
+                positiveNumber(format, MediaFormat.KEY_PCM_ENCODING)
+                    ?.toInt()
+                    ?.let { LocalAudioQualityPolicy.bitDepthForPcmEncoding(it) }
+                    ?.let { values["bitDepth"] = it }
+            }
             val bitrate = positiveNumber(format, MediaFormat.KEY_BIT_RATE)
                 ?: if (LocalAudioQualityPolicy.canUseContainerBitrate(count, audioTrackCount)) {
                     containerBitrate(uri)

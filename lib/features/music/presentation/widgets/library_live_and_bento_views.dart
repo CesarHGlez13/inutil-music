@@ -391,7 +391,9 @@ class _LibraryBentoCard extends StatelessWidget {
           borderRadius: BorderRadius.circular(20),
           side: BorderSide(
             color: isDark
-                ? accent.withValues(alpha: 0.22)
+                ? (isLive && badge == null
+                      ? Colors.white.withValues(alpha: 0.09)
+                      : accent.withValues(alpha: 0.22))
                 : theme.colorScheme.outlineVariant.withValues(alpha: 0.32),
             width: 0.9,
           ),
@@ -529,21 +531,31 @@ class _LibraryLiveEntry extends ConsumerWidget {
       tiktokLiveControllerProvider.select(_selectLibraryLiveQueue),
     );
     return liveQueue.when(
-      data: (items) => _LibraryBentoCard(
-        key: const ValueKey('library-live-entry'),
-        icon: Icons.sensors_rounded,
-        accent: const Color(0xFFFF4D6D),
-        title: strings.liveQueue,
-        subtitle: strings.liveQueueSummary(
-          items.length,
-          items.where((item) => item.isReady).length,
-          items.where((item) => item.isPending).length,
-        ),
-        badge: items.isNotEmpty ? '${items.length}' : null,
-        isLive: true,
-        compact: compact,
-        onTap: onOpenLive,
-      ),
+      data: (items) {
+        final readyCount = items.where((item) => item.isReady).length;
+        final pendingCount = items.where((item) => item.isPending).length;
+        final subtitle = compact
+            ? (items.isEmpty
+                  ? strings.choose('Sin pedidos activos', 'No active requests')
+                  : strings.choose(
+                      '$readyCount listos · $pendingCount en cola',
+                      '$readyCount ready · $pendingCount queued',
+                    ))
+            : strings.liveQueueSummary(items.length, readyCount, pendingCount);
+        return _LibraryBentoCard(
+          key: const ValueKey('library-live-entry'),
+          icon: Icons.sensors_rounded,
+          accent: items.isEmpty
+              ? const Color(0xFFD94A67)
+              : const Color(0xFFFF4D6D),
+          title: strings.liveQueue,
+          subtitle: subtitle,
+          badge: items.isNotEmpty ? '${items.length}' : null,
+          isLive: true,
+          compact: compact,
+          onTap: onOpenLive,
+        );
+      },
       loading: () => const _LoadingRow(),
       error: (error, _) => _ErrorRow(error: error),
     );

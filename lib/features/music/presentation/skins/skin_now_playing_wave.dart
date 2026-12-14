@@ -627,6 +627,10 @@ class _YouTubeMusicNowPlayingState
                       decoration: BoxDecoration(
                         color: Colors.white.withValues(alpha: 0.11),
                         borderRadius: BorderRadius.circular(999),
+                        border: Border.all(
+                          color: Colors.white.withValues(alpha: 0.08),
+                          width: 0.7,
+                        ),
                       ),
                       child: Row(
                         mainAxisSize: MainAxisSize.min,
@@ -645,18 +649,19 @@ class _YouTubeMusicNowPlayingState
                                 children: [
                                   Icon(
                                     widget.actions.isFavorite
-                                        ? Icons.thumb_up_rounded
-                                        : Icons.thumb_up_outlined,
-                                    color: Colors.white,
+                                        ? Icons.thumb_up_alt_rounded
+                                        : Icons.thumb_up_alt_outlined,
+                                    color: Colors.white.withValues(alpha: 0.94),
                                     size: 16.5,
                                   ),
-                                  SizedBox(width: 6),
+                                  const SizedBox(width: 6),
                                   Text(
                                     skinStringsOf(context).choose('Me gusta', 'Like'),
-                                    style: TextStyle(
+                                    style: const TextStyle(
                                       color: Colors.white,
                                       fontSize: 12.5,
                                       fontWeight: FontWeight.w600,
+                                      letterSpacing: -0.1,
                                     ),
                                   ),
                                 ],
@@ -676,11 +681,11 @@ class _YouTubeMusicNowPlayingState
                               HapticFeedback.selectionClick();
                               unawaited(widget.actions.playNext());
                             },
-                            child: const Padding(
-                              padding: EdgeInsets.symmetric(horizontal: 11),
+                            child: Padding(
+                              padding: const EdgeInsets.symmetric(horizontal: 11),
                               child: Icon(
-                                Icons.thumb_down_outlined,
-                                color: Colors.white,
+                                Icons.thumb_down_alt_outlined,
+                                color: Colors.white.withValues(alpha: 0.94),
                                 size: 16.5,
                               ),
                             ),
@@ -688,25 +693,26 @@ class _YouTubeMusicNowPlayingState
                         ],
                       ),
                     ),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     _WaveActionChip(
                       icon: Icons.playlist_add_rounded,
+                      iconSize: 17.5,
                       label: skinStringsOf(context).choose('Guardar', 'Save'),
                       onTap: () => unawaited(widget.actions.openSave()),
                     ),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     _WaveActionChip(
-                      icon: Icons.reply_rounded,
+                      icon: Icons.share_outlined,
                       label: skinStringsOf(context).choose('Compartir', 'Share'),
                       onTap: () => unawaited(widget.actions.openShare()),
                     ),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     _WaveActionChip(
                       icon: Icons.equalizer_rounded,
                       label: skinStringsOf(context).choose('Efectos', 'Effects'),
                       onTap: () => unawaited(widget.actions.openEffects()),
                     ),
-                    SizedBox(width: 8),
+                    const SizedBox(width: 8),
                     _WaveActionChip(
                       icon: Icons.bedtime_outlined,
                       label: skinStringsOf(context).choose('Temporizador', 'Sleep Timer'),
@@ -1902,39 +1908,56 @@ class _WaveActionChip extends StatelessWidget {
     required this.icon,
     required this.label,
     required this.onTap,
+    this.iconSize = 16.5,
   });
 
   final IconData icon;
   final String label;
   final VoidCallback onTap;
+  final double iconSize;
 
   @override
   Widget build(BuildContext context) {
-    return Material(
-      color: Colors.white.withValues(alpha: 0.11),
-      borderRadius: BorderRadius.circular(999),
-      child: InkWell(
+    return Container(
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.11),
         borderRadius: BorderRadius.circular(999),
-        onTap: () {
-          HapticFeedback.selectionClick();
-          onTap();
-        },
-        child: Padding(
-          padding: const EdgeInsets.symmetric(horizontal: 13),
-          child: Row(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              Icon(icon, color: Colors.white, size: 16.5),
-              const SizedBox(width: 6),
-              Text(
-                label,
-                style: const TextStyle(
-                  color: Colors.white,
-                  fontSize: 12.5,
-                  fontWeight: FontWeight.w600,
+        border: Border.all(
+          color: Colors.white.withValues(alpha: 0.08),
+          width: 0.7,
+        ),
+      ),
+      child: Material(
+        color: Colors.transparent,
+        borderRadius: BorderRadius.circular(999),
+        child: InkWell(
+          borderRadius: BorderRadius.circular(999),
+          onTap: () {
+            HapticFeedback.selectionClick();
+            onTap();
+          },
+          child: Padding(
+            padding: const EdgeInsets.symmetric(horizontal: 13),
+            child: Row(
+              mainAxisSize: MainAxisSize.min,
+              children: [
+                Icon(
+                  icon,
+                  color: Colors.white.withValues(alpha: 0.94),
+                  size: iconSize,
                 ),
-              ),
-            ],
+                const SizedBox(width: 6),
+                Text(
+                  label,
+                  style: const TextStyle(
+                    color: Colors.white,
+                    fontSize: 12.5,
+                    fontWeight: FontWeight.w600,
+                    letterSpacing: -0.1,
+                  ),
+                ),
+              ],
+            ),
           ),
         ),
       ),

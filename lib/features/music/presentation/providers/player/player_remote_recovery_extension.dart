@@ -832,6 +832,12 @@ extension _PlayerRemoteRecoveryExtension on PlayerController {
       final downloaded = await _usableDownloadedAudioTrack(track);
       if (downloaded != null) return downloaded;
     }
+    if (track.streamUrl != null &&
+        track.streamUrl!.startsWith('https://') &&
+        (track.streamSource == 'hires_radio' ||
+            track.streamSource == 'archive_flac')) {
+      return track;
+    }
     if (!forceRefresh &&
         !AppPlatform.isMobile &&
         track.streamUrl != null &&

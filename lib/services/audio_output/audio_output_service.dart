@@ -41,6 +41,12 @@ class AudioOutputState {
     this.volumeAdjustable = true,
     this.requestedRouteId,
     this.selectionConfirmed = true,
+    this.spatialSupported = false,
+    this.spatialEnabled = false,
+    this.spatialAvailable = false,
+    this.spatialActive = false,
+    this.headTrackerAvailable = false,
+    this.dolbyAtmosOutputSupported = false,
   });
 
   final bool supported;
@@ -50,6 +56,12 @@ class AudioOutputState {
   final bool volumeAdjustable;
   final String? requestedRouteId;
   final bool selectionConfirmed;
+  final bool spatialSupported;
+  final bool spatialEnabled;
+  final bool spatialAvailable;
+  final bool spatialActive;
+  final bool headTrackerAvailable;
+  final bool dolbyAtmosOutputSupported;
 
   factory AudioOutputState.fromMap(Map<Object?, Object?> map) =>
       AudioOutputState(
@@ -64,6 +76,12 @@ class AudioOutputState {
         volumeAdjustable: map['volumeAdjustable'] != false,
         requestedRouteId: map['requestedRouteId'] as String?,
         selectionConfirmed: map['selectionConfirmed'] != false,
+        spatialSupported: map['spatialSupported'] == true,
+        spatialEnabled: map['spatialEnabled'] == true,
+        spatialAvailable: map['spatialAvailable'] == true,
+        spatialActive: map['spatialActive'] == true,
+        headTrackerAvailable: map['headTrackerAvailable'] == true,
+        dolbyAtmosOutputSupported: map['dolbyAtmosOutputSupported'] == true,
       );
 }
 

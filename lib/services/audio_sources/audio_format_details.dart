@@ -7,6 +7,8 @@ class AudioFormatDetails {
     this.sampleRate,
     this.bitrate,
     this.channels,
+    this.bitDepth,
+    this.isDolbyAtmos = false,
   });
 
   final String? codec;
@@ -14,6 +16,8 @@ class AudioFormatDetails {
   final int? sampleRate;
   final int? bitrate;
   final int? channels;
+  final int? bitDepth;
+  final bool isDolbyAtmos;
 
   bool get isLossless {
     final name = codec?.trim().toLowerCase();
@@ -28,6 +32,25 @@ class AudioFormatDetails {
           'audio/alac',
           'audio/x-alac',
         }.contains(mime);
+  }
+
+  /// True only when the verified container/format is genuinely lossless AND
+  /// exceeds standard CD resolution (>16-bit or >=88.2 kHz).
+  bool get isHiRes =>
+      isLossless &&
+      ((bitDepth != null && bitDepth! >= 24) ||
+          (sampleRate != null && sampleRate! >= 88200));
+
+  /// True only when the stream/container carries real Dolby Atmos metadata
+  /// (`audio/eac3-joc` or `audio/ac4`).
+  bool get hasVerifiedDolbyAtmos {
+    if (isDolbyAtmos) return true;
+    final mime = mimeType?.split(';').first.trim().toLowerCase();
+    final name = codec?.trim().toLowerCase();
+    return mime == 'audio/eac3-joc' ||
+        mime == 'audio/ac4' ||
+        name == 'dolby atmos' ||
+        name == 'dolby ac-4';
   }
 
   static AudioFormatDetails? fromMap(Map<Object?, Object?>? map) {
@@ -57,12 +80,16 @@ class AudioFormatDetails {
       sampleRate: integer(map['sampleRate'], 0x7fffffff),
       bitrate: integer(map['bitrate'], 0x7fffffff),
       channels: integer(map['channels'], 64),
+      bitDepth: integer(map['bitDepth'], 64),
+      isDolbyAtmos: map['dolbyAtmos'] == true,
     );
     return result.codec == null &&
             result.mimeType == null &&
             result.sampleRate == null &&
             result.bitrate == null &&
-            result.channels == null
+            result.channels == null &&
+            result.bitDepth == null &&
+            !result.isDolbyAtmos
         ? null
         : result;
   }
@@ -73,6 +100,8 @@ class AudioFormatDetails {
     'sampleRate': sampleRate,
     'bitrate': bitrate,
     'channels': channels,
+    if (bitDepth != null) 'bitDepth': bitDepth,
+    if (isDolbyAtmos) 'dolbyAtmos': true,
   };
 
   @override
@@ -82,9 +111,18 @@ class AudioFormatDetails {
       mimeType == other.mimeType &&
       sampleRate == other.sampleRate &&
       bitrate == other.bitrate &&
-      channels == other.channels;
+      channels == other.channels &&
+      bitDepth == other.bitDepth &&
+      isDolbyAtmos == other.isDolbyAtmos;
 
   @override
-  int get hashCode =>
-      Object.hash(codec, mimeType, sampleRate, bitrate, channels);
+  int get hashCode => Object.hash(
+    codec,
+    mimeType,
+    sampleRate,
+    bitrate,
+    channels,
+    bitDepth,
+    isDolbyAtmos,
+  );
 }

@@ -782,6 +782,7 @@ extension _PlayerRemotePlaybackExtension on PlayerController {
           _clearPendingRemoteSnapshot(requestId);
           final activeCache = _ctrlRef.read(remotePlaybackCacheProvider);
           if (!AppPlatform.isFlutterTest &&
+              playableTrack.streamSource != 'hires_radio' &&
               activeCache.isEnabled &&
               !PlaybackNetworkPressure.instance.shouldDeferBackgroundCache) {
             unawaited(activeCache.warmResolved(playableTrack));

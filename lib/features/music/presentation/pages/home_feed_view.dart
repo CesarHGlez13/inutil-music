@@ -341,7 +341,7 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 ),
               ),
             ),
-            const SizedBox(width: 6),
+            const SizedBox(width: 8),
             KeyedSubtree(
               key: InutixGuideAnchors.voiceSearchButton,
               child: AnimatedVoiceSearchButton(
@@ -355,36 +355,56 @@ class _HomeViewState extends ConsumerState<_HomeView> {
                 onPressed: _openVoiceAndHumSearch,
               ),
             ),
-            const SizedBox(width: 6),
-            KeyedSubtree(
-              key: InutixGuideAnchors.connectButton,
-              child: _headerActionPill(
-                tooltip: 'Dispositivos',
-                onPressed: () => InutilConnectSheet.show(context),
-                child: InutilIcon(
-                  InutilGlyph.devices,
-                  size: 17,
-                  color: colors.onSurface.withValues(alpha: 0.90),
+            const SizedBox(width: 8),
+            Container(
+              padding: const EdgeInsets.symmetric(horizontal: 3, vertical: 2),
+              decoration: BoxDecoration(
+                color: isDark
+                    ? Colors.white.withValues(alpha: 0.055)
+                    : colors.onSurface.withValues(alpha: 0.045),
+                borderRadius: BorderRadius.circular(999),
+                border: Border.all(
+                  color: isDark
+                      ? Colors.white.withValues(alpha: 0.09)
+                      : colors.outlineVariant.withValues(alpha: 0.35),
+                  width: 0.75,
                 ),
               ),
-            ),
-            const SizedBox(width: 6),
-            const _HomeToolsHubButton(),
-            const SizedBox(width: 6),
-            KeyedSubtree(
-              key: InutixGuideAnchors.accountButton,
-              child: _headerActionPill(
-                key: const ValueKey('home-themes-studio-button'),
-                tooltip: strings.choose(
-                  'Temas, formas y efectos',
-                  'Themes, shapes & effects',
-                ),
-                onPressed: () => showInutixMiniPlayerStudioSheet(context),
-                child: Icon(
-                  Icons.palette_outlined,
-                  size: 17,
-                  color: colors.onSurface.withValues(alpha: 0.90),
-                ),
+              child: Row(
+                mainAxisSize: MainAxisSize.min,
+                children: [
+                  KeyedSubtree(
+                    key: InutixGuideAnchors.connectButton,
+                    child: _headerActionPill(
+                      tooltip: 'Dispositivos',
+                      onPressed: () => InutilConnectSheet.show(context),
+                      child: InutilIcon(
+                        InutilGlyph.devices,
+                        size: 16.5,
+                        color: colors.onSurface.withValues(alpha: 0.90),
+                      ),
+                    ),
+                  ),
+                  const SizedBox(width: 2),
+                  const _HomeToolsHubButton(),
+                  const SizedBox(width: 2),
+                  KeyedSubtree(
+                    key: InutixGuideAnchors.accountButton,
+                    child: _headerActionPill(
+                      key: const ValueKey('home-themes-studio-button'),
+                      tooltip: strings.choose(
+                        'Temas, formas y efectos',
+                        'Themes, shapes & effects',
+                      ),
+                      onPressed: () => showInutixMiniPlayerStudioSheet(context),
+                      child: Icon(
+                        Icons.palette_outlined,
+                        size: 16.5,
+                        color: colors.onSurface.withValues(alpha: 0.90),
+                      ),
+                    ),
+                  ),
+                ],
               ),
             ),
           ],

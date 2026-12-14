@@ -254,6 +254,71 @@ class _MobileAudioOutputSheetState
                   ),
                 ),
               ),
+          if (!_loading &&
+              (_state.spatialSupported || _state.dolbyAtmosOutputSupported)) ...[
+            const SizedBox(height: 6),
+            Container(
+              key: const ValueKey('audio-output-spatial-status'),
+              padding: const EdgeInsets.symmetric(horizontal: 13, vertical: 10),
+              decoration: BoxDecoration(
+                color: _state.spatialActive
+                    ? colors.primary.withValues(alpha: 0.12)
+                    : colors.surfaceContainerLow.withValues(alpha: 0.9),
+                borderRadius: BorderRadius.circular(14),
+                border: Border.all(
+                  color: _state.spatialActive
+                      ? colors.primary.withValues(alpha: 0.4)
+                      : colors.outlineVariant.withValues(alpha: 0.35),
+                ),
+              ),
+              child: Row(
+                children: [
+                  Icon(
+                    Icons.spatial_audio_rounded,
+                    size: 19,
+                    color: _state.spatialActive
+                        ? colors.primary
+                        : colors.onSurfaceVariant,
+                  ),
+                  const SizedBox(width: 10),
+                  Expanded(
+                    child: Column(
+                      crossAxisAlignment: CrossAxisAlignment.start,
+                      mainAxisSize: MainAxisSize.min,
+                      children: [
+                        Text(
+                          _state.dolbyAtmosOutputSupported
+                              ? 'Dolby Atmos · Audio espacial (hardware)'
+                              : 'Audio espacial Android (Spatializer)',
+                          maxLines: 1,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.labelLarge?.copyWith(
+                            fontWeight: FontWeight.w700,
+                            color: colors.onSurface,
+                          ),
+                        ),
+                        const SizedBox(height: 1),
+                        Text(
+                          _state.spatialActive
+                              ? (_state.headTrackerAvailable
+                                    ? 'Activo en esta salida · Seguimiento de cabeza listo'
+                                    : 'Activo en esta salida de audio')
+                              : (_state.spatialEnabled
+                                    ? 'Habilitado en el sistema (conecta audífonos compatibles)'
+                                    : 'Compatible con este equipo (actívalo en Ajustes de sonido)'),
+                          maxLines: 2,
+                          overflow: TextOverflow.ellipsis,
+                          style: theme.textTheme.bodySmall?.copyWith(
+                            color: colors.onSurfaceVariant,
+                          ),
+                        ),
+                      ],
+                    ),
+                  ),
+                ],
+              ),
+            ),
+          ],
           if (!_loading && _state.volumeAdjustable) ...[
             const SizedBox(height: 8),
             Row(
