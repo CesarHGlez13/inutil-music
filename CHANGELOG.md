@@ -1,5 +1,12 @@
 # Changelog
 
+## 2.6.7+10474 — 2026-12-13
+- Nuevas interfaces completas de la app: ahora puedes elegir entre 4 estilos con vista previa en vivo desde el botón de paleta en Inicio o en Ajustes → Apariencia → Interfaz de la app (Inutix Music, Glass con Modo Claro y Oscuro completos, Studio OLED minimalista y Wave con reproductor dual Canción / Video).
+- Nueva sección Lossless FLAC gratis: escucha emisoras en calidad FLAC y explora grabaciones públicas en alta resolución directamente desde Inicio, Studio y Radio, además de detección automática de calidad en tus archivos locales.
+- App mucho más ligera y rápida: descarga más liviana, arranque más veloz y menor consumo de memoria en segundo plano.
+- Reproducción más estable: transiciones más fluidas al cambiar entre Wi-Fi y datos móviles e inicio más rápido al reproducir cualquier pista.
+- Mejoras de uso diario: botón directo de favoritos en el reproductor, letras sincronizadas más legibles sobre portadas claras, exploración renovada por categorías, tutorial actualizado y respaldo en la nube de tu foto de perfil.
+
 ## 2.6.6+10473 — 2026-12-07
 - Efectos visuales de temporada garantizados en todos los teléfonos: la nieve y las animaciones festivas de la barra superior y el reproductor ahora se muestran correctamente sin cambiar ajustes del sistema.
 - Reproductor a pantalla completa renovado con portadas más nítidas en alta definición, fondos animados Canvas en más canciones y transiciones instantáneas sin parpadeos.
