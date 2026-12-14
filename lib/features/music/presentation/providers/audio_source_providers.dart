@@ -84,6 +84,7 @@ final audioSourceUpgradeLookupProvider = Provider<AudioSourceUpgradeLookup>((
     if (jioHit != null && jioHit.isUsable) return jioHit;
     if (shouldContinue != null && !shouldContinue()) return null;
     if (!PlaybackNetworkPressure.instance.preferSuperiorQuality) return null;
+    if (!hifi.hasConfiguredInstances) return null;
     try {
       final hifiHit = await hifi.resolveWhileCurrent(
         track,

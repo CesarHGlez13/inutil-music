@@ -113,19 +113,18 @@ void main() {
       final childB = _FakeResettableResolver(
         urlBuilder: (n) => 'https://cdn.example.com/b-$n.m4a',
       );
+      const testSeeds = <String>[
+        'https://hifi-a.example.test',
+        'https://hifi-b.example.test',
+      ];
       final hifi = HiFiMultiInstanceAudioResolver(
         preferLowBitrate: () => false,
         preferHighQuality: () => true,
+        seedInstances: testSeeds,
         enableRemoteRegistryRefresh: false,
       );
-      hifi.recordTestFailure(
-        HiFiMultiInstanceAudioResolver.defaultSeedInstances.first,
-        immediateTrip: true,
-      );
-      expect(
-        hifi.healthyInstanceCount,
-        lessThan(HiFiMultiInstanceAudioResolver.defaultSeedInstances.length),
-      );
+      hifi.recordTestFailure(testSeeds.first, immediateTrip: true);
+      expect(hifi.healthyInstanceCount, lessThan(testSeeds.length));
 
       final fallback = FallbackAudioResolver(
         [childA, childB, hifi],
@@ -144,10 +143,7 @@ void main() {
       expect(fallback.isTierCircuitOpen(0), isFalse);
       expect(childA.resetCalls, 1);
       expect(childB.resetCalls, 1);
-      expect(
-        hifi.healthyInstanceCount,
-        HiFiMultiInstanceAudioResolver.defaultSeedInstances.length,
-      );
+      expect(hifi.healthyInstanceCount, testSeeds.length);
 
       await fallback.dispose();
     },

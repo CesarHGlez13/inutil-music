@@ -186,6 +186,29 @@ void main() {
       expect(resolver.healthyInstanceCount, 2);
       await resolver.dispose();
     });
+
+    test('fails fast in 0ms when dead default seed instances are pruned', () async {
+      expect(HiFiMultiInstanceAudioResolver.defaultSeedInstances, isEmpty);
+      final resolver = HiFiMultiInstanceAudioResolver(
+        preferLowBitrate: () => false,
+        preferHighQuality: () => true,
+      );
+      expect(resolver.healthyInstanceCount, 0);
+      const track = TrackInfo(
+        id: 'ff1',
+        title: 'Get Lucky',
+        artist: 'Daft Punk',
+        url: 'https://music.youtube.com/watch?v=5NV6Rdv1a3I',
+      );
+      final sw = Stopwatch()..start();
+      await expectLater(
+        resolver.resolve(track),
+        throwsA(isA<AudioStreamResolverException>()),
+      );
+      sw.stop();
+      expect(sw.elapsedMilliseconds, lessThan(200));
+      await resolver.dispose();
+    });
   });
 
   group('FallbackAudioResolver source preservation', () {

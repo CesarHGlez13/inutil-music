@@ -21,7 +21,7 @@ class HiFiMultiInstanceAudioResolver
     required this.preferHighQuality,
     List<String>? seedInstances,
     DateTime Function()? now,
-    this.enableRemoteRegistryRefresh = true,
+    this.enableRemoteRegistryRefresh = false,
   }) : _now = now ?? DateTime.now {
     final seeds = seedInstances ?? defaultSeedInstances;
     for (final raw in seeds) {
@@ -32,20 +32,11 @@ class HiFiMultiInstanceAudioResolver
     }
   }
 
-  static const List<String> defaultSeedInstances = <String>[
-    'https://api.monochrome.tf',
-    'https://eu-central.monochrome.tf',
-    'https://us-west.monochrome.tf',
-    'https://arran.monochrome.tf',
-    'https://triton.squid.wtf',
-    'https://wolf.qqdl.site',
-    'https://maus.qqdl.site',
-    'https://vogel.qqdl.site',
-    'https://katze.qqdl.site',
-    'https://hund.qqdl.site',
-    'https://tidal.kinoplus.online',
-    'https://monochrome-api.samidy.com',
-  ];
+  /// Previously held 12 public Monochrome / qqdl community mirrors, all of
+  /// which are now offline (NXDOMAIN / broken TLS / closed SPA). Kept empty
+  /// so default setups fail-fast in 0 ms without wasting DNS/TLS timeouts;
+  /// callers with custom private endpoints can inject them via [seedInstances].
+  static const List<String> defaultSeedInstances = <String>[];
 
   static final Uri _remoteRegistryUri = Uri.https(
     'raw.githubusercontent.com',
@@ -81,6 +72,9 @@ class HiFiMultiInstanceAudioResolver
       ..idleTimeout = const Duration(seconds: 20)
       ..userAgent = 'Mozilla/5.0 (Linux; Android 14) InutixAudio/2.6';
   }
+
+  /// True when at least one HiFi backend endpoint has been configured.
+  bool get hasConfiguredInstances => _instances.isNotEmpty;
 
   @override
   Future<AudioStreamResolution> resolve(TrackInfo track) =>

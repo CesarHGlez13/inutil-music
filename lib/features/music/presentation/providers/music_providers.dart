@@ -50,7 +50,6 @@ import '../../../../services/audio_sources/audio_format_details.dart';
 import '../../../../services/video_preview/video_preview_resolver.dart';
 import '../../../../services/live/tiktok_live_command_service.dart';
 import '../../../../services/downloader/fallback_audio_resolver.dart';
-import '../../../../services/hifi/hifi_multi_instance_audio_resolver.dart';
 import '../../../../services/jiosaavn/jiosaavn_audio_resolver.dart';
 import '../../../../services/lyrics/lyrics_service.dart';
 import '../../../../services/search/secondary_catalog_search_service.dart';
@@ -1757,10 +1756,6 @@ final audioStreamResolverProvider = Provider<AudioStreamResolver>((ref) {
     preferLowBitrate: preferLowBitrate,
     preferHighQuality: preferHighQuality,
   );
-  final hifiTier = HiFiMultiInstanceAudioResolver(
-    preferLowBitrate: preferLowBitrate,
-    preferHighQuality: preferHighQuality,
-  );
   final soundCloudFallback = SoundCloudAudioResolver(
     preferLowBitrate: preferLowBitrate,
   );
@@ -1769,7 +1764,6 @@ final audioStreamResolverProvider = Provider<AudioStreamResolver>((ref) {
     [
       primary,
       jioFallback,
-      hifiTier,
       soundCloudFallback,
     ],
     isAuthorized: () =>
