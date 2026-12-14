@@ -4,6 +4,7 @@ import 'dart:io';
 
 import 'package:flutter/foundation.dart';
 import 'package:http/http.dart' as http;
+import 'package:http/io_client.dart';
 
 import 'firebase_auth_service.dart';
 import 'firebase_config.dart';
@@ -32,6 +33,35 @@ class InutilFirestoreService {
   static final InutilFirestoreService instance = InutilFirestoreService._();
 
   final InutilAuthService _auth = InutilAuthService.instance;
+
+  HttpClient? _ioHttpClient;
+  IOClient? _httpClient;
+
+  /// Shared bounded keep-alive HTTP client so rapid track changes / sync ticks
+  /// reuse 1–2 connections instead of opening dozens of cold TCP+TLS sockets
+  /// that saturate cellular LTE uplinks and trigger carrier CGNAT SYN drops.
+  http.Client get _client {
+    final existing = _httpClient;
+    if (existing != null) return existing;
+    final io = HttpClient()
+      ..connectionTimeout = const Duration(seconds: 5)
+      ..idleTimeout = const Duration(seconds: 15)
+      ..maxConnectionsPerHost = 2;
+    _ioHttpClient = io;
+    final created = IOClient(io);
+    _httpClient = created;
+    return created;
+  }
+
+  /// Drops zombie keep-alive sockets after a Wi-Fi <-> Mobile Data handoff.
+  void resetHttpClient() {
+    final staleIo = _ioHttpClient;
+    final staleClient = _httpClient;
+    _ioHttpClient = null;
+    _httpClient = null;
+    staleClient?.close();
+    staleIo?.close(force: true);
+  }
 
   // Passive NTP-style server clock calibration derived from Firestore REST
   // responses (microsecond `updateTime` on writes and HTTP `Date` header on
@@ -421,7 +451,7 @@ class InutilFirestoreService {
       label: path,
       urlBuilder: () => Uri.parse('${_baseUrlForPath(path)}/$path'),
       send: (url) =>
-          http.get(url, headers: _headers()).timeout(const Duration(seconds: 8)),
+          _client.get(url, headers: _headers()).timeout(const Duration(seconds: 8)),
     );
     final receivedAtMs = DateTime.now().millisecondsSinceEpoch;
     _recordServerClockFromResponse(
@@ -453,7 +483,7 @@ class InutilFirestoreService {
       return null;
     }
     final url = Uri.parse('${FirebaseConfig.directFirestoreBaseUrl}/$path');
-    final response = await http
+    final response = await _client
         .get(url, headers: _headers())
         .timeout(const Duration(seconds: 8));
     if (response.statusCode == 404) return null;
@@ -495,7 +525,7 @@ class InutilFirestoreService {
     final response = await _sendWithRelayFallback(
       label: 'PATCH $path',
       urlBuilder: () => buildPatchUri(path, data.keys, merge: merge),
-      send: (url) => http
+      send: (url) => _client
           .patch(url, headers: _headers(), body: body)
           .timeout(const Duration(seconds: 8)),
     );
@@ -525,7 +555,7 @@ class InutilFirestoreService {
     final response = await _sendWithRelayFallback(
       label: 'DELETE $path',
       urlBuilder: () => Uri.parse('${_baseUrlForPath(path)}/$path'),
-      send: (url) => http
+      send: (url) => _client
           .delete(url, headers: _headers())
           .timeout(const Duration(seconds: 8)),
     );
@@ -547,7 +577,7 @@ class InutilFirestoreService {
     return _sendWithRelayFallback(
       label: 'POST $path',
       urlBuilder: () => Uri.parse('${_baseUrlForPath(path)}/$path'),
-      send: (url) => http
+      send: (url) => _client
           .post(url, headers: _headers(), body: jsonBody)
           .timeout(const Duration(seconds: 8)),
     );
@@ -570,7 +600,7 @@ class InutilFirestoreService {
       urlBuilder: () => Uri.parse(
         '${FirebaseConfig.firestoreBaseUrl}/$path?pageSize=$pageSize',
       ),
-      send: (url) => http
+      send: (url) => _client
           .get(url, headers: _headers())
           .timeout(const Duration(seconds: 5)),
     );
@@ -683,7 +713,7 @@ class InutilFirestoreService {
         label: 'LIST users',
         urlBuilder: () =>
             Uri.parse('${FirebaseConfig.firestoreBaseUrl}/users?pageSize=100'),
-        send: (url) => http
+        send: (url) => _client
             .get(url, headers: _headers())
             .timeout(const Duration(seconds: 4)),
       );

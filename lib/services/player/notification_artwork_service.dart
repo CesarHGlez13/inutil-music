@@ -86,9 +86,24 @@ class NotificationArtworkService {
   final String _sessionToken = _randomToken();
 
   HttpServer? _server;
+  HttpClient? _httpClient;
   Future<void>? _initialization;
   bool _disposed = false;
   int _activeWork = 0;
+
+  HttpClient _sharedHttpClient() {
+    return _httpClient ??= (HttpClient()
+      ..connectionTimeout = sourceIdleTimeout
+      ..idleTimeout = const Duration(seconds: 15)
+      ..maxConnectionsPerHost = 2);
+  }
+
+  /// Drops cached keep-alive sockets after a live Wi-Fi <-> Mobile handoff.
+  void resetHttpClient() {
+    final existing = _httpClient;
+    _httpClient = null;
+    existing?.close(force: true);
+  }
 
   /// Starts the optional loopback endpoint.
   ///
@@ -143,6 +158,7 @@ class NotificationArtworkService {
     _disposed = true;
     _sources.clear();
     _inFlight.clear();
+    resetHttpClient();
     final server = _server;
     _server = null;
     if (server != null) {
@@ -428,47 +444,43 @@ class NotificationArtworkService {
         // Missing/stale display-cache files must not prevent network fallback.
       }
     }
-    final client = HttpClient()..connectionTimeout = sourceIdleTimeout;
-    try {
-      for (final candidate in candidates) {
-        if (_disposed) return null;
-        final uri = Uri.tryParse(candidate);
-        if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+    final client = _sharedHttpClient();
+    for (final candidate in candidates) {
+      if (_disposed) return null;
+      final uri = Uri.tryParse(candidate);
+      if (uri == null || (uri.scheme != 'http' && uri.scheme != 'https')) {
+        continue;
+      }
+      try {
+        final request = await client.getUrl(uri).timeout(sourceIdleTimeout);
+        request.headers
+          ..set(
+            HttpHeaders.userAgentHeader,
+            'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36',
+          )
+          ..set(HttpHeaders.acceptHeader, 'image/*,*/*;q=0.8');
+        final response = await request.close().timeout(sourceIdleTimeout);
+        if (response.statusCode < 200 || response.statusCode >= 300) {
+          await response.drain<void>().timeout(sourceIdleTimeout);
           continue;
         }
-        try {
-          final request = await client.getUrl(uri).timeout(sourceIdleTimeout);
-          request.headers
-            ..set(
-              HttpHeaders.userAgentHeader,
-              'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36',
-            )
-            ..set(HttpHeaders.acceptHeader, 'image/*,*/*;q=0.8');
-          final response = await request.close().timeout(sourceIdleTimeout);
-          if (response.statusCode < 200 || response.statusCode >= 300) {
-            await response.drain<void>().timeout(sourceIdleTimeout);
-            continue;
-          }
-          final bytes = await collectBoundedByteStream(
-            response,
-            maximumBytes: maximumSourceBytes,
-            declaredLength: response.contentLength < 0
-                ? null
-                : response.contentLength,
-            idleTimeout: sourceIdleTimeout,
-            totalTimeout: sourceTotalTimeout,
-          );
-          if (bytes.isNotEmpty) {
-            return (bytes: Uint8List.fromList(bytes), fromSharedCache: false);
-          }
-        } catch (_) {
-          // Try the next stable YouTube artwork variant when available.
+        final bytes = await collectBoundedByteStream(
+          response,
+          maximumBytes: maximumSourceBytes,
+          declaredLength: response.contentLength < 0
+              ? null
+              : response.contentLength,
+          idleTimeout: sourceIdleTimeout,
+          totalTimeout: sourceTotalTimeout,
+        );
+        if (bytes.isNotEmpty) {
+          return (bytes: Uint8List.fromList(bytes), fromSharedCache: false);
         }
+      } catch (_) {
+        // Try the next stable YouTube artwork variant when available.
       }
-      return null;
-    } finally {
-      client.close(force: true);
     }
+    return null;
   }
 
   Future<void> _trimCache(File protectedFile) async {

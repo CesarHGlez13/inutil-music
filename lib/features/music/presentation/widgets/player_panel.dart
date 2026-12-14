@@ -503,7 +503,11 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     required PlayerVisualEngineKind engineKind,
     required bool allowUncachedVideoLookup,
   }) {
-    if (AppPlatform.isFlutterTest || lookaheadEntries.isEmpty) return;
+    if (AppPlatform.isFlutterTest ||
+        lookaheadEntries.isEmpty ||
+        PlaybackNetworkPressure.instance.isMobileData) {
+      return;
+    }
     final key =
         '${lookaheadEntries.map((e) => e.id).join(',')}|${engineKind.name}';
     if (_lastPrefetchedNextVisualKey == key) return;
@@ -1153,6 +1157,8 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     if (!AppPlatform.isFlutterTest &&
         visualActive &&
         snapshot.status == PlayerStatus.playing &&
+        (!PlaybackNetworkPressure.instance.isMobileData ||
+            snapshot.position >= const Duration(seconds: 4)) &&
         (snapshot.title ?? '').trim().isNotEmpty &&
         (snapshot.artist ?? '').trim().isNotEmpty) {
       final trackTitle = snapshot.title!.trim();

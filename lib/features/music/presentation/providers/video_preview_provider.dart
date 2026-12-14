@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/platform/app_platform.dart';
+import '../../../../services/player/playback_network_pressure.dart';
 import '../../../../services/video_preview/video_preview_resolver.dart';
 import '../../../../services/youtube_music/innertube_search_service.dart';
 import 'music_providers.dart';
@@ -29,12 +31,38 @@ final trackVideoPreviewProvider = FutureProvider.autoDispose
       final artist = request.artist.trim();
       final videoId = request.videoId?.trim();
       if (title.isEmpty || artist.isEmpty) return null;
-      final link = ref.keepAlive();
-      final timer = Timer(const Duration(minutes: 5), link.close);
-      ref.onDispose(timer.cancel);
-      return ref
-          .read(videoPreviewResolverProvider)
-          .resolveForTrack(title: title, artist: artist, videoId: videoId);
+      final resolver = ref.read(videoPreviewResolverProvider);
+      final cached = resolver.peekCachedForTrack(title: title, artist: artist);
+      if (cached.known) return cached.clip;
+
+      // On cellular data, avoid firing uncached video-preview InnerTube lookups
+      // (or locking keepAlive) while the user is rapidly skipping tracks.
+      if (!AppPlatform.isFlutterTest &&
+          PlaybackNetworkPressure.instance.isMobileData) {
+        final settle = Completer<void>();
+        final settleTimer = Timer(const Duration(milliseconds: 1500), () {
+          if (!settle.isCompleted) settle.complete();
+        });
+        ref.onDispose(() {
+          settleTimer.cancel();
+          if (!settle.isCompleted) settle.complete();
+        });
+        await settle.future;
+        if (!ref.mounted) return null;
+      }
+
+      final clip = await resolver.resolveForTrack(
+        title: title,
+        artist: artist,
+        videoId: videoId,
+      );
+      if (!ref.mounted) return clip;
+      if (clip != null) {
+        final link = ref.keepAlive();
+        final timer = Timer(const Duration(minutes: 5), link.close);
+        ref.onDispose(timer.cancel);
+      }
+      return clip;
     });
 
 /// YouTube-first official music video candidates for Wave's real

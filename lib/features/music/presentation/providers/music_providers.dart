@@ -18,6 +18,7 @@ import 'package:uuid/uuid.dart';
 
 import '../../../../core/errors/app_exception.dart';
 import '../../../../core/firebase/firebase_auth_service.dart';
+import '../../../../core/firebase/firebase_firestore_service.dart';
 import '../../../../core/security/inutix_security_guard.dart';
 import '../../../../core/firebase/firebase_playback_sync_service.dart';
 import '../../../../core/firebase/firebase_sync_providers.dart';
@@ -67,6 +68,7 @@ import '../../../../services/media_session/desktop_media_session_binding.dart';
 import '../../../../services/media_session/desktop_media_session_factory.dart';
 import '../../../../services/player/just_audio_player_service.dart';
 import '../../../../services/player/media_kit_player_service.dart';
+import '../../../../services/player/notification_artwork_service.dart';
 import '../../../../services/player/playback_network_pressure.dart';
 import '../../../../services/player/player_service.dart';
 import '../../../../services/recommendations/recommendations.dart';
@@ -746,6 +748,21 @@ final lyricsProvider = FutureProvider.autoDispose
     .family<LyricsDocument?, LyricsLookup>((ref, lookup) async {
       await ref.watch(_lyricsProviderConfiguration);
       if (!ref.mounted) return null;
+      // On cellular data, wait briefly before firing external lyrics API calls
+      // so rapid consecutive track skips don't flood the carrier uplink.
+      if (!AppPlatform.isFlutterTest &&
+          PlaybackNetworkPressure.instance.isMobileData) {
+        final settle = Completer<void>();
+        final settleTimer = Timer(const Duration(milliseconds: 1200), () {
+          if (!settle.isCompleted) settle.complete();
+        });
+        ref.onDispose(() {
+          settleTimer.cancel();
+          if (!settle.isCompleted) settle.complete();
+        });
+        await settle.future;
+        if (!ref.mounted) return null;
+      }
       return ref.watch(lyricsServiceProvider).findLyrics(lookup);
     }, retry: (_, _) => null);
 

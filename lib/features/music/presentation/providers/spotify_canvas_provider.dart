@@ -2,6 +2,8 @@ import 'dart:async';
 
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/platform/app_platform.dart';
+import '../../../../services/player/playback_network_pressure.dart';
 import '../../../../services/spotify_canvas/spotify_canvas_resolver.dart';
 import 'smart_cache_provider.dart';
 import 'taste_profile_provider.dart';
@@ -28,8 +30,8 @@ final spotifyCanvasUrlProvider = FutureProvider.autoDispose
         if (!ref.mounted) return null;
       }
 
-      // 1. Try local Smart Cache first via SpotifyCanvasResolver, then private
-      //    Inutix Media Vault (`canvas` blob), preserving zero-latency offline hits.
+      // 1. Try local Smart Cache first via SpotifyCanvasResolver, then cached
+      //    Inutix Media Vault (`canvas` blob), preserving zero-latency hits.
       final resolver = ref.read(spotifyCanvasResolverProvider);
       final localPeek = resolver.peekCached(track);
       if (localPeek.known && localPeek.uri != null) {
@@ -37,6 +39,30 @@ final spotifyCanvasUrlProvider = FutureProvider.autoDispose
       }
 
       final vault = ref.read(inutixMediaVaultClientProvider);
+      final vaultPeek = vault.peekCached(
+        title: track.title,
+        artist: track.artist,
+      );
+      if (vaultPeek.entry?.canvas?.url != null) {
+        return vaultPeek.entry!.canvas!.url;
+      }
+
+      // On cellular data, wait briefly so rapid skips never fire Canvas /
+      // Media Vault HTTP requests for songs the user immediately skips past.
+      if (!AppPlatform.isFlutterTest &&
+          PlaybackNetworkPressure.instance.isMobileData) {
+        final settle = Completer<void>();
+        final settleTimer = Timer(const Duration(milliseconds: 1400), () {
+          if (!settle.isCompleted) settle.complete();
+        });
+        ref.onDispose(() {
+          settleTimer.cancel();
+          if (!settle.isCompleted) settle.complete();
+        });
+        await settle.future;
+        if (!ref.mounted) return null;
+      }
+
       try {
         final vaultEntry = await vault.resolveVisual(
           title: track.title,
@@ -46,6 +72,7 @@ final spotifyCanvasUrlProvider = FutureProvider.autoDispose
           return vaultEntry!.canvas!.url;
         }
       } catch (_) {}
+      if (!ref.mounted) return null;
 
       return resolver.resolve(track);
     });

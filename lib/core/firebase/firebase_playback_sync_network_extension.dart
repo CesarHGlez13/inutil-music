@@ -2,6 +2,7 @@ part of 'firebase_playback_sync_service.dart';
 
 extension _InutilPlaybackSyncNetworkExtension on InutilPlaybackSyncService {
   Future<void> _announceUdp() async {
+    if (PlaybackNetworkPressure.instance.isMobileData) return;
     final socket = _udpSocket;
     if (socket == null) return;
 
@@ -131,6 +132,14 @@ extension _InutilPlaybackSyncNetworkExtension on InutilPlaybackSyncService {
   Future<void> _performLanDiscovery() async {
     if (_auth.currentUser == null) return;
 
+    // On cellular data there is no local LAN to discover; probing 10.0.2.2 or
+    // sweeping a /24 subnet would fire 254–508 useless TCP SYN packets over
+    // carrier CGNAT and starve live audio streaming.
+    if (PlaybackNetworkPressure.instance.isMobileData) {
+      _pruneStalePeers();
+      return;
+    }
+
     // 1. Emulador de Android -> host de la máquina física (10.0.2.2).
     if (Platform.isAndroid) {
       unawaited(_probePeer('10.0.2.2', InutilPlaybackSyncService._defaultPort));
@@ -158,7 +167,19 @@ extension _InutilPlaybackSyncNetworkExtension on InutilPlaybackSyncService {
     _pruneStalePeers();
   }
 
+  static bool _isCellularOrTunnelInterfaceName(String name) {
+    final lower = name.toLowerCase();
+    return lower.startsWith('rmnet') ||
+        lower.startsWith('ccmni') ||
+        lower.startsWith('pdp') ||
+        lower.startsWith('wwan') ||
+        lower.startsWith('tun') ||
+        lower.startsWith('ppp') ||
+        lower.startsWith('clat');
+  }
+
   Future<void> _sweepLocalSubnets() async {
+    if (PlaybackNetworkPressure.instance.isMobileData) return;
     final subnets = <String>{};
     try {
       final interfaces = await NetworkInterface.list(
@@ -166,6 +187,7 @@ extension _InutilPlaybackSyncNetworkExtension on InutilPlaybackSyncService {
         includeLoopback: false,
       );
       for (final iface in interfaces) {
+        if (_isCellularOrTunnelInterfaceName(iface.name)) continue;
         for (final addr in iface.addresses) {
           final ip = addr.address;
           if (!ip.startsWith('192.168.') &&
@@ -180,8 +202,7 @@ extension _InutilPlaybackSyncNetworkExtension on InutilPlaybackSyncService {
     } catch (e) {
       debugPrint('InutilSync: no se pudieron listar subredes LAN: $e');
     }
-    // Red del emulador de Android.
-    subnets.add('10.0.2');
+    if (subnets.isEmpty) return;
 
     final client = HttpClient()
       ..connectionTimeout = const Duration(milliseconds: 250);
@@ -643,7 +664,9 @@ extension _InutilPlaybackSyncNetworkExtension on InutilPlaybackSyncService {
         // Probamos esa IP en segundo plano: si están en el mismo Wi-Fi, el
         // enlace sube a LAN directa (<50 ms y 0 lecturas/escrituras Firebase).
         final existingLan = _discoveredPeers[peer.deviceId];
-        if (existingLan == null || !InutilPlaybackSyncService.isPeerOnline(existingLan)) {
+        if (!PlaybackNetworkPressure.instance.isMobileData &&
+            (existingLan == null ||
+                !InutilPlaybackSyncService.isPeerOnline(existingLan))) {
           final hint = InutilPlaybackSyncService.extractProbeableLanEndpoint(doc);
           if (hint != null) {
             unawaited(_probePeer(hint.ip, hint.port));

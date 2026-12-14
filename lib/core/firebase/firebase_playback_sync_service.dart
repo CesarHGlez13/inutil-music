@@ -7,7 +7,9 @@ import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../constants/app_constants.dart';
+import '../platform/app_platform.dart';
 import '../utils/release_paths.dart';
+import '../../services/player/playback_network_pressure.dart';
 import 'firebase_auth_service.dart';
 import 'firebase_config.dart';
 import 'firebase_firestore_service.dart';
@@ -129,6 +131,10 @@ class InutilPlaybackSyncService extends ChangeNotifier {
   DateTime _lastPositionPushTime = DateTime.fromMillisecondsSinceEpoch(0);
   String _lastPushedTrackId = '';
   bool? _lastPushedIsPlaying;
+  Timer? _cloudPushDebounceTimer;
+  bool _cloudPushInFlight = false;
+  ({String uid, PlaybackSyncSession session, bool pushPresence})?
+  _pendingCloudPush;
   String _lastProcessedCommandId = '';
   RemotePlaybackCommandHandler? onRemoteCommandReceived;
 
@@ -994,6 +1000,9 @@ class InutilPlaybackSyncService extends ChangeNotifier {
     _cloudDevicesTimer = null;
     _cloudCommandsTimer?.cancel();
     _cloudCommandsTimer = null;
+    _cloudPushDebounceTimer?.cancel();
+    _cloudPushDebounceTimer = null;
+    _pendingCloudPush = null;
     // Aviso de apagado: la lista en nube del resto de equipos deja de mostrar
     // este dispositivo en vez de esperar a que caduque el heartbeat.
     unawaited(_publishPresence(online: false));
@@ -1901,25 +1910,79 @@ class InutilPlaybackSyncService extends ChangeNotifier {
     // nube; si no, el móvil apagado pisaría la sesión de la PC. Y mientras se
     // sepa que la nube no responde no se insiste: la LAN ya mantiene la
     // sincronía entre dispositivos de la misma casa.
-    if (uid != null && isCurrentDeviceActive && !_cloudBlocked) {
-      try {
-        final written = await _firestore.setDocument(
-          'users/$uid/playback_session/current',
-          session.toCloudJson(),
+    if (uid != null && uid.isNotEmpty && isCurrentDeviceActive && !_cloudBlocked) {
+      final shouldPushPresence = force || stateChanged;
+      if (!force && !AppPlatform.isFlutterTest) {
+        // Coalesce rapid track skips / buffering transitions so cellular
+        // uplinks never get flooded with overlapping PATCH queue uploads.
+        final settleDelay = PlaybackNetworkPressure.instance.isMobileData
+            ? const Duration(milliseconds: 2500)
+            : const Duration(milliseconds: 1200);
+        _cloudPushDebounceTimer?.cancel();
+        _cloudPushDebounceTimer = Timer(settleDelay, () {
+          _cloudPushDebounceTimer = null;
+          unawaited(
+            _enqueueCloudSessionPush(
+              uid: uid,
+              session: session,
+              pushPresence: shouldPushPresence,
+            ),
+          );
+        });
+      } else {
+        _cloudPushDebounceTimer?.cancel();
+        _cloudPushDebounceTimer = null;
+        await _enqueueCloudSessionPush(
+          uid: uid,
+          session: session,
+          pushPresence: shouldPushPresence,
         );
-        if (!written) {
+      }
+    } else if ((force || stateChanged) && uid != null && uid.isNotEmpty) {
+      unawaited(_publishPresence(force: true));
+    }
+  }
+
+  /// Serializes cloud playback session & presence PATCH writes so at most one
+  /// upload is in flight at any time; rapid skips coalesce into the latest
+  /// pending snapshot instead of stacking parallel TCP connections.
+  Future<void> _enqueueCloudSessionPush({
+    required String uid,
+    required PlaybackSyncSession session,
+    required bool pushPresence,
+  }) async {
+    _pendingCloudPush = (
+      uid: uid,
+      session: session,
+      pushPresence: pushPresence || (_pendingCloudPush?.pushPresence ?? false),
+    );
+    if (_cloudPushInFlight) return;
+    _cloudPushInFlight = true;
+    try {
+      while (_pendingCloudPush != null) {
+        final next = _pendingCloudPush!;
+        _pendingCloudPush = null;
+        if (!isCurrentDeviceActive || _cloudBlocked) continue;
+        try {
+          final written = await _firestore.setDocument(
+            'users/${next.uid}/playback_session/current',
+            next.session.toCloudJson(),
+          );
+          if (!written) {
+            _noteCloudUnavailable();
+          }
+        } catch (_) {
           _noteCloudUnavailable();
         }
-      } catch (_) {
-        _noteCloudUnavailable();
+        // La tarjeta de este equipo en la lista de dispositivos muestra lo que
+        // está sonando: se refresca cuando cambia algo visible (play, pause,
+        // canción nueva), no en cada tick de posición.
+        if (next.pushPresence && !_cloudBlocked && _pendingCloudPush == null) {
+          await _publishPresence(force: true);
+        }
       }
-    }
-
-    // La tarjeta de este equipo en la lista de dispositivos muestra lo que
-    // está sonando: se refresca cuando cambia algo visible (play, pause,
-    // canción nueva), no en cada tick de posición.
-    if ((force || stateChanged) && uid != null && uid.isNotEmpty) {
-      unawaited(_publishPresence(force: true));
+    } finally {
+      _cloudPushInFlight = false;
     }
   }
 

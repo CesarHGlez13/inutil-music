@@ -1,7 +1,31 @@
+import 'dart:async';
+
 import 'package:flutter_riverpod/flutter_riverpod.dart';
 
+import '../../../../core/platform/app_platform.dart';
 import '../../../../services/animated_artwork/apple_animated_artwork_resolver.dart';
+import '../../../../services/player/playback_network_pressure.dart';
 import 'taste_profile_provider.dart';
+
+Future<bool> _waitForMobileRapidSkipSettle(
+  Ref ref, {
+  Duration delay = const Duration(milliseconds: 1400),
+}) async {
+  if (AppPlatform.isFlutterTest ||
+      !PlaybackNetworkPressure.instance.isMobileData) {
+    return ref.mounted;
+  }
+  final ready = Completer<void>();
+  final timer = Timer(delay, () {
+    if (!ready.isCompleted) ready.complete();
+  });
+  ref.onDispose(() {
+    timer.cancel();
+    if (!ready.isCompleted) ready.complete();
+  });
+  await ready.future;
+  return ref.mounted;
+}
 
 /// Shared singleton [AppleAnimatedArtworkResolver] across PlayerPanel,
 /// HomeMiniCanvasShelf, and InutixSmartCache so all three share the exact same
@@ -32,9 +56,35 @@ typedef AppleHighResCoverQuery = ({String title, String artist});
 
 final appleAnimatedArtworkUrlProvider = FutureProvider.autoDispose
     .family<Uri?, AppleAnimatedArtworkQuery>((ref, query) async {
+      final vault = ref.read(inutixMediaVaultClientProvider);
+      final resolver = ref.read(appleAnimatedArtworkResolverProvider);
+      final track = AppleAnimatedArtworkTrack(
+        title: query.title,
+        artist: query.artist,
+        album: query.album,
+        duration: Duration.zero,
+        preferVertical: query.preferVertical,
+      );
+
+      // 0. Instant 0 ms synchronous cache hits never wait for cellular settle.
+      final cachedVault = vault.peekCached(
+        title: query.title,
+        artist: query.artist,
+        album: query.album,
+      );
+      final cachedVaultUrl = cachedVault.entry?.videoUrlForMode(
+        canvasMode: false,
+        animatedMode: true,
+      );
+      if (cachedVaultUrl != null) return cachedVaultUrl;
+
+      final localPeek = resolver.peekCached(track);
+      if (localPeek.known) return localPeek.url;
+
+      if (!await _waitForMobileRapidSkipSettle(ref)) return null;
+
       // 1. Private Inutix Media Vault first (supports track_key + album_key).
       //    Fast 0 ms no-op when unauthenticated or circuit-open.
-      final vault = ref.read(inutixMediaVaultClientProvider);
       try {
         final vaultEntry = await vault.resolveVisual(
           title: query.title,
@@ -47,19 +97,10 @@ final appleAnimatedArtworkUrlProvider = FutureProvider.autoDispose
         );
         if (vaultUrl != null) return vaultUrl;
       } catch (_) {}
+      if (!ref.mounted) return null;
 
       // 2. Fallback to live Apple Music animated artwork resolver (m8tec/boidu).
-      return ref
-          .read(appleAnimatedArtworkResolverProvider)
-          .resolve(
-            AppleAnimatedArtworkTrack(
-              title: query.title,
-              artist: query.artist,
-              album: query.album,
-              duration: Duration.zero,
-              preferVertical: query.preferVertical,
-            ),
-          );
+      return resolver.resolve(track);
     });
 
 /// Resolves an album's animated cover: queries Inutix Media Vault by
@@ -107,17 +148,20 @@ final appleHighResCoverUrlProvider = FutureProvider.autoDispose
       final vaultCover = cachedVault.entry?.bestCoverUrl?.toString();
       if (vaultCover != null && vaultCover.isNotEmpty) return vaultCover;
 
-      return ref
-          .read(appleAnimatedArtworkResolverProvider)
-          .resolveHighResCover(
-            AppleAnimatedArtworkTrack(
-              title: query.title,
-              artist: query.artist,
-              album: '',
-              duration: Duration.zero,
-              preferVertical: false,
-            ),
-          );
+      final resolver = ref.read(appleAnimatedArtworkResolverProvider);
+      final track = AppleAnimatedArtworkTrack(
+        title: query.title,
+        artist: query.artist,
+        album: '',
+        duration: Duration.zero,
+        preferVertical: false,
+      );
+      final localCoverPeek = resolver.peekCachedHighResCover(track);
+      if (localCoverPeek.known) return localCoverPeek.url;
+
+      if (!await _waitForMobileRapidSkipSettle(ref)) return null;
+
+      return resolver.resolveHighResCover(track);
     });
 
 /// Monotonic counter incremented whenever the user explicitly taps "Cargar"

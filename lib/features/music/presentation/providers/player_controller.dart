@@ -793,6 +793,9 @@ class PlayerController extends AsyncNotifier<PlayerSnapshot> {
       AppleAnimatedArtworkResolver.resetSharedHttpClient();
       SpotifyCanvasResolver.resetSharedHttpClient();
       InutixSmartCacheService.resetSharedHttpClient();
+      InutilFirestoreService.instance.resetHttpClient();
+      InutixMediaVaultClient.resetSharedHttpClient();
+      NotificationArtworkService.instance.resetHttpClient();
 
       // 3. Clear prefetched ExoPlayer items (resolved on the old IP).
       _remotePrefetch.invalidate();

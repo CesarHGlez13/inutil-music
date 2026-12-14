@@ -295,7 +295,14 @@ class InutixMediaVaultClient {
     return _sharedHttpClient ??= (HttpClient()
       ..connectionTimeout = const Duration(milliseconds: 1800)
       ..idleTimeout = const Duration(seconds: 20)
-      ..maxConnectionsPerHost = 4);
+      ..maxConnectionsPerHost = 2);
+  }
+
+  /// Drops keep-alive sockets after a live Wi-Fi <-> Mobile handoff.
+  static void resetSharedHttpClient() {
+    final existing = _sharedHttpClient;
+    _sharedHttpClient = null;
+    existing?.close(force: true);
   }
 
   /// Resolves active Media Vault hosts dynamically so builds without explicit
