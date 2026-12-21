@@ -132,14 +132,30 @@ void main() {
         expect(pressure.preferLowBandwidth, isTrue);
         expect(pressure.preferSuperiorQuality, isFalse);
 
-        // Cambio Wi-Fi -> Datos móviles -> paso limpio a standard tras recuperación
+        // Cambio Wi-Fi -> Datos móviles -> arranca conservador en `low`
+        // (<=76 kbps Opus) priorizando la pista sobre visuales y caché.
         pressure.reportHealthyPlayback();
         pressure.recordTransportChange(AudioNetworkKind.mobile);
         expect(pressure.isMobileData, isTrue);
+        expect(pressure.currentTier, AdaptiveAudioTier.low);
+        expect(pressure.adaptiveBitrateCapBps, 76000);
+        expect(pressure.shouldDeferHeavyVisuals, isTrue);
+        expect(pressure.shouldDeferBackgroundCache, isTrue);
+
+        // Un probe celular rápido sin throughput verificado NO sube de golpe
+        // a 160 kbps (evita bufferbloat en LTE con latencia engañosa).
+        pressure.recordObservedProbe(latency: const Duration(milliseconds: 220));
+        expect(pressure.currentTier, AdaptiveAudioTier.low);
+
+        // Solo throughput celular alto verificado (>=160 KB/s y <=350 ms)
+        // promueve a standard (160 kbps), manteniendo caché/visuales diferidos.
+        pressure.recordObservedProbe(
+          latency: const Duration(milliseconds: 200),
+          bytesPerSecond: 200 * 1024,
+        );
         expect(pressure.currentTier, AdaptiveAudioTier.standard);
         expect(pressure.adaptiveBitrateCapBps, 160000);
-        // En datos móviles se difieren descargas completas de caché de fondo
-        // para dedicar 100% del enlace LTE al audio activo y cambios de pista.
+        expect(pressure.shouldDeferHeavyVisuals, isTrue);
         expect(pressure.shouldDeferBackgroundCache, isTrue);
       },
     );

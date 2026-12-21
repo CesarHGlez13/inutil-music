@@ -183,7 +183,7 @@ extension _JustAudioCrossfadeAndDiagnostics on JustAudioPlayerService {
     await _resetCrossfadeState(restorePrimaryVolume: true);
   }
 
-  static const _deferredCrossfadeLeadWindow = Duration(seconds: 30);
+  static const _deferredCrossfadeLeadWindow = Duration(seconds: 12);
 
   bool _shouldDeferRemoteCrossfade(CrossfadePlaybackSource source) {
     if (source is! RemoteCrossfadePlaybackSource) return false;
@@ -192,10 +192,18 @@ extension _JustAudioCrossfadeAndDiagnostics on JustAudioPlayerService {
     if (!PlaybackNetworkPressure.instance.isMobileData) {
       return false;
     }
+    // Do not spin up a second ExoPlayer while the primary is already loading,
+    // low on buffer, or on a slow link: that doubles concurrent socket pressure.
+    final pressure = PlaybackNetworkPressure.instance;
+    if (pressure.isAudioLoading ||
+        pressure.isAudioBufferLow ||
+        pressure.isSlowNetwork) {
+      return true;
+    }
     final duration = _usableDuration(_snapshot.duration ?? _player.duration);
     final position = _player.position;
     if (duration == null) {
-      return position < const Duration(seconds: 15);
+      return position < const Duration(seconds: 10);
     }
     final triggerLead = _crossfadeDuration + _deferredCrossfadeLeadWindow;
     return (duration - position) > triggerLead;

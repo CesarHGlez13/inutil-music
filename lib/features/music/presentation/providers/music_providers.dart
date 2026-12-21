@@ -749,19 +749,38 @@ final lyricsProvider = FutureProvider.autoDispose
       await ref.watch(_lyricsProviderConfiguration);
       if (!ref.mounted) return null;
       // On cellular data, wait briefly before firing external lyrics API calls
-      // so rapid consecutive track skips don't flood the carrier uplink.
+      // so rapid consecutive track skips don't flood the carrier uplink, and
+      // yield while audio is actively loading or low on buffer so lyrics never
+      // compete with the audio stream.
       if (!AppPlatform.isFlutterTest &&
           PlaybackNetworkPressure.instance.isMobileData) {
-        final settle = Completer<void>();
-        final settleTimer = Timer(const Duration(milliseconds: 1200), () {
-          if (!settle.isCompleted) settle.complete();
-        });
-        ref.onDispose(() {
-          settleTimer.cancel();
-          if (!settle.isCompleted) settle.complete();
-        });
-        await settle.future;
-        if (!ref.mounted) return null;
+        Future<bool> waitCancellable(Duration duration) async {
+          final completer = Completer<void>();
+          final timer = Timer(duration, () {
+            if (!completer.isCompleted) completer.complete();
+          });
+          ref.onDispose(() {
+            timer.cancel();
+            if (!completer.isCompleted) completer.complete();
+          });
+          await completer.future;
+          return ref.mounted;
+        }
+
+        if (!await waitCancellable(const Duration(milliseconds: 1200))) {
+          return null;
+        }
+        final pressure = PlaybackNetworkPressure.instance;
+        for (var waits = 0;
+            waits < 5 && (pressure.isAudioLoading || pressure.isAudioBufferLow);
+            waits++) {
+          if (!await waitCancellable(const Duration(milliseconds: 500))) {
+            return null;
+          }
+        }
+        if (pressure.isAudioLoading || pressure.isAudioBufferLow) {
+          return null;
+        }
       }
       return ref.watch(lyricsServiceProvider).findLyrics(lookup);
     }, retry: (_, _) => null);

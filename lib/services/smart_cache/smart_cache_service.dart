@@ -645,8 +645,7 @@ class InutixSmartCacheService extends ChangeNotifier {
 
     // Phase 1 (Priority Medium-High): lightweight HD covers first, one by one.
     for (final item in batch) {
-      if (PlaybackNetworkPressure.instance.isAudioLoading ||
-          PlaybackNetworkPressure.instance.isSlowNetwork) {
+      if (PlaybackNetworkPressure.instance.shouldDeferBackgroundCache) {
         _lastLookaheadAnchorKey = null;
         return;
       }

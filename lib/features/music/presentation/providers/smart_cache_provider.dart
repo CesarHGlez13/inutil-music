@@ -99,7 +99,7 @@ final inutixSmartCacheProvider =
       String? scheduledAnchorId;
       if (!AppPlatform.isFlutterTest) {
         startupTimer = Timer(const Duration(seconds: 15), () {
-          if (!PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) {
+          if (!PlaybackNetworkPressure.instance.shouldDeferBackgroundCache) {
             unawaited(service.maybeRunBackgroundAutoPrefetch());
           }
         });
@@ -129,7 +129,7 @@ final inutixSmartCacheProvider =
 
           lookaheadTimer?.cancel();
           lookaheadTimer = Timer(const Duration(milliseconds: 4500), () {
-            if (PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals) {
+            if (PlaybackNetworkPressure.instance.shouldDeferBackgroundCache) {
               scheduledAnchorId = null;
               return;
             }

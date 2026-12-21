@@ -925,11 +925,29 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         snapshot.status != PlayerStatus.idle &&
         snapshot.status != PlayerStatus.failed &&
         AppPlatform.supportsRemoteArtworkVideo;
-    // Audio-first: while audio is still resolving/loading on production, keep
-    // all synchronous disk/RAM cache hits instant on Frame 0, but defer
-    // uncached remote Canvas/video URL network lookups until audio starts.
+    // Audio-first: while audio is still resolving/loading on production, or on
+    // mobile data/slow links unless the user explicitly tapped "Cargar" for
+    // this track, keep all synchronous disk/RAM cache hits instant on Frame 0
+    // (0 bytes of data) and skip uncached remote Canvas/video network lookups
+    // so 100% of cellular bandwidth stays dedicated to audio playback.
+    final userForcedVisualHere =
+        _forcedVisualTrackKey != null &&
+        _forcedVisualTrackKey ==
+            playbackVisualIdentity(
+              trackId: snapshot.trackId,
+              sourceUrl: snapshot.sourceUrl,
+              title: snapshot.title,
+              artist: snapshot.artist,
+              thumbnailUrl: rawArtworkSource,
+            );
+    final deferUncachedVideoOnNetwork =
+        !AppPlatform.isFlutterTest &&
+        !userForcedVisualHere &&
+        PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals;
     final allowUncachedVisualNetworkLookup =
-        AppPlatform.isFlutterTest || snapshot.status != PlayerStatus.loading;
+        AppPlatform.isFlutterTest ||
+        (snapshot.status != PlayerStatus.loading &&
+            !deferUncachedVideoOnNetwork);
     // Priority 1a (Canvas mode): Official Spotify Canvas (synchronous peek in
     // production so local trackCanvas hits OR unconfigured Vault misses resolve
     // on Frame 0 with zero 400ms wait).
@@ -1315,19 +1333,20 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         effectiveVideoSourceUrl,
         canonicalTrackKey: canonicalTrackKey,
       );
-      final slowNetwork =
+      final deferHeavyVisuals =
           !AppPlatform.isFlutterTest &&
-          PlaybackNetworkPressure.instance.isSlowNetwork;
+          !userForcedVisualHere &&
+          PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals;
       final audioBufferLow =
           !AppPlatform.isFlutterTest &&
           PlaybackNetworkPressure.instance.isAudioBufferLow;
       // Audio-first: while a song is still buffering/loading, building its
-      // initial 5s audio buffer, or on a detected slow link, never start a
-      // multi-MB uncached video download that would starve audio.
+      // initial 5s audio buffer, on mobile data, or on a detected slow link,
+      // never start a multi-MB uncached video download that would starve audio.
       // Already-cached videos still play instantly (0 bytes).
       final videoUrlForCache =
           (alreadyCachedVideo != null ||
-              (!audioStillLoading && !audioBufferLow && !slowNetwork))
+              (!audioStillLoading && !audioBufferLow && !deferHeavyVisuals))
           ? effectiveVideoSourceUrl
           : null;
       visualCache.activate(
@@ -1365,9 +1384,10 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
     // con 0 bytes. Para portadas animadas de Apple Music (fMP4 HLS con
     // tfdt=10s), esperar la copia local reparada (`tfdt=0s`) para arrancar a
     // 30 fps reales sin congelarse 10s.
-    final slowNetworkActive =
+    final deferHeavyVisualsNow =
         !AppPlatform.isFlutterTest &&
-        PlaybackNetworkPressure.instance.isSlowNetwork;
+        !userForcedVisualHere &&
+        PlaybackNetworkPressure.instance.shouldDeferHeavyVisuals;
     final audioLoadingNow =
         !AppPlatform.isFlutterTest && snapshot.status == PlayerStatus.loading;
     final audioBufferLowNow =
@@ -1377,16 +1397,16 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         visualCache.smartCache?.allowsUncachedPlaybackVideoOnCurrentNetwork ??
         true;
     final allowsUncachedVideoStream =
-        !slowNetworkActive &&
+        !deferHeavyVisualsNow &&
         !audioLoadingNow &&
         !audioBufferLowNow &&
         networkAllowsVideo;
     // Look-ahead prefetch runs only once the active audio stream has built a
-    // safe buffer (>=5s headroom) and is not loading/slow.
+    // safe buffer (>=5s headroom) and is not loading/mobile/slow.
     final prefetchAllowsUncachedVideo =
         !audioLoadingNow &&
         !audioBufferLowNow &&
-        !slowNetworkActive &&
+        !deferHeavyVisualsNow &&
         networkAllowsVideo;
     if (visualActive &&
         snapshot.status == PlayerStatus.playing &&
@@ -1470,7 +1490,7 @@ class _PlayerPanelState extends ConsumerState<PlayerPanel>
         visualActive &&
         isForcedVisualForTrack &&
         (audioLoadingNow || audioBufferLowNow) &&
-        !slowNetworkActive &&
+        !deferHeavyVisualsNow &&
         networkAllowsVideo &&
         cachedCanvasUrl == null &&
         (effectiveVideoSourceUrl != null || !allowUncachedVisualNetworkLookup);

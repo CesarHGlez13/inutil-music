@@ -77,8 +77,11 @@ void main() {
       pressure.recordTransportChange(AudioNetworkKind.mobile);
 
       expect(pressure.currentTransport, AudioNetworkKind.mobile);
-      expect(pressure.currentTier, AdaptiveAudioTier.standard);
-      expect(pressure.preferLowBandwidth, isFalse);
+      expect(pressure.currentTier, AdaptiveAudioTier.low);
+      expect(pressure.adaptiveBitrateCapBps, 76000);
+      expect(pressure.isSlowNetwork, isFalse);
+      expect(pressure.preferLowBandwidth, isTrue);
+      expect(pressure.shouldDeferHeavyVisuals, isTrue);
       expect(pressure.isRecentTransportHandoff, isTrue);
     },
   );

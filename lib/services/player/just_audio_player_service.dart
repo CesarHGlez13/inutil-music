@@ -68,18 +68,18 @@ class JustAudioPlayerService
   // also publishes it on errorStream after updating the playlist index, so it
   // cannot be attributed to the replacement song as a playback failure.
   static const _interruptedLoadErrorCode = 10000000;
+  // Fast initial start (500 ms) + resilient rebuffer recovery (1.5 s) paired
+  // with a tight 8 s–16 s cushion. Avoids multi-megabyte bursts that trigger
+  // LTE bufferbloat while keeping enough playback margin so single LTE jitter
+  // spikes (100–300 ms) never trigger false micro-pauses or rebuffer loops.
   static const _androidAudioLoadConfiguration = AudioLoadConfiguration(
     androidLoadControl: AndroidLoadControl(
-      // Fast initial start (500 ms) + snappy rebuffer recovery (1.5 s) paired
-      // with a balanced 15 s–30 s cushion. Avoids multi-megabyte 120 s bursts
-      // that trigger multi-second cellular LTE bufferbloat and starve DNS /
-      // InnerTube requests when switching tracks on mobile data.
-      minBufferDuration: Duration(seconds: 15),
-      maxBufferDuration: Duration(seconds: 30),
+      minBufferDuration: Duration(seconds: 8),
+      maxBufferDuration: Duration(seconds: 16),
       bufferForPlaybackDuration: Duration(milliseconds: 500),
       bufferForPlaybackAfterRebufferDuration: Duration(milliseconds: 1500),
       prioritizeTimeOverSizeThresholds: true,
-      backBufferDuration: Duration(seconds: 10),
+      backBufferDuration: Duration(seconds: 5),
     ),
     darwinLoadControl: DarwinLoadControl(
       automaticallyWaitsToMinimizeStalling: true,
@@ -565,14 +565,33 @@ class JustAudioPlayerService
     _bufferingStallGeneration = null;
   }
 
+  int _healthyMobileTracks = 0;
+  String? _lastHealthyMobileTrackKey;
+
   void _onRemotePlaybackReady() {
     _cancelBufferingStallWatchdog();
     final now = DateTime.now();
     _healthyPlaybackSince ??= now;
+    final pressure = PlaybackNetworkPressure.instance;
     if (now.difference(_healthyPlaybackSince!) >= const Duration(seconds: 25)) {
       _recentRebufferTimestamps.clear();
       _healthyPlaybackSince = now;
-      PlaybackNetworkPressure.instance.reportHealthyPlayback();
+      if (pressure.isMobileData &&
+          pressure.audioTier.value == AdaptiveAudioTier.low) {
+        // Promote low (76 kbps) -> standard (160 kbps) on cellular only after
+        // 3 distinct consecutive tracks sustain >=25 s of stall-free playback.
+        final trackKey = _snapshot.queueEntryId ?? _snapshot.trackId;
+        if (trackKey != null && trackKey != _lastHealthyMobileTrackKey) {
+          _lastHealthyMobileTrackKey = trackKey;
+          _healthyMobileTracks++;
+          if (_healthyMobileTracks >= 3) {
+            _healthyMobileTracks = 0;
+            pressure.reportHealthyPlayback();
+          }
+        }
+      } else {
+        pressure.reportHealthyPlayback();
+      }
     }
   }
 
@@ -583,12 +602,17 @@ class JustAudioPlayerService
       return;
     }
     _healthyPlaybackSince = null;
+    _healthyMobileTracks = 0;
+    _lastHealthyMobileTrackKey = null;
     final now = DateTime.now();
     _recentRebufferTimestamps.removeWhere(
       (ts) => now.difference(ts) > const Duration(seconds: 30),
     );
     _recentRebufferTimestamps.add(now);
-    if (_recentRebufferTimestamps.length >= 2) {
+    // On mobile data react immediately on the first rebuffer so audio steps
+    // down to survival (<=54 kbps Opus) before the user hits repeated pauses.
+    if (PlaybackNetworkPressure.instance.isMobileData ||
+        _recentRebufferTimestamps.length >= 2) {
       PlaybackNetworkPressure.instance.reportPlaybackStall();
     }
     _armBufferingStallWatchdog(player, generation, allowOneSlowGrace: true);

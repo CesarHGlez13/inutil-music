@@ -102,8 +102,13 @@ class PlaybackNetworkPressure {
 
   /// True when uncached background video/Canvas downloads or heavy probes
   /// should yield bandwidth to keep audio smooth and startup fast.
+  /// On cellular data we always prioritize the active audio stream over
+  /// uncached multi-MB videos (already-cached videos still play in 0 bytes).
   bool get shouldDeferHeavyVisuals =>
-      preferLowBandwidth || audioLoading.value || audioBufferLow.value;
+      preferLowBandwidth ||
+      audioLoading.value ||
+      audioBufferLow.value ||
+      isMobileData;
 
   /// True when background Smart Cache disk downloads must pause so 100% of
   /// constrained or cellular bandwidth goes to active ExoPlayer playback.
@@ -169,12 +174,16 @@ class PlaybackNetworkPressure {
 
     if (nextKind == AudioNetworkKind.mobile) {
       // Wi-Fi -> Mobile (direct or via brief OS handoff): clear any false
-      // stall latch triggered by dying Wi-Fi sockets and step smoothly to
-      // `standard` (128-160 kbps) instead of getting trapped in `survival`.
+      // stall latch triggered by dying Wi-Fi sockets and start at `low`
+      // (76 kbps) instead of `standard` (160 kbps). LTE uplink on Movistar MX
+      // saturates at ~200 kbps; starting at 160 kbps leaves almost no headroom
+      // for TLS handshakes, Firestore PATCHes and cover art requests, causing
+      // bufferbloat and playback stalls on the first track. Promotion to
+      // `standard` only happens after 3 consecutive healthy tracks.
       _lowBandwidthHoldUntil = null;
       _recentStallTimestamps.clear();
       _setSlowFlag(false);
-      _setTier(AdaptiveAudioTier.standard);
+      _setTier(AdaptiveAudioTier.low);
     }
   }
 
@@ -235,7 +244,19 @@ class PlaybackNetworkPressure {
       return;
     }
 
-    // Healthy standard link (normal mobile data or moderate Wi-Fi)
+    // Proven fast cellular link: unlock standard quality (160 kbps) only when
+    // both latency and measured throughput are healthy.
+    if (_transport == AudioNetworkKind.mobile) {
+      final isFastCellular =
+          emaMs <= 350 && emaKBps != null && emaKBps >= 160.0;
+      if (isFastCellular) {
+        _setSlowFlag(false);
+        _setTier(AdaptiveAudioTier.standard);
+      }
+      return;
+    }
+
+    // Healthy standard link (moderate Wi-Fi or unknown transport)
     if (emaMs <= 650 && (emaKBps == null || emaKBps >= 70.0)) {
       _setSlowFlag(false);
       _setTier(AdaptiveAudioTier.standard);

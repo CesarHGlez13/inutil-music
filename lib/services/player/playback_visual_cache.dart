@@ -605,8 +605,18 @@ class PlaybackVisualCache extends ChangeNotifier {
       }
       // Only try renditions sharper than the cached preview. Do not perform
       // background work for older songs, and keep the preview visible if the
-      // network is slow, a higher rendition is missing, or a transfer fails.
-      final attempts = cachedIndex ?? candidates.length;
+      // network is slow, on mobile data, audio is loading/low-buffer, or a
+      // transfer fails.
+      final pressure = PlaybackNetworkPressure.instance;
+      final skipHigherCoverUpgrade =
+          cachedIndex != null &&
+          (pressure.isAudioLoading ||
+              pressure.isAudioBufferLow ||
+              pressure.isMobileData ||
+              pressure.preferLowBandwidth);
+      final attempts = skipHigherCoverUpgrade
+          ? 0
+          : (cachedIndex ?? candidates.length);
       for (var index = 0; index < attempts; index++) {
         if (transfer.cancelled) break;
         final uri = Uri.tryParse(candidates[index]);
@@ -757,8 +767,8 @@ class PlaybackVisualCache extends ChangeNotifier {
         // Canvas fluid on slow Wi-Fi / mobile data: by the time the next track
         // is reached, its Canvas is already cached locally (0 bytes to fetch).
         var allowVideoDownload = isPrewarmOnly
-            ? !pressure.isAudioLoading
-            : !pressure.isSlowNetwork;
+            ? !pressure.shouldDeferBackgroundCache
+            : !pressure.shouldDeferHeavyVisuals;
         if (allowVideoDownload &&
             smartCache != null &&
             smartCache.config.enabled) {

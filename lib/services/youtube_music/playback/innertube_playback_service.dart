@@ -329,13 +329,16 @@ class InnerTubePlaybackService {
       (reportNetworkPressure &&
           PlaybackNetworkPressure.instance.preferLowBandwidth);
 
-  void _recordProbeLatency(Duration elapsed) {
+  void _recordProbeLatency(Duration elapsed, {double? bytesPerSecond}) {
     final ms = elapsed.inMilliseconds.toDouble();
     final previous = _probeLatencyEmaMs;
     final ema = previous == null ? ms : (previous * 0.65) + (ms * 0.35);
     _probeLatencyEmaMs = ema;
     if (reportNetworkPressure) {
-      PlaybackNetworkPressure.instance.recordObservedProbe(latency: elapsed);
+      PlaybackNetworkPressure.instance.recordObservedProbe(
+        latency: elapsed,
+        bytesPerSecond: bytesPerSecond,
+      );
     }
     if (!_slowConnectionMode && ema >= _slowProbeThresholdMs) {
       _slowConnectionMode = true;
@@ -772,7 +775,12 @@ class InnerTubePlaybackService {
             headers: headers,
             contentLength: format.contentLength,
           );
-          _recordProbeLatency(probeWatch.elapsed);
+          final probeElapsed = probeWatch.elapsed;
+          final probeBps =
+              (probe.receivedBytes >= 4096 && probeElapsed.inMilliseconds > 0)
+              ? (probe.receivedBytes * 1000.0) / probeElapsed.inMilliseconds
+              : null;
+          _recordProbeLatency(probeElapsed, bytesPerSecond: probeBps);
           _ensureCurrent(shouldContinue);
           return InnerTubeResolvedAudio(
             videoId: videoId.value,
