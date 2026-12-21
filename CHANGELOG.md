@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.9+10476 — 2026-12-21
+- Reproducción más estable con datos móviles: la app ajusta automáticamente la calidad del audio al usar red celular para evitar pausas y cortes incluso con señal variable.
+- Prioridad total a tu música en datos móviles: las portadas animadas y descargas secundarias sin caché ceden el paso a la pista activa (lo que ya tienes en caché sigue abriendo al instante sin gastar datos).
+- Recuperación más rápida ante microcortes de señal y retorno automático a máxima calidad al conectarte a Wi-Fi.
+
 ## 2.6.8+10475 — 2026-12-13
 - Reproducción ultra estable con datos móviles: cambia de canción todas las veces seguidas que quieras en 4G/LTE sin cortes, bloqueos ni esperas largas.
 - Cambio inteligente automático entre Wi-Fi y datos móviles: la app ajusta su modo de red al instante al alternar entre Wi-Fi y celular sin detener la canción en curso, optimizando velocidad y consumo de datos.
