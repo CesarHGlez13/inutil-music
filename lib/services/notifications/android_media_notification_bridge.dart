@@ -156,4 +156,43 @@ class AndroidMediaNotificationBridge {
       return false;
     }
   }
+
+  /// Opens Android's app/channel notification settings directly so the user
+  /// can re-enable the playback notification if the OS or OEM disabled it.
+  Future<bool> openNotificationSettings() async {
+    if (!_isAndroid) {
+      return false;
+    }
+    try {
+      final result = await _channel.invokeMethod<bool>(
+        'openNotificationSettings',
+      );
+      return result ?? false;
+    } catch (_) {
+      return false;
+    }
+  }
+
+  /// Returns a compact diagnostic map of Android's notification & audio
+  /// service state for Settings UI and troubleshooting.
+  Future<Map<String, bool>> getDiagnosticStatus() async {
+    if (!_isAndroid) {
+      return const <String, bool>{};
+    }
+    try {
+      final raw = await _channel.invokeMethod<Map<Object?, Object?>>(
+        'getDiagnosticStatus',
+      );
+      if (raw == null) {
+        return const <String, bool>{};
+      }
+      return <String, bool>{
+        for (final entry in raw.entries)
+          if (entry.key is String && entry.value is bool)
+            entry.key! as String: entry.value! as bool,
+      };
+    } catch (_) {
+      return const <String, bool>{};
+    }
+  }
 }

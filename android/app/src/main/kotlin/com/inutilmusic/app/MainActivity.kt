@@ -434,6 +434,8 @@ class MainActivity : AudioServiceActivity() {
                         requestNotificationPermissionIfNeeded(fromPlayback = onPlayback)
                         result.success(areNotificationsEffectivelyEnabled())
                     }
+                    "openNotificationSettings" -> openNotificationSettings(result)
+                    "getDiagnosticStatus" -> result.success(mediaNotificationDiagnosticStatus())
                     else -> result.notImplemented()
                 }
             }
@@ -522,6 +524,7 @@ class MainActivity : AudioServiceActivity() {
                 val nowEnabled = areNotificationsEffectivelyEnabled()
                 lastKnownNotificationsEnabled = nowEnabled
                 if (nowEnabled) {
+                    AudioService.ensureActiveNotificationPosted()
                     notifyDartNotificationsEnabled()
                 }
                 requestExternalAudioPermissionIfNeeded()
@@ -947,6 +950,7 @@ class MainActivity : AudioServiceActivity() {
         val nowEnabled = areNotificationsEffectivelyEnabled()
         if (nowEnabled && !lastKnownNotificationsEnabled) {
             lastKnownNotificationsEnabled = true
+            AudioService.ensureActiveNotificationPosted()
             notifyDartNotificationsEnabled()
         } else {
             lastKnownNotificationsEnabled = nowEnabled
@@ -962,11 +966,11 @@ class MainActivity : AudioServiceActivity() {
     override fun onUserLeaveHint() {
         super.onUserLeaveHint()
         cancelPendingNotificationPrompt()
-        // Runs while the activity is still foreground-eligible so Dart can
-        // reassert AudioService's foreground media notification if the OS
-        // dropped it earlier (e.g., before POST_NOTIFICATIONS was granted or
-        // after a transient foreground-start error).
+        // Runs while the activity is still foreground-eligible so AudioService
+        // can synchronously promote/post its foreground media notification
+        // before onStop() if the OS dropped it earlier.
         if (areNotificationsEffectivelyEnabled() && !isAudioServiceNotificationActive()) {
+            AudioService.ensureActiveNotificationPosted()
             notifyDartEnsureMediaNotification()
         }
     }
@@ -1371,6 +1375,19 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
+    private fun isAudioNotificationChannelMuted(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) {
+            return false
+        }
+        return runCatching {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return@runCatching false
+            val channel = manager.getNotificationChannel(AUDIO_NOTIFICATION_CHANNEL_ID)
+                ?: return@runCatching false
+            channel.importance == NotificationManager.IMPORTANCE_NONE
+        }.getOrDefault(false)
+    }
+
     private fun areNotificationsEffectivelyEnabled(): Boolean {
         val managerEnabled = runCatching {
             NotificationManagerCompat.from(this).areNotificationsEnabled()
@@ -1379,10 +1396,67 @@ class MainActivity : AudioServiceActivity() {
             return false
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
-            return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+            if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) !=
                 PackageManager.PERMISSION_GRANTED
+            ) {
+                return false
+            }
+        }
+        if (isAudioNotificationChannelMuted()) {
+            return false
         }
         return true
+    }
+
+    private fun mediaNotificationDiagnosticStatus(): Map<String, Any> {
+        val managerEnabled = runCatching {
+            NotificationManagerCompat.from(this).areNotificationsEnabled()
+        }.getOrDefault(true)
+        val postGranted = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        } else {
+            true
+        }
+        val channelMuted = isAudioNotificationChannelMuted()
+        return mapOf(
+            "notificationsEnabled" to (managerEnabled && postGranted && !channelMuted),
+            "managerEnabled" to managerEnabled,
+            "postNotificationsGranted" to postGranted,
+            "channelMuted" to channelMuted,
+            "mediaNotificationActive" to isAudioServiceNotificationActive(),
+            "audioServiceRunning" to AudioService.isServiceRunning(),
+            "audioServicePlaying" to AudioService.isServicePlaying(),
+        )
+    }
+
+    private fun openNotificationSettings(result: MethodChannel.Result) {
+        val candidates = mutableListOf<Intent>()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O && isAudioNotificationChannelMuted()) {
+            candidates += Intent(Settings.ACTION_CHANNEL_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                putExtra(Settings.EXTRA_CHANNEL_ID, AUDIO_NOTIFICATION_CHANNEL_ID)
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+            candidates += Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS).apply {
+                putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+            }
+        }
+        candidates += Intent(
+            Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
+            Uri.parse("package:$packageName"),
+        )
+        for (candidate in candidates) {
+            try {
+                startActivity(candidate)
+                result.success(true)
+                return
+            } catch (error: Exception) {
+                Log.w(TAG, "No se pudo abrir ${candidate.action}", error)
+            }
+        }
+        result.success(false)
     }
 
     private fun isAudioServiceNotificationActive(): Boolean {
@@ -1835,6 +1909,7 @@ class MainActivity : AudioServiceActivity() {
         private const val KEY_NOTIFICATION_PERMISSION_PROMPTED =
             "notification_permission_prompted_v1"
         private const val AUDIO_SERVICE_NOTIFICATION_ID = 1124
+        private const val AUDIO_NOTIFICATION_CHANNEL_ID = "com.inutilmusic.app.audio"
         private const val AUDIO_SERVICE_NOTIFICATION_CLICK_ACTION =
             "com.ryanheise.audioservice.NOTIFICATION_CLICK"
         private const val APP_ACTIVATION_HOME = "home"

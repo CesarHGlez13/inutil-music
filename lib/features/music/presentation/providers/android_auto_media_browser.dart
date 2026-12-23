@@ -243,10 +243,14 @@ class AndroidAutoMediaBrowser {
         ];
       case recentRootId:
         final history = await loadHistory();
-        if (history.isEmpty) {
-          return const <DesktopMediaBrowseItem>[];
+        if (history.isNotEmpty) {
+          return <DesktopMediaBrowseItem>[_historyBrowseItem(history.first)];
         }
-        return <DesktopMediaBrowseItem>[_historyBrowseItem(history.first)];
+        final locals = await loadLocalTracks();
+        if (locals.isNotEmpty) {
+          return <DesktopMediaBrowseItem>[_localBrowseItem(locals.first)];
+        }
+        return const <DesktopMediaBrowseItem>[];
       case recentTabId:
         return _homeSections();
       case exploreTabId:

@@ -325,7 +325,7 @@ class AudioServiceDesktopMediaSession
       return;
     }
 
-    _positionTimer ??= Timer(const Duration(milliseconds: 850), () {
+    _positionTimer ??= Timer(const Duration(seconds: 5), () {
       _positionTimer = null;
       final latestState = _latestState;
       if (latestState != null && !_disposed) {
@@ -337,8 +337,7 @@ class AudioServiceDesktopMediaSession
   bool get _positionIsDue {
     final lastUpdate = _lastPositionUpdate;
     return lastUpdate == null ||
-        DateTime.now().difference(lastUpdate) >=
-            const Duration(milliseconds: 850);
+        DateTime.now().difference(lastUpdate) >= const Duration(seconds: 5);
   }
 
   Future<void> _sync(

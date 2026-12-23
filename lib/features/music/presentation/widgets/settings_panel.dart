@@ -24,6 +24,7 @@ import '../../../../platform_channels/ios_file_export_channel.dart';
 import '../../../../services/app_update/github_release_checker.dart';
 import '../../../../services/audio_sources/audio_source_policy.dart';
 import '../../../../services/live/tiktok_live_command_service.dart';
+import '../../../../services/notifications/android_media_notification_bridge.dart';
 import '../../../../services/storage/library_csv_service.dart';
 import '../providers/live_overlay_controller.dart';
 import '../providers/music_providers.dart';
@@ -1338,7 +1339,29 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
                           ? scopedRef.watch(tiktokLiveControllerProvider)
                           : null;
                       final liveState = tiktokLive?.value;
+                      final showMediaNotificationsCard =
+                          AppPlatform.isAndroid &&
+                          _matchesSettingsQuery(
+                            query,
+                            '${strings.integrations} notificaciones mini reproductor pantalla bloqueo controles multimedia permisos notifications media player lockscreen',
+                          );
                       final integrationItems = <Widget>[
+                        if (showMediaNotificationsCard)
+                          _SettingsEntryCard(
+                            key: const ValueKey(
+                              'settings-card-media-notifications',
+                            ),
+                            glyph: InutilGlyph.player,
+                            title: strings.choose(
+                              'Mini reproductor en notificaciones',
+                              'Notification media player',
+                            ),
+                            subtitle: strings.choose(
+                              'Activa o revisa el permiso de notificaciones si los controles no aparecen al salir de la app',
+                              'Enable or review notification settings if controls do not appear when leaving the app',
+                            ),
+                            onTap: _openMediaNotificationSettings,
+                          ),
                         if (showSupportedLinksCard)
                           _SettingsEntryCard(
                             key: const ValueKey(
@@ -1673,6 +1696,28 @@ class _SettingsPanelState extends ConsumerState<SettingsPanel> {
     await _openExternalPage(
       url: AppConstants.githubRepositoryUrl,
       failureMessage: ref.read(appStringsProvider).githubRepositoryOpenFailed,
+    );
+  }
+
+  Future<void> _openMediaNotificationSettings() async {
+    try {
+      final opened = await AndroidMediaNotificationBridge.instance
+          .openNotificationSettings();
+      if (!mounted || opened) {
+        return;
+      }
+    } catch (_) {
+      if (!mounted) {
+        return;
+      }
+    }
+    _showSnackBar(
+      ref
+          .read(appStringsProvider)
+          .choose(
+            'No se pudieron abrir los ajustes de notificaciones.',
+            'Could not open notification settings.',
+          ),
     );
   }
 

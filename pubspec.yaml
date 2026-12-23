@@ -16,7 +16,7 @@ publish_to: 'none' # Remove this line if you wish to publish to pub.dev
 # https://developer.apple.com/library/archive/documentation/General/Reference/InfoPlistKeyReference/Articles/CoreFoundationKeys.html
 # In Windows, build-name is used as the major, minor, and patch parts
 # of the product and file versions while build-number is used as the build suffix.
-version: 2.6.10+10477
+version: 2.6.11+10478
 
 environment:
   sdk: ^3.12.0
@@ -71,7 +71,11 @@ dependencies:
   video_player_win: ^3.3.0
   video_player_platform_interface: 6.9.0
   audio_metadata_reader: ^1.8.1
-  audio_service: ^0.18.18
+  # Local fork of audio_service 0.18.19 with Android 14/15 FGS type,
+  # FOREGROUND_SERVICE_IMMEDIATE, and Moto/OEM notification recovery fixes;
+  # see third_party/audio_service/INUTIL.md.
+  audio_service:
+    path: third_party/audio_service
   audio_service_mpris: ^0.2.1
   smtc_windows: ^1.1.0
   archive: ^4.0.9

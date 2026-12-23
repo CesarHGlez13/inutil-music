@@ -83,6 +83,12 @@ void main() {
               'hasPermission' => true,
               'isMediaNotificationActive' => false,
               'requestPermissionIfNeeded' => true,
+              'openNotificationSettings' => true,
+              'getDiagnosticStatus' => <String, bool>{
+                'notificationsEnabled': true,
+                'channelMuted': false,
+                'audioServiceRunning': true,
+              },
               _ => null,
             };
           });
@@ -105,10 +111,18 @@ void main() {
       expect(await bridge.hasPermission(), isTrue);
       expect(await bridge.isMediaNotificationActive(), isFalse);
       expect(await bridge.requestPermissionIfNeeded(onPlayback: true), isTrue);
+      expect(await bridge.openNotificationSettings(), isTrue);
+      expect(await bridge.getDiagnosticStatus(), const <String, bool>{
+        'notificationsEnabled': true,
+        'channelMuted': false,
+        'audioServiceRunning': true,
+      });
       expect(recordedCalls, const <String>[
         'hasPermission:null',
         'isMediaNotificationActive:null',
         'requestPermissionIfNeeded:true',
+        'openNotificationSettings:null',
+        'getDiagnosticStatus:null',
       ]);
 
       await _simulateNativeCall(channel.name, 'onNotificationsEnabled');
