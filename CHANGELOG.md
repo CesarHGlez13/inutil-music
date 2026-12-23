@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.10+10477 — 2026-12-23
+- Mini reproductor del sistema y controles en pantalla de bloqueo más confiables al salir de la app en Android 13, 14 y 15 (Xiaomi, HONOR, Samsung, Motorola y Pixel).
+- Solicitud limpia del permiso de notificaciones sin interrupciones al iniciar o al comenzar a reproducir, con activación inmediata de los controles del sistema al concederlo.
+- Recuperación automática del mini reproductor multimedia cuando el sistema detiene o descarta temporalmente los controles en segundo plano.
+
 ## 2.6.9+10476 — 2026-12-21
 - Reproducción más estable con datos móviles: la app ajusta automáticamente la calidad del audio al usar red celular para evitar pausas y cortes incluso con señal variable.
 - Prioridad total a tu música en datos móviles: las portadas animadas y descargas secundarias sin caché ceden el paso a la pista activa (lo que ya tienes en caché sigue abriendo al instante sin gastar datos).
