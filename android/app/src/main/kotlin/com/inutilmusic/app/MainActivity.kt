@@ -2,6 +2,7 @@ package com.inutilmusic.app
 
 import android.Manifest
 import android.app.Activity
+import android.app.NotificationManager
 import android.content.ClipData
 import android.content.ComponentName
 import android.content.Context
@@ -26,6 +27,7 @@ import android.view.View
 import android.view.WindowInsets
 import android.view.WindowInsetsController
 import android.view.WindowManager
+import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.FileProvider
 import com.ryanheise.audioservice.AudioService
 import com.ryanheise.audioservice.AudioServiceActivity
@@ -63,6 +65,9 @@ class MainActivity : AudioServiceActivity() {
     private var appActivationChannel: MethodChannel? = null
     private var homeWidgetChannel: MethodChannel? = null
     private var remoteVolumeChannel: MethodChannel? = null
+    private var mediaNotificationChannel: MethodChannel? = null
+    private var pendingNotificationPromptRunnable: Runnable? = null
+    private var lastKnownNotificationsEnabled: Boolean = false
     @Volatile
     private var remoteVolumeControlActive: Boolean = false
     private var mediaSessionBrowser: MediaBrowserCompat? = null
@@ -94,10 +99,10 @@ class MainActivity : AudioServiceActivity() {
                 View.IMPORTANT_FOR_AUTOFILL_NO_EXCLUDE_DESCENDANTS
         }
         enablePreferredHighRefreshRate()
+        lastKnownNotificationsEnabled = areNotificationsEffectivelyEnabled()
         if (!IncomingCsvFileBridge.accept(this, intent) &&
             !handleHomeWidgetActionIntent(intent) && !handleExternalAudioIntent(intent)) {
             handleAppActivationIntent(intent)
-            requestNotificationPermissionIfNeeded()
         }
     }
 
@@ -415,6 +420,24 @@ class MainActivity : AudioServiceActivity() {
                 }
             }
         }
+
+        mediaNotificationChannel = MethodChannel(
+            flutterEngine.dartExecutor.binaryMessenger,
+            MEDIA_NOTIFICATION_CHANNEL,
+        ).also { channel ->
+            channel.setMethodCallHandler { call, result ->
+                when (call.method) {
+                    "hasPermission" -> result.success(areNotificationsEffectivelyEnabled())
+                    "isMediaNotificationActive" -> result.success(isAudioServiceNotificationActive())
+                    "requestPermissionIfNeeded" -> {
+                        val onPlayback = (call.arguments as? Boolean) == true
+                        requestNotificationPermissionIfNeeded(fromPlayback = onPlayback)
+                        result.success(areNotificationsEffectivelyEnabled())
+                    }
+                    else -> result.notImplemented()
+                }
+            }
+        }
     }
 
     override fun onNewIntent(intent: Intent) {
@@ -493,6 +516,14 @@ class MainActivity : AudioServiceActivity() {
             }
             NOTIFICATION_PERMISSION_REQUEST -> {
                 notificationPermissionRequestInFlight = false
+                if (grantResults.isNotEmpty()) {
+                    markNotificationPermissionPrompted()
+                }
+                val nowEnabled = areNotificationsEffectivelyEnabled()
+                lastKnownNotificationsEnabled = nowEnabled
+                if (nowEnabled) {
+                    notifyDartNotificationsEnabled()
+                }
                 requestExternalAudioPermissionIfNeeded()
                 requestLocalAudioPermissionIfNeeded()
             }
@@ -508,6 +539,9 @@ class MainActivity : AudioServiceActivity() {
     }
 
     override fun onDestroy() {
+        cancelPendingNotificationPrompt()
+        mediaNotificationChannel?.setMethodCallHandler(null)
+        mediaNotificationChannel = null
         stopPcmCaptureInternal()
         speechRecognizer?.destroy()
         speechRecognizer = null
@@ -910,6 +944,31 @@ class MainActivity : AudioServiceActivity() {
     override fun onResume() {
         super.onResume()
         enablePreferredHighRefreshRate()
+        val nowEnabled = areNotificationsEffectivelyEnabled()
+        if (nowEnabled && !lastKnownNotificationsEnabled) {
+            lastKnownNotificationsEnabled = true
+            notifyDartNotificationsEnabled()
+        } else {
+            lastKnownNotificationsEnabled = nowEnabled
+        }
+        scheduleNotificationPermissionPrompt()
+    }
+
+    override fun onPause() {
+        cancelPendingNotificationPrompt()
+        super.onPause()
+    }
+
+    override fun onUserLeaveHint() {
+        super.onUserLeaveHint()
+        cancelPendingNotificationPrompt()
+        // Runs while the activity is still foreground-eligible so Dart can
+        // reassert AudioService's foreground media notification if the OS
+        // dropped it earlier (e.g., before POST_NOTIFICATIONS was granted or
+        // after a transient foreground-start error).
+        if (areNotificationsEffectivelyEnabled() && !isAudioServiceNotificationActive()) {
+            notifyDartEnsureMediaNotification()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
@@ -1312,13 +1371,102 @@ class MainActivity : AudioServiceActivity() {
         }
     }
 
-    private fun requestNotificationPermissionIfNeeded() {
+    private fun areNotificationsEffectivelyEnabled(): Boolean {
+        val managerEnabled = runCatching {
+            NotificationManagerCompat.from(this).areNotificationsEnabled()
+        }.getOrDefault(true)
+        if (!managerEnabled) {
+            return false
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            return checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
+                PackageManager.PERMISSION_GRANTED
+        }
+        return true
+    }
+
+    private fun isAudioServiceNotificationActive(): Boolean {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            return true
+        }
+        return runCatching {
+            val manager = getSystemService(Context.NOTIFICATION_SERVICE) as? NotificationManager
+                ?: return@runCatching false
+            manager.activeNotifications.any { it.id == AUDIO_SERVICE_NOTIFICATION_ID }
+        }.getOrDefault(false)
+    }
+
+    private fun hasNotificationPermissionBeenPrompted(): Boolean {
+        return getSharedPreferences(NOTIFICATION_PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(KEY_NOTIFICATION_PERMISSION_PROMPTED, false)
+    }
+
+    private fun markNotificationPermissionPrompted() {
+        getSharedPreferences(NOTIFICATION_PREFS_NAME, Context.MODE_PRIVATE)
+            .edit()
+            .putBoolean(KEY_NOTIFICATION_PERMISSION_PROMPTED, true)
+            .apply()
+    }
+
+    private fun cancelPendingNotificationPrompt() {
+        pendingNotificationPromptRunnable?.let { runnable ->
+            mainHandler.removeCallbacks(runnable)
+        }
+        pendingNotificationPromptRunnable = null
+    }
+
+    private fun scheduleNotificationPermissionPrompt() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return
+        }
+        if (areNotificationsEffectivelyEnabled() || hasNotificationPermissionBeenPrompted()) {
+            return
+        }
+        cancelPendingNotificationPrompt()
+        val runnable = Runnable {
+            pendingNotificationPromptRunnable = null
+            if (!isFinishing && !isDestroyed) {
+                requestNotificationPermissionIfNeeded(fromPlayback = false)
+            }
+        }
+        pendingNotificationPromptRunnable = runnable
+        // Wait for LauncherActivity's Theme.NoDisplay trampoline and the first
+        // frame to settle so OEM PermissionControllers (HyperOS/MagicOS/OneUI)
+        // do not drop or cancel the POST_NOTIFICATIONS prompt.
+        mainHandler.postDelayed(runnable, 450L)
+    }
+
+    private fun notifyDartNotificationsEnabled() {
+        mainHandler.post {
+            try {
+                mediaNotificationChannel?.invokeMethod("onNotificationsEnabled", null)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun notifyDartEnsureMediaNotification() {
+        mainHandler.post {
+            try {
+                mediaNotificationChannel?.invokeMethod("ensureMediaNotification", null)
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun requestNotificationPermissionIfNeeded(fromPlayback: Boolean = false) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.TIRAMISU) {
+            return
+        }
+        if (isFinishing || isDestroyed) {
             return
         }
         if (checkSelfPermission(Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
         ) {
+            return
+        }
+        if (hasNotificationPermissionBeenPrompted()) {
             return
         }
         if (notificationPermissionRequestInFlight ||
@@ -1682,6 +1830,11 @@ class MainActivity : AudioServiceActivity() {
         private const val LOCAL_AUDIO_CHANNEL = "inutil_music/local_audio"
         private const val AUDIO_RECORDER_CHANNEL = "inutil_music/audio_recorder"
         private const val AUDIO_AMPLITUDE_CHANNEL = "inutil_music/audio_amplitude"
+        private const val MEDIA_NOTIFICATION_CHANNEL = "inutil_music/media_notification"
+        private const val NOTIFICATION_PREFS_NAME = "inutil_notification_prefs"
+        private const val KEY_NOTIFICATION_PERMISSION_PROMPTED =
+            "notification_permission_prompted_v1"
+        private const val AUDIO_SERVICE_NOTIFICATION_ID = 1124
         private const val AUDIO_SERVICE_NOTIFICATION_CLICK_ACTION =
             "com.ryanheise.audioservice.NOTIFICATION_CLICK"
         private const val APP_ACTIVATION_HOME = "home"

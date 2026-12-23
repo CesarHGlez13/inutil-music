@@ -6,6 +6,7 @@ import 'package:flutter/foundation.dart';
 
 import '../../core/platform/app_platform.dart';
 import '../../core/theme/app_colors.dart';
+import '../notifications/android_media_notification_bridge.dart';
 import '../player/notification_artwork_service.dart';
 import '../player/player_service.dart';
 import 'desktop_media_session.dart';
@@ -189,13 +190,19 @@ class AudioServiceMediaSessionCallbackBridge {
       _callbacks?.setRemoteVolume?.call(volume) ?? Future<void>.value();
 }
 
-class AudioServiceDesktopMediaSession implements DesktopMediaSession {
+class AudioServiceDesktopMediaSession
+    implements DesktopMediaSession, ReassertableDesktopMediaSession {
   static Future<_DesktopAudioHandler>? _handlerInitialization;
+  static StreamSubscription<Object>? _asyncErrorSubscription;
+  static bool _platformErrorNeedsReassert = false;
 
   _DesktopAudioHandler? _handler;
   DesktopMediaSessionCallbacks? _callbacks;
   DesktopMediaSessionState? _latestState;
   Timer? _positionTimer;
+  Future<void>? _reassertInFlight;
+  DateTime? _lastReassertAt;
+  int _syncGeneration = 0;
 
   bool _disposed = false;
   String? _lastTrackKey;
@@ -258,6 +265,10 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
           },
         ),
       );
+      _asyncErrorSubscription ??= AudioService.asyncError.listen((error) {
+        _platformErrorNeedsReassert = true;
+        debugPrint('AudioService platform error: $error');
+      });
       return handler;
     }();
   }
@@ -338,6 +349,7 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
     if (_disposed || handler == null) {
       return;
     }
+    final generation = ++_syncGeneration;
 
     try {
       final snapshot = state.snapshot;
@@ -348,21 +360,22 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
       }
 
       final trackKey = _trackKey(snapshot);
-      if (force || trackKey != _lastTrackKey) {
-        handler.mediaItem.add(
-          MediaItem(
-            id: snapshot.trackId ?? snapshot.sourceUrl ?? trackKey,
-            title: snapshot.title?.trim().isNotEmpty == true
-                ? snapshot.title!.trim()
-                : 'Inutix Music',
-            artist: snapshot.artist?.trim(),
-            album: snapshot.album?.trim().isNotEmpty == true
-                ? snapshot.album!.trim()
-                : 'Inutix Music',
-            duration: snapshot.duration,
-            artUri: _artUri(snapshot.thumbnailUrl),
+      final trackChanged = force || trackKey != _lastTrackKey;
+      final enteringPlayback =
+          snapshot.wantsToPlay && (_lastWantsToPlay != true || force);
+
+      if (AppPlatform.isAndroid &&
+          snapshot.wantsToPlay &&
+          _lastWantsToPlay != true) {
+        unawaited(
+          AndroidMediaNotificationBridge.instance.requestPermissionIfNeeded(
+            onPlayback: true,
           ),
         );
+      }
+
+      if (trackChanged) {
+        handler.mediaItem.add(_buildMediaItem(snapshot, trackKey));
       }
 
       final queueKey = state.queueKey;
@@ -384,6 +397,20 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
         );
       }
 
+      // audio_service dispatches setMediaItem asynchronously via an async
+      // cache lookup + background Java executor while setState runs
+      // immediately on the Android main thread. Give setMediaItem a brief
+      // head start before transitioning into playing=true so
+      // AudioService.enterPlayingState() calls startForeground() with real
+      // MediaMetadata instead of an empty/untitled notification that Android
+      // 13-15 OEM SystemUI media controls can drop.
+      if (AppPlatform.isAndroid && trackChanged && enteringPlayback) {
+        await Future<void>.delayed(const Duration(milliseconds: 65));
+        if (_disposed || generation != _syncGeneration) {
+          return;
+        }
+      }
+
       handler.playbackState.add(
         buildAudioServicePlaybackState(
           state,
@@ -401,6 +428,108 @@ class AudioServiceDesktopMediaSession implements DesktopMediaSession {
     } catch (error) {
       debugPrint('Desktop audio service update failed: $error');
     }
+  }
+
+  @override
+  Future<void> reassert({bool force = false}) {
+    final active = _reassertInFlight;
+    if (active != null) {
+      return active;
+    }
+    final operation = _reassertInternal(force: force);
+    _reassertInFlight = operation;
+    return operation.whenComplete(() {
+      if (identical(_reassertInFlight, operation)) {
+        _reassertInFlight = null;
+      }
+    });
+  }
+
+  Future<void> _reassertInternal({required bool force}) async {
+    final handler = _handler;
+    final state = _latestState;
+    if (_disposed || handler == null || state == null) {
+      return;
+    }
+    final snapshot = state.snapshot;
+    if (!_hasTrack(snapshot) || !snapshot.wantsToPlay) {
+      return;
+    }
+    final mustBounce = force || _platformErrorNeedsReassert;
+    if (!mustBounce && AppPlatform.isAndroid) {
+      final isActive = await AndroidMediaNotificationBridge.instance
+          .isMediaNotificationActive();
+      if (isActive || _disposed) {
+        return;
+      }
+      final lastReassert = _lastReassertAt;
+      if (lastReassert != null &&
+          DateTime.now().difference(lastReassert) <
+              const Duration(milliseconds: 600)) {
+        return;
+      }
+    }
+
+    _lastReassertAt = DateTime.now();
+    _platformErrorNeedsReassert = false;
+    final generation = ++_syncGeneration;
+    try {
+      final trackKey = _trackKey(snapshot);
+      handler.mediaItem.add(_buildMediaItem(snapshot, trackKey));
+      final livePlaybackState = buildAudioServicePlaybackState(
+        state,
+        includeExtendedControls: AppPlatform.isAndroid,
+      );
+      // AudioService.setState() only calls enterPlayingState() /
+      // startForeground() on a `!wasPlaying && playing` edge. If Android
+      // dropped the earlier notification (before POST_NOTIFICATIONS was
+      // granted, or after a transient startForeground error), `this.playing`
+      // stayed `true` natively. A brief non-idle playing=false -> true bounce
+      // cleanly re-enters foreground and re-posts notification 1124 without
+      // triggering AudioService.stop().
+      handler.playbackState.add(livePlaybackState.copyWith(playing: false));
+      await Future<void>.delayed(const Duration(milliseconds: 55));
+      if (_disposed || generation != _syncGeneration) {
+        return;
+      }
+      final current = _latestState;
+      if (current == null ||
+          !_hasTrack(current.snapshot) ||
+          !current.snapshot.wantsToPlay) {
+        return;
+      }
+      handler.playbackState.add(
+        buildAudioServicePlaybackState(
+          current,
+          includeExtendedControls: AppPlatform.isAndroid,
+        ),
+      );
+      if (AppPlatform.isAndroid) {
+        handler.syncAndroidPlaybackInfo(
+          isRemoteOutput: current.isRemoteOutput,
+          remoteVolume: current.remoteVolume,
+        );
+      }
+      _lastPositionUpdate = DateTime.now();
+      _remember(current);
+    } catch (error) {
+      debugPrint('Desktop audio service reassert failed: $error');
+    }
+  }
+
+  MediaItem _buildMediaItem(PlayerSnapshot snapshot, String trackKey) {
+    return MediaItem(
+      id: snapshot.trackId ?? snapshot.sourceUrl ?? trackKey,
+      title: snapshot.title?.trim().isNotEmpty == true
+          ? snapshot.title!.trim()
+          : 'Inutix Music',
+      artist: snapshot.artist?.trim(),
+      album: snapshot.album?.trim().isNotEmpty == true
+          ? snapshot.album!.trim()
+          : 'Inutix Music',
+      duration: snapshot.duration,
+      artUri: _artUri(snapshot.thumbnailUrl),
+    );
   }
 
   void _remember(DesktopMediaSessionState state) {

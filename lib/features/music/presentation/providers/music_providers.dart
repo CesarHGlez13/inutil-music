@@ -66,6 +66,7 @@ import '../../../../services/lyrics/lyrics_translation_service.dart';
 import '../../../../services/media_session/desktop_media_session.dart';
 import '../../../../services/media_session/desktop_media_session_binding.dart';
 import '../../../../services/media_session/desktop_media_session_factory.dart';
+import '../../../../services/notifications/android_media_notification_bridge.dart';
 import '../../../../services/player/just_audio_player_service.dart';
 import '../../../../services/player/media_kit_player_service.dart';
 import '../../../../services/player/notification_artwork_service.dart';
@@ -1222,8 +1223,20 @@ final desktopMediaSessionProvider = Provider<DesktopMediaSession?>((ref) {
     publishState();
   }, fireImmediately: true);
 
+  final unregisterNotificationListeners = AndroidMediaNotificationBridge
+      .instance
+      .registerListeners(
+        onNotificationsEnabled: () {
+          unawaited(binding.reassert(force: true));
+        },
+        onEnsureMediaNotification: () {
+          unawaited(binding.reassert(force: false));
+        },
+      );
+
   binding.start();
   ref.onDispose(() {
+    unregisterNotificationListeners();
     syncService.removeListener(publishState);
     unawaited(() async {
       try {

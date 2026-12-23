@@ -172,3 +172,11 @@ abstract class DesktopMediaSession {
 
   Future<void> dispose();
 }
+
+/// Optional capability for media sessions backed by an OS notification/service
+/// surface (such as Android's `AudioService` foreground notification) that may
+/// need to reassert its notification after permissions are granted or before
+/// the activity enters the background.
+abstract interface class ReassertableDesktopMediaSession {
+  Future<void> reassert({bool force = false});
+}
