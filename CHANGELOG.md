@@ -1,5 +1,10 @@
 # Changelog
 
+## 2.6.11+10478 — 2026-12-23
+- Corrección profunda del mini reproductor en notificaciones y pantalla de bloqueo para Android 13, 14 y 15 (incluidos Motorola Moto G84, Xiaomi, HONOR, Samsung y Pixel) con aparición inmediata al salir de la app.
+- Mejor estabilidad al cambiar de app, reanudar desde el panel de notificaciones y mostrar la portada en el reproductor del sistema.
+- Nuevo acceso directo en Ajustes → Mini reproductor en notificaciones para activar o revisar los controles multimedia en un toque.
+
 ## 2.6.10+10477 — 2026-12-23
 - Mini reproductor del sistema y controles en pantalla de bloqueo más confiables al salir de la app en Android 13, 14 y 15 (Xiaomi, HONOR, Samsung, Motorola y Pixel).
 - Solicitud limpia del permiso de notificaciones sin interrupciones al iniciar o al comenzar a reproducir, con activación inmediata de los controles del sistema al concederlo.
