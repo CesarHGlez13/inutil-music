@@ -1,10 +1,12 @@
 package com.ryanheise.audioservice;
 
+import android.app.ActivityManager;
 import android.app.Notification;
 import android.app.NotificationChannel;
 import android.app.NotificationManager;
 import android.app.PendingIntent;
 import android.content.ComponentName;
+import android.content.ComponentCallbacks2;
 import android.content.Context;
 import android.content.Intent;
 import android.content.pm.ServiceInfo;
@@ -293,6 +295,18 @@ public class AudioService extends MediaBrowserServiceCompat {
     private boolean notificationCreated;
     private boolean foregroundActive;
     private final Handler handler = new Handler(Looper.getMainLooper());
+    private static final long FOREGROUND_REASSERT_INTERVAL_MS = 10000L;
+    private final Runnable foregroundReassertRunnable = new Runnable() {
+        @Override
+        public void run() {
+            if (playing && instance == AudioService.this) {
+                if (!isForegroundServiceActive() || !isNotificationActive() || !mediaSession.isActive()) {
+                    enterPlayingState();
+                }
+                handler.postDelayed(this, FOREGROUND_REASSERT_INTERVAL_MS);
+            }
+        }
+    };
     private VolumeProviderCompat volumeProvider;
 
     public AudioProcessingState getProcessingState() {
@@ -320,6 +334,7 @@ public class AudioService extends MediaBrowserServiceCompat {
         notificationCreated = false;
         foregroundActive = false;
         playing = false;
+        handler.removeCallbacks(foregroundReassertRunnable);
         processingState = AudioProcessingState.idle;
         mediaSession = new MediaSessionCompat(this, "media-session");
 
@@ -360,17 +375,22 @@ public class AudioService extends MediaBrowserServiceCompat {
     @Override
     public int onStartCommand(final Intent intent, int flags, int startId) {
         MediaButtonReceiver.handleIntent(mediaSession, intent);
+        if (playing) {
+            handler.postDelayed(foregroundReassertRunnable, 500L);
+        }
         return START_NOT_STICKY;
     }
 
     public void stop() {
         foregroundActive = false;
+        handler.removeCallbacks(foregroundReassertRunnable);
         deactivateMediaSession();
         stopSelf();
     }
 
     @Override
     public void onDestroy() {
+        handler.removeCallbacks(foregroundReassertRunnable);
         super.onDestroy();
         if (listener != null) {
             listener.onDestroy();
@@ -779,6 +799,7 @@ public class AudioService extends MediaBrowserServiceCompat {
     }
 
     private void enterPlayingState() {
+        handler.removeCallbacks(foregroundReassertRunnable);
         if (!mediaSession.isActive()) {
             mediaSession.setActive(true);
         }
@@ -799,9 +820,44 @@ public class AudioService extends MediaBrowserServiceCompat {
                 Log.w(TAG, "enterPlayingState notification fallback failed", notifyError);
             }
         }
+        handler.postDelayed(foregroundReassertRunnable, FOREGROUND_REASSERT_INTERVAL_MS);
+    }
+
+    private boolean isForegroundServiceActive() {
+        try {
+            ActivityManager manager = (ActivityManager) getSystemService(Context.ACTIVITY_SERVICE);
+            if (manager == null) return foregroundActive;
+            for (ActivityManager.RunningServiceInfo info : manager.getRunningServices(100)) {
+                if (info.service != null
+                        && AudioService.class.getName().equals(info.service.getClassName())
+                        && info.foreground) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            Log.w(TAG, "isForegroundServiceActive failed", e);
+            return foregroundActive;
+        }
+    }
+
+    private boolean isNotificationActive() {
+        try {
+            for (android.service.notification.StatusBarNotification sbn
+                    : getNotificationManager().getActiveNotifications()) {
+                if (sbn.getId() == NOTIFICATION_ID) {
+                    return true;
+                }
+            }
+            return false;
+        } catch (Exception e) {
+            Log.w(TAG, "isNotificationActive failed", e);
+            return notificationCreated;
+        }
     }
 
     private void exitPlayingState() {
+        handler.removeCallbacks(foregroundReassertRunnable);
         if (config.androidStopForegroundOnPause) {
             exitForegroundState();
         }
@@ -954,10 +1010,22 @@ public class AudioService extends MediaBrowserServiceCompat {
 
     @Override
     public void onTaskRemoved(Intent rootIntent) {
+        if (playing) {
+            enterPlayingState();
+            handler.postDelayed(foregroundReassertRunnable, 1000L);
+        }
         if (listener != null) {
             listener.onTaskRemoved();
         }
         super.onTaskRemoved(rootIntent);
+    }
+
+    @Override
+    public void onTrimMemory(int level) {
+        super.onTrimMemory(level);
+        if (playing && level >= ComponentCallbacks2.TRIM_MEMORY_UI_HIDDEN) {
+            handler.postDelayed(foregroundReassertRunnable, 500L);
+        }
     }
 
     public class MediaSessionCallback extends MediaSessionCompat.Callback {
