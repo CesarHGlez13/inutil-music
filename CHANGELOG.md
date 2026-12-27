@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.12+10479 — 2026-12-26
+- Mini reproductor en notificaciones más resistente: si el sistema (Motorola, Xiaomi, HONOR, Samsung…) mata el servicio en segundo plano mientras suena, la notificación se re-publica automáticamente cada 10 segundos sin que la canción se detenga.
+- Recuperación inmediata al volver a primer plano o cuando el sistema recorta memoria de la app.
+
 ## 2.6.11+10478 — 2026-12-23
 - Corrección profunda del mini reproductor en notificaciones y pantalla de bloqueo para Android 13, 14 y 15 (incluidos Motorola Moto G84, Xiaomi, HONOR, Samsung y Pixel) con aparición inmediata al salir de la app.
 - Mejor estabilidad al cambiar de app, reanudar desde el panel de notificaciones y mostrar la portada en el reproductor del sistema.

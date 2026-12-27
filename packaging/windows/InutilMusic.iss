@@ -1,5 +1,5 @@
 #ifndef MyAppVersion
-  #define MyAppVersion "2.6.11"
+  #define MyAppVersion "2.6.12"
 #endif
 
 #define MyAppName "Inutix Music"
