@@ -621,7 +621,7 @@ class _Moment extends StatelessWidget {
           child: Column(
             crossAxisAlignment: CrossAxisAlignment.start,
             children: [
-              const SizedBox(height: 28),
+              const SizedBox(height: 118),
               Text(
                 title,
                 style: const TextStyle(
@@ -777,23 +777,28 @@ class _ListenMoment extends StatelessWidget {
         const SizedBox(height: 28),
         GestureDetector(
           onTap: onPlay,
-          child: Container(
-            width: 92,
-            height: 92,
-            decoration: BoxDecoration(
-              color: accentColor,
-              shape: BoxShape.circle,
-              boxShadow: [
-                BoxShadow(
-                  color: accentColor.withValues(alpha: 0.45),
-                  blurRadius: 32,
-                  offset: const Offset(0, 12),
-                ),
-              ],
-            ),
-            child: Icon(
-              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
-              size: 52,
+          child: Center(
+            child: Container(
+              width: 92,
+              height: 92,
+              decoration: BoxDecoration(
+                color: accentColor,
+                shape: BoxShape.circle,
+                boxShadow: [
+                  BoxShadow(
+                    color: accentColor.withValues(alpha: 0.45),
+                    blurRadius: 32,
+                    offset: const Offset(0, 12),
+                  ),
+                ],
+              ),
+              child: Icon(
+                playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+                color: accentColor.computeLuminance() > 0.5
+                    ? const Color(0xFF141210)
+                    : Colors.white,
+                size: 52,
+              ),
             ),
           ),
         ),
