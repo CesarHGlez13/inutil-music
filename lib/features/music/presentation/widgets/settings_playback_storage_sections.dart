@@ -2079,7 +2079,7 @@ class _LiveGuideEntryCard extends ConsumerWidget {
       glyph: InutilGlyph.sparkles,
       title: 'Recorrido interactivo en vivo',
       subtitle:
-          'Guía interactiva sobre las 4 interfaces, modo Video 16:9, respaldo en la nube y funciones clave',
+          '3 momentos reales: reproduce, busca y hazlo tuyo. Sin tarjetas.',
       trailing: Tooltip(
         message: 'Reiniciar consejos en tiempo real',
         child: IconButton(
@@ -2102,7 +2102,7 @@ class _LiveGuideEntryCard extends ConsumerWidget {
         ),
       ),
       onTap: () async {
-        await ImmersiveTour.show(context);
+        await ImmersiveTour.show(context, force: true);
       },
     );
   }

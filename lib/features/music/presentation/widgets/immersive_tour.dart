@@ -3,8 +3,10 @@ import 'dart:math' as math;
 import 'dart:ui' as ui;
 
 import 'package:flutter/material.dart';
-import 'package:flutter/services.dart';
+import 'package:flutter/physics.dart';
 import 'package:flutter_riverpod/flutter_riverpod.dart';
+import '../../../../features/music/domain/entities/track_info.dart';
+import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_theme.dart';
@@ -16,6 +18,10 @@ import '../providers/music_providers.dart';
 /// Sin tarjetas sobre la app, sin «Siguiente», sin pasos numerados.
 /// Cada momento se completa haciendo la acción real: reproducir,
 /// buscar o cambiar el tema. Al terminar los tres, la app aparece.
+abstract final class TourSpring {
+  static const snap = SpringDescription(mass: 1, stiffness: 280, damping: 28);
+}
+
 class ImmersiveTour extends ConsumerStatefulWidget {
   const ImmersiveTour({super.key});
 
@@ -31,8 +37,8 @@ class ImmersiveTour extends ConsumerStatefulWidget {
     await prefs.setBool(prefsKey, true);
   }
 
-  static Future<void> show(BuildContext context) async {
-    if (!await shouldShow()) return;
+  static Future<void> show(BuildContext context, {bool force = false}) async {
+    if (!force && !await shouldShow()) return;
     if (!context.mounted) return;
     await Navigator.of(context).push(
       PageRouteBuilder<void>(
@@ -76,6 +82,11 @@ class _ImmersiveTourState extends ConsumerState<ImmersiveTour>
   int _searchSeq = 0;
   Timer? _debounce;
   Offset _drag = Offset.zero;
+  late final AnimationController _dragCtrl;
+  late final AnimationController _skipCtrl;
+  bool _playing = false;
+  String? _searchError;
+  AppAccent? _pickedAccent;
 
   static const _moments = <(String, String)>[
     ('Escucha', 'Toca play. Esto es Inutix Music.'),
@@ -98,11 +109,24 @@ class _ImmersiveTourState extends ConsumerState<ImmersiveTour>
       vsync: this,
       duration: const Duration(milliseconds: 450),
     );
+    _dragCtrl = AnimationController.unbounded(vsync: this)
+      ..addListener(() {
+        if (mounted) setState(() => _drag = Offset(0, _dragCtrl.value));
+      });
+    _skipCtrl = AnimationController(
+      vsync: this,
+      duration: const Duration(milliseconds: 300),
+    );
+    Timer(const Duration(seconds: 4), () {
+      if (mounted && !_done) _skipCtrl.forward();
+    });
   }
 
   @override
   void dispose() {
     _debounce?.cancel();
+    _dragCtrl.dispose();
+    _skipCtrl.dispose();
     _ambient.dispose();
     _momentCtrl.dispose();
     _exitCtrl.dispose();
@@ -118,10 +142,9 @@ class _ImmersiveTourState extends ConsumerState<ImmersiveTour>
       _finish();
       return;
     }
+    FocusScope.of(context).unfocus();
     setState(() => _moment++);
-    _momentCtrl
-      ..reset()
-      ..forward();
+    _momentCtrl.animateWith(SpringSimulation(TourSpring.snap, 0.0, 1.0, 0.0));
     if (_moment == 1) {
       WidgetsBinding.instance.addPostFrameCallback((_) {
         if (mounted) _searchFocus.requestFocus();
@@ -132,7 +155,10 @@ class _ImmersiveTourState extends ConsumerState<ImmersiveTour>
   Future<void> _finish() async {
     if (_done) return;
     _done = true;
+    HapticFeedback.mediumImpact();
+    _momentCtrl.animateWith(SpringSimulation(TourSpring.snap, 0.0, 1.0, 0.0));
     await ImmersiveTour.markCompleted();
+    await Future<void>.delayed(const Duration(milliseconds: 1200));
     if (!mounted) return;
     await _exitCtrl.forward();
     if (mounted) Navigator.of(context).pop();
@@ -155,12 +181,16 @@ class _ImmersiveTourState extends ConsumerState<ImmersiveTour>
           _results = results.take(6).toList();
           _searching = false;
         });
-        if (_results.isNotEmpty) {
-          HapticFeedback.selectionClick();
-          _advance();
+        if (_results.isEmpty) {
+          setState(() => _searchError = 'Sin resultados');
         }
       } catch (_) {
-        if (mounted) setState(() => _searching = false);
+        if (mounted) {
+          setState(() {
+            _searching = false;
+            _searchError = 'Sin conexión';
+          });
+        }
       }
     });
   }
@@ -193,6 +223,12 @@ class _ImmersiveTourState extends ConsumerState<ImmersiveTour>
                     coverUrl: hasCover ? snapshot!.thumbnailUrl : null,
                     phase: _ambient.value,
                   ),
+                  _ProgressHeader(
+                    moment: _moment,
+                    done: _done,
+                    skipCtrl: _skipCtrl,
+                    onSkip: _finish,
+                  ),
                   SafeArea(
                     child: GestureDetector(
                       onVerticalDragUpdate: (d) {
@@ -205,7 +241,15 @@ class _ImmersiveTourState extends ConsumerState<ImmersiveTour>
                         if (_drag.dy > 110 || velocity > 450) {
                           _finish();
                         } else {
-                          setState(() => _drag = Offset.zero);
+                          HapticFeedback.selectionClick();
+                          _dragCtrl.animateWith(
+                            SpringSimulation(
+                              TourSpring.snap,
+                              _drag.dy,
+                              0.0,
+                              0.0,
+                            ),
+                          );
                         }
                       },
                       child: Transform.translate(
@@ -223,19 +267,48 @@ class _ImmersiveTourState extends ConsumerState<ImmersiveTour>
                           results: _results,
                           searching: _searching,
                           onPlay: () async {
+                            HapticFeedback.lightImpact();
                             await ref
                                 .read(playerControllerProvider.notifier)
                                 .togglePlayPause();
-                            _advance();
+                            if (mounted) setState(() => _playing = true);
+                            await Future<void>.delayed(
+                              const Duration(milliseconds: 350),
+                            );
+                            if (mounted) _advance();
                           },
                           onSearchChanged: _onSearchChanged,
                           onAccent: (next) async {
+                            HapticFeedback.selectionClick();
+                            setState(() => _pickedAccent = next);
                             await ref
                                 .read(settingsControllerProvider.notifier)
                                 .setAccent(next);
-                            _advance();
+                            await Future<void>.delayed(
+                              const Duration(milliseconds: 450),
+                            );
+                            if (mounted) _advance();
                           },
                           onSkip: _finish,
+                          done: _done,
+                          playing: _playing,
+                          searchError: _searchError,
+                          pickedAccent: _pickedAccent,
+                          onPickResult: (track, index) async {
+                            HapticFeedback.mediumImpact();
+                            await ref
+                                .read(playerControllerProvider.notifier)
+                                .playRemote(
+                                  track,
+                                  queue: _results.cast<TrackInfo>().toList(),
+                                  initialQueueIndex: index,
+                                );
+                            if (mounted) setState(() => _playing = true);
+                            await Future<void>.delayed(
+                              const Duration(milliseconds: 350),
+                            );
+                            if (mounted) _advance();
+                          },
                         ),
                       ),
                     ),
@@ -262,15 +335,17 @@ class _Backdrop extends StatelessWidget {
       children: [
         const ColoredBox(color: Color(0xFF0E0C0A)),
         if (coverUrl != null)
-          ImageFiltered(
-            imageFilter: ui.ImageFilter.blur(sigmaX: 42, sigmaY: 42),
-            child: Image.network(
-              coverUrl!,
-              fit: BoxFit.cover,
-              errorBuilder: (_, _, _) => const SizedBox.shrink(),
+          Transform.scale(
+            scale: 1.06 + math.sin(phase * math.pi * 2) * 0.03,
+            child: ImageFiltered(
+              imageFilter: ui.ImageFilter.blur(sigmaX: 42, sigmaY: 42),
+              child: Image.network(
+                coverUrl!,
+                fit: BoxFit.cover,
+                errorBuilder: (_, _, _) => const SizedBox.shrink(),
+              ),
             ),
           ),
-        const ColoredBox(color: Color(0xFF0E0C0A)),
         DecoratedBox(
           decoration: BoxDecoration(
             gradient: LinearGradient(
@@ -335,6 +410,158 @@ class _WavePainter extends CustomPainter {
   bool shouldRepaint(_WavePainter old) => old.phase != phase;
 }
 
+class _Pill extends StatelessWidget {
+  const _Pill(this.icon, this.label);
+  final IconData icon;
+  final String label;
+
+  @override
+  Widget build(BuildContext context) {
+    return Container(
+      padding: const EdgeInsets.symmetric(horizontal: 12, vertical: 7),
+      decoration: BoxDecoration(
+        color: Colors.white.withValues(alpha: 0.12),
+        borderRadius: BorderRadius.circular(99),
+        border: Border.all(color: Colors.white.withValues(alpha: 0.2)),
+      ),
+      child: Row(
+        mainAxisSize: MainAxisSize.min,
+        children: [
+          Icon(icon, size: 15, color: Colors.white70),
+          const SizedBox(width: 7),
+          Text(
+            label,
+            style: const TextStyle(color: Colors.white70, fontSize: 13),
+          ),
+        ],
+      ),
+    );
+  }
+}
+
+class _ProgressHeader extends StatelessWidget {
+  const _ProgressHeader({
+    required this.moment,
+    required this.done,
+    required this.skipCtrl,
+    required this.onSkip,
+  });
+
+  final int moment;
+  final bool done;
+  final Animation<double> skipCtrl;
+  final VoidCallback onSkip;
+
+  @override
+  Widget build(BuildContext context) {
+    const labels = ['Escucha', 'Encuentra', 'Hazlo tuyo'];
+    return SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.fromLTRB(20, 28, 20, 0),
+        child: Row(
+          children: [
+            for (var i = 0; i < labels.length; i++) ...[
+              if (i > 0)
+                Expanded(
+                  child: Container(
+                    height: 2,
+                    color: (done || i <= moment)
+                        ? Colors.white.withValues(alpha: 0.9)
+                        : Colors.white.withValues(alpha: 0.15),
+                  ),
+                ),
+              Text(
+                labels[i],
+                style: TextStyle(
+                  color: (done || i <= moment)
+                      ? Colors.white
+                      : Colors.white.withValues(alpha: 0.4),
+                  fontSize: 12,
+                  fontWeight: FontWeight.w700,
+                ),
+              ),
+              if (i < labels.length - 1) const SizedBox(width: 8),
+            ],
+            const Spacer(),
+            AnimatedBuilder(
+              animation: skipCtrl,
+              builder: (context, _) => Opacity(
+                opacity: skipCtrl.value,
+                child: TextButton(
+                  onPressed: skipCtrl.value > 0.5 && !done ? onSkip : null,
+                  child: const Text(
+                    'Saltar',
+                    style: TextStyle(color: Colors.white70),
+                  ),
+                ),
+              ),
+            ),
+          ],
+        ),
+      ),
+    );
+  }
+}
+
+class _ProgressBar extends StatelessWidget {
+  const _ProgressBar({required this.value});
+  final double value;
+
+  @override
+  Widget build(BuildContext context) {
+    return SizedBox(
+      width: 180,
+      child: LinearProgressIndicator(
+        value: value,
+        minHeight: 3,
+        backgroundColor: Colors.white.withValues(alpha: 0.15),
+        valueColor: const AlwaysStoppedAnimation<Color>(Colors.white),
+      ),
+    );
+  }
+}
+
+class _DoneMoment extends StatelessWidget {
+  const _DoneMoment({required this.enter, required this.phase});
+  final double enter;
+  final double phase;
+
+  @override
+  Widget build(BuildContext context) {
+    return Center(
+      child: Transform.scale(
+        scale: 0.9 + enter * 0.1,
+        child: Opacity(
+          opacity: enter,
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: [
+              Icon(Icons.check_circle_rounded, size: 96, color: Colors.white),
+              const SizedBox(height: 20),
+              const Text(
+                'Listo. Esto es tuyo.',
+                style: TextStyle(
+                  color: Colors.white,
+                  fontSize: 28,
+                  fontWeight: FontWeight.w800,
+                ),
+              ),
+              const SizedBox(height: 8),
+              Text(
+                'Bienvenido a Inutix Music',
+                style: TextStyle(
+                  color: Colors.white.withValues(alpha: 0.7),
+                  fontSize: 16,
+                ),
+              ),
+            ],
+          ),
+        ),
+      ),
+    );
+  }
+}
+
 class _Moment extends StatelessWidget {
   const _Moment({
     super.key,
@@ -352,6 +579,11 @@ class _Moment extends StatelessWidget {
     required this.onSearchChanged,
     required this.onAccent,
     required this.onSkip,
+    required this.playing,
+    required this.searchError,
+    required this.pickedAccent,
+    required this.onPickResult,
+    required this.done,
   });
 
   final int moment;
@@ -368,6 +600,11 @@ class _Moment extends StatelessWidget {
   final ValueChanged<String> onSearchChanged;
   final ValueChanged<AppAccent> onAccent;
   final VoidCallback onSkip;
+  final bool playing;
+  final String? searchError;
+  final AppAccent? pickedAccent;
+  final void Function(dynamic track, int index) onPickResult;
+  final bool done;
 
   @override
   Widget build(BuildContext context) {
@@ -405,8 +642,16 @@ class _Moment extends StatelessWidget {
                 ),
               ),
               const SizedBox(height: 36),
-              if (moment == 0) _ListenMoment(snapshot, accentColor, onPlay),
-              if (moment == 1)
+              if (done)
+                Center(
+                  child: _DoneMoment(
+                    enter: animation.value.clamp(0.0, 1.0),
+                    phase: animation.value,
+                  ),
+                )
+              else if (moment == 0)
+                _ListenMoment(snapshot, accentColor, onPlay, playing)
+              else if (moment == 1)
                 _FindMoment(
                   searchCtrl,
                   searchFocus,
@@ -414,8 +659,11 @@ class _Moment extends StatelessWidget {
                   searching,
                   onSearchChanged,
                   accentColor,
-                ),
-              if (moment == 2) _ThemeMoment(onAccent, accentColor),
+                  searchError,
+                  onPickResult,
+                )
+              else
+                _ThemeMoment(onAccent, accentColor, pickedAccent),
               const Spacer(),
               TextButton(
                 onPressed: onSkip,
@@ -437,10 +685,16 @@ class _Moment extends StatelessWidget {
 }
 
 class _ListenMoment extends StatelessWidget {
-  const _ListenMoment(this.snapshot, this.accentColor, this.onPlay);
+  const _ListenMoment(
+    this.snapshot,
+    this.accentColor,
+    this.onPlay,
+    this.playing,
+  );
   final dynamic snapshot;
   final Color accentColor;
   final VoidCallback onPlay;
+  final bool playing;
 
   @override
   Widget build(BuildContext context) {
@@ -511,6 +765,15 @@ class _ListenMoment extends StatelessWidget {
             ),
           ),
         ),
+        const SizedBox(height: 20),
+        if (((snapshot?.duration as Duration?)?.inSeconds ?? 0) > 0)
+          _ProgressBar(
+            value:
+                ((snapshot?.position as Duration?)?.inMilliseconds ?? 0) /
+                ((snapshot?.duration as Duration?)!.inMilliseconds),
+          ),
+        const SizedBox(height: 8),
+        if (playing) const _Pill(Icons.graphic_eq_rounded, 'Sonando ahora'),
         const SizedBox(height: 28),
         GestureDetector(
           onTap: onPlay,
@@ -528,7 +791,10 @@ class _ListenMoment extends StatelessWidget {
                 ),
               ],
             ),
-            child: const Icon(Icons.play_arrow_rounded, size: 52),
+            child: Icon(
+              playing ? Icons.pause_rounded : Icons.play_arrow_rounded,
+              size: 52,
+            ),
           ),
         ),
       ],
@@ -544,6 +810,8 @@ class _FindMoment extends StatelessWidget {
     this.searching,
     this.onSearchChanged,
     this.accentColor,
+    this.searchError,
+    this.onPickResult,
   );
   final TextEditingController searchCtrl;
   final FocusNode searchFocus;
@@ -551,11 +819,23 @@ class _FindMoment extends StatelessWidget {
   final bool searching;
   final ValueChanged<String> onSearchChanged;
   final Color accentColor;
+  final String? searchError;
+  final void Function(dynamic track, int index) onPickResult;
 
   @override
   Widget build(BuildContext context) {
     return Column(
       children: [
+        if (results.isEmpty && searchError == null && !searching)
+          const Padding(
+            padding: EdgeInsets.only(bottom: 16),
+            child: _Pill(Icons.search_rounded, 'Escribe al menos 2 letras'),
+          ),
+        if (searchError != null)
+          Padding(
+            padding: const EdgeInsets.only(bottom: 16),
+            child: _Pill(Icons.error_outline_rounded, searchError!),
+          ),
         TextField(
           controller: searchCtrl,
           focusNode: searchFocus,
@@ -578,35 +858,42 @@ class _FindMoment extends StatelessWidget {
             padding: EdgeInsets.only(top: 20),
             child: CircularProgressIndicator(),
           ),
-        for (final track in results)
+        for (var i = 0; i < results.length; i++)
           Padding(
             padding: const EdgeInsets.only(top: 12),
-            child: Row(
-              children: [
-                if (track.thumbnailUrl != null)
-                  ClipRRect(
-                    borderRadius: BorderRadius.circular(10),
-                    child: Image.network(
-                      track.thumbnailUrl as String,
-                      width: 44,
-                      height: 44,
-                      fit: BoxFit.cover,
-                      errorBuilder: (_, _, _) =>
-                          const Icon(Icons.music_note_rounded),
+            child: GestureDetector(
+              onTap: () => onPickResult(results[i], i),
+              child: Row(
+                children: [
+                  if (results[i].thumbnailUrl != null)
+                    ClipRRect(
+                      borderRadius: BorderRadius.circular(10),
+                      child: Image.network(
+                        results[i].thumbnailUrl as String,
+                        width: 44,
+                        height: 44,
+                        fit: BoxFit.cover,
+                        errorBuilder: (_, _, _) =>
+                            const Icon(Icons.music_note_rounded),
+                      ),
+                    )
+                  else
+                    const Icon(Icons.music_note_rounded),
+                  const SizedBox(width: 12),
+                  Expanded(
+                    child: Text(
+                      results[i].title as String,
+                      maxLines: 1,
+                      overflow: TextOverflow.ellipsis,
+                      style: const TextStyle(color: Colors.white, fontSize: 16),
                     ),
-                  )
-                else
-                  const Icon(Icons.music_note_rounded),
-                const SizedBox(width: 12),
-                Expanded(
-                  child: Text(
-                    track.title as String,
-                    maxLines: 1,
-                    overflow: TextOverflow.ellipsis,
-                    style: const TextStyle(color: Colors.white, fontSize: 16),
                   ),
-                ),
-              ],
+                  const Icon(
+                    Icons.play_circle_outline_rounded,
+                    color: Colors.white54,
+                  ),
+                ],
+              ),
             ),
           ),
       ],
@@ -615,16 +902,10 @@ class _FindMoment extends StatelessWidget {
 }
 
 class _ThemeMoment extends StatelessWidget {
-  const _ThemeMoment(this.onAccent, this.current);
+  const _ThemeMoment(this.onAccent, this.current, this.picked);
   final ValueChanged<AppAccent> onAccent;
   final Color current;
-
-  static const _picks = <AppAccent>[
-    AppAccent.white,
-    AppAccent.green,
-    AppAccent.orange,
-    AppAccent.red,
-  ];
+  final AppAccent? picked;
 
   @override
   Widget build(BuildContext context) {
@@ -632,7 +913,7 @@ class _ThemeMoment extends StatelessWidget {
       spacing: 18,
       runSpacing: 18,
       children: [
-        for (final accent in _picks)
+        for (final accent in AppAccent.values)
           GestureDetector(
             onTap: () => onAccent(accent),
             child: Container(
@@ -656,12 +937,12 @@ class _ThemeMoment extends StatelessWidget {
                 ],
               ),
               child: Center(
-                child: Text(
-                  accent.name,
-                  style: const TextStyle(
-                    color: Colors.white,
-                    fontWeight: FontWeight.w700,
-                  ),
+                child: Icon(
+                  accent == picked
+                      ? Icons.check_rounded
+                      : Icons.circle_outlined,
+                  color: Colors.white,
+                  size: 28,
                 ),
               ),
             ),
