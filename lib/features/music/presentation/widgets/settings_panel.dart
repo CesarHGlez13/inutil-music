@@ -44,7 +44,7 @@ import 'inutil_audio_effects_sheet.dart';
 import 'inutix_trust_onboarding_sheet.dart';
 import 'inutil_connect_sheet.dart';
 import 'experience_personalizing_screen.dart';
-import 'inutil_onboarding_tour.dart';
+import 'immersive_tour.dart';
 import 'inutix_live_guide.dart';
 import 'taste_onboarding_sheet.dart';
 import 'inutil_spotify_import_dialog.dart';

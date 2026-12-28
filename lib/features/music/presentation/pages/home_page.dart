@@ -75,7 +75,7 @@ import '../widgets/favorite_star_badge.dart';
 import '../widgets/home_living_mixes_shelf.dart';
 import '../widgets/home_loading_content.dart';
 import '../widgets/home_mini_canvas_shelf.dart';
-import '../widgets/inutil_onboarding_tour.dart';
+import '../widgets/immersive_tour.dart';
 import '../widgets/inutix_live_guide.dart';
 import '../widgets/library_panel.dart';
 import '../widgets/library_csv_import_dialog.dart';
@@ -1346,17 +1346,10 @@ class _HomePageState extends ConsumerState<HomePage>
       //    the already-populated Home while Lote 2 finishes silently at
       //    concurrency=1. Shown on fresh installs / cleared data AND once for
       //    upgraded users who have not seen the remodeled v2.6.4 Express Tour.
-      final showTour =
-          await InutilOnboardingTour.shouldShow() ||
-          (!AppPlatform.isFlutterTest &&
-              await InutilOnboardingTour.shouldShowExpressV264());
+      final showTour = await ImmersiveTour.shouldShow();
       if (!mounted || !_appForeground) return;
       if (showTour) {
-        await InutilOnboardingTour.show(
-          context,
-          inactivityDays: InutilAuthService.instance.inactivityPolicyDays,
-          express: true,
-        );
+        await ImmersiveTour.show(context);
         _firstRunExperienceSettled = true;
         return;
       }

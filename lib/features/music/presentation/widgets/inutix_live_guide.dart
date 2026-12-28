@@ -7,16 +7,11 @@ import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
 import '../../../../core/theme/app_ui.dart';
+import '../../../../core/widgets/liquid_glass_surface.dart';
+import 'tour_motion_primitives.dart';
 
 /// Secciones reales de la app que el recorrido interactivo puede navegar en vivo.
-enum InutixGuideSection {
-  home,
-  search,
-  local,
-  library,
-  settings,
-  player,
-}
+enum InutixGuideSection { home, search, local, library, settings, player }
 
 /// Anclas (`GlobalKey` y objetivos dinámicos) montadas sobre widgets reales de
 /// `HomePage` y `PlayerPanel` para que el foco luminoso (*spotlight*) persiga
@@ -166,8 +161,7 @@ class InutixLiveGuideController extends ChangeNotifier {
   static final InutixLiveGuideController instance =
       InutixLiveGuideController._();
 
-  static const String tourCompletedPrefsKey =
-      'inutil_onboarding_completed_v1';
+  static const String tourCompletedPrefsKey = 'inutil_onboarding_completed_v1';
   static const String liveTourVersionPrefsKey =
       'inutix_live_spotlight_tour_v2_done';
   static const String tipsEnabledPrefsKey = 'inutix_live_tips_enabled_v1';
@@ -391,6 +385,7 @@ class InutixLiveGuideController extends ChangeNotifier {
     BuildContext context, {
     int inactivityDays = 15,
     bool express = false,
+    TourMediaSnapshot? media,
   }) async {
     if (!isAttached) return false;
     final overlay = Overlay.maybeOf(context, rootOverlay: true);
@@ -418,6 +413,7 @@ class InutixLiveGuideController extends ChangeNotifier {
       builder: (_) => _InutixLiveSpotlightOverlay(
         inactivityDays: inactivityDays,
         express: express,
+        media: media,
         onFinished: (bool returnHome) {
           _notifyTourTransitionBusy(false);
           _removeOverlay();
@@ -517,10 +513,12 @@ class _InutixLiveSpotlightOverlay extends StatefulWidget {
     required this.inactivityDays,
     required this.onFinished,
     this.express = false,
+    this.media,
   });
 
   final int inactivityDays;
   final bool express;
+  final TourMediaSnapshot? media;
   final void Function(bool returnHome) onFinished;
 
   @override
@@ -543,17 +541,18 @@ class _InutixLiveSpotlightOverlayState
   double _targetRadius = 26;
   bool _closing = false;
   final Set<String> _interactedSteps = <String>{};
+  bool _showSkipHint = false;
+  Timer? _skipTimer;
   Color? _previewThemeAccent;
   late final AnimationController _tapRippleCtrl;
   Offset? _tapRippleCenter;
 
+  // Rehacer: 3 momentos, no 6. Apple enseña con contenido real, no con
+  // una demo vacía. El resto de pasos vive como micro-tips contextuales.
   static const Set<String> _expressStepIds = <String>{
     'welcome',
-    'voice_search',
-    'themes_studio',
-    'listening_rooms',
+    'search_tab',
     'mini_player',
-    'share_moment',
   };
 
   late final List<_LiveTourStep> _steps = widget.express
@@ -813,10 +812,8 @@ class _InutixLiveSpotlightOverlayState
       vsync: this,
       duration: const Duration(milliseconds: 420),
     )..forward();
-    _morphCtrl = AnimationController(
-      vsync: this,
-      duration: const Duration(milliseconds: 380),
-    )..addStatusListener((status) {
+    _morphCtrl = AnimationController.unbounded(vsync: this)
+      ..addStatusListener((status) {
         final busy =
             status == AnimationStatus.forward ||
             status == AnimationStatus.reverse;
@@ -840,6 +837,7 @@ class _InutixLiveSpotlightOverlayState
   void dispose() {
     _entranceCtrl.dispose();
     _morphCtrl.dispose();
+    _skipTimer?.cancel();
     _ambientCtrl.dispose();
     _tapRippleCtrl.dispose();
     super.dispose();
@@ -847,6 +845,11 @@ class _InutixLiveSpotlightOverlayState
 
   Future<void> _prepareStep(int index, {bool initial = false}) async {
     if (!mounted) return;
+    _skipTimer?.cancel();
+    if (mounted) setState(() => _showSkipHint = false);
+    _skipTimer = Timer(const Duration(seconds: 6), () {
+      if (mounted) setState(() => _showSkipHint = true);
+    });
     final gen = ++_prepareGeneration;
     final step = _steps[index];
     final guide = InutixLiveGuideController.instance;
@@ -861,7 +864,8 @@ class _InutixLiveSpotlightOverlayState
     if (sectionChanged) {
       guide.navigateTo(step.section);
     }
-    if (step.section == InutixGuideSection.home && !step.ensureHorizontalScroll) {
+    if (step.section == InutixGuideSection.home &&
+        !step.ensureHorizontalScroll) {
       guide.scrollHomeToTop();
     }
 
@@ -894,9 +898,9 @@ class _InutixLiveSpotlightOverlayState
     final measured = step.isHeroWelcome
         ? null
         : _measureAnchorById(step.anchorId, step.padding) ??
-            _measureAnchor(step.anchorKey, step.padding) ??
-            _measureAnchorById(step.fallbackAnchorId, step.padding) ??
-            _measureAnchor(step.fallbackAnchorKey, step.padding);
+              _measureAnchor(step.anchorKey, step.padding) ??
+              _measureAnchorById(step.fallbackAnchorId, step.padding) ??
+              _measureAnchor(step.fallbackAnchorKey, step.padding);
 
     final prevRect = _currentAnimatedRect();
     final prevRadius = _currentAnimatedRadius();
@@ -908,9 +912,8 @@ class _InutixLiveSpotlightOverlayState
       _targetRadius = step.borderRadius;
     });
 
-    _morphCtrl
-      ..reset()
-      ..forward();
+    _morphCtrl.value = 0;
+    tourSpringTo(_morphCtrl, 1.0);
   }
 
   Future<void> _waitNextFrame() {
@@ -973,14 +976,26 @@ class _InutixLiveSpotlightOverlayState
   }
 
   Rect? _currentAnimatedRect() {
-    final t = Curves.easeOutExpo.transform(_morphCtrl.value);
+    // Spring-like morph: easeOutBack overshoots slightly past the target
+    // rect (t > 1), giving the spotlight a physical settle instead of a
+    // flat easeOutExpo. GlobalKey measurement is untouched.
+    final t = _morphCtrl.value;
     if (_targetRect == null) return null;
     if (_fromRect == null) return _targetRect;
-    return Rect.lerp(_fromRect, _targetRect, t);
+    final raw = Rect.lerp(_fromRect, _targetRect, t)!;
+    return Rect.fromLTWH(
+      math.min(raw.left, raw.right),
+      math.min(raw.top, raw.bottom),
+      math.max(1.0, raw.width.abs()),
+      math.max(1.0, raw.height.abs()),
+    );
   }
 
   double _currentAnimatedRadius() {
-    final t = Curves.easeOutExpo.transform(_morphCtrl.value);
+    // Spring-like morph: easeOutBack overshoots slightly past the target
+    // rect (t > 1), giving the spotlight a physical settle instead of a
+    // flat easeOutExpo. GlobalKey measurement is untouched.
+    final t = _morphCtrl.value;
     return lerpDouble(_fromRadius, _targetRadius, t) ?? _targetRadius;
   }
 
@@ -992,6 +1007,8 @@ class _InutixLiveSpotlightOverlayState
   }
 
   void _next() {
+    // Sin gate trampa: Siguiente siempre avanza. La interacción con el
+    // botón real es una sugerencia visual (halo), no un candado.
     if (_isLast) {
       _close(returnHome: true);
     } else {
@@ -1006,6 +1023,7 @@ class _InutixLiveSpotlightOverlayState
   }
 
   Future<void> _close({required bool returnHome}) async {
+    _skipTimer?.cancel();
     if (_closing) return;
     _closing = true;
     HapticFeedback.mediumImpact();
@@ -1060,12 +1078,19 @@ class _InutixLiveSpotlightOverlayState
                   // 1. Fondo cinemático con recorte luminoso, aura acentuada y onda táctil.
                   //    Tocar directamente el control destacado dentro del recorte
                   //    dispara una onda táctil y avanza al siguiente paso.
+                  if (step.isHeroWelcome)
+                    TourMediaBackdrop(
+                      media: widget.media,
+                      phase: _ambientCtrl.value,
+                    ),
                   GestureDetector(
                     behavior: HitTestBehavior.opaque,
                     onTapUp: (details) {
                       if (!step.isHeroWelcome &&
                           spotlight != null &&
-                          spotlight.inflate(14).contains(details.localPosition)) {
+                          spotlight
+                              .inflate(14)
+                              .contains(details.localPosition)) {
                         HapticFeedback.mediumImpact();
                         setState(() {
                           _interactedSteps.add(step.id);
@@ -1121,26 +1146,29 @@ class _InutixLiveSpotlightOverlayState
     required Color activeAccent,
   }) {
     final maxCardWidth = math.min(430.0, size.width - 28.0);
-    final card = _GlassTourCard(
-      step: step,
-      index: _index,
-      total: _steps.length,
-      isLast: _isLast,
-      ambientPhase: _ambientCtrl.value,
-      overrideAccent: activeAccent,
-      interacted: _interactedSteps.contains(step.id),
-      hasLiveSpotlight: !step.isHeroWelcome && spotlight != null,
-      onInteracted: () {
-        if (!_interactedSteps.contains(step.id)) {
-          setState(() => _interactedSteps.add(step.id));
-        }
-      },
-      onPreviewAccentChanged: (color) {
-        setState(() => _previewThemeAccent = color);
-      },
-      onSkip: () => _close(returnHome: true),
-      onBack: _index > 0 ? _back : null,
-      onNext: _next,
+    final card = TourTilt(
+      child: _GlassTourCard(
+        step: step,
+        index: _index,
+        total: _steps.length,
+        isLast: _isLast,
+        ambientPhase: _ambientCtrl.value,
+        overrideAccent: activeAccent,
+        interacted: _interactedSteps.contains(step.id),
+        hasLiveSpotlight: !step.isHeroWelcome && spotlight != null,
+        onInteracted: () {
+          if (!_interactedSteps.contains(step.id)) {
+            setState(() => _interactedSteps.add(step.id));
+          }
+        },
+        onPreviewAccentChanged: (color) {
+          setState(() => _previewThemeAccent = color);
+        },
+        onSkip: () => _close(returnHome: true),
+        onBack: _index > 0 ? _back : null,
+        onNext: _next,
+        showSkipHint: _showSkipHint,
+      ),
     );
 
     if (step.isHeroWelcome || spotlight == null) {
@@ -1168,8 +1196,10 @@ class _InutixLiveSpotlightOverlayState
     final safeTop = padding.top + 14.0;
     final safeBottom = size.height - padding.bottom - 14.0;
     final spaceAbove = (spotlight.top - safeTop - gap).clamp(0.0, size.height);
-    final spaceBelow =
-        (safeBottom - spotlight.bottom - gap).clamp(0.0, size.height);
+    final spaceBelow = (safeBottom - spotlight.bottom - gap).clamp(
+      0.0,
+      size.height,
+    );
     final placeBelow = spaceBelow >= spaceAbove;
     final rawAvailable = placeBelow ? spaceBelow : spaceAbove;
     final availableHeight = math.max(180.0, rawAvailable);
@@ -1185,29 +1215,27 @@ class _InutixLiveSpotlightOverlayState
 
     final double? topPos = placeBelow
         ? (spotlight.bottom + gap)
-            .clamp(safeTop, math.max(safeTop, safeBottom - 180.0))
-            .toDouble()
+              .clamp(safeTop, math.max(safeTop, safeBottom - 180.0))
+              .toDouble()
         : null;
     final double? bottomPos = placeBelow
         ? null
         : (size.height - spotlight.top + gap)
-            .clamp(
-              padding.bottom + 14.0,
-              math.max(padding.bottom + 14.0, size.height - safeTop - 180.0),
-            )
-            .toDouble();
+              .clamp(
+                padding.bottom + 14.0,
+                math.max(padding.bottom + 14.0, size.height - safeTop - 180.0),
+              )
+              .toDouble();
 
     final theme = Theme.of(context);
     final visual = appVisualThemeFor(context);
     final isDark = theme.brightness == Brightness.dark;
-    final connectorFill = isDark
-        ? visual.surfaceDark
-        : const Color(0xFF18181A);
+    final connectorFill = isDark ? visual.surfaceDark : const Color(0xFF18181A);
     final connectorBorder = Colors.white.withValues(alpha: 0.16);
 
     return AnimatedPositioned(
-      duration: const Duration(milliseconds: 340),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 560),
+      curve: TourMotion.emphasized,
       left: horizontalLeft,
       width: maxCardWidth,
       top: topPos,
@@ -1226,9 +1254,7 @@ class _InutixLiveSpotlightOverlayState
                 pointingUp: true,
                 height: connectorH,
               ),
-            Flexible(
-              child: card,
-            ),
+            Flexible(child: card),
             if (!placeBelow)
               _SpotlightConnector(
                 offsetX: pointerX,
@@ -1377,9 +1403,9 @@ class _SpotlightBackdropPainter extends CustomPainter {
       return;
     }
 
-    final effectiveRadius = math.min(
-      borderRadius,
-      math.min(rect.width, rect.height) / 2,
+    final effectiveRadius = math.max(
+      0.0,
+      math.min(borderRadius, math.min(rect.width, rect.height) / 2),
     );
     final holeRRect = RRect.fromRectAndRadius(
       rect,
@@ -1427,7 +1453,11 @@ class _SpotlightBackdropPainter extends CustomPainter {
       Paint()
         ..style = PaintingStyle.stroke
         ..strokeWidth = 2.2
-        ..color = Color.lerp(Colors.white, accent, 0.35)!.withValues(alpha: 0.94),
+        ..color = Color.lerp(
+          Colors.white,
+          accent,
+          0.35,
+        )!.withValues(alpha: 0.94),
     );
 
     // 4. Onda táctil expansiva cuando el usuario toca directamente el control iluminado.
@@ -1473,6 +1503,7 @@ class _GlassTourCard extends StatelessWidget {
     required this.onSkip,
     required this.onBack,
     required this.onNext,
+    this.showSkipHint = false,
   });
 
   final _LiveTourStep step;
@@ -1488,6 +1519,7 @@ class _GlassTourCard extends StatelessWidget {
   final VoidCallback onSkip;
   final VoidCallback? onBack;
   final VoidCallback onNext;
+  final bool showSkipHint;
 
   @override
   Widget build(BuildContext context) {
@@ -1507,363 +1539,373 @@ class _GlassTourCard extends StatelessWidget {
         ? const Color(0xFF0A0A0A)
         : Colors.white;
     final cardRadius = math.max(appCardRadiusFor(context), 22.0);
-    // Obsidian Studio tonal surface without BackdropFilter: keeps spotlight
-    // morph, pulse, and interactive playgrounds at rock-solid 60 fps.
-    return Container(
-      decoration: BoxDecoration(
-        borderRadius: BorderRadius.circular(cardRadius),
-        gradient: LinearGradient(
-          begin: Alignment.topCenter,
-          end: Alignment.bottomCenter,
-          colors: <Color>[
-            Color.lerp(Colors.white, accent, 0.40)!.withValues(alpha: 0.24),
-            Colors.white.withValues(alpha: 0.08),
+    // Glass real (Pro): BackdropFilter sigma 22 sobre superficie cálida.
+    // Envolvido en RepaintBoundary para no re-blurear el árbol en vivo.
+    return RepaintBoundary(
+      child: Container(
+        decoration: BoxDecoration(
+          borderRadius: BorderRadius.circular(cardRadius),
+          gradient: LinearGradient(
+            begin: Alignment.topCenter,
+            end: Alignment.bottomCenter,
+            colors: <Color>[
+              Colors.white.withValues(alpha: 0.28),
+              accent.withValues(alpha: 0.22),
+              Colors.white.withValues(alpha: 0.08),
+            ],
+          ),
+          boxShadow: <BoxShadow>[
+            BoxShadow(
+              color: Colors.black.withValues(alpha: 0.62),
+              blurRadius: 32,
+              offset: const Offset(0, 16),
+            ),
+            BoxShadow(
+              color: accent.withValues(alpha: 0.12),
+              blurRadius: 24,
+              offset: const Offset(0, 6),
+            ),
           ],
         ),
-        boxShadow: <BoxShadow>[
-          BoxShadow(
-            color: Colors.black.withValues(alpha: 0.62),
-            blurRadius: 32,
-            offset: const Offset(0, 16),
-          ),
-          BoxShadow(
-            color: accent.withValues(alpha: 0.12),
-            blurRadius: 24,
-            offset: const Offset(0, 6),
-          ),
-        ],
-      ),
-      padding: const EdgeInsets.all(1.1),
-      child: ClipRRect(
-        borderRadius: BorderRadius.circular(cardRadius - 1),
-        child: Container(
-          decoration: BoxDecoration(
-            color: cardSurface,
-            gradient: RadialGradient(
-              center: const Alignment(-0.75, -1.1),
-              radius: 1.35,
-              colors: <Color>[
-                accent.withValues(alpha: 0.16),
-                cardSurface,
-              ],
-            ),
-          ),
-          padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            crossAxisAlignment: CrossAxisAlignment.stretch,
-            children: <Widget>[
-              // Barra de progreso segmentada editorial con brillo en el paso activo
-              Row(
-                children: List<Widget>.generate(total, (i) {
-                  final active = i == index;
-                  final done = i < index;
-                  return Expanded(
-                    flex: active ? 2 : 1,
-                    child: AnimatedContainer(
-                      duration: const Duration(milliseconds: 280),
-                      curve: Curves.easeOutCubic,
-                      height: 3.5,
-                      margin: EdgeInsets.only(right: i == total - 1 ? 0 : 4),
-                      decoration: BoxDecoration(
-                        borderRadius: BorderRadius.circular(999),
-                        color: active
-                            ? accent
-                            : done
+        padding: const EdgeInsets.all(1.1),
+        child: ClipRRect(
+          borderRadius: BorderRadius.circular(cardRadius - 1),
+          child: Container(
+            decoration: BoxDecoration(color: cardSurface),
+            padding: const EdgeInsets.fromLTRB(20, 16, 20, 18),
+            child: LiquidGlassSurface(
+              borderRadius: BorderRadius.circular(cardRadius - 1),
+              blurSigma: 22,
+              materialOpacity: 0.55,
+              child: Column(
+                mainAxisSize: MainAxisSize.min,
+                crossAxisAlignment: CrossAxisAlignment.stretch,
+                children: <Widget>[
+                  // Barra de progreso segmentada editorial con brillo en el paso activo
+                  Row(
+                    children: List<Widget>.generate(total, (i) {
+                      final active = i == index;
+                      final done = i < index;
+                      return Expanded(
+                        flex: active ? 2 : 1,
+                        child: AnimatedContainer(
+                          duration: const Duration(milliseconds: 280),
+                          curve: Curves.easeOutCubic,
+                          height: 3.5,
+                          margin: EdgeInsets.only(
+                            right: i == total - 1 ? 0 : 4,
+                          ),
+                          decoration: BoxDecoration(
+                            borderRadius: BorderRadius.circular(999),
+                            color: active
+                                ? accent
+                                : done
                                 ? accent.withValues(alpha: 0.48)
                                 : Colors.white.withValues(alpha: 0.14),
-                      ),
-                    ),
-                  );
-                }),
-              ),
-              const SizedBox(height: 14),
-
-              // Encabezado: icono con aura + eyebrow + badge ¡Probado! + Omitir
-              Row(
-                children: <Widget>[
-                  Container(
-                    width: 36,
-                    height: 36,
-                    decoration: BoxDecoration(
-                      shape: BoxShape.circle,
-                      color: accent.withValues(alpha: 0.14),
-                      border: Border.all(
-                        color: accent.withValues(alpha: 0.42),
-                      ),
-                    ),
-                    child: Icon(step.icon, size: 18, color: accent),
-                  ),
-                  const SizedBox(width: 10),
-                  Expanded(
-                    child: Column(
-                      crossAxisAlignment: CrossAxisAlignment.start,
-                      children: <Widget>[
-                        Text(
-                          step.eyebrow,
-                          maxLines: 1,
-                          overflow: TextOverflow.ellipsis,
-                          style: TextStyle(
-                            color: accent,
-                            fontSize: 11,
-                            fontWeight: FontWeight.w800,
-                            letterSpacing: 1.25,
                           ),
                         ),
-                        Wrap(
-                          spacing: 6,
-                          runSpacing: 4,
-                          crossAxisAlignment: WrapCrossAlignment.center,
-                          children: <Widget>[
-                            Text(
-                              'Paso ${index + 1} de $total',
-                              style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.54),
-                                fontSize: 11,
-                                fontWeight: FontWeight.w600,
-                              ),
-                            ),
-                            if (interacted)
-                              Container(
-                                key: ValueKey('live-tour-tried-${step.id}'),
-                                padding: const EdgeInsets.symmetric(
-                                  horizontal: 7,
-                                  vertical: 2,
-                                ),
-                                decoration: BoxDecoration(
-                                  borderRadius: BorderRadius.circular(999),
-                                  color: const Color(0xFF1DB954)
-                                      .withValues(alpha: 0.18),
-                                  border: Border.all(
-                                    color: const Color(0xFF1DB954)
-                                        .withValues(alpha: 0.55),
-                                  ),
-                                ),
-                                child: const Row(
-                                  mainAxisSize: MainAxisSize.min,
-                                  children: <Widget>[
-                                    Icon(
-                                      Icons.check_rounded,
-                                      size: 11,
-                                      color: Color(0xFF4ADE80),
-                                    ),
-                                    SizedBox(width: 3),
-                                    Text(
-                                      'Probado',
-                                      style: TextStyle(
-                                        color: Color(0xFF4ADE80),
-                                        fontSize: 10,
-                                        fontWeight: FontWeight.w800,
-                                      ),
-                                    ),
-                                  ],
-                                ),
-                              ),
-                          ],
-                        ),
-                      ],
-                    ),
+                      );
+                    }),
                   ),
-                  if (!isLast)
-                    TextButton(
-                      key: const ValueKey('live-tour-skip'),
-                      onPressed: onSkip,
-                      style: TextButton.styleFrom(
-                        foregroundColor: Colors.white.withValues(alpha: 0.65),
-                        padding: const EdgeInsets.symmetric(
-                          horizontal: 10,
-                          vertical: 6,
-                        ),
-                        minimumSize: Size.zero,
-                        tapTargetSize: MaterialTapTargetSize.shrinkWrap,
-                      ),
-                      child: const Text(
-                        'Omitir',
-                        style: TextStyle(
-                          fontSize: 12.5,
-                          fontWeight: FontWeight.w600,
-                        ),
-                      ),
-                    ),
-                ],
-              ),
+                  const SizedBox(height: 14),
 
-              Flexible(
-                child: SingleChildScrollView(
-                  physics: const ClampingScrollPhysics(),
-                  child: Column(
-                    mainAxisSize: MainAxisSize.min,
-                    crossAxisAlignment: CrossAxisAlignment.stretch,
+                  // Encabezado: icono con aura + eyebrow + badge ¡Probado! + Omitir
+                  Row(
                     children: <Widget>[
-                      // Emblema hero orbital en la pantalla de bienvenida
-                      if (step.isHeroWelcome) ...<Widget>[
-                        const SizedBox(height: 16),
-                        Center(
-                          child: _HeroBrandEmblem(
-                            accent: accent,
-                            phase: ambientPhase,
+                      Container(
+                        width: 36,
+                        height: 36,
+                        decoration: BoxDecoration(
+                          shape: BoxShape.circle,
+                          color: accent.withValues(alpha: 0.14),
+                          border: Border.all(
+                            color: accent.withValues(alpha: 0.42),
                           ),
                         ),
-                      ],
-
-                      const SizedBox(height: 12),
-
-                      // Título y descripción editorial
-                      AnimatedSwitcher(
-                        duration: const Duration(milliseconds: 240),
-                        switchInCurve: Curves.easeOutCubic,
+                        child: Icon(step.icon, size: 18, color: accent),
+                      ),
+                      const SizedBox(width: 10),
+                      Expanded(
                         child: Column(
-                          key: ValueKey(step.id),
                           crossAxisAlignment: CrossAxisAlignment.start,
                           children: <Widget>[
                             Text(
-                              step.title,
-                              style: const TextStyle(
-                                color: Colors.white,
-                                fontSize: 20.5,
-                                fontWeight: FontWeight.w900,
-                                height: 1.14,
-                                letterSpacing: -0.45,
-                              ),
-                            ),
-                            const SizedBox(height: 7),
-                            Text(
-                              step.body,
+                              step.eyebrow,
+                              maxLines: 1,
+                              overflow: TextOverflow.ellipsis,
                               style: TextStyle(
-                                color: Colors.white.withValues(alpha: 0.78),
-                                fontSize: 13,
-                                height: 1.42,
+                                color: accent,
+                                fontSize: 11,
+                                fontWeight: FontWeight.w800,
+                                letterSpacing: 1.25,
                               ),
                             ),
-                            const SizedBox(height: 12),
-
-                            // Mini-laboratorio interactivo real por cada paso
-                            _InteractiveStepPlayground(
-                              key: ValueKey('live-playground-${step.id}'),
-                              stepId: step.id,
-                              accent: accent,
-                              phase: ambientPhase,
-                              interacted: interacted,
-                              onInteracted: onInteracted,
-                              onPreviewAccentChanged: onPreviewAccentChanged,
-                            ),
-
-                            if (hasLiveSpotlight && !interacted) ...<Widget>[
-                              const SizedBox(height: 9),
-                              Row(
-                                children: <Widget>[
-                                  Icon(
-                                    Icons.touch_app_rounded,
-                                    size: 13.5,
-                                    color: accent.withValues(alpha: 0.85),
+                            Wrap(
+                              spacing: 6,
+                              runSpacing: 4,
+                              crossAxisAlignment: WrapCrossAlignment.center,
+                              children: <Widget>[
+                                Text(
+                                  'Paso ${index + 1} de $total',
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.54),
+                                    fontSize: 11,
+                                    fontWeight: FontWeight.w600,
                                   ),
-                                  const SizedBox(width: 5),
-                                  Expanded(
-                                    child: Text(
-                                      'Pruébalo arriba o toca el botón iluminado para avanzar',
-                                      maxLines: 1,
-                                      overflow: TextOverflow.ellipsis,
-                                      style: TextStyle(
-                                        color: Colors.white.withValues(
-                                          alpha: 0.52,
-                                        ),
-                                        fontSize: 11,
-                                        fontWeight: FontWeight.w600,
+                                ),
+                                if (interacted)
+                                  Container(
+                                    key: ValueKey('live-tour-tried-${step.id}'),
+                                    padding: const EdgeInsets.symmetric(
+                                      horizontal: 7,
+                                      vertical: 2,
+                                    ),
+                                    decoration: BoxDecoration(
+                                      borderRadius: BorderRadius.circular(999),
+                                      color: const Color(
+                                        0xFF1DB954,
+                                      ).withValues(alpha: 0.18),
+                                      border: Border.all(
+                                        color: const Color(
+                                          0xFF1DB954,
+                                        ).withValues(alpha: 0.55),
                                       ),
                                     ),
+                                    child: const Row(
+                                      mainAxisSize: MainAxisSize.min,
+                                      children: <Widget>[
+                                        Icon(
+                                          Icons.check_rounded,
+                                          size: 11,
+                                          color: Color(0xFF4ADE80),
+                                        ),
+                                        SizedBox(width: 3),
+                                        Text(
+                                          'Probado',
+                                          style: TextStyle(
+                                            color: Color(0xFF4ADE80),
+                                            fontSize: 10,
+                                            fontWeight: FontWeight.w800,
+                                          ),
+                                        ),
+                                      ],
+                                    ),
+                                  ),
+                              ],
+                            ),
+                          ],
+                        ),
+                      ),
+                      if (!isLast)
+                        TextButton(
+                          key: const ValueKey('live-tour-skip'),
+                          onPressed: onSkip,
+                          style: TextButton.styleFrom(
+                            foregroundColor: Colors.white.withValues(
+                              alpha: 0.65,
+                            ),
+                            padding: const EdgeInsets.symmetric(
+                              horizontal: 10,
+                              vertical: 6,
+                            ),
+                            minimumSize: Size.zero,
+                            tapTargetSize: MaterialTapTargetSize.shrinkWrap,
+                          ),
+                          child: Text(
+                            showSkipHint ? 'Saltar · no bloquea' : 'Omitir',
+                            style: TextStyle(
+                              fontSize: 12.5,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
+                        ),
+                    ],
+                  ),
+
+                  Flexible(
+                    child: SingleChildScrollView(
+                      physics: const ClampingScrollPhysics(),
+                      child: Column(
+                        mainAxisSize: MainAxisSize.min,
+                        crossAxisAlignment: CrossAxisAlignment.stretch,
+                        children: <Widget>[
+                          // Emblema hero orbital en la pantalla de bienvenida
+                          if (step.isHeroWelcome) ...<Widget>[
+                            const SizedBox(height: 16),
+                            Center(
+                              child: _HeroBrandEmblem(
+                                accent: accent,
+                                phase: ambientPhase,
+                              ),
+                            ),
+                          ],
+
+                          const SizedBox(height: 12),
+
+                          // Título y descripción editorial
+                          AnimatedSwitcher(
+                            duration: const Duration(milliseconds: 240),
+                            switchInCurve: Curves.easeOutCubic,
+                            child: Column(
+                              key: ValueKey(step.id),
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: <Widget>[
+                                Text(
+                                  step.title,
+                                  style: const TextStyle(
+                                    color: Colors.white,
+                                    fontSize: 20.5,
+                                    fontWeight: FontWeight.w900,
+                                    height: 1.14,
+                                    letterSpacing: -0.45,
+                                  ),
+                                ),
+                                const SizedBox(height: 7),
+                                Text(
+                                  step.body,
+                                  style: TextStyle(
+                                    color: Colors.white.withValues(alpha: 0.78),
+                                    fontSize: 13,
+                                    height: 1.42,
+                                  ),
+                                ),
+                                const SizedBox(height: 12),
+
+                                // Mini-laboratorio interactivo real por cada paso
+                                _InteractiveStepPlayground(
+                                  key: ValueKey('live-playground-${step.id}'),
+                                  stepId: step.id,
+                                  accent: accent,
+                                  phase: ambientPhase,
+                                  interacted: interacted,
+                                  onInteracted: onInteracted,
+                                  onPreviewAccentChanged:
+                                      onPreviewAccentChanged,
+                                ),
+
+                                if (hasLiveSpotlight &&
+                                    !interacted) ...<Widget>[
+                                  const SizedBox(height: 9),
+                                  Row(
+                                    children: <Widget>[
+                                      Icon(
+                                        Icons.touch_app_rounded,
+                                        size: 13.5,
+                                        color: accent.withValues(alpha: 0.85),
+                                      ),
+                                      const SizedBox(width: 5),
+                                      Expanded(
+                                        child: Text(
+                                          'Pruébalo arriba o toca el botón iluminado para avanzar',
+                                          maxLines: 1,
+                                          overflow: TextOverflow.ellipsis,
+                                          style: TextStyle(
+                                            color: Colors.white.withValues(
+                                              alpha: 0.52,
+                                            ),
+                                            fontSize: 11,
+                                            fontWeight: FontWeight.w600,
+                                          ),
+                                        ),
+                                      ),
+                                    ],
                                   ),
                                 ],
+                              ],
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                  ),
+
+                  const SizedBox(height: 14),
+
+                  // Controles inferiores
+                  Row(
+                    children: <Widget>[
+                      if (onBack != null) ...<Widget>[
+                        SizedBox(
+                          width: 44,
+                          height: 46,
+                          child: OutlinedButton(
+                            key: const ValueKey('live-tour-back'),
+                            onPressed: onBack,
+                            style: OutlinedButton.styleFrom(
+                              padding: EdgeInsets.zero,
+                              foregroundColor: Colors.white,
+                              side: BorderSide(
+                                color: Colors.white.withValues(alpha: 0.18),
                               ),
-                            ],
-                          ],
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: const Icon(
+                              Icons.arrow_back_rounded,
+                              size: 19,
+                            ),
+                          ),
+                        ),
+                        const SizedBox(width: 10),
+                      ],
+                      Expanded(
+                        child: SizedBox(
+                          height: 46,
+                          child: FilledButton(
+                            key: ValueKey(
+                              isLast ? 'live-tour-finish' : 'live-tour-next',
+                            ),
+                            onPressed: onNext,
+                            onLongPress: onInteracted,
+                            style: FilledButton.styleFrom(
+                              backgroundColor: ctaBg,
+                              foregroundColor: ctaFg,
+                              elevation: 0,
+                              padding: const EdgeInsets.symmetric(
+                                horizontal: 14,
+                              ),
+                              shape: RoundedRectangleBorder(
+                                borderRadius: BorderRadius.circular(14),
+                              ),
+                            ),
+                            child: Row(
+                              mainAxisAlignment: MainAxisAlignment.center,
+                              children: <Widget>[
+                                Flexible(
+                                  child: Text(
+                                    step.nextLabel ??
+                                        (step.isHeroWelcome
+                                            ? 'Comenzar recorrido'
+                                            : isLast
+                                            ? '¡Listo, a escuchar!'
+                                            : 'Siguiente'),
+                                    maxLines: 1,
+                                    overflow: TextOverflow.ellipsis,
+                                    style: const TextStyle(
+                                      fontSize: 14.5,
+                                      fontWeight: FontWeight.w800,
+                                      letterSpacing: -0.1,
+                                    ),
+                                  ),
+                                ),
+                                const SizedBox(width: 6),
+                                Icon(
+                                  isLast
+                                      ? Icons.check_rounded
+                                      : Icons.arrow_forward_rounded,
+                                  size: 18,
+                                ),
+                              ],
+                            ),
+                          ),
                         ),
                       ),
                     ],
                   ),
-                ),
-              ),
-
-              const SizedBox(height: 14),
-
-              // Controles inferiores
-              Row(
-                children: <Widget>[
-                  if (onBack != null) ...<Widget>[
-                    SizedBox(
-                      width: 44,
-                      height: 46,
-                      child: OutlinedButton(
-                        key: const ValueKey('live-tour-back'),
-                        onPressed: onBack,
-                        style: OutlinedButton.styleFrom(
-                          padding: EdgeInsets.zero,
-                          foregroundColor: Colors.white,
-                          side: BorderSide(
-                            color: Colors.white.withValues(alpha: 0.18),
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        child: const Icon(Icons.arrow_back_rounded, size: 19),
-                      ),
-                    ),
-                    const SizedBox(width: 10),
-                  ],
-                  Expanded(
-                    child: SizedBox(
-                      height: 46,
-                      child: FilledButton(
-                        key: ValueKey(
-                          isLast ? 'live-tour-finish' : 'live-tour-next',
-                        ),
-                        onPressed: onNext,
-                        style: FilledButton.styleFrom(
-                          backgroundColor: ctaBg,
-                          foregroundColor: ctaFg,
-                          elevation: 0,
-                          padding: const EdgeInsets.symmetric(
-                            horizontal: 14,
-                          ),
-                          shape: RoundedRectangleBorder(
-                            borderRadius: BorderRadius.circular(14),
-                          ),
-                        ),
-                        child: Row(
-                          mainAxisAlignment: MainAxisAlignment.center,
-                          children: <Widget>[
-                            Flexible(
-                              child: Text(
-                                step.nextLabel ??
-                                    (step.isHeroWelcome
-                                        ? 'Comenzar recorrido'
-                                        : isLast
-                                            ? '¡Listo, a escuchar!'
-                                            : 'Siguiente'),
-                                maxLines: 1,
-                                overflow: TextOverflow.ellipsis,
-                                style: const TextStyle(
-                                  fontSize: 14.5,
-                                  fontWeight: FontWeight.w800,
-                                  letterSpacing: -0.1,
-                                ),
-                              ),
-                            ),
-                            const SizedBox(width: 6),
-                            Icon(
-                              isLast
-                                  ? Icons.check_rounded
-                                  : Icons.arrow_forward_rounded,
-                              size: 18,
-                            ),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ),
                 ],
               ),
-            ],
+            ),
           ),
         ),
       ),
@@ -1928,11 +1970,8 @@ class _HeroBrandEmblem extends StatelessWidget {
               child: Image.asset(
                 'assets/icons/inutil_icon.png',
                 fit: BoxFit.cover,
-                errorBuilder: (_, _, _) => Icon(
-                  Icons.music_note_rounded,
-                  color: accent,
-                  size: 38,
-                ),
+                errorBuilder: (_, _, _) =>
+                    Icon(Icons.music_note_rounded, color: accent, size: 38),
               ),
             ),
           ),
@@ -1968,7 +2007,8 @@ class _InteractiveStepPlayground extends StatefulWidget {
       _InteractiveStepPlaygroundState();
 }
 
-class _InteractiveStepPlaygroundState extends State<_InteractiveStepPlayground> {
+class _InteractiveStepPlaygroundState
+    extends State<_InteractiveStepPlayground> {
   // Estados interactivos por paso
   bool _welcomeBoost = false;
   int _voiceStage = 0; // 0 idle, 1 listening, 2 matched
@@ -2059,11 +2099,9 @@ class _InteractiveStepPlaygroundState extends State<_InteractiveStepPlayground> 
                   child: Row(
                     crossAxisAlignment: CrossAxisAlignment.end,
                     children: List<Widget>.generate(7, (i) {
-                      final wave = 0.5 +
-                          0.5 *
-                              math.sin(
-                                widget.phase * math.pi * 4 + i * 0.9,
-                              );
+                      final wave =
+                          0.5 +
+                          0.5 * math.sin(widget.phase * math.pi * 4 + i * 0.9);
                       final h = _welcomeBoost
                           ? 8.0 + wave * 18.0
                           : 5.0 + wave * 9.0;
@@ -2152,18 +2190,12 @@ class _InteractiveStepPlaygroundState extends State<_InteractiveStepPlayground> 
                     color: _voiceStage == 1
                         ? accent
                         : accent.withValues(alpha: 0.16),
-                    border: Border.all(
-                      color: accent.withValues(alpha: 0.65),
-                    ),
+                    border: Border.all(color: accent.withValues(alpha: 0.65)),
                   ),
                   child: Icon(
-                    _voiceStage == 2
-                        ? Icons.check_rounded
-                        : Icons.mic_rounded,
+                    _voiceStage == 2 ? Icons.check_rounded : Icons.mic_rounded,
                     size: 19,
-                    color: _voiceStage == 1
-                        ? const Color(0xFF0A0A0C)
-                        : accent,
+                    color: _voiceStage == 1 ? const Color(0xFF0A0A0C) : accent,
                   ),
                 ),
                 const SizedBox(width: 11),
@@ -2175,8 +2207,8 @@ class _InteractiveStepPlaygroundState extends State<_InteractiveStepPlayground> 
                         _voiceStage == 0
                             ? 'Toca el micrófono para probar'
                             : _voiceStage == 1
-                                ? 'Escuchando melodía...'
-                                : 'Identificada · Adiós Amor',
+                            ? 'Escuchando melodía...'
+                            : 'Identificada · Adiós Amor',
                         maxLines: 1,
                         overflow: TextOverflow.ellipsis,
                         style: const TextStyle(
@@ -2191,7 +2223,8 @@ class _InteractiveStepPlaygroundState extends State<_InteractiveStepPlayground> 
                           height: 12,
                           child: Row(
                             children: List<Widget>.generate(14, (i) {
-                              final h = 4.0 +
+                              final h =
+                                  4.0 +
                                   8.0 *
                                       (0.5 +
                                           0.5 *
@@ -2901,8 +2934,10 @@ class _ShareMomentStudioPreviewState extends State<_ShareMomentStudioPreview> {
     final accent = widget.accent;
     final slideWave = 0.5 + 0.5 * math.sin(widget.phase * math.pi * 2);
     const windowWidth = 0.42;
-    final windowStart =
-        (_manualStart ?? (0.12 + slideWave * 0.34)).clamp(0.0, 1.0 - windowWidth);
+    final windowStart = (_manualStart ?? (0.12 + slideWave * 0.34)).clamp(
+      0.0,
+      1.0 - windowWidth,
+    );
 
     return Container(
       key: const ValueKey('share-moment-studio-preview'),
@@ -3063,8 +3098,7 @@ class _ShareMomentStudioPreviewState extends State<_ShareMomentStudioPreview> {
                                 final barH =
                                     4.0 +
                                     8.0 *
-                                        (0.5 +
-                                            0.5 * math.sin(i * 0.85 + 0.4));
+                                        (0.5 + 0.5 * math.sin(i * 0.85 + 0.4));
                                 return Container(
                                   width: 2.2,
                                   height: barH,
@@ -3084,10 +3118,7 @@ class _ShareMomentStudioPreviewState extends State<_ShareMomentStudioPreview> {
                                 decoration: BoxDecoration(
                                   borderRadius: BorderRadius.circular(6),
                                   color: accent.withValues(alpha: 0.26),
-                                  border: Border.all(
-                                    color: accent,
-                                    width: 1.6,
-                                  ),
+                                  border: Border.all(color: accent, width: 1.6),
                                 ),
                               ),
                             ),
@@ -3183,9 +3214,7 @@ class InutixContextualCoachBanner extends StatelessWidget {
                   child: Padding(
                     padding: EdgeInsets.fromLTRB(
                       14,
-                      topAligned
-                          ? MediaQuery.paddingOf(context).top + 12
-                          : 0,
+                      topAligned ? MediaQuery.paddingOf(context).top + 12 : 0,
                       14,
                       topAligned ? 0 : bottomOffset,
                     ),
@@ -3201,9 +3230,9 @@ class InutixContextualCoachBanner extends StatelessWidget {
                               borderRadius: BorderRadius.circular(
                                 math.max(appCardRadiusFor(context), 14.0),
                               ),
-                              color: appVisualThemeFor(context)
-                                  .surfaceDark
-                                  .withValues(alpha: 0.96),
+                              color: appVisualThemeFor(
+                                context,
+                              ).surfaceDark.withValues(alpha: 0.96),
                               border: Border.all(
                                 color: Colors.white.withValues(alpha: 0.14),
                                 width: 1.0,
@@ -3264,8 +3293,9 @@ class InutixContextualCoachBanner extends StatelessWidget {
                                       Text(
                                         tip.body,
                                         style: TextStyle(
-                                          color: Colors.white
-                                              .withValues(alpha: 0.78),
+                                          color: Colors.white.withValues(
+                                            alpha: 0.78,
+                                          ),
                                           fontSize: 12,
                                           height: 1.35,
                                         ),
@@ -3285,13 +3315,14 @@ class InutixContextualCoachBanner extends StatelessWidget {
                                             },
                                             style: FilledButton.styleFrom(
                                               backgroundColor: tip.accent,
-                                              foregroundColor:
-                                                  const Color(0xFF06100C),
+                                              foregroundColor: const Color(
+                                                0xFF06100C,
+                                              ),
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                horizontal: 14,
-                                                vertical: 6,
-                                              ),
+                                                    horizontal: 14,
+                                                    vertical: 6,
+                                                  ),
                                               minimumSize: Size.zero,
                                               tapTargetSize:
                                                   MaterialTapTargetSize
@@ -3326,9 +3357,9 @@ class InutixContextualCoachBanner extends StatelessWidget {
                                                   .withValues(alpha: 0.55),
                                               padding:
                                                   const EdgeInsets.symmetric(
-                                                horizontal: 8,
-                                                vertical: 6,
-                                              ),
+                                                    horizontal: 8,
+                                                    vertical: 6,
+                                                  ),
                                               minimumSize: Size.zero,
                                               tapTargetSize:
                                                   MaterialTapTargetSize

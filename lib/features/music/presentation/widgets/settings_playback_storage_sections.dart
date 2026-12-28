@@ -2102,8 +2102,7 @@ class _LiveGuideEntryCard extends ConsumerWidget {
         ),
       ),
       onTap: () async {
-        final days = ref.read(inutilAuthProvider).inactivityPolicyDays;
-        await InutilOnboardingTour.show(context, inactivityDays: days);
+        await ImmersiveTour.show(context);
       },
     );
   }

@@ -5,6 +5,8 @@ import 'package:flutter/material.dart';
 import 'package:flutter/services.dart';
 import 'package:shared_preferences/shared_preferences.dart';
 
+import 'tour_motion_primitives.dart';
+
 import '../../../../core/theme/inutil_icons.dart';
 import 'inutix_live_guide.dart';
 
@@ -47,6 +49,7 @@ class InutilOnboardingTour extends StatefulWidget {
     BuildContext context, {
     int inactivityDays = 15,
     bool express = false,
+    TourMediaSnapshot? media,
   }) async {
     // Cuando la app real (`HomePage`) está montada, lanzamos el recorrido
     // interactivo cinemático en vivo con foco luminoso desplazándose por los
@@ -57,6 +60,7 @@ class InutilOnboardingTour extends StatefulWidget {
         context,
         inactivityDays: inactivityDays,
         express: express,
+        media: media,
       );
       if (started) {
         await markCompleted();
@@ -216,8 +220,8 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
     HapticFeedback.selectionClick();
     _pages.animateToPage(
       index,
-      duration: const Duration(milliseconds: 520),
-      curve: Curves.easeOutCubic,
+      duration: const Duration(milliseconds: 560),
+      curve: TourMotion.emphasized,
     );
   }
 
@@ -300,28 +304,16 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
                     itemBuilder: (context, i) => _TourPage(
                       key: ValueKey('onboarding-page-$i'),
                       step: _steps[i],
+                      index: i,
+                      pageController: _pages,
                       compact: media.size.height < 700,
                     ),
                   ),
                 ),
-                Row(
-                  mainAxisAlignment: MainAxisAlignment.center,
-                  children: [
-                    for (var i = 0; i < _steps.length; i++)
-                      AnimatedContainer(
-                        duration: const Duration(milliseconds: 320),
-                        curve: Curves.easeOutCubic,
-                        margin: const EdgeInsets.symmetric(horizontal: 3),
-                        width: i == _index ? 22 : 7,
-                        height: 7,
-                        decoration: BoxDecoration(
-                          color: i == _index
-                              ? step.accent
-                              : Colors.white.withValues(alpha: 0.2),
-                          borderRadius: BorderRadius.circular(99),
-                        ),
-                      ),
-                  ],
+                TourProgressPill(
+                  controller: _pages,
+                  total: _steps.length,
+                  accent: step.accent,
                 ),
                 Padding(
                   padding: const EdgeInsets.fromLTRB(22, 18, 22, 18),
@@ -353,27 +345,31 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
                               ),
                       ),
                       Expanded(
-                        child: SizedBox(
-                          height: 54,
-                          child: FilledButton(
-                            key: ValueKey(
-                              _isLast ? 'onboarding-finish' : 'onboarding-next',
-                            ),
-                            onPressed: _next,
-                            style: FilledButton.styleFrom(
-                              backgroundColor: step.accent,
-                              foregroundColor: const Color(0xFF0A0A0A),
-                              elevation: 0,
-                              shape: RoundedRectangleBorder(
-                                borderRadius: BorderRadius.circular(14),
+                        child: TourPressable(
+                          child: SizedBox(
+                            height: 54,
+                            child: FilledButton(
+                              key: ValueKey(
+                                _isLast
+                                    ? 'onboarding-finish'
+                                    : 'onboarding-next',
                               ),
-                              textStyle: const TextStyle(
-                                fontSize: 16,
-                                fontWeight: FontWeight.w800,
+                              onPressed: _next,
+                              style: FilledButton.styleFrom(
+                                backgroundColor: step.accent,
+                                foregroundColor: const Color(0xFF0A0A0A),
+                                elevation: 0,
+                                shape: RoundedRectangleBorder(
+                                  borderRadius: BorderRadius.circular(14),
+                                ),
+                                textStyle: const TextStyle(
+                                  fontSize: 16,
+                                  fontWeight: FontWeight.w800,
+                                ),
                               ),
-                            ),
-                            child: Text(
-                              _isLast ? '¡Empezar a escuchar!' : 'Siguiente',
+                              child: Text(
+                                _isLast ? '¡Empezar a escuchar!' : 'Siguiente',
+                              ),
                             ),
                           ),
                         ),
@@ -391,9 +387,17 @@ class _InutilOnboardingTourState extends State<InutilOnboardingTour> {
 }
 
 class _TourPage extends StatelessWidget {
-  const _TourPage({required this.step, required this.compact, super.key});
+  const _TourPage({
+    required this.step,
+    required this.index,
+    required this.pageController,
+    required this.compact,
+    super.key,
+  });
 
   final _TourStep step;
+  final int index;
+  final PageController pageController;
   final bool compact;
 
   @override
@@ -409,49 +413,74 @@ class _TourPage extends StatelessWidget {
           padding: const EdgeInsets.symmetric(horizontal: 26),
           child: ConstrainedBox(
             constraints: BoxConstraints(minHeight: constraints.maxHeight),
-            child: Column(
-              mainAxisAlignment: MainAxisAlignment.center,
-              crossAxisAlignment: CrossAxisAlignment.start,
-              children: [
-                ConstrainedBox(
-                  constraints: BoxConstraints(minHeight: demoMinHeight),
-                  child: SizedBox(
-                    width: double.infinity,
-                    child: Center(child: step.demo(context)),
-                  ),
-                ),
-                SizedBox(height: compact ? 18 : 28),
-                Text(
-                  step.eyebrow,
-                  style: TextStyle(
-                    color: step.accent,
-                    fontSize: 12,
-                    fontWeight: FontWeight.w800,
-                    letterSpacing: 1.4,
-                  ),
-                ),
-                const SizedBox(height: 10),
-                Text(
-                  step.title,
-                  style: TextStyle(
-                    color: Colors.white,
-                    fontSize: compact ? 26 : 30,
-                    height: 1.12,
-                    fontWeight: FontWeight.w900,
-                    letterSpacing: -0.8,
-                  ),
-                ),
-                const SizedBox(height: 12),
-                Text(
-                  step.body,
-                  style: TextStyle(
-                    color: Colors.white.withValues(alpha: 0.72),
-                    fontSize: 15,
-                    height: 1.45,
-                  ),
-                ),
-                const SizedBox(height: 12),
-              ],
+            // Parallax multicapa: demo 0.35×, texto 1.0× (factor relativo).
+            child: AnimatedBuilder(
+              animation: pageController,
+              builder: (context, _) {
+                final offset =
+                    ((pageController.hasClients
+                                ? (pageController.page ?? index.toDouble())
+                                : index.toDouble()) -
+                            index)
+                        .clamp(-1.0, 1.0);
+                return Column(
+                  mainAxisAlignment: MainAxisAlignment.center,
+                  crossAxisAlignment: CrossAxisAlignment.start,
+                  children: [
+                    Transform.translate(
+                      offset: Offset(offset * 28, 0),
+                      child: Transform.scale(
+                        scale: 1 - offset.abs() * 0.05,
+                        child: ConstrainedBox(
+                          constraints: BoxConstraints(minHeight: demoMinHeight),
+                          child: SizedBox(
+                            width: double.infinity,
+                            child: Center(child: step.demo(context)),
+                          ),
+                        ),
+                      ),
+                    ),
+                    SizedBox(height: compact ? 18 : 28),
+                    Transform.translate(
+                      offset: Offset(offset * 12, 0),
+                      child: TourStagger(
+                        children: [
+                          Text(
+                            step.eyebrow,
+                            style: TextStyle(
+                              color: step.accent,
+                              fontSize: 12,
+                              fontWeight: FontWeight.w800,
+                              letterSpacing: 1.4,
+                            ),
+                          ),
+                          const SizedBox(height: 10),
+                          Text(
+                            step.title,
+                            style: TextStyle(
+                              color: Colors.white,
+                              fontSize: compact ? 26 : 30,
+                              height: 1.12,
+                              fontWeight: FontWeight.w900,
+                              letterSpacing: -0.8,
+                            ),
+                          ),
+                          const SizedBox(height: 12),
+                          Text(
+                            step.body,
+                            style: TextStyle(
+                              color: Colors.white.withValues(alpha: 0.72),
+                              fontSize: 15,
+                              height: 1.45,
+                            ),
+                          ),
+                        ],
+                      ),
+                    ),
+                    const SizedBox(height: 12),
+                  ],
+                );
+              },
             ),
           ),
         );
@@ -475,16 +504,19 @@ class _DemoCard extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Container(
-      width: double.infinity,
-      constraints: const BoxConstraints(maxWidth: 380),
-      padding: padding,
-      decoration: BoxDecoration(
-        color: Colors.white.withValues(alpha: 0.06),
-        borderRadius: BorderRadius.circular(22),
-        border: Border.all(color: Colors.white.withValues(alpha: 0.09)),
+    return TourSpecularBorder(
+      accent: const Color(0xFFD4B483),
+      radius: 22,
+      child: Container(
+        width: double.infinity,
+        constraints: const BoxConstraints(maxWidth: 380),
+        padding: padding,
+        decoration: BoxDecoration(
+          color: const Color(0xFF141518),
+          borderRadius: BorderRadius.circular(21),
+        ),
+        child: child,
       ),
-      child: child,
     );
   }
 }
